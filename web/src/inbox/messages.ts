@@ -106,8 +106,9 @@ export function rowOf(m: Message, today: string): Row {
       const f = m.s.input as Record<string, unknown>
       const at = (f.due ?? f.start) as string | undefined
       if (m.s.command === "drop") return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line: "Gone from its calendar", meta: m.s.source }
-      const change = m.s.command === "edit" ? "A change · " : ""
-      const line = `${change}${at ? `${f.due ? "due " : ""}${when(at, today)}` : ((f.preset as string) ?? "To add")}`
+      const said = at ? `${f.due ? "due " : ""}${when(at, today)}` : (f.preset as string | undefined)
+      // a change says only what changed, so one of an event's place or name has no time (24 Dec: it said "To add")
+      const line = m.s.command === "edit" ? ["A change", said ?? f.location].filter(Boolean).join(" · ") : (said ?? "To add")
       return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line, meta: m.s.source }
     }
     case "copies":
@@ -153,10 +154,11 @@ const FIELDS: [string, string][] = [
 /** A suggestion's fields as its message lists them, [key, label]: those it has; work's length always, so a 12-hour
  * assignment isn't accepted as Friday's 2-hour guess unnoticed; and while you edit, the kind, tag, due and length to
  * set, and any you've changed, emptied too (audit, 12 Nov: clearing Where to type another took its box away). A
- * change that takes the due date away says so (23 Dec: a due removed in Todoist leaves it here too). */
+ * change that takes the due date away says so (23 Dec: a due removed in Todoist leaves it here too), or the place (24
+ * Dec: a change says only what its calendar changed, and this one's card said nothing). */
 export function shownFields(fields: Record<string, unknown>, command: string, editing: boolean, edits: Record<string, unknown>): [string, string][] {
   const work = fields.start == null && command === "add"
-  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (k === "due" && command === "edit" && k in fields) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
+  return FIELDS.filter(([k]) => fields[k] != null || (k === "duration_min" && work) || (["due", "location"].includes(k) && command === "edit" && k in fields) || (editing && (["preset", "area", "due", "duration_min"].includes(k) || k in edits)))
 }
 
 /** Of a source's suggestions accepted in one go, those Friday couldn't add (its answer names them and says why): they

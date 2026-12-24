@@ -316,13 +316,13 @@ def test_a_change_you_turned_down_isnt_asked_again(app: App) -> None:
     accept_all(app)
     its = next(i["id"] for i in app.table("items"))
     app.do("edit", id=its, due="2026-10-25T23:59")
-    renamed = HOMEWORK.replace("END:VEVENT", "DESCRIPTION:Problems 1 to 4\r\nEND:VEVENT")
-    read(app, feed(renamed), 60)
+    later = HOMEWORK.replace("20261023", "20261024").replace("END:VEVENT", "DESCRIPTION:Problems 1 to 4\r\nEND:VEVENT")
+    read(app, feed(later), 60)
     (asked,) = app.do("inbox")["suggestions"]
     app.do("suggestion_reject", id=asked["id"])
-    for minute, text in ((90, renamed.replace("4", "5")), (120, renamed)):  # the page changes, not what it asks
+    for minute, text in ((90, later.replace("4\r", "5\r")), (120, later)):  # the page changes, not what it asks
         read(app, feed(text), minute)
         assert app.do("inbox")["suggestions"] == []
-    read(app, feed(renamed.replace("20261023", "20261024")), 150)  # another due is another question
+    read(app, feed(later.replace("20261024", "20261026")), 150)  # another due is another question
     (asked,) = app.do("inbox")["suggestions"]
     assert asked["input"]["due"] == "2026-10-24T23:59"

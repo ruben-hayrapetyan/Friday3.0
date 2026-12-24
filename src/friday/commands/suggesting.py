@@ -10,9 +10,9 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from friday.commands import copies, duplicates, feeds
+from friday.commands import changed_there, copies, duplicates, feeds
 from friday.commands.inbox import record_spend, spend, with_end
-from friday.commands.lastread import input_moment, input_times, last_read, now_has
+from friday.commands.lastread import input_moment, keep_times, last_read, now_has, times_kept
 from friday.commands.registry import run
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -63,7 +63,6 @@ def take(
     )
     keep_alerts(conn, source["id"], found)
     made = 0
-    unsent = changes_waiting(conn, source["id"])
     fresh = [(raw_id, f) for f in found if (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]
     sorted_by = sort_fresh(conn, source, [f for _, f in fresh], settings, now_utc, user_id, client)
     trusted, name = bool(source["trusted"]), source["name"]
@@ -76,7 +75,7 @@ def take(
             if picked and picked.skip:
                 proposals = []  # your notes say it needs nothing from you
             proposals = proposals + all_day_left_out(conn, raw_id, f, now_utc, until)
-            made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, trusted, name, was=unsent.get(raw_id))
+            made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, trusted, name)
         except Exception:  # it stays 'new', so the next reading takes it up again
             log.exception("%s: one of its events couldn't be taken in", name)
             continue
@@ -86,18 +85,6 @@ def take(
     made += gone(conn, source, {f.external_id for f in found}, settings, now_utc, user_id, until, since, known)
     duplicates.set_aside_waiting(conn, settings, user_id, now_utc, write_raw(conn))
     return made
-
-
-def changes_waiting(conn: sqlite3.Connection, source_id: int) -> dict[int, str]:
-    """A calendar's events you changed here whose change waits to be sent, as the calendar had them before."""
-    found = rows(
-        conn,
-        "SELECT r.id, r.content FROM event_writes w JOIN suggestions s ON s.item_id = w.item_id "
-        "AND s.status = 'accepted' JOIN raw_inputs r ON r.id = s.raw_input_id "
-        "WHERE w.op = 'save' AND w.done_utc IS NULL AND r.source_id = ?",
-        [source_id],
-    )
-    return {r["id"]: r["content"] for r in found}
 
 
 INPUTS = "SELECT id, external_id, content FROM raw_inputs WHERE source_id = ? AND status != 'ignored'"
@@ -230,27 +217,28 @@ def hand_over(
     """What a calendar let go of (its input `lost`), read from its other copy from now on, exam and prep together; and
     the event takes what that copy says differently (its time, place and name, as a change in the calendar does; the
     repeat it's one of). What you changed here stays, unless the calendar changed that too."""
-    event = copy["duplicate_of"] or copy["item_id"]
-    before = copies.calendars_repeat(conn, event)
+    event, tz = copy["duplicate_of"] or copy["item_id"], settings["time"].timezone
+    before, kept_times = copies.calendars_repeat(conn, event), times_kept(conn, event)
+    said = changed_there.on_your_clock(conn, user_id, json.loads(copy["input"]), copy["created_utc"], tz)
+    fields = changed_there.only_changed(conn, user_id, lost, event, said, tz)
     for item_id in items:
         copies.tie(conn, item_id, copy["raw_input_id"], write_raw(conn))
     if copy["status"] == "accepted":
         return 0  # it was that one's already
-    said = one(conn, "SELECT content FROM raw_inputs WHERE id = ?", [lost]) or {}
-    fields = json.loads(copy["input"])
-    same = as_read(conn, event, said.get("content"), fields, settings["time"].timezone)
-    fields = {k: v for k, v in fields.items() if k not in same}
+    if kept_times is not None:  # until that copy's are taken, those are the ones you have from a calendar
+        now_has(conn, event, {"times": kept_times})
     repeat = copy["batch"] if (copy["batch"] or "").startswith("repeat:") else None
     if before and before != repeat:
         conn.execute("UPDATE items SET series_id = NULL, occurrence_date = NULL, occurrence_n = NULL WHERE id = ?",
                      [event])  # fmt: skip
     follows = bool(copy["trusted"] or before)  # one you're not asked about: its calendar's say, or its repeat's
     joins = repeat if follows and repeat != before else None
+    if "alert_min" in said:
+        keep_alert(conn, event, said["alert_min"], copy["raw_input_id"])
     if not joins and not duplicates.real_changes(conn, event, fields, settings):
         return 0
-    if "alert_min" in fields:
-        keep_alert(conn, event, fields["alert_min"])
-    change = propose(conn, user_id, now_utc, copy["raw_input_id"], "edit", {"id": event} | fields, batch=joins,
+    asked = {"id": event, "title": said["title"]} | fields
+    change = propose(conn, user_id, now_utc, copy["raw_input_id"], "edit", asked, batch=joins,
                      quotes=json.loads(copy["quotes"] or "{}"), confidence=copy["confidence"])  # fmt: skip
     if follows:
         accept_trusted(conn, now_utc, user_id, change, copy["name"])
@@ -275,19 +263,6 @@ def arrived(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: int
             "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [r["id"]]
         )
     return hand_over(conn, settings, now_utc, user_id, lost[-1]["id"], list(items), copy)
-
-
-def as_read(
-    conn: sqlite3.Connection, item_id: int, content: str | None, fields: dict[str, Any], tz: str
-) -> frozenset[str]:
-    """Which of a new reading's title, place and times are as the calendar had them before (its input's `content` then,
-    lastread): what differs here from those, you changed."""
-    read = last_read(conn, item_id) or {}
-    same = {k for k in ("title", "location") if k in fields and k in read and (fields[k] or None) == read[k]}
-    if fields.get("start") and fields.get("end") and (times := input_times(content, tz)) is not None:
-        now = tuple(to_utc(parse_local(fields[k]), tz) for k in ("start", "end"))
-        same |= {"start", "end"} if now == times else set()
-    return frozenset(same)
 
 
 def ahead_drops(made: list[dict[str, Any]], now_utc: int, until: int | None) -> list[Proposed]:
@@ -329,13 +304,18 @@ def keep_alerts(conn: sqlite3.Connection, source_id: int, found: list[Found]) ->
             conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, f.external_id]
         ):
             for item in made_items(conn, raw["id"]):
-                keep_alert(conn, item["id"], f.event.alert_min)
+                keep_alert(conn, item["id"], f.event.alert_min, raw["id"])
 
 
-def keep_alert(conn: sqlite3.Connection, item_id: int, alert: int | None) -> None:
+def keep_alert(conn: sqlite3.Connection, item_id: int, alert: int | None, raw_id: int) -> None:
     read = last_read(conn, item_id)
     if read is None or read.get("alert_min", -1) == alert:
         return  # the calendar's hasn't changed: one you changed here waits to go there (realerted)
+    first = copies.other_copy(conn, item_id)
+    if first is not None and first["raw_input_id"] != raw_id:
+        # on two calendars, the alert is the one's it's read from (24 Dec, the audit: with "none" on one and 10 minutes
+        # on the other it changed with each calendar read, and yours was lost)
+        return
     conn.execute("UPDATE items SET alert_min = ? WHERE id = ? AND when_kind = 'fixed'", [alert, item_id])
     now_has(conn, item_id, {"alert_min": alert})
 
@@ -389,6 +369,7 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         conn.execute("UPDATE raw_inputs SET content_hash = ? WHERE id = ?", [f.content_hash, seen["id"]])
         return None
     if seen:
+        keep_times(conn, seen["id"])  # those you took from it, as its new ones may wait in the Inbox (lastread.py)
         conn.execute(
             "UPDATE raw_inputs SET content = ?, content_hash = ?, title = ?, received_utc = ?, status = 'new' "
             "WHERE id = ?",
@@ -429,12 +410,10 @@ def suggest(
     source: str,
     batch: str | None = None,
     late_ok_min: int = 0,
-    was: str | None = None,
 ) -> int:
     """Suggestions from one input: a change to what an earlier one made is an edit; a likely duplicate is marked;
     a trusted source's fixed events are accepted at once. `late_ok_min`: how long overdue a new to-do may be and
-    still come in (a to-do app's open task is still yours to do; a feed's missed deadline isn't). `was`: the input as
-    it was before, for an event your own change of waits to be sent."""
+    still come in (a to-do app's open task is still yours to do; a feed's missed deadline isn't)."""
     made_before = made_items(conn, raw_id, now_utc)
     tz = settings["time"].timezone
     calendar = copies.is_calendar(conn, raw_id)
@@ -457,7 +436,6 @@ def suggest(
     made = 0
     for p in proposals:
         command, fields = p.command, dict(p.input)
-        there: dict[str, Any] = {}  # what the calendar still has, though you changed it here
         earlier = same_kind(made_before, fields)
         # a repeat that began before today is proposed at its next time (23 Dec, the audit: a term's classes, from a
         # link pasted mid-term, never came in, as their first time was over)
@@ -470,17 +448,17 @@ def suggest(
         if command == "add":
             fields = addable(fields, settings["presets"])
         if earlier and command == "add":
-            fields = feeds.news(conn, raw_id, fields, tz, now_utc)
-            if was is not None:  # only what the calendar changed: the rest is yours, on its way there (23 Dec, the
-                # audit: a new title in Google put back the old time of an event moved here a minute before)
-                same = as_read(conn, earlier["id"], was, fields, tz)
-                there = {k: fields[k] for k in ("location",) if k in same}
-                fields = {k: v for k, v in fields.items() if k not in same}
+            fields, named = feeds.news(conn, raw_id, fields, tz, now_utc), {"title": fields["title"]}
+            if calendar:  # only what the calendar changed: the rest is yours (commands/changed_there.py)
+                fields = changed_there.only_changed(conn, user_id, raw_id, earlier["id"], fields, tz)
             changes = duplicates.real_changes(conn, earlier["id"], fields, settings)
-            if not changes:
-                continue  # the calendar's copy says what you have, in other capitals or a minute apart: nothing to ask
+            if not changes:  # the calendar's copy says what you have, in other capitals or a minute apart
+                if calendar and fields:
+                    changed_there.keep_said(conn, raw_id, earlier["id"], fields, tz)
+                continue
             if feeds.said_no(conn, raw_id, changes):
                 continue  # asked before, and you said no (23 Dec, the audit: it came back at every reading)
+            fields = named | fields  # asked about by its name
             command, fields = "edit", {"id": earlier["id"]} | fields
         group = batch or (f"repeat:{p.series}" if p.series and command == "add" else None)
         said = said_of_series(conn, group, fields.get("start") or fields.get("due")) if group and p.series else None
@@ -514,8 +492,6 @@ def suggest(
         imported = earlier is not None and command != "add" and follows_calendar(conn, earlier["id"])
         if not aside and ((trusted and (p.fixed or back)) or said == "accepted" or imported):
             accept_trusted(conn, now_utc, user_id, suggestion_id, source)
-            if there and earlier:
-                now_has(conn, earlier["id"], there)
             if back:  # with the prep that went with it: this input's again, or the item's you have
                 made_before, found = made_items(conn, raw_id, now_utc), None
         elif aside and calendar and same is not None and same.open:

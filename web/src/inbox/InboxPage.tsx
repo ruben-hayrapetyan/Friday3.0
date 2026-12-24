@@ -461,7 +461,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     return () => window.removeEventListener("keydown", press)
   })
   const value = (key: string, v: unknown): string => {
-    if (v == null && key === "due" && s.command === "edit") return "None any more"
+    if (v == null && ["due", "location"].includes(key) && s.command === "edit") return "None any more"
     if (v == null) return key === "duration_min" ? (s.guess_min ? `${dur(s.guess_min)}, Friday’s guess` : "Friday’s guess") : "—"
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)

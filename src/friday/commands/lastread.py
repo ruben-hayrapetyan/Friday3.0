@@ -2,41 +2,46 @@
 accepted for it. Kept by each reading of the calendar and by each save to it, so what you changed here since is what
 differs: only that is sent (commands/eventwrites.py), and only what changed there is taken (suggesting.keep_alerts).
 23 Dec, the last audit: kept by readings only, a change made and changed back before the next one stayed on the
-calendar, and an alert set on an event just made here was put back by it."""
+calendar, and an alert set on an event just made here was put back by it.
+
+And when it is (`times`), once its calendar says another time (24 Dec, the audit: an event moved to 4pm in Google
+waited in the Inbox, and a note added here moved it back to 2pm there, for everyone invited: the time last read was
+taken for the time you'd taken). A calendar's new time counts once you, or a calendar you trust, take it."""
 
 import json
 import sqlite3
 from datetime import datetime
 from typing import Any
 
-from friday.core.db import one, rows
+from friday.core.db import rows
 from friday.core.time import UNIT_MIN, parse_local, to_local, to_utc
 from friday.ingest.ics import whole_days
 
 FIELDS = ("title", "location", "alert_min")
 
 
-def accepted(conn: sqlite3.Connection, item_id: int) -> list[tuple[int, dict[str, Any]]]:
-    """The suggestions accepted for an event, the latest first: each one's id and what it said."""
+def accepted(conn: sqlite3.Connection, item_id: int) -> list[tuple[int, str, dict[str, Any]]]:
+    """The suggestions accepted for an event, the latest first: each one's id, its command and what it said."""
     found = rows(
         conn,
-        "SELECT id, input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
+        "SELECT id, command, input FROM suggestions WHERE item_id = ? AND status = 'accepted' ORDER BY id DESC",
         [item_id],
     )
-    return [(r["id"], json.loads(r["input"] or "{}")) for r in found]
+    return [(r["id"], r["command"], json.loads(r["input"] or "{}")) for r in found]
 
 
 def last_read(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None:
     """The event's title (as Friday tidied it), place and alert as last read or saved, each from the latest that says
     it; one never kept is missing (an alert, before alerts were read). None for one Friday made and keeps itself."""
-    said = [read for _, read in accepted(conn, item_id)]
+    said = [(command, read) for _, command, read in accepted(conn, item_id)]
     if not said:
         return None
     known: dict[str, Any] = {}
-    for read in reversed(said):
+    for command, read in reversed(said):
         if read.get("title"):
             known["title"] = read["title"]
-        if "title" in read or "location" in read:  # none said, before places were read, is no place
+        # none said, before places were read, is no place; a change that doesn't say one leaves it (24 Dec)
+        if "location" in read or (command == "add" and "title" in read):
             known["location"] = read.get("location") or None
         if "alert_min" in read:
             known["alert_min"] = read["alert_min"]
@@ -48,21 +53,53 @@ def now_has(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any]) -> N
     said = accepted(conn, item_id)
     if not said or not fields:
         return
-    latest, read = said[0]
+    latest, _, read = said[0]
     kept = read | (last_read(conn, item_id) or {}) | fields
     conn.execute("UPDATE suggestions SET input = ? WHERE id = ?", [json.dumps(kept), latest])
 
 
 def read_times(conn: sqlite3.Connection, item_id: int, tz: str) -> tuple[int, int] | None:
-    """When its calendar has the event, as last read or saved, in UTC minutes; None when that isn't known."""
-    raw = one(
+    """When its calendar has the event, as last taken from it or saved to it, in UTC minutes; None when that isn't
+    known. A time that waits in the Inbox, or that you turned down, isn't it."""
+    parts = times_kept(conn, item_id)
+    return input_times(json.dumps(parts), tz) if parts is not None else None
+
+
+def times_kept(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None:
+    """The start and end last taken from the event's calendar or saved there, as the calendar gives them: as kept
+    (`keep_times`), else those of the input itself, which hasn't said others since."""
+    found = rows(
         conn,
-        "SELECT r.content FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id JOIN sources src "
+        "SELECT s.input, r.content FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id JOIN sources src "
         "ON src.id = r.source_id WHERE s.item_id = ? AND s.status = 'accepted' AND src.kind IN ('gcal', 'mac') "
-        "ORDER BY s.id DESC LIMIT 1",
+        "ORDER BY s.id DESC",
         [item_id],
     )
-    return input_times(raw["content"], tz) if raw is not None else None
+    for s in found:
+        said = json.loads(s["input"] or "{}")
+        if said.get("times"):
+            return dict(said["times"])
+        if "start" in said:
+            break
+    return times_in(found[0]["content"]) if found else None
+
+
+def times_in(content: str | None) -> dict[str, Any] | None:
+    """A calendar input's start and end, as the calendar gives them; None when it's no event's (a link's text)."""
+    try:
+        said = json.loads(content or "")
+        return {"start": said["start"], "end": said["end"]} if said["start"] and said["end"] else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def keep_times(conn: sqlite3.Connection, raw_id: int) -> None:
+    """The calendar is about to say something else of an input: the times you had taken from it are kept, until the
+    new ones are taken too."""
+    for r in rows(conn, "SELECT DISTINCT item_id FROM suggestions WHERE raw_input_id = ? AND status = 'accepted' "
+                        "AND command != 'drop' AND item_id IS NOT NULL", [raw_id]):  # fmt: skip
+        if (parts := times_kept(conn, r["item_id"])) is not None:
+            now_has(conn, r["item_id"], {"times": parts})
 
 
 def input_times(content: str | None, tz: str) -> tuple[int, int] | None:

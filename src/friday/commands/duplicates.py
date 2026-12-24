@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from friday.commands import copies
+from friday.commands.lastread import last_read
 from friday.core.db import one, rows
 from friday.core.sameness import Reading, numbered, read_title, same_reading
 from friday.core.time import format_utc, parse_local, parse_utc, to_utc
@@ -291,7 +292,11 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
     edits = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' AND command = 'edit'"
     for s in rows(conn, edits, [user_id]):
         fields = json.loads(s["input"] or "{}")
-        if s["id"] not in kept and fields.get("id") and not real_changes(conn, int(fields["id"]), fields, settings):
+        if s["id"] in kept or not fields.get("id"):
+            continue
+        if fields.get("title") == (last_read(conn, int(fields["id"])) or {}).get("title"):
+            del fields["title"]  # what it's asked about by, not a new name
+        if not real_changes(conn, int(fields["id"]), fields, settings):
             write(s["id"], {"status": "superseded", "duplicate_of": int(fields["id"])})  # says what you have
             gone += 1
     if twins != (kv_get(conn, "set_aside_twins", {}, user_id) or {}):

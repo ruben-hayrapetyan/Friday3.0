@@ -41,6 +41,14 @@ describe("an Inbox message as its row", () => {
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("add", { title: "PS 9", due: "2026-10-31T23:59" }) }).line).toMatch(/^due /)
   })
 
+  // 24 Dec, the audit: a change says only what its calendar changed; one without a new time was "A change · To add"
+  it("says a change of an event's place or name without its time", () => {
+    const line = (input: Record<string, unknown>) => row({ kind: "suggestion", key: "s:1", s: suggestion("edit", { id: 4, title: "Advising", ...input }) }).line
+    expect(line({ location: "Day Hall" })).toBe("A change · Day Hall")
+    expect(line({ location: null })).toBe("A change")
+    expect(line({})).toBe("A change")
+  })
+
   it("falls back to the source's words and a tray when a suggestion has no title or known source", () => {
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("add", {}, null) })).toMatchObject({ title: "From the calendar", icon: "tray" })
     expect(row({ kind: "suggestion", key: "s:1", s: suggestion("add", {}, "upload") }).icon).toBe("file-text")

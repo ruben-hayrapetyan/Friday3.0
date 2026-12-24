@@ -28,7 +28,7 @@ from googleapiclient.errors import HttpError
 from friday.api.commands import Changed
 from friday.api.types import Empty
 from friday.commands.calendars import editable
-from friday.commands.lastread import last_read, now_has, read_times
+from friday.commands.lastread import last_read, now_has, read_times, times_in
 from friday.commands.registry import Ctx, command
 from friday.commands.unsent import NEEDS_OK, for_google, mac_calendar_ids, passed_by_itself, went_through_since
 from friday.core.db import one, rows
@@ -636,7 +636,8 @@ def remember(
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted')",
         [user_id, source_id, event["id"], format_utc(now_utc), digest, (event.get("summary") or "").strip(), text],
     ).lastrowid
-    fields = own(item) | {"when": "fixed"}
+    fields = own(item) | {"when": "fixed", "times": times_in(text)}
+    fields |= {"blocks_time": False} if "date" in (event.get("start") or {}) else {}  # a whole day takes no time
     conn.execute(
         "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
         "item_id) VALUES (?, ?, 'add', ?, 'accepted', ?, ?, ?)",
@@ -678,7 +679,26 @@ def saved(
         "status = 'extracted' WHERE id = ?",
         [event["id"], text, digest, (known.get("summary") or "").strip(), format_utc(now_utc), raw["id"]],
     )
-    now_has(conn, item_id, sent)
+    now_has(conn, item_id, sent | ({"times": times_in(text)} if times else {}))
+    settle_waiting(conn, raw["id"], item_id, {*sent, *(("start", "end") if times else ())})
+
+
+def settle_waiting(conn: sqlite3.Connection, raw_id: int, item_id: int, sent: set[str]) -> None:
+    """A change of its calendar's still waiting in the Inbox, of what a save just set there: the calendar no longer
+    says that, so it's no longer asked (24 Dec, the audit: 4pm was still offered after 11am was saved over it)."""
+    waiting = "SELECT id, input FROM suggestions WHERE raw_input_id = ? AND status = 'pending' AND command = 'edit'"
+    named = (last_read(conn, item_id) or {}).get("title")
+    for s in rows(conn, waiting, [raw_id]) if sent else []:
+        fields = json.loads(s["input"] or "{}")
+        left = {k: v for k, v in fields.items() if k not in sent}
+        if fields.get("id") != item_id or left == fields:
+            continue
+        if set(left) & {"start", "location"} or left.get("title", named) != named:  # still asked, by its name
+            conn.execute(
+                "UPDATE suggestions SET input = ? WHERE id = ?", [json.dumps({"title": named} | left), s["id"]]
+            )
+        else:
+            conn.execute("UPDATE suggestions SET status = 'superseded' WHERE id = ?", [s["id"]])
 
 
 def as_known(content: str | None, event: dict[str, Any], sent: dict[str, Any], times: bool) -> dict[str, Any]:

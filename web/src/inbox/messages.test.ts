@@ -102,6 +102,11 @@ describe("a suggestion's fields", () => {
     expect(keys(shownFields({ id: 4, end: "2026-10-30T12:10" }, "edit", false, {}))).toEqual(["end"])
   })
 
+  it("lists a place a change takes away (24 Dec, the audit: its card said nothing had changed)", () => {
+    expect(keys(shownFields({ id: 4, title: "Advising", location: null }, "edit", false, {}))).toEqual(["title", "location"])
+    expect(keys(shownFields({ title: "Advising", start: "2026-10-30T11:40", location: null }, "add", false, {}))).toEqual(["title", "start"])
+  })
+
   it("keeps a field you emptied while you edit it, to type another", () => {
     const edits = { location: null }
     expect(keys(shownFields({ ...event, ...edits }, "add", true, edits))).toContain("location")

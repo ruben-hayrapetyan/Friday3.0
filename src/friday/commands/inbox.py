@@ -32,6 +32,7 @@ from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
 from friday.commands import copies
 from friday.commands.ai_command import AiCommand
+from friday.commands.changed_there import marks_changed
 from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
 from friday.commands.feeds import as_it_began, coming, follow
 from friday.commands.fields import require_item
@@ -361,11 +362,10 @@ def apply(
             ("location",) if suggestion["command"] == "edit" else ()
         )
         keep = {k: v for k, v in fields.items() if k in kept}
-        if calendar in CALENDARS and suggestion["command"] == "edit" and "start" in fields:
-            # timed or all day, free or busy, as the calendar says now (audit, 8 Nov: made all day there, it stayed
-            # 9–5 here; made busy there, it stayed free)
-            keep["blocks_time"] = fields.get("blocks_time", True)
-            keep["free"] = bool(fields.get("free", False))
+        if calendar in CALENDARS and suggestion["command"] == "edit":
+            # timed or all day, free or busy, when the calendar changed that (audit, 8 Nov: made all day there, it
+            # stayed 9–5 here; made busy there, it stayed free)
+            keep |= marks_changed(ctx.conn, suggestion["raw_input_id"], target, fields, suggestion["id"])
         # what you set on the card, whatever it is (23 Dec, the audit: a kind, tag or place set there was thrown away)
         keep |= {k: v for k, v in (yours or {}).items() if k in ItemFields.model_fields and k != "every"}
         item = require_item(ctx, target)
