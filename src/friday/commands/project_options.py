@@ -10,6 +10,7 @@ from friday.api.types import Empty
 from friday.api.views import ProjectOptionsOut
 from friday.commands.archive import require_project
 from friday.commands.registry import Ctx, command, query
+from friday.commands.rules import EARLY_WEIGHT
 from friday.commands.settings import loosen_next_replan, write_setting
 from friday.core.items import FieldError
 from friday.core.time import parse_utc
@@ -58,14 +59,21 @@ def project_set(ctx: Ctx, inp: ProjectSetInput) -> Changed:
 
 
 def set_early(ctx: Ctx, project_id: int, title: str, days: float) -> None:
+    """The project's rule made, or its days changed where it stands, at the strength you gave it (24 Dec, the audit: a
+    different number of days made it anew, at its first strength); 0 days takes it away."""
     name = early_rule(project_id)
-    rules = [r.model_dump() for r in ctx.settings["rules"] if r.name != name]
-    if days:
+    rules = [r.model_dump() for r in ctx.settings["rules"]]
+    rule = next((r for r in rules if r["name"] == name), None)
+    if not days:
+        rules = [r for r in rules if r["name"] != name]
+    elif rule is not None:
+        rule |= {"params": rule["params"] | {"days": days}, "enabled": True, "reason": early_said(title, days)}
+    else:
         rules.append(
             {
                 "type": "finish_early",
                 "name": name,
-                "weight": 3.0,  # Strongly: set on the project (17 Nov: at Prefer, other prices beat it with room)
+                "weight": EARLY_WEIGHT,
                 "stage": None,
                 "scope": {"project": [str(project_id)]},
                 "params": {"days": days},
