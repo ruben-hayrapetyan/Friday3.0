@@ -30,6 +30,7 @@ def no_google_page(*args: Any, **kwargs: Any) -> Any:
 def no_personal_config(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path_factory.mktemp("config")
     monkeypatch.setenv("FRIDAY_CONFIG", str(folder / "friday.toml"))
+    monkeypatch.setenv("FRIDAY_UPDATE_DIR", str(folder / "updates"))  # never an update waiting on this computer
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "FRIDAY_AI_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "META_API_KEY",
                 "FRIDAY_CLAUDE", "FRIDAY_CODEX", "FRIDAY_GEMINI"):  # fmt: skip
         monkeypatch.delenv(key, raising=False)
