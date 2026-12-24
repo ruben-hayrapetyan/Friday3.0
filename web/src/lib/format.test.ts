@@ -135,6 +135,18 @@ describe("a task said with whose it is", () => {
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
   })
+  // 24 Dec, the audit: "Email the TA" for the project "AI" was shown with no project, as "Email" has "ai" in it
+  it("a short name inside another word isn't said already", () => {
+    expect(named("Email the TA", "AI")).toBe("Email the TA: AI")
+    expect(named("Start outline", "Art")).toBe("Start outline: Art")
+    expect(named("Kapitel überarbeiten", "Über")).toBe("Kapitel überarbeiten: Über")
+    expect(named("Unit 12 notes", "Unit 1")).toBe("Unit 12 notes: Unit 1")
+  })
+  it("as words of its own it is, wherever it stands and whatever is around it", () => {
+    for (const title of ["AI: outline", "Read about ai", "Slides (AI)", "AI", "pre-AI survey"]) expect(named(title, " AI ")).toBe(title)
+    expect(named("Homework for C++ (draft)", "C++")).toBe("Homework for C++ (draft)") // not read as a pattern
+    expect(named("Homework", "C++")).toBe("Homework: C++")
+  })
 })
 
 // 23 Dec, the audit: a flight on Thursday at 4am (the usual day start) was "Wed, end of day" in Search and the Now bar:

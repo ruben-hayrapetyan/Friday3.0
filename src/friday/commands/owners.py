@@ -6,6 +6,7 @@ named it stays as you typed it, and a project or exam renamed is said so everywh
 
 "Prep" for CS Final reads "Prep: CS Final"; a name already saying it ("Prep: CS Final") is left as it is."""
 
+import re
 from collections.abc import Callable, Mapping
 
 from friday.commands.registry import Ctx
@@ -17,9 +18,14 @@ from friday.core.time import parse_utc, to_local
 
 def named(title: str, owner: str | None) -> str:
     """`title`, then its project's or exam's name after a colon, unless it already says it."""
-    if not owner or owner.strip().lower() in title.lower():
-        return title
-    return f"{title}: {owner.strip()}"
+    name = (owner or "").strip()
+    return title if not name or says(title, name) else f"{title}: {name}"
+
+
+def says(title: str, name: str) -> bool:
+    """Whether a title has a name in it as words of its own (24 Dec, the audit: "Email the TA" was never said to be the
+    project "AI"'s, as "Email" has "ai" in it). The web reads it the same way (web/src/lib/format.ts)."""
+    return bool(re.search(rf"(?<![^\W_]){re.escape(name)}(?![^\W_])", title, re.IGNORECASE))
 
 
 def owners(ctx: Ctx) -> dict[int, str]:

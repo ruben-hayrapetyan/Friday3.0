@@ -182,8 +182,15 @@ function spanText(minutes: number): string {
  * "everything should have the associated project/exam name with it"); a name already saying it is left as it is.
  * `of` is the project or exam (the server's ItemOut.of, commands/owners.py, which names calendar blocks the same way). */
 export function named(title: string, of?: string | null): string {
-  if (!of || title.toLowerCase().includes(of.trim().toLowerCase())) return title
-  return `${title}: ${of.trim()}`
+  const name = of?.trim()
+  return !name || says(title, name) ? title : `${title}: ${name}`
+}
+
+/** Whether a title has a name in it as words of its own (24 Dec, the audit: "Email the TA" was never said to be the
+ * project "AI"'s, as "Email" has "ai" in it). The server reads it the same way (commands/owners.py). */
+function says(title: string, name: string): boolean {
+  const literal = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")
+  return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(title)
 }
 
 /** A time zone as its place: "America/New_York" is "New York". */
