@@ -195,3 +195,24 @@ def test_with_a_new_key_a_document_isnt_said_to_wait_for_the_old_one(app: App, c
     assert app.do("document_add", name="Chem.txt", content="Lab due Friday.")["message"].startswith("Reading Chem.txt;")
     kept = {s["name"]: s["last_error"] for s in app.table("sources")}
     assert (kept["Broken"], kept["Sorted by rules"]) == ("No such page", "its own reason")
+
+
+def test_the_inbox_leaves_a_scan_where_it_is(app: App) -> None:
+    """24 Dec, the audit: a 10 MB scan with 40 dates waiting was read from the database once a date at every look at
+    the Inbox, over a second, and thrown away. A document's text, and a calendar's event, are still shown."""
+    app.do("document_add", name="Scan.pdf", media_type="application/pdf", content="JVBERi0=" * 1000)
+    app.do("document_add", name="Chem.txt", content="Lab 4 due Friday.")
+    for raw in app.table("raw_inputs"):
+        app.conn.execute(
+            "INSERT INTO suggestions (user_id, raw_input_id, command, input, created_utc) "
+            "VALUES (1, ?, 'add', ?, '2026-10-19T13:00Z')",
+            [raw["id"], json.dumps({"title": raw["title"], "due": "2026-10-23T17:00"})],
+        )
+    asked: list[str] = []
+    app.conn.set_trace_callback(asked.append)
+    found = {s["origin"]: s["source_text"] for s in app.do("inbox")["suggestions"]}
+    app.conn.set_trace_callback(None)
+    assert found == {"Scan.pdf": None, "Chem.txt": "Lab 4 due Friday."}
+    (query,) = [q for q in asked if "r.media_type" in q and "s.status = 'pending'" in q]
+    got = [r["content"] for r in app.conn.execute(query)]
+    assert sorted(len(c or "") for c in got) == [0, len("Lab 4 due Friday.")]

@@ -727,7 +727,9 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
     sources and today's AI spend."""
     found = rows(
         ctx.conn,
-        "SELECT s.*, r.title AS origin, r.content, r.media_type, src.name AS source, src.kind FROM suggestions s "
+        # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
+        "SELECT s.*, r.title AS origin, CASE WHEN r.media_type LIKE 'text/%' OR src.kind IN ('ics', 'gcal', 'mac') "
+        "THEN r.content END AS content, r.media_type, src.name AS source, src.kind FROM suggestions s "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         "WHERE s.user_id = ? AND s.status = 'pending' AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%') "
         "ORDER BY substr(s.created_utc, 1, 16) DESC, "
