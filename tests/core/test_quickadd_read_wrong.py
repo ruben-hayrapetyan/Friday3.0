@@ -127,6 +127,106 @@ def test_so_does_a_due_that_repeats() -> None:
     assert (fields["title"], fields["rrule"]) == ("form 1/9", "FREQ=WEEKLY;BYDAY=FR")
 
 
+# Days from one to another, after "on" or "due".
+
+
+@pytest.mark.parametrize("text", ["store run on sat-sun", "store run on sat to sun", "store run sat-sun"])
+def test_on_sat_sun_is_this_weekend_not_every_one(text: str) -> None:
+    """It repeated every weekend for good."""
+    fields = quick(text)
+    assert "rrule" not in fields and fields["title"] == "store run"
+    assert (fields["release_local"], fields["due_local"]) == ("2026-12-26T04:00", "2026-12-27T23:59")
+
+
+@pytest.mark.parametrize(
+    ("text", "title", "at"),
+    [
+        ("essay due sat-sun", "essay", "2026-12-27T23:59"),
+        ("essay due sat to sun", "essay", "2026-12-27T23:59"),
+        ("clean room by sat-sun", "clean room", "2026-12-27T23:59"),
+        ("essay due sat-sun 5pm", "essay", "2026-12-27T17:00"),
+        ("essay due sat-sun by 5pm", "essay", "2026-12-27T17:00"),
+    ],
+)
+def test_a_due_over_two_days_is_due_at_their_end(text: str, title: str, at: str) -> None:
+    assert due(text) == (title, at)
+    assert "release_local" not in quick(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "rule"),
+    [
+        ("run on sat-sun 8am", "FREQ=WEEKLY;BYDAY=SA,SU"),
+        ("club weekly on mon-wed", "FREQ=WEEKLY;BYDAY=MO,TU,WE"),
+        ("club on mon-wed weekly", "FREQ=WEEKLY;BYDAY=MO,TU,WE"),
+        ("chores every sat-sun", "FREQ=WEEKLY;BYDAY=SA,SU"),
+        ("essay due every sat-sun", "FREQ=WEEKLY;BYDAY=SA,SU"),
+        ("pset due mon and wed", "FREQ=WEEKLY;BYDAY=MO,WE"),
+        ("gym on mon wed", "FREQ=WEEKLY;BYDAY=MO,WE"),
+    ],
+)
+def test_days_that_repeat_still_do(text: str, rule: str) -> None:
+    assert quick(text)["rrule"] == rule
+
+
+# A weekday of next week.
+
+
+@pytest.mark.parametrize("day", ["next week fri", "next week friday", "next week on fri", "fri next week",
+                                 "friday of next week", "next fri"])  # fmt: skip
+def test_a_weekday_of_next_week_is_that_day(day: str) -> None:
+    """ "Next week fri" was next Monday, called "call bank fri"; "fri next week" was this Friday."""
+    assert due(f"call bank {day}") == ("call bank", "2027-01-01T23:59")
+    assert due(f"essay due {day}") == ("essay", "2027-01-01T23:59")
+    assert due(f"essay due {day} 5pm") == ("essay", "2027-01-01T17:00")
+    assert event(f"call bank {day} 3pm")[:2] == ("call bank", "2027-01-01T15:00")
+
+
+def test_next_week_alone_is_its_monday() -> None:
+    assert due("call bank next week") == ("call bank", "2026-12-28T23:59")
+    assert due("call bank next week mon") == ("call bank", "2026-12-28T23:59")
+    assert due("call bank next week about rent") == ("call bank about rent", "2026-12-28T23:59")
+
+
+# Days as a timetable writes them.
+
+
+@pytest.mark.parametrize(
+    ("said", "days"),
+    [
+        ("mwf", "MO,WE,FR"), ("MWF", "MO,WE,FR"), ("m/w/f", "MO,WE,FR"), ("m-w-f", "MO,WE,FR"), ("M W F", "MO,WE,FR"),
+        ("mon/wed/fri", "MO,WE,FR"), ("tth", "TU,TH"), ("TTh", "TU,TH"), ("t/th", "TU,TH"), ("tu/th", "TU,TH"),
+        ("tuth", "TU,TH"), ("tu th", "TU,TH"), ("T Th", "TU,TH"), ("tue/thu", "TU,TH"), ("tues/thurs", "TU,TH"),
+        ("TR", "TU,TH"), ("t/r", "TU,TH"), ("mw", "MO,WE"), ("M/W", "MO,WE"), ("m w", "MO,WE"),
+        ("mtwthf", "MO,TU,WE,TH,FR"), ("mtwrf", "MO,TU,WE,TH,FR"), ("m-f", "MO,TU,WE,TH,FR"), ("m-th", "MO,TU,WE,TH"),
+    ],
+)  # fmt: skip
+def test_a_class_on_its_timetable_days_repeats(said: str, days: str) -> None:
+    """ "Class mwf 10:10-11:25" was one event, that morning, called "class mwf"."""
+    fields = quick(f"class {said} 10:10-11:25")
+    assert (fields["title"], fields.get("rrule")) == ("class", f"FREQ=WEEKLY;BYDAY={days}")
+    assert fields["start_local"][11:] == "10:10" and fields["start_local"] >= "2026-12-24"
+    assert quick(f"class 10:10-11:25 {said}").get("rrule") == f"FREQ=WEEKLY;BYDAY={days}"
+    assert quick(f"yoga every {said}").get("rrule") == f"FREQ=WEEKLY;BYDAY={days}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["store run sat/sun", "watch TR trailer", "mw presentation", "email T R Smith", "MTH 2210 worksheet",
+     "lunch w/ Sam", "dinner w friends", "read m/z notes", "plan a/b test", "sort t shirts"],
+)  # fmt: skip
+def test_letters_that_may_be_other_things_stay_in_the_title(text: str) -> None:
+    fields = quick(text)
+    assert (fields["title"], fields.get("rrule")) == (text, None)
+
+
+@pytest.mark.parametrize(
+    "text", ["lunch w/ Sam 1pm", "dinner w friends 6pm", "gym mon w/ sam 5pm", "gym mon w sam 5pm", "MTH 2210 lab 3pm"]
+)
+def test_with_and_a_course_code_are_no_days_beside_a_time_either(text: str) -> None:
+    assert "rrule" not in quick(text)
+
+
 @pytest.mark.parametrize(
     ("text", "title", "rule", "start"),
     [

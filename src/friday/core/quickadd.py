@@ -42,6 +42,7 @@ from friday.core.recurrence import (
     read_repeat,
     rule_days,
     rule_parts,
+    timetable,
     with_end,
 )
 from friday.core.textnorm import plain_words
@@ -310,6 +311,8 @@ class Parser:
             return used
         if word in REPEAT_WORDS:
             return self.read_repeat_word(i)
+        if word == "on" and self.is_one_stretch(i + 1):
+            return self.read_weekday_range(i + 1, before=1)
         if word == "on" and i + 1 < len(self.words) and (used := self.read_repeating_days(i + 1, before=1)):
             return used  # "club weekly on tuesdays": the days it repeats on
         if word == "on" and i + 1 < len(self.words) and read_date(self.days, i + 1, self.today):
@@ -538,7 +541,7 @@ class Parser:
                     return 0
                 self.due_day, self.due_minute, self.due_word = due.date(), due.hour * 60 + due.minute, "in"
                 return self.due_said(i, at - i + 2 + ahead[2])
-        if used := self.read_due_repeat(i, at):
+        if used := self.read_due_stretch(i, at) or self.read_due_repeat(i, at):
             return used
         when = self.due_after(at)
         if not when:
@@ -567,6 +570,26 @@ class Parser:
         if not every and not self.several.get(at + 1) and not read_day(self.days, at + 1, self.today):
             self.not_a_day(at + 1, 1, "it has no due")
         return 0
+
+    def is_one_stretch(self, i: int) -> bool:
+        """Whether words[i] is days from one to another, once: "on sat-sun", "due sat-sun" (24 Dec, the audit: they came
+        back every weekend, for good). A line that says it repeats, or lists more days, has them every week."""
+        if i >= len(self.words) or not days_between(self.words[i]) or days_said(self.words, i)[1] > 1:
+            return False
+        return not {"every", *REPEAT_WORDS} & set(self.words)
+
+    def read_due_stretch(self, i: int, at: int) -> int:
+        """`essay due sat-sun`: due as the last of those days ends, or at the time said after them."""
+        if not self.is_one_stretch(at + 1):
+            return 0
+        first, _, last = self.words[at + 1].partition("-")
+        day = next_weekday(next_weekday(self.today, WEEKDAY_NAMES[first]), WEEKDAY_NAMES[last])
+        after = at + 2 + (self.words[at + 2 : at + 3] in (["at"], ["by"]))
+        when = self.due_after(after - 1)
+        timed = when if when and when.day is None else None
+        self.give_back_the_day()
+        self.keep_due(When(day, timed and timed.minute, 1, last))
+        return self.due_said(i, after + timed.used - i if timed else at + 2 - i)
 
     def read_due_repeat(self, i: int, at: int) -> int:
         """`due every friday 5pm`, `due fridays`: work due at that time on each of those days (the audit, 23 Dec: it
@@ -751,6 +774,9 @@ class Parser:
         days, used, plural = days_said(self.words, i)
         if not days or (len(days) < 2 and not plural):
             return 0
+        _, short, sure = timetable(self.words, i)
+        if short and not sure and not self.says_a_time():
+            return 0  # "watch TR trailer", "store run sat/sun": days only beside a time
         rule = self.fields.get("rrule", "")
         if rule and (not rule.startswith("FREQ=WEEKLY") or "BYDAY=" in rule):
             return 0  # a repeat already says its days
@@ -762,7 +788,7 @@ class Parser:
         and began two months late)."""
         if self.words[i] not in ("until", "till"):
             return 0
-        if any(time_start(w) is not None for w in self.words):
+        if self.says_a_time():
             self.repeat_on_the_week()  # "gym mon-fri 7am until dec 10"
         if "rrule" in self.fields:
             ended = read_end(self.words, i, self.today, self.fields["rrule"])
