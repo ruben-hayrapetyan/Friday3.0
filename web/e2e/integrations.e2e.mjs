@@ -93,7 +93,7 @@ export default [
       await until(`!document.querySelector('[role=alertdialog][aria-label="Disconnect Apple Reminders"]')`, 5_000, "the question gone")
       expect((await q("integrations")).some((i) => i.id === made.id), "Cancel disconnected it")
       await click("Disconnect")
-      await click("Keep them")
+      await click("Disconnect", { within: '[role=alertdialog][aria-label="Disconnect Apple Reminders"]' }) // it brought nothing in to keep
       await eventually(async () => !(await q("integrations")).some((i) => i.id === made.id), 10_000, "disconnected on the server", wait)
       await has("Apple Reminders disconnected")
       await until(`!document.querySelector('section[aria-label="Connected"] [data-integration="reminders"]')`, 10_000, "Apple Reminders no longer under Connected")

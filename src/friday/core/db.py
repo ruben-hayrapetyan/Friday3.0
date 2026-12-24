@@ -12,6 +12,7 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 
 
 log = logging.getLogger("friday.db")
+PATIENCE_MS = 30_000  # how long a write waits its turn: past five seconds a busy computer lost the change (24 Dec)
 SLOW_MS = 300  # a wait for the write lock, or a hold of it, past this is logged: a click waits that long too
 _waited: dict[int, float] = {}
 
@@ -46,7 +47,7 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute(f"PRAGMA busy_timeout = {PATIENCE_MS}")
     try:
         migrate(conn)
     except BaseException:
