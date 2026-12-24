@@ -17,6 +17,7 @@ export const NOTE_EXAMPLES = [
 export function useNotes(): { notes: string[]; add: (note: string) => Promise<boolean>; remove: (i: number) => void } {
   const notes = ((useSettings().data as Record<string, unknown> | undefined)?.notes ?? []) as string[]
   const save = useCommand("settings_set", { label: () => "Friday will remember that" })
+  const forget = useCommand("settings_set", { label: () => "Note forgotten" })
   return {
     notes,
     // whether Friday has it: what says it's remembered waits for this
@@ -24,6 +25,6 @@ export function useNotes(): { notes: string[]; add: (note: string) => Promise<bo
       const text = note.trim()
       return !text || notes.includes(text) || (await save({ key: "notes", value: [...notes, text] })) !== undefined
     },
-    remove: (i) => save({ key: "notes", value: notes.filter((_, j) => j !== i) }),
+    remove: (i) => forget({ key: "notes", value: notes.filter((_, j) => j !== i) }),
   }
 }

@@ -152,7 +152,7 @@ def test_a_bad_api_key_leaves_documents_waiting_and_shows_on_the_source(app: App
     sync(app.conn, app.now_utc, client=Refusing({}))
     assert [r["status"] for r in app.table("raw_inputs")] == ["new", "new"]
     said = app.table("sources")[0]["last_error"]
-    assert "refused the key from" in said and "Settings → AI" in said and "x-api-key" not in said
+    assert "refused the key from" in said and "Settings → Integrations → AI" in said and "x-api-key" not in said
     assert "refused the key" in app.table("sources")[0]["last_error"]
 
 
@@ -335,3 +335,24 @@ def test_a_waiting_change_that_says_what_you_have_is_set_aside_at_the_next_sync(
     sync(app.conn, app.now_utc + 60, fetch=lambda url: PRELIM)
     assert not any(s["command"] == "edit" for s in app.do("inbox")["suggestions"])
     assert "You have CHEM Prelim 2" in [s["why"] for s in app.do("inbox")["set_aside"]]
+
+
+def test_each_mail_source_names_the_account_it_reads(app: App) -> None:
+    """23 Dec, the audit: with two Gmails, the first one's trouble was shown on neither, as the page went by the name,
+    which has the address only from the second on."""
+    for name, config in (
+        ("Gmail", '{"account": "ann@gmail.com"}'),
+        ("Gmail (joann@gmail.com)", '{"account": "joann@gmail.com"}'),
+        ("Canvas", "{}"),
+        ("Old", None),
+    ):
+        app.conn.execute(
+            "INSERT INTO sources (user_id, kind, name, config) VALUES (1, 'gmail', ?, COALESCE(?, '{}'))",
+            [name, config],
+        )
+    assert {s["name"]: s["account"] for s in app.do("inbox")["sources"]} == {
+        "Gmail": "ann@gmail.com",
+        "Gmail (joann@gmail.com)": "joann@gmail.com",
+        "Canvas": None,
+        "Old": None,
+    }

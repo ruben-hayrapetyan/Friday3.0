@@ -211,6 +211,36 @@ class TestWork:
         app.do("vacation_edit", id=made["id"], plan_meals=True)
         assert minutes_on(app, WED, lunch) > 0
 
+    def test_a_meal_or_repeat_you_locked_on_a_break_stays_and_is_listed(self, app: App) -> None:
+        """24 Dec, the simulated crowd: a dinner locked to a break day was planned nowhere, with no word why. What a
+        break leaves out is Friday's to plan; a time you locked is yours ("Locked · won't move"), as other work's is."""
+        app.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=450, due_offset_min=630,
+               min_min=15, ideal_min=30, max_min=30)  # fmt: skip
+        groceries_daily(app)
+        lunch, groceries = event_on(app, "Lunch", WED), event_on(app, "Groceries", THU)
+        made = add_break(app, mode="off")
+        app.do("pin", id=lunch, start=f"{WED}T12:30", end=f"{WED}T13:00", kind="locked")
+        app.do("pin", id=groceries, start=f"{THU}T15:00", end=f"{THU}T15:45", kind="locked")
+        for mode in ("off", "light"):
+            app.do("vacation_edit", id=made["id"], mode=mode)
+            assert [b["start"][11:16] for b in blocks_on(app, WED, lunch)] == ["12:30"], mode
+            assert [b["start"][11:16] for b in blocks_on(app, THU, groceries)] == ["15:00"], mode
+            assert "Lunch" in listed_on(app, WED) and "Groceries" in listed_on(app, THU), mode
+            assert minutes_on(app, THU, event_on(app, "Lunch", THU)) == 0, "only the one you locked"
+        app.do("unpin", id=lunch)
+        assert minutes_on(app, WED, lunch) == 0 and "Lunch" not in listed_on(app, WED)
+
+    def test_a_lock_already_over_or_a_time_only_asked_for_doesnt_bring_one_back(self, app: App) -> None:
+        app.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=450, due_offset_min=630,
+               min_min=15, ideal_min=30, max_min=30)  # fmt: skip
+        lunch = event_on(app, "Lunch", WED)
+        add_break(app)
+        app.do("pin", id=lunch, start=f"{WED}T12:30", end=f"{WED}T13:00", kind="preferred")
+        assert minutes_on(app, WED, lunch) == 0
+        app.do("pin", id=lunch, start="2026-10-19T09:15", end="2026-10-19T09:30", kind="locked")
+        app.at("2026-10-19T11:00")
+        assert minutes_on(app, WED, lunch) == 0
+
     def test_repeating_tasks_are_not_planned_on_a_break_unless_you_say(self, app: App) -> None:
         """21 Nov, the user: "on vacation, errands/other repeated tasks should be turned off by default". Before, a
         daily errand was late all through an Off break (asked about in the Inbox) and on every Light day's list."""

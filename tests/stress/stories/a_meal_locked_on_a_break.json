@@ -1,0 +1,38 @@
+{
+ "was": "a meal locked on a break, planned nowhere, 24 Dec",
+ "start": "2026-10-23T22:30",
+ "steps": [
+  {
+   "do": "vacation_add",
+   "input": {
+    "start": "2026-10-24",
+    "end": "2026-10-26",
+    "count_meals": false
+   }
+  },
+  {
+   "do": "add",
+   "input": {
+    "text": "dinner every day 6pm-8pm 45m"
+   }
+  },
+  {
+   "do": "pin",
+   "input": {
+    "id": {
+     "made": [
+      1,
+      "items",
+      2
+     ]
+    },
+    "start": "2026-10-25T09:15",
+    "end": "2026-10-25T10:00",
+    "kind": "locked"
+   }
+  },
+  {
+   "plan": []
+  }
+ ]
+}

@@ -37,7 +37,8 @@
 // The contact form sends how long the page was open, so a message sent within seconds is taken for a bot's (H151):
 // counted here, as no clock is asked (23 Dec, the audit: it sent when the page opened by the visitor's clock, and one
 // ahead of the site's lost the message). What's written stays in this tab until it's sent, so "Not sent yet" leads back
-// to a form with the message still in it.
+// to a form with the message still in it, and with the time already spent on it (24 Dec, the audit: Send pressed at once
+// there was a bot's again, and the message was dropped).
 (function () {
   var KEPT = "contact", FIELDS = ["email", "name", "kind", "message"];
   var form = document.querySelector("form.contact");
@@ -47,8 +48,8 @@
   var kept = stored(function (s) { return JSON.parse(s.getItem(KEPT)); });
   if (kept) FIELDS.forEach(function (name) { if (kept[name]) form.elements[name].value = kept[name]; });
   form.addEventListener("submit", function () {
-    form.querySelector("[data-spent]").value = String(Math.round(performance.now()));
-    var written = {};
+    var written = { spent: ((kept && kept.spent) || 0) + Math.round(performance.now()) };
+    form.querySelector("[data-spent]").value = String(written.spent);
     FIELDS.forEach(function (name) { written[name] = form.elements[name].value; });
     stored(function (s) { s.setItem(KEPT, JSON.stringify(written)); });
   });

@@ -216,12 +216,11 @@ def test_prep_comes_before_each_prelim_over_more_than_one_day(planned: dict[str,
             assert len({s.start.date() for s in found}) >= 2, f"{prelim.title} prep in one day: {found}"
 
 
-# Fixed in M16 (meals are wellbeing, not load, and the start plan places them): the rest are known.
+# Fixed in M16 (meals are wellbeing, not load, and the start plan places them): the rest is known.
+# Elena's Friday lunch, which fits only in 13:20-14:00, is found since 24 Dec.
 MEALS_LEFT = {
     # The week is impossible, and a missed deadline outranks a meal; whether it should is the open question.
     "riley": "Riley's overloaded week gives the deadlines tier every free hour, meals included",
-    # A plan cheaper on every rule but spread has lunch there (found by locking it); the search doesn't find it.
-    "elena": "Friday's lunch fits only in 13:20-14:00, between two blocks of work, and the search misses it",
 }
 
 

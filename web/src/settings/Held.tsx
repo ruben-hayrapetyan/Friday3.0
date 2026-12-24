@@ -7,14 +7,19 @@ import { type InputHTMLAttributes, useRef, useState } from "react"
 
 type Box = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "defaultValue" | "onChange" | "type">
 
-/** A range input showing where you drag it, saved when you let go (pointer, key or leaving it), if it changed. */
-export function HeldRange({ value, onSave, ...rest }: Box & { value: number; onSave: (v: number) => void }) {
+/** A range input showing where you drag it, saved when you let go (pointer, key or leaving it), if it changed. `onHold`
+ * hears where it's held, and null once let go, for the number beside it (23 Dec, the audit: it stood still). */
+export function HeldRange({ value, onSave, onHold, ...rest }: Box & { value: number; onSave: (v: number) => void; onHold?: (v: number | null) => void }) {
   const [held, setHeld] = useState<number | null>(null)
+  const hold = (v: number | null) => {
+    setHeld(v)
+    onHold?.(v)
+  }
   const done = () => {
     if (held !== null && held !== value) onSave(held)
-    setHeld(null)
+    hold(null)
   }
-  return <input {...rest} type="range" value={held ?? value} onChange={(e) => setHeld(Number(e.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done} />
+  return <input {...rest} type="range" value={held ?? value} onChange={(e) => hold(Number(e.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done} />
 }
 
 /** The number a box holds, or null when it can't be saved: empty, not a number, or outside `min`–`max`. */

@@ -36,8 +36,8 @@ class TestGlassBox:
         ("status", "who", "words"),
         [
             (401, "Google Calendar", "refused Friday's access (401). Connect it again in Settings → Integrations"),
-            (401, "The AI", "The AI refused the key (401). Check or replace it in Settings → AI"),
-            (400, "The AI", "won't take Friday's request (400). Choose another model"),
+            (401, "The AI", "The AI refused the key (401). Check or replace it in Settings → Integrations → AI"),
+            (400, "The AI", "won't take Friday's request (400). Choose another model in Settings → Integrations → AI"),
             (404, "The calendar link", "isn't there any more (404)"),
             (429, "Gmail", "asked Friday to slow down (429: too many requests). Friday waits and tries again"),
             (503, "Canvas", "had a problem on its side (503). Friday tries again by itself"),
@@ -54,7 +54,8 @@ class TestGlassBox:
         assert "refused Friday's access (403)" in plain(refused, "Google") and not passing(refused)
 
     def test_a_retired_model_is_said_as_that(self) -> None:
-        assert "isn't offered any more" in plain(Http(404, text="model: claude-x not found"), "The AI")
+        said = plain(Http(404, text="model: claude-x not found"), "The AI")
+        assert "isn't offered any more" in said and "Settings → Integrations → AI" in said
 
     @pytest.mark.parametrize(
         "said",

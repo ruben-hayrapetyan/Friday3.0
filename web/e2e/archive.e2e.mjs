@@ -20,7 +20,8 @@ export default [
     name: "Archive in a project's popup moves it under Finished, its open steps put away",
     async run({ open, click, has, gone, q, c, day, expect, planned }) {
       project = (await c("template_apply", { template: "Essay", title: TITLE, hours: 6, due: `${day(12)}T17:00` })).result.item
-      const children = (await q("items", { status: "all" })).filter((i) => i.parent_id === project.id)
+      // but not what Friday kept for the rest of its hours while the steps were being made: dropped, no step of yours
+      const children = (await q("items", { status: "all" })).filter((i) => i.parent_id === project.id && i.status !== "dropped")
       steps = children.filter((i) => i.status === "todo").map((i) => i.id) // Outline, Draft, Revise
       expect(steps.length === 3, `the essay has ${steps.length} open steps, not 3`)
       await planned()

@@ -59,12 +59,13 @@ export function messageFrom(status: number, body: unknown): string {
   return `Friday said no (${status}). Try again; if it keeps happening, Settings → Advanced → Diagnose shows why.`
 }
 
-/** "end: that's later than now" → "That's later than now"; "value: planner.debounce_s: Input should be …" → "Input should be …". */
+/** "end: that's later than now" → "That's later than now"; "value: planner.debounce_s: Input should be …" → "Input should
+ * be …", and a check's own words without the "Value error, " its library puts before them (23 Dec, the audit). */
 function withoutKeys(message: string, field: string | null): string {
   let said = message
   if (field) while (said.startsWith(`${field}: `)) said = said.slice(field.length + 2)
   // a setting's path after "value: " ("planner.debounce_s: …"); only for a setting, so "lab_report: …" keeps its words
-  if (field === "value") said = said.replace(/^[a-z_]+(\.[a-z_]+)*: /, "")
+  if (field === "value") said = said.replace(/^[a-z_]+(\.[a-z_]+)*: /, "").replace(/^Value error, /, "")
   return said ? said[0].toUpperCase() + said.slice(1) : message
 }
 

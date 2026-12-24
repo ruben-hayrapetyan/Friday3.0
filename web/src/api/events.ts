@@ -2,7 +2,7 @@
 // placement comes with the plan query itself until the solver's plan replaces it; ghosts are what Other ways lays
 // over the calendar.
 
-import { type QueryClient, useQueryClient } from "@tanstack/react-query"
+import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import type { Block } from "./client"
 
@@ -88,7 +88,12 @@ function flush(client: QueryClient): void {
   gathered.delete(client)
   const all = pending.keys.has(EVERYTHING)
   // Ghosts are put there by hand (Other ways' preview): refetching them would only empty them.
-  void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== GHOSTS[0] && (all || pending.keys.has(String(q.queryKey[0]))) })
+  const stale = { predicate: (q: Query) => q.queryKey[0] !== GHOSTS[0] && (all || pending.keys.has(String(q.queryKey[0]))) }
+  // A page's first read still on its way isn't asked again by that, and may answer from before the change: once it's
+  // in, it's asked again (24 Dec: the page kept the older answer until something else changed).
+  const first = client.getQueryCache().findAll({ ...stale, fetchStatus: "fetching" }).filter((q) => q.state.data === undefined)
+  void client.invalidateQueries(stale)
+  for (const q of first) void q.promise?.then(() => client.invalidateQueries({ queryKey: q.queryKey, exact: true }), () => undefined)
 }
 
 /** Events sent while the stream wasn't open are lost: once it's back, refresh everything; the first time it opens,

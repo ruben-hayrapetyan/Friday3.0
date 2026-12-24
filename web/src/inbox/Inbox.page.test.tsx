@@ -58,6 +58,13 @@ const accept = () => screen.getByRole("button", { name: /^Accept(?! all)/ }) // 
 const undo = async () => within((await screen.findByText(/^Accepted\. /)).parentElement as HTMLElement).getByRole("button", { name: /^Undo/ })
 const sent = (page: { asked: { name: string; body: Given }[] }, name: string) => page.asked.filter((a) => a.name === name).map((a) => a.body)
 
+const edit = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+  await user.click(screen.getByRole("button", { name: /^Edit/ }))
+  const box = screen.getByRole("textbox", { name: "Title" })
+  await user.clear(box)
+  await user.type(box, title)
+}
+
 beforeEach(() => (localStorage.clear(), forgetTaken(new Set(), true), forgetEdits()))
 afterEach(() => (cleanup(), vi.restoreAllMocks()))
 
@@ -154,12 +161,6 @@ describe("one press, one answer", () => {
 })
 
 describe("a suggestion you edited", () => {
-  const edit = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
-    await user.click(screen.getByRole("button", { name: /^Edit/ }))
-    const box = screen.getByRole("textbox", { name: "Title" })
-    await user.clear(box)
-    await user.type(box, title)
-  }
 
   it("keeps the edits when Friday refuses it, and when you look at another one", async () => {
     const { user } = await open({ ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), suggestion_accept: () => refused("The end comes after the start") })
@@ -213,6 +214,38 @@ describe("a suggestion you edited", () => {
     await screen.findByText("The end comes after the start")
     await waitFor(() => expect(rows().some((r) => r.textContent?.includes("Accepted"))).toBe(false))
     expect(sent(page, "batch_accept")).toEqual([])
+  })
+})
+
+describe("Accept all, with dates Friday doubts among them (24 Dec: it took them unread)", () => {
+  const doubted = (id: number, title: string, more: Given = {}) => suggestion(id, title, { confidence: 0.4, quotes: { doubt: "the words don't say Thu, Nov 12" }, ...more })
+
+  it("counts and takes the others, a document's and the ones alone, and leaves those for you", async () => {
+    const page = await open(inbox([suggestion(1, "Lab report", { batch: "b" }), doubted(2, "Quiz 4", { batch: "b" }), suggestion(3, "Reading"), doubted(4, "Essay 2")]))
+    expect(screen.queryByRole("button", { name: /^Accept all/ })).toBeNull()
+    await page.user.click(screen.getByRole("button", { name: "Accept the 2 Friday is sure of" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toEqual([{ id: 3, edits: {} }]))
+    expect(sent(page, "batch_accept")).toEqual([{ batch: "b" }])
+    expect(row("Quiz 4").textContent).not.toContain("Accepted")
+    expect(row("Essay 2").textContent).not.toContain("Accepted")
+    expect(row("Lab report").textContent).toContain("Accepted")
+  })
+
+  it("takes one whose date you've put right", async () => {
+    const page = await open(inbox([doubted(1, "Quiz 4"), suggestion(2, "Reading")]))
+    await edit(page.user, "Quiz 4b")
+    await page.user.click(screen.getByRole("button", { name: "Accept all 2" }))
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toEqual([{ id: 1, edits: { title: "Quiz 4b" } }, { id: 2, edits: {} }]))
+  })
+
+  it("isn't offered when every date is doubted, and never asks for a document with nothing sure in it", async () => {
+    const page = await open(inbox([doubted(1, "Quiz 4", { batch: "b" }), doubted(2, "Essay 2", { batch: "b" })]))
+    expect(screen.queryByRole("button", { name: /^Accept (all|the)/ })).toBeNull()
+    cleanup()
+    const other = await open(inbox([doubted(1, "Quiz 4", { batch: "b" }), suggestion(2, "Reading"), suggestion(3, "Lab")]))
+    await other.user.click(screen.getByRole("button", { name: "Accept the 2 Friday is sure of" }))
+    await waitFor(() => expect(sent(other, "suggestion_accept")).toHaveLength(2))
+    expect([...sent(other, "batch_accept"), ...sent(page, "batch_accept")]).toEqual([])
   })
 })
 
@@ -324,6 +357,23 @@ describe("days to compare, three at once", () => {
     expect(screen.queryByText(/Work 1/)).toBeNull()
     await page.user.click(screen.getByRole("button", { name: /Skip/ }))
     await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 2, answer: "skip" }]))
+  })
+
+  // 24 Dec, the end-to-end run: on a fresh load one set aside was back in the list for a moment
+  it("one set aside isn't listed while what's set aside is still being read, nor counted", async () => {
+    let answer!: (x: unknown) => void
+    const page = onePage(TODAY, <InboxPage />, { ...quiet(), ...three, asks_later: () => new Promise((ok) => (answer = ok)) })
+    await waitFor(() => expect(page.client.isFetching()).toBe(1)) // all but that
+    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(document.body.textContent).not.toContain("to deal with")
+    await act(async () => answer({ later: { compare: "2" } }))
+    await waitFor(() => expect(row(TITLE)).toBeTruthy())
+    expect(screen.getAllByText(/Work 3/).length).toBeGreaterThan(0)
+  })
+
+  it("they're asked all the same when what's set aside can't be read", async () => {
+    await open({ ...three, asks_later: () => refused("no", 500) })
+    expect(row(TITLE)).toBeTruthy()
   })
 
   it("all set aside, none is asked", async () => {

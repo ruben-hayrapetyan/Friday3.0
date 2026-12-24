@@ -67,10 +67,7 @@ function Paces() {
             {pace === paces.default && <span className="fr-kicker"> · default</span>}
           </span>
           {DIALS.map(([dial, lo, hi]) => (
-            <label key={dial} style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11, color: "var(--color-neutral-500)" }}>
-              {dial} {dials[dial]?.toFixed(1)}
-              <HeldRange min={lo} max={hi} step={0.1} value={dials[dial]} onSave={(v) => save({ name: pace, [dial]: v })} aria-label={`${pace} ${dial}`} style={{ accentColor: "var(--color-accent)" }} />
-            </label>
+            <Dial key={dial} pace={pace} dial={dial} lo={lo} hi={hi} value={dials[dial]} onSave={(v) => save({ name: pace, [dial]: v })} />
           ))}
           {pace !== paces.default && pace !== paces.now_label ? (
             <button className="btn btn-icon btn-ghost" onClick={() => remove({ name: pace })} aria-label={`Delete ${pace}`} style={{ width: 28, height: 28, color: "var(--color-neutral-500)" }}>
@@ -88,6 +85,17 @@ function Paces() {
         </button>
       </div>
     </div>
+  )
+}
+
+/** One dial of a pace, its number following the slider as it's dragged. */
+function Dial({ pace, dial, lo, hi, value, onSave }: { pace: string; dial: string; lo: number; hi: number; value: number; onSave: (v: number) => void }) {
+  const [held, setHeld] = useState<number | null>(null)
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11, color: "var(--color-neutral-500)" }}>
+      {dial} {(held ?? value)?.toFixed(1)}
+      <HeldRange min={lo} max={hi} step={0.1} value={value} onSave={onSave} onHold={setHeld} aria-label={`${pace} ${dial}`} style={{ accentColor: "var(--color-accent)" }} />
+    </label>
   )
 }
 

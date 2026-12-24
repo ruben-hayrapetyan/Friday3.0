@@ -1,0 +1,46 @@
+{
+ "was": "the checker's: an event's time given to next week's goal, 24 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Lab #3",
+    "every": "other week",
+    "when": "fixed",
+    "start": "2026-11-04T16:15",
+    "end": "2026-11-04T17:30"
+   }
+  },
+  {
+   "do": "add",
+   "input": {
+    "title": "Groceries",
+    "preset": "Goal"
+   },
+   "as": "phone"
+  },
+  {
+   "do": "event_hold",
+   "input": {
+    "id": {
+     "made": [
+      0,
+      "items",
+      0
+     ]
+    },
+    "task_id": {
+     "made": [
+      1,
+      "items",
+      1
+     ]
+    }
+   }
+  },
+  {
+   "plan": []
+  }
+ ]
+}

@@ -86,6 +86,33 @@ def test_accept_all_with_none_good_says_why(app: App) -> None:
     assert list(waiting(app)) == ["CS section"]
 
 
+# read "due October 2", put on October 12: the date Friday itself doubts
+DOUBTED = {"title": "Essay 2", "due": "2026-11-12T17:00", "quotes": {"due": "due November 2"}}
+
+
+def test_accept_all_leaves_a_date_friday_doubts_for_you_to_look_at(app: App) -> None:
+    """24 Dec: the card says "40% sure: the words don't say Thu, Nov 12", and Accept all took it unread."""
+    read(app, GOOD, DOUBTED, syllabus=True)
+    said = app.do("batch_accept", batch=batch(app))
+    assert said["message"] == "Accepted 1; Essay 2 waits for you: the words don't say Thu, Nov 12"
+    assert list(waiting(app)) == ["Essay 2"] and said["waiting"] == [waiting(app)["Essay 2"]["id"]]
+    app.do("suggestion_accept", id=said["waiting"][0])  # looked at, it's yours to accept
+    assert item(app, "Essay 2")["due"] == "2026-11-12T17:00"
+
+
+def test_accept_all_with_only_doubted_dates_says_so(app: App) -> None:
+    read(app, DOUBTED, syllabus=True)
+    with pytest.raises(FieldError, match="Essay 2 waits for you: the words don't say"):
+        app.do("batch_accept", batch=batch(app))
+    assert list(waiting(app)) == ["Essay 2"]
+
+
+def test_accept_all_given_the_date_has_no_doubt_left(app: App) -> None:
+    read(app, DOUBTED, syllabus=True)
+    app.do("batch_accept", batch=batch(app), edits={"due": "2026-11-02T17:00"})
+    assert item(app, "Essay 2")["due"] == "2026-11-02T17:00"
+
+
 HW5 = """BEGIN:VCALENDAR
 VERSION:2.0
 PRODID:-//Canvas//EN

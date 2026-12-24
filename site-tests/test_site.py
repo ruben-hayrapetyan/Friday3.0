@@ -4,6 +4,7 @@ picture on them resolves on the site, every picture says what it shows, nothing 
 trackers, H106 privacy), and the download button points at a disk image that is there."""
 
 import functools
+import html
 import importlib.util
 import json
 import re
@@ -478,7 +479,9 @@ def test_privacy_says_what_the_terms_say_about_what_leaves_your_mac() -> None:
     reads."""
     privacy = " ".join((SITE / "privacy.html").read_text().split())
     terms = " ".join((ROOT / "TERMS.md").read_text().split())
-    assert "the same as the privacy section of" in privacy
+    # 24 Dec, the audit: they aren't the same, and the page said they were. It's the fuller of the two.
+    assert "the same as the privacy section" not in privacy
+    assert 'the privacy section of <a href="/terms.html">Friday\'s terms</a> is a shorter one' in privacy
     for said in (
         "which version of Friday you have",
         "system version",
@@ -508,6 +511,90 @@ def test_the_pages_say_what_needs_an_ai() -> None:
             assert wrong not in text, (page, wrong)
         assert re.search(r"mail, syllabi and Slack", text), page
     assert "without one, everything else works" not in " ".join((ROOT / "README.md").read_text().split())
+
+
+# 24 Dec, the audit: the privacy page said an AI gets "what you ask it" and what it reads for you, "if you connect" one.
+# Friday also sends it the names, times and places of your events on its own, every minute there are new ones, and uses
+# Claude Code from the first day when it's on the Mac, connected or not.
+
+
+def said_on(page: str) -> str:
+    """A page's words, as read."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", (SITE / page).read_text())).split()).replace(" ,", ",")
+
+
+# Every place Friday asks an AI, and the page's words for it. A new one belongs on the page first.
+ASKS = {
+    "commands/suggesting.py": "To sort your events",
+    "commands/rating.py": "To know which events you could skip",
+    "commands/fetching.py": "the documents you upload",
+    "commands/claude.py": "What you ask it",
+    "commands/inbox.py": "Ask AI to read this",
+    "commands/ai.py": None,  # Settings' own check: the word "Ping"
+}
+
+
+def test_every_time_friday_asks_an_ai_is_on_the_privacy_page() -> None:
+    code = ROOT / "src" / "friday"
+    asks = {str(p.relative_to(code)) for p in code.rglob("*.py") if re.search(r"\bllm\.client\(", p.read_text())}
+    assert asks == set(ASKS), "say it on pages/privacy.html, then here"
+    assert '"Ping"' in (code / "commands" / "ai.py").read_text()
+    page = said_on("privacy.html")
+    assert not [words for words in ASKS.values() if words and words not in page]
+
+
+def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
+    """What's sent, read off the code, and the page's words for each part."""
+    code = ROOT / "src" / "friday"
+    page = said_on("privacy.html").split("What your AI gets, and when")[1].split("This site")[0]
+    asked = (
+        (code / "commands" / "claude.py")
+        .read_text()
+        .split('return "Context:\\n" + json.dumps(')[1]
+        .split("\n    )\n")[0]
+    )
+    sent = {
+        "now": "the date and time", "weekday": "the date and time", "today": "the date and time", "tags": "your tags",
+        "kinds": "your kinds of work", "tasks": "80 of your open to-dos (title, due date and kind)",
+        "events": "your events from yesterday to two weeks ahead (title, times and place)",
+        "repeating": "everything that repeats", "notes": "your notes about you",
+    }  # fmt: skip
+    assert set(re.findall(r'"(\w+)": ', asked)) == set(sent)
+    assert "LIMIT 80" in (code / "commands" / "claude.py").read_text()
+    sorted_by = re.search(r"return \{(\"title\": e\.summary.*)\}", (code / "ingest" / "sort.py").read_text())
+    assert sorted_by and re.findall(r'"(\w+)":', sorted_by[1]) == ["title", "calendar", "when", "repeats"]
+    told = (code / "ingest" / "rating.py").read_text()
+    assert "its calendar, place, sender, the event it's most like" in told and "examples" in told
+    for words in (
+        *sent.values(),
+        "its title, its calendar's name, its day and times, and whether it repeats",
+        "its title, its calendar, its place, the event of yours it's most like and, for one from your mail, the part "
+        "of the sender's address after the @",
+        "the names of your categories, each with up to three of your event titles",
+        "each event in the next two weeks, those you typed in Friday included",
+        "each new email's text",
+        "Slack messages that mention you",
+        "without you asking",
+        "Claude Code", "from the first day, even if you skip the AI in Setup",
+        "on your own Mac keeps all of it on your Mac",
+        "With no AI set up and no Claude Code on your Mac, none of this is sent",
+    ):  # fmt: skip
+        assert words in page, words
+
+
+def test_the_other_pages_agree_with_the_privacy_page_about_the_ai() -> None:
+    for page in ("index.html", "features.html", "help.html"):
+        text = said_on(page)
+        assert "Claude Code" in text and "sorts your events by their names" in text, page
+        assert 'href="/privacy.html#ai"' in (SITE / page).read_text(), page
+        assert "only asking in words and reading your mail" not in text, page
+    assert 'id="ai"' in (SITE / "privacy.html").read_text()
+    readme = " ".join((ROOT / "README.md").read_text().split())
+    assert "Claude Code" in readme and "sorts your events by their names" in readme
+    assert "Without an AI, none of this is sent" not in said_on("privacy.html")
+    # Friday's own default: Claude, through its command
+    llm = (ROOT / "src" / "friday" / "core").rglob("*.py")
+    assert any(re.search(r"class LlmSettings.*?provider: .*?= \"claude\"", p.read_text(), re.S) for p in llm)
 
 
 def test_the_walk_is_described_by_the_questions_it_asks() -> None:

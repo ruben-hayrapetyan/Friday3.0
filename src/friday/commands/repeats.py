@@ -100,7 +100,7 @@ def repeats_import(ctx: Ctx, inp: RepeatsImportInput) -> Changed:
         lead_kind = lead(found[pick.batch])["fields"].get("preset")
         for s in found[pick.batch]:
             fields = dict(s["fields"])
-            if pick.area:
+            if pick.area is not None:  # "" is No tag, picked (23 Dec, the audit: it got the course's tag all the same)
                 fields["area"] = pick.area
             if pick.kind and fields.get("preset") == lead_kind:  # its exam prep stays exam prep
                 fields["preset"] = pick.kind

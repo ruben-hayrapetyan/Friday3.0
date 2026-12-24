@@ -45,7 +45,7 @@ def titles(told: list[tuple[str, Any]]) -> list[tuple[str, str]]:
 def test_done_itself_is_told_once_as_before(app: App, client: TestClient, told: list[tuple[str, Any]]) -> None:
     essay = app.do("add", text="essay ~2h")["item"]["id"]
     answer = client.post("/api/c/done", json={"id": essay}).json()
-    assert told == [("item.done", answer["result"])]
+    assert told == [("item.done", {"item": answer["result"]["item"]})]  # the item, as `done` answers it
 
 
 def test_stopping_the_timer_and_marking_it_done_is_told(

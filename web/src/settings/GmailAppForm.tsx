@@ -2,11 +2,15 @@
 // Google Calendar to connect; Setup sent them to Settings to paste the password, and Settings' Advanced Google card
 // was what they saw). The address and the app password here; Gmail checks them once; nothing else to set up.
 
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
+import { query } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
 
 export const APP_PASSWORDS = "https://myaccount.google.com/apppasswords"
+
+/** The Gmail addresses read with an app password, in lower case. */
+export const useGmailAppAccounts = () => useQuery({ queryKey: ["gmail_app_accounts"], queryFn: () => query("gmail_app_accounts") })
 
 /** The address and app password boxes and Connect; `onAdded` once Gmail took them. */
 export function GmailAppForm({ onAdded }: { onAdded?: () => void }) {

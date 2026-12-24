@@ -244,7 +244,7 @@ final class FridayPhoneScreenTests: XCTestCase {
         let cell = { (day: String) in
             self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
         }
-        cell("Friday, Oct 16").tap()
+        still(cell("Friday, Oct 16")).tap()  // once the month has slid to its place: a tap on one still sliding stops it
         XCTAssert(app.staticTexts["Nothing planned."].waitForExistence(timeout: 5), "a day it has, with nothing in it")
         cell("Wednesday, Oct 14").tap()
         XCTAssert(app.staticTexts["Before Thu, Oct 15: Friday on your Mac has the past."].waitForExistence(timeout: 5),
@@ -323,16 +323,15 @@ final class FridayPhoneScreenTests: XCTestCase {
         let row = app.descendants(matching: .any)["due.row"]
         XCTAssert(row.waitForExistence(timeout: 30), "the due row")
         XCTAssertFalse(app.buttons["due.count"].exists, "not both")
-        let tick = app.buttons["Mark Research paper done"]
+        let tick = row.buttons["Mark Research paper done"]  // the row's own: its block on the day has one too
         XCTAssert(tick.exists, "ticked off there")
         shot("due-row")
-        tick.tap()  // 23 Dec, the audit: after Undo it stayed crossed out, its circle dead
-        XCTAssert(tick.waitForNonExistence(timeout: 3), "ticked: gone at once")
-        XCTAssert(app.buttons["Undo"].waitForExistence(timeout: 5))
-        app.buttons["Undo"].firstMatch.tap()
-        XCTAssert(tick.waitForExistence(timeout: 5) && tick.isEnabled, "and back whole")
         app.buttons.matching(NSPredicate(format: "identifier == 'due.open' AND label BEGINSWITH %@", "Research paper")).firstMatch.tap()
         XCTAssert(title.waitForExistence(timeout: 5), "opened there")
+        app.swipeDown(velocity: .fast)
+        XCTAssert(title.waitForNonExistence(timeout: 5), "its card closed")
+        tick.tap()  // back after an Undo: iPhone/Tests/main.swift (the sample has no Undo, with no Mac to undo against)
+        XCTAssert(tick.waitForNonExistence(timeout: 3), "ticked: gone at once")
     }
 
     func testABreakShowsAsTheMacsWithItsListToTickOff() {
@@ -475,6 +474,26 @@ final class FridayPhoneScreenTests: XCTestCase {
         return found
     }
 
+    /// "8:15–9:45pm, Math homework 9" with its start half an hour later: "8:45–9:45". Its times are the sample's own, which
+    /// aren't the same on every line of Friday.
+    private func halfAnHourLess(_ label: String) -> String {
+        let times = label.prefix { $0 != "," }.filter { !"apm".contains($0) }.split(separator: "–").map(String.init)
+        let start = times[0].split(separator: ":").compactMap { Int($0) }
+        let later = start[0] * 60 + (start.count > 1 ? start[1] : 0) + 30
+        return "\(later / 60)\(later % 60 == 0 ? "" : String(format: ":%02d", later % 60))–\(times[1])"
+    }
+
+    /// `element` once it stands still, however busy the computer: in the same place twice, a moment apart.
+    private func still(_ element: XCUIElement) -> XCUIElement {
+        XCTAssert(element.waitForExistence(timeout: 10))
+        var was = CGRect.null
+        for _ in 0..<20 where element.frame != was {
+            was = element.frame
+            usleep(250_000)
+        }
+        return element
+    }
+
     private func running(_ when: String) {
         XCTAssertEqual(app.state, .runningForeground, "Friday stopped: \(when)")
     }
@@ -510,7 +529,7 @@ final class FridayPhoneScreenTests: XCTestCase {
         let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 3, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 30)))
         running("a new plan came while a block's edge was held")
-        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: 8:30–9:30", "Math homework 9")).firstMatch
+        let pinned = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'block' AND label BEGINSWITH %@ AND label ENDSWITH %@", "Pinned: \(halfAnHourLess(was))", "Math homework 9")).firstMatch
         XCTAssert(pinned.waitForExistence(timeout: 5), "its start half an hour later: \(was), now \(said("Math homework 9"))")
         turnsTheDay()
     }

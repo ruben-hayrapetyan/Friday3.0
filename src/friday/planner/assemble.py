@@ -181,6 +181,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         + missing_rule_types(snapshot)
         + loop_notices(problem, held.loops)
         + lock_waits(problem, result.plan, held_by(snapshot))
+        + project_locks(snapshot)
         + closer_notices(snapshot, blocks, kept_closer),
         "spacing_closer": {c.item_id: asdict(c) for c in kept_closer},
         "changes": changes(snapshot, problem, blocks),
@@ -318,6 +319,23 @@ def notices(problem: Problem, demoted: list[str], held: dict[str, str] | None = 
         else:
             over.append(f"{held[k]}'s time for {title} couldn't be kept, so Friday planned {title} elsewhere")
     return over
+
+
+def project_locks(snapshot: Snapshot) -> list[str]:
+    """A time locked, or an event's held, for a project from before it had steps: they are its work now, so it holds
+    nothing (24 Dec, the simulated crowd: the hour was planned nowhere, and nothing said so)."""
+    titles = {i.id: i.title for i in snapshot.items}
+    projects = {i.parent_id for i in snapshot.items}
+    tz, out = snapshot.settings["time"].timezone, []
+    for p in snapshot.pins:
+        if p.kind != "locked" or p.item_id not in projects or p.end_utc <= snapshot.now_utc:
+            continue
+        title, at = titles[p.item_id], to_local(p.start_utc, tz)
+        yours = p.id > 0
+        time = f"Your lock on {title}" if yours else f"{titles.get(-p.id, 'an event')}'s time for {title}"
+        out.append(f"{time} ({at:%a} {clock_time(at)}) doesn't count any more: {title} is planned by its steps now. "
+                   + ("Lock one of them instead" if yours else "Pick one of them for it instead"))  # fmt: skip
+    return out
 
 
 def done_by(problem: Problem, slots: Sequence[int], units: int) -> int | None:

@@ -15,7 +15,7 @@ from typing import Any
 from friday.api.commands import Changed, ItemIds, MergeInput, ReviewedInput
 from friday.api.types import Empty
 from friday.api.views import DuplicateGroup, DuplicatesOut, ToReviewOut
-from friday.commands.fields import item_out
+from friday.commands.fields import item_out, require_item
 from friday.commands.items import set_status
 from friday.commands.registry import Ctx, command, query
 from friday.core.db import rows
@@ -107,6 +107,8 @@ def duplicates_merge(ctx: Ctx, inp: MergeInput) -> Changed:
     for group in inp.groups:
         if group.keep in group.drop:
             raise FieldError("keep", f"T{group.keep} can't be both kept and removed")
+        for item_id in (group.keep, *group.drop):  # one deleted since the page was read is said, not a crash
+            require_item(ctx, item_id)
         if tuple(sorted([group.keep, *group.drop])) in apart:
             continue
         for item_id in group.drop:

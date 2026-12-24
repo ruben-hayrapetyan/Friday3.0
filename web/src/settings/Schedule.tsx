@@ -8,7 +8,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { usePaces, useSettings } from "@/hooks/queries"
 import { clockTime, dur } from "@/lib/format"
 import { useNavigate } from "react-router"
-import { BUFFER_OPTIONS, bufferLabel, useBuffers } from "./buffers"
+import { bufferChoices, bufferLabel, useBuffers } from "./buffers"
 import { Field, SectionHead } from "./SettingsPage"
 import { TrackMeals, TrackSleep } from "./SleepTracking"
 import { TimeInput } from "@/components/fr/TimeInput"
@@ -41,6 +41,7 @@ export function Schedule() {
   const navigate = useNavigate()
   const [byDay, setByDay] = useState(false)
   const [brief, setBrief] = useBriefSwitch()
+  const [held, setHeld] = useState<number | null>(null) // the daily limit while it's dragged
   if (!settings) return null
   const sleep = settings.sleep as Record<string, Night>
   const caps = settings.daily_cap as Record<string, number>
@@ -51,34 +52,36 @@ export function Schedule() {
   const sittings = settings.sittings as { one_go: boolean; split_first: string[]; factor: number }
   const mon = sleep.mon
   const allNights = (change: Partial<Night>) => save({ key: "sleep", value: Object.fromEntries(DAYS.map((d) => [d, { ...sleep[d], ...change }])) })
-  const differs = (k: keyof Night) => DAYS.some((d) => sleep[d][k] !== mon[k])
+  // said before one choice here replaces what "By day" set
+  const DIFFER = " Some days differ; this sets them all."
+  const differs = (k: keyof Night) => (DAYS.some((d) => sleep[d][k] !== mon[k]) ? DIFFER : "")
   return (
     <>
       <SectionHead title="Schedule" note="The shape of a normal day. Friday plans inside these limits." />
-      <Field name="Day starts" note={`Nothing flexible is planned before this.${differs("wake") ? " Some days differ; this sets them all." : ""}`}>
+      <Field name="Day starts" note={`Nothing flexible is planned before this.${differs("wake")}`}>
         <span style={{ alignSelf: "flex-start" }}>
           <Menu label="Day starts" value={mon.wake} onPick={(t) => allNights({ wake: t })} options={timesWith(5, 11, mon.wake).map((t) => ({ value: t, label: clockTime(t) }))} />
         </span>
       </Field>
-      <Field name="Bedtime" note={`Friday stops planning here; only a deadline can push past it.${differs("bedtime") ? " Some days differ; this sets them all." : ""}`}>
+      <Field name="Bedtime" note={`Friday stops planning here; only a deadline can push past it.${differs("bedtime")}`}>
         <span style={{ alignSelf: "flex-start" }}>
           <Menu label="Bedtime" value={mon.bedtime} onPick={(t) => allNights({ bedtime: t })} options={timesWith(21, 26, mon.bedtime).map((t) => ({ value: t, label: clockTime(t) }))} />
         </span>
       </Field>
-      <Field name="Past bedtime, if a deadline needs it" note="The most Friday will plan past bedtime when there’s no other room, and only as a last resort.">
+      <Field name="Past bedtime, if a deadline needs it" note={`The most Friday will plan past bedtime when there’s no other room, and only as a last resort.${differs("margin_min")}`}>
         <Seg options={[30, 45, 60, 90].map((m) => ({ value: m, label: dur(m) }))} value={mon.margin_min} onPick={(m) => allNights({ margin_min: m })} size="big" />
       </Field>
       <Field name="Buffer between blocks" note="Breathing room so one thing running long doesn’t knock everything else.">
-        <Seg options={BUFFER_OPTIONS.map((v) => ({ value: v, label: bufferLabel(v) }))} value={buffers.minutes} onPick={(v) => setBuffers({ minutes: v })} size="big" />
+        <Seg options={bufferChoices(buffers.minutes).map((v) => ({ value: v, label: bufferLabel(v) }))} value={buffers.minutes} onPick={(v) => setBuffers({ minutes: v })} size="big" />
         <button className="fr-link" onClick={() => navigate("/settings/tags")} style={{ alignSelf: "flex-start", fontSize: 12 }}>
           {Object.keys(buffers.by_area).length + Object.keys(buffers.by_preset).length ? "Some tags and kinds have their own →" : "Set one per tag or kind →"}
         </button>
       </Field>
-      <Field name="Daily limit" note="The most focused work Friday will plan in a day. Pace can raise or lower it for a while.">
+      <Field name="Daily limit" note={`The most focused work Friday will plan in a day. Pace can raise or lower it for a while.${DAYS.some((d) => caps[d] !== caps.mon) ? DIFFER : ""}`}>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <HeldRange min={4} max={12} step={0.5} value={caps.mon} onSave={(v) => save({ key: "daily_cap", value: Object.fromEntries(DAYS.map((d) => [d, v])) })} aria-label="Daily limit" style={{ flex: 1, maxWidth: 320, accentColor: "var(--color-accent)" }} />
+          <HeldRange min={4} max={12} step={0.5} value={caps.mon} onSave={(v) => save({ key: "daily_cap", value: Object.fromEntries(DAYS.map((d) => [d, v])) })} onHold={setHeld} aria-label="Daily limit" style={{ flex: 1, maxWidth: 320, accentColor: "var(--color-accent)" }} />
           <span className="fr-h tnum" style={{ fontSize: 20 }}>
-            {caps.mon} h
+            {held ?? caps.mon} h
           </span>
         </div>
       </Field>
@@ -147,6 +150,7 @@ function ByDay({ sleep, caps }: { sleep: Record<string, Night>; caps: Record<str
   const save = useCommand("settings_set", { label: () => "Saved" })
   const night = (d: string, change: Partial<Night>) => save({ key: "sleep", value: { ...sleep, [d]: { ...sleep[d], ...change } } })
   const input = { padding: "3px 6px", minHeight: 0, fontSize: 12 }
+  // each day has both times: a box emptied goes back to its own (23 Dec, the audit: "value: mon: wake: Value error, …")
   return (
     <div style={{ display: "grid", gridTemplateColumns: "48px repeat(4, minmax(0, 1fr))", gap: "6px 8px", alignItems: "center" }}>
       {["", "Wake", "Bedtime", "Past bedtime", "Limit"].map((h) => (
@@ -157,8 +161,8 @@ function ByDay({ sleep, caps }: { sleep: Record<string, Night>; caps: Record<str
       {DAYS.map((d) => (
         <Row key={d}>
           <span style={{ textTransform: "capitalize" }}>{d}</span>
-          <TimeInput value={sleep[d].wake} onChange={(wake) => night(d, { wake })} expect={{ hours: SLEEP_HOURS.up }} label={`${d} wake`} style={input} />
-          <TimeInput value={sleep[d].bedtime} onChange={(bedtime) => night(d, { bedtime })} expect={{ hours: SLEEP_HOURS.bed }} label={`${d} bedtime`} style={input} />
+          <TimeInput value={sleep[d].wake} onChange={(wake) => wake && night(d, { wake })} expect={{ hours: SLEEP_HOURS.up }} label={`${d} wake`} style={input} />
+          <TimeInput value={sleep[d].bedtime} onChange={(bedtime) => bedtime && night(d, { bedtime })} expect={{ hours: SLEEP_HOURS.bed }} label={`${d} bedtime`} style={input} />
           <HeldNumber className="input" min={0} max={240} step={15} value={sleep[d].margin_min} onSave={(margin_min) => night(d, { margin_min })} aria-label={`${d} past bedtime`} style={input} />
           <HeldNumber className="input" min={0} max={16} step={0.5} value={caps[d]} onSave={(cap) => save({ key: "daily_cap", value: { ...caps, [d]: cap } })} aria-label={`${d} limit`} style={input} />
         </Row>

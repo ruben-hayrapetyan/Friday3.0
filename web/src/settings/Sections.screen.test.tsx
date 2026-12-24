@@ -249,8 +249,11 @@ describe("Tags/Kinds", () => {
     expect((await waitForSent("area_add")).body).toEqual({ name: `Tag ${count + 1}`, color: ["blue", "orange", "green", "violet", "yellow", "pink", "sapgreen", "purple", "graphite"][count % 9] })
     sent.length = 0
     await user.click(screen.getByRole("button", { name: "Auto-assign colors" }))
-    await waitFor(() => expect(sent.filter((s) => s.name === "area_edit").length).toBeGreaterThanOrEqual(count))
+    // one change since 23 Dec, only to the tags not in their paint already: the one just added is (SectionsAudit)
+    await screen.findByText("Colors assigned")
     expect(sent.find((s) => s.name === "area_edit")!.body).toEqual({ id: 2, color: "blue" })
+    const colors = async () => (await friday.q<{ color: string; archived: boolean }[]>("areas")).filter((a) => !a.archived).map((a) => a.color)
+    await waitFor(async () => expect(await colors()).toEqual(["blue", "orange", "green", "violet", "yellow", "pink"].slice(0, count + 1)))
   })
 
   it("puts kinds in priority order and gives a kind a buffer", async () => {
@@ -520,7 +523,7 @@ describe("Repeating", () => {
     undo.push(answer("calendar_repeats", () => ({ json: found })))
     undo.push(answer("repeats_import", () => done({ message: "Imported 1 repeat" })))
     const { user } = await openFriday("/settings/repeating")
-    expect(await screen.findByText("2 repeating events in your Google calendars")).toBeTruthy()
+    expect(await screen.findByText("2 repeating events in your calendars")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Import all 2" })).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Include Run club" }))
     expect(screen.getByRole("button", { name: "Import 1" })).toBeTruthy()
@@ -529,9 +532,9 @@ describe("Repeating", () => {
     await user.click(screen.getByRole("button", { name: "Kind for Bio study group" }))
     await user.click(await screen.findByRole("option", { name: "Class" }))
     await user.click(screen.getByRole("button", { name: "Import 1" }))
-    expect((await waitForSent("repeats_import")).body).toEqual({ repeats: [{ batch: "b1", area: null, kind: "Class" }] })
+    expect((await waitForSent("repeats_import")).body).toEqual({ repeats: [{ batch: "b1", area: "", kind: "Class" }] })
     await user.click(screen.getByRole("button", { name: "Not now" }))
-    expect(screen.queryByText("2 repeating events in your Google calendars")).toBeNull()
+    expect(screen.queryByText("2 repeating events in your calendars")).toBeNull()
     expect(window.localStorage.getItem("friday.repeats.notNow")).toBe("b1,b2")
   })
 })

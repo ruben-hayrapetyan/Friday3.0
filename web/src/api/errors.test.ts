@@ -6,6 +6,8 @@ describe("errors said so you can act on them (8 Nov)", () => {
     expect(messageFrom(400, { field: "end", message: "end: that's later than now" })).toBe("That's later than now")
     expect(messageFrom(400, { field: "parent_id", message: "Lab is at a set time, so it can't hold other items" })).toBe("Lab is at a set time, so it can't hold other items")
     expect(messageFrom(400, { field: "value", message: "value: planner.debounce_s: Input should be a valid number" })).toBe("Input should be a valid number")
+    // 23 Dec, the audit: the library's own words before a check's were shown ("Value error, give a time")
+    expect(messageFrom(400, { field: "value", message: "value: sleep.mon.wake: Value error, '25:00' is not a time like 04:00" })).toBe("'25:00' is not a time like 04:00")
   })
 
   it("names a failed check's field in words", () => {

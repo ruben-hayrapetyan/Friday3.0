@@ -2,12 +2,13 @@
 // What Setup tells the walk of the AI you chose, and what its screen in the post office says (23 Dec, the audit: while a
 // model downloaded, the screen named the one before it, or "AI").
 import { cleanup, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 import { onePage } from "@/test/onePage"
 import { type Answers, SetupDialog } from "./Setup"
 import { drawAi } from "./walk/places"
 
-const told = vi.hoisted(() => [] as { ai: { model?: string; progress?: number | null } | null }[])
+const told = vi.hoisted(() => [] as { ai: { provider?: string; model?: string; progress?: number | null } | null }[])
 vi.mock("./walk/World", () => ({
   World: class {
     resize() {}
@@ -41,6 +42,28 @@ it("names the model being downloaded while it is, and the one in use after", asy
   download = { name: "gemma3:4b", status: "cancelled", completed: 25, total: 100, message: null }
   await client.invalidateQueries({ queryKey: ["local_models"] })
   await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ model: "llama3.2", progress: null }))
+})
+
+it("shows a first model downloading, though Friday reads with another AI until it's here", async () => {
+  // 24 Dec: choosing On this Mac no longer switches before there's a model, and the screen went on showing Claude's chat
+  let download: unknown = null
+  const { client } = onePage("2026-12-23", <SetupDialog only="ai" onClose={() => {}} />, {
+    setup: { done: true, toured: true, answers: ANSWERS, events: {} },
+    inbox: { sources: [], llm: { provider: "claude", name: "Claude", ready: true, model: "claude" } },
+    settings: { llm: { provider: "claude", model: "claude", base_url: null } },
+    local_models: () => ({ running: true, warning: "", catalog: [], others: [], download, active: null }),
+  })
+  await screen.findByRole("heading", { name: "Which AI should Friday read with?" })
+  await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ provider: "claude", progress: null }))
+  await userEvent.click(await screen.findByRole("radio", { name: /On this Mac/ }))
+  download = { name: "gemma3:4b", status: "downloading", completed: 25, total: 100, message: null }
+  await client.invalidateQueries({ queryKey: ["local_models"] })
+  await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ provider: "local", model: "gemma3:4b", progress: 0.25 }))
+  download = { name: "gemma3:4b", status: "downloading", completed: 50, total: 100, message: null }
+  await userEvent.click(screen.getByRole("radio", { name: /^Claude/ })) // its box closed: the bar still moves
+  await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ provider: "local", progress: 0.5 }), { timeout: 4000 })
+  download = { name: "gemma3:4b", status: "cancelled", completed: 50, total: 100, message: null }
+  await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ provider: "claude", model: "claude", progress: null }), { timeout: 4000 })
 })
 
 it("the screen says an open model until one is chosen", () => {

@@ -13,7 +13,7 @@ import { useJustShoved } from "@/pops/shoved"
 import { useLook } from "@/theme/LookProvider"
 import type { Kind } from "@/theme/skin"
 import { isOff } from "./layers"
-import { clamped, detailLines, TITLE_LINE, titleLines } from "./lines"
+import { clamped, detailLines, TITLE_LINE, titleLines, oneLine } from "./lines"
 
 /** What if, as calendar apps draw tentative changes: an item a tried change makes is dashed, one it changes is
  * outlined, and one it deletes stays where it was, faded and struck through. */
@@ -37,7 +37,7 @@ function box(p: Placed<unknown>): CSSProperties {
     left: `calc(100% * ${p.column * share} + 3px)`,
     width: `calc(100% * ${share} - 6px)`,
     // Under half an hour there's room for one line: the title, centered, its time beside it.
-    ...(p.height < 30 ? { padding: "0 6px 0 9px", fontSize: 11.5, lineHeight: `${height - 2}px` } : { padding: "4px 7px 4px 9px", fontSize: 12, lineHeight: 1.3 }),
+    ...(p.height < 30 ? { padding: "0 6px 0 9px", ...oneLine(height) } : { padding: "4px 7px 4px 9px", fontSize: 12, lineHeight: 1.3 }),
   }
 }
 

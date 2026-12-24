@@ -50,6 +50,9 @@ export default [
       expect((await llm(q)).key, "the server has no key after Save key")
       expect(!(await t.text()).includes("sk-ant-e2e-only-a-test"), "the key is shown on the page")
       await click("Remove")
+      await has("Remove this key? It's deleted from this Mac") // it can't be undone, so it asks first (23 Dec)
+      expect((await llm(q)).key, "the key went before Remove was answered")
+      await click("Remove")
       await until(`!document.body.innerText.includes("A key is saved")`, 10_000, "the key field back")
       expect(!(await llm(q)).key, "the server still has the key after Remove")
     },

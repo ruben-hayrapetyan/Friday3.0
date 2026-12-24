@@ -7,7 +7,7 @@
 // View options keep v22's grouping by when or tag, sorting, done items and the two-line rows with progress bars.
 
 import { Dropdown } from "@/components/fr/Dropdown"
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { NavLink, useSearchParams } from "react-router"
 import { type Item, query } from "@/api/client"
@@ -64,9 +64,17 @@ function dragPicture(e: React.DragEvent, n: number): void {
   setTimeout(() => tag.remove(), 0)
 }
 
-// the rows there are stay while the list with what's done is read (23 Dec, the audit: they all went, "0 open")
-export const useAllItems = (done: boolean) =>
-  useQuery({ queryKey: ["items", done ? "all" : "todo"], queryFn: () => query("items", { status: done ? "all" : "todo" }), placeholderData: keepPreviousData })
+// the rows there are stay while the list with what's done is read (23 Dec, the audit: they all went, "0 open"). They
+// start the new list as its own, not lent to it (keepPreviousData): a tick made meanwhile shows in it (24 Dec).
+export function useAllItems(done: boolean) {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ["items", done ? "all" : "todo"],
+    queryFn: () => query("items", { status: done ? "all" : "todo" }),
+    initialData: () => client.getQueryData<Item[]>(["items", done ? "todo" : "all"])?.filter((i) => i.status === "todo"),
+    initialDataUpdatedAt: 0, // so its own answer is still asked for
+  })
+}
 
 const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]

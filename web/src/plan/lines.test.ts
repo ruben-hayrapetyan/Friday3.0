@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { detailLines, titleLines } from "./lines"
+import { detailLines, oneLine, titleLines } from "./lines"
 import { PX } from "./Pieces"
 
 const px = (minutes: number) => minutes * PX - 2 // as Pieces draws a box
@@ -21,5 +21,17 @@ describe("lines in a box on the calendar", () => {
   it("takes the rows under it (moved from, in an event) off the title's lines", () => {
     expect(titleLines(px(120), 1)).toBe(3)
     expect(detailLines(px(120), 1, 1)).toBe(3)
+  })
+})
+
+describe("a short box's one line (24 Dec: a quarter hour's title was cut off at its top and bottom)", () => {
+  it("fits a quarter hour's 10 px whole, letters that reach below the line too", () => {
+    const { fontSize, lineHeight } = oneLine(10)
+    expect(fontSize * 1.05).toBeLessThanOrEqual(10) // an "g" with a capital over it: about 1.05 of its size
+    expect(parseFloat(lineHeight)).toBeGreaterThanOrEqual(fontSize)
+    expect(fontSize).toBeGreaterThanOrEqual(9) // no smaller than it has to be
+  })
+  it("keeps its size where there's room, from 20 minutes on", () => {
+    for (const minutes of [20, 25, 29]) expect(oneLine(minutes * 0.8 - 2).fontSize).toBe(11.5)
   })
 })

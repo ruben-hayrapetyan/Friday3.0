@@ -7,7 +7,7 @@
 // beside it what keeps iCloud from being ready, while that's so.
 
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -52,8 +52,28 @@ export function Phone() {
   const set = useCommand("phone_set", { label: (o) => o.result.message ?? "Saved" })
   const forget = useCommand("phone_forget", { label: (o) => o.result.message ?? "Removed" })
   const pairing = useCommand("phone_pair", { quiet: true })
-  const [code, setCode] = useState<Schemas["PairCode"] | null>(null)
+  // The code shown, and the phones there were before it: it works once and for a while, then goes, saying which
+  // (23 Dec, the audit: it stayed, looking as good as new, and the next phone was turned away)
+  const [code, setCode] = useState<(Schemas["PairCode"] & { before: string[] }) | null>(null)
+  const [over, setOver] = useState<string | null>(null)
+  const phones = status?.phones ?? []
+  const paired = code && phones.find((p) => !code.before.includes(p.id))
+  useEffect(() => {
+    if (!paired) return
+    setOver(`That code paired ${paired.name}. Each code works once.`)
+    setCode(null)
+  }, [paired])
+  useEffect(() => {
+    if (!code) return
+    const wait = setTimeout(() => (setOver("That code has expired."), setCode(null)), code.minutes * 60_000)
+    return () => clearTimeout(wait)
+  }, [code])
   if (!status) return null
+  const pair = async () => {
+    const made = (await pairing({}))?.result
+    setOver(null)
+    setCode(made ? { ...made, before: phones.map((p) => p.id) } : null)
+  }
   const where = status.name ?? status.address
   const linkWords = status.iphone && iphoneWords(status.iphone, today)
   const offer = status.iphone?.synced ? null : status.iphone_app // until a phone has linked
@@ -61,7 +81,7 @@ export function Phone() {
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <SectionHead title="Phone" note="Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac." />
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <Switch on={status.on} onToggle={() => (setCode(null), set({ on: !status.on }))} label="Use Friday on my phone" />
+        <Switch on={status.on} onToggle={() => (setCode(null), setOver(null), set({ on: !status.on }))} label="Use Friday on my phone" />
         <span style={{ fontWeight: 500 }}>Use Friday on my phone</span>
       </div>
       <span className="fr-kicker" style={{ color: status.on && !where ? "var(--fr-warn)" : undefined }}>
@@ -85,10 +105,17 @@ export function Phone() {
               </span>
             </div>
           ) : (
-            <button className="btn btn-primary" onClick={async () => setCode((await pairing({}))?.result ?? null)} style={{ alignSelf: "flex-start" }}>
-              <Icon name="qr-code" />
-              Pair a phone
-            </button>
+            <>
+              {over && (
+                <span role="status" className="fr-kicker">
+                  {over}
+                </span>
+              )}
+              <button className="btn btn-primary" onClick={pair} style={{ alignSelf: "flex-start" }}>
+                <Icon name="qr-code" />
+                Pair a phone
+              </button>
+            </>
           )}
         </div>
       )}

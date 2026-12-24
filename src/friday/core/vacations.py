@@ -153,14 +153,17 @@ def on_an_off_day(item: Item, vacations: Iterable[Vacation], tz: str, day_start:
     return vacation is not None and vacation.mode == "off" and vacation.plan_repeating
 
 
-def left_out(item: Item, vacations: Iterable[Vacation], tz: str, day_start: int) -> bool:
+def left_out(
+    item: Item, vacations: Iterable[Vacation], tz: str, day_start: int, locked: Container[int | None] = ()
+) -> bool:
     """Whether a break leaves a to-do out of the plan, and so off its day's list: a meal of a break day unless the
     break plans meals, a time of a repeating task on one unless it plans those (21 Nov: on an Off break a daily
     errand was late all through it, on a Light one on every day's list). One rule for both: the plan and the list
     are one (26 Nov, a tester's notes: a weekly reading due before the break, overdue, was planned on a break day,
     and so in the brief, but not on the day's list). A time of a day before the break, still to do, isn't the
-    break's: it is planned and listed like any other work you owe."""
-    if item.when == "fixed" or item.series_id is None:
+    break's: it is planned and listed like any other work you owe. Nor is one of `locked`, those whose time you locked
+    yourself (`locked_ahead`; 24 Dec, the simulated crowd: a dinner locked on a break was planned nowhere, unsaid)."""
+    if item.when == "fixed" or item.series_id is None or item.id in locked:
         return False
     day = item_day(item, tz, day_start)
     vacation = on(day, vacations) if day is not None else None
@@ -169,11 +172,17 @@ def left_out(item: Item, vacations: Iterable[Vacation], tz: str, day_start: int)
     return (is_meal(item) and not vacation.plan_meals) or (is_repeating_task(item) and not vacation.plan_repeating)
 
 
+def locked_ahead(pins: Iterable[tuple[int, str, int]], now_utc: int) -> frozenset[int]:
+    """Of pins (what's pinned, its kind, its end), what you locked to a time that isn't over."""
+    return frozenset(item_id for item_id, kind, end in pins if kind == "locked" and end > now_utc)
+
+
 def on_break(
     items: tuple[Item, ...],
     vacations: tuple[Vacation, ...],
     settings: Mapping[str, Any],
     calendars: Mapping[int, str],
+    locked: Container[int | None] = (),
 ) -> tuple[tuple[Item, ...], frozenset[int]]:
     """The items as a break leaves them: each repeat it pauses blocks no time (and is returned, to be drawn paused);
     the to-dos it leaves out (`left_out`) aren't planned."""
@@ -183,7 +192,7 @@ def on_break(
     out, paused = [], set()
     for item in items:
         if item.when != "fixed":
-            if not left_out(item, vacations, tz, day_start):
+            if not left_out(item, vacations, tz, day_start, locked):
                 out.append(item)
             continue
         day = item_day(item, tz, day_start)

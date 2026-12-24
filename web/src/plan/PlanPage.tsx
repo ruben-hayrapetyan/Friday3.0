@@ -11,7 +11,7 @@ import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
-import { followServer, nowMin, useDate } from "@/hooks/useClock"
+import { nowMin, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
 import { said } from "@/lib/shortcuts"
@@ -129,12 +129,6 @@ function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; 
   const calendar = days.data
   const plan = planned.data
   const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
-  // The page's clock follows Friday's from an answer just given, not from one remembered or, with Friday away, kept from
-  // before: its `now` is from when it was read (23 Dec, the audit: the now line went back to that hour).
-  const offline = useOffline()
-  useEffect(() => {
-    if (calendar && !offline && Date.now() - days.dataUpdatedAt < 60_000) followServer(calendar.now)
-  }, [calendar]) // eslint-disable-line react-hooks/exhaustive-deps
   const w = useWhatIf()
   const trying = w.on
   if (!calendar || !plan) {
