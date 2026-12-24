@@ -272,7 +272,7 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false }: Pr
                   selected={p.item.key === selected?.key || pickedKeys.has(p.item.key)}
                   done={p.item.state === "done" || (toMin(p.item.end) <= now && !open.has(p.item.item_id))}
                   look={p.item.key.startsWith("S") ? "sitting" : p.item.state === "missed" ? "missed" : undefined}
-                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.key)}
+                  movedFrom={(tried?.moved ?? moved).get(p.item.key)}
                   inside={heldIn(p.item)}
                   tried={lookOf(p.item.item_id)}
                   today={today}
