@@ -186,3 +186,99 @@ describe("a block's one-line rows", () => {
     for (const row of rows) expect(row).toMatch(/overflow: "hidden".*textOverflow: "ellipsis"|textOverflow: "ellipsis".*overflow: "hidden"/)
   })
 })
+
+// 24 Dec, the audit: on a phone or in a half-screen window the menus of a row took all of it, and the boxes to type in,
+// or the event's name, were left a few pixels or none. By the row's own width: Settings is one column or two.
+describe("rows whose menus go under their names when there's no room beside (glass box)", () => {
+  it("a category's name and color, then its words, then its buttons; the filter alike", () => {
+    const source = read("settings/CalendarsSection.tsx")
+    expect(source.match(/className="fr-cat(-row|)"/g)).not.toBeNull()
+    expect(source.match(/<div className="fr-cat-row">/g)).toHaveLength(2) // each category's, and the filter's
+    expect(rule(".fr-cat")["container-type"]).toBe("inline-size")
+    expect(rule(".fr-cat-row")["grid-template-columns"]).toBe("minmax(0, 0.8fr) minmax(0, 1.2fr) auto auto")
+    const narrow = container("@container (max-width: 480px)")
+    expect(rule(".fr-cat-row", narrow)["grid-template-columns"]).toBe("minmax(0, 1fr) auto")
+    expect(rule(".fr-cat-row > :nth-child(2)", narrow)).toEqual({ "grid-column": "1 / -1", "grid-row": "2" })
+    expect(rule(".fr-cat-row > :nth-child(3)", narrow)).toEqual({ "grid-column": "2", "grid-row": "1" })
+    expect(rule(".fr-cat-row > :nth-child(4)", narrow)).toEqual({ "grid-column": "1 / -1", "grid-row": "3" })
+  })
+
+  it("an event found in your calendars: its name and count, then its tag and kind", () => {
+    const source = read("settings/RepeatImport.tsx")
+    expect(source).not.toMatch(/gridTemplateColumns/)
+    expect(rule(".fr-import")["container-type"]).toBe("inline-size")
+    expect(rule(".fr-import-row")["grid-template-columns"]).toBe("18px minmax(0, 1fr) auto auto 56px")
+    expect(rule(".fr-import-menus").display).toBe("contents")
+    const narrow = container("@container (max-width: 520px)")
+    expect(rule(".fr-import-row", narrow)["grid-template-columns"]).toBe("18px minmax(0, 1fr) auto")
+    expect(rule(".fr-import-menus", narrow)).toMatchObject({ display: "flex", "grid-column": "2 / -1", "grid-row": "2" })
+  })
+
+  it("a setting's controls under its name when Settings says there's no room beside", () => {
+    expect(css).toMatch(/\[data-tight\] \.fr-stack,\s*\[data-stacked\] \.fr-stack \{\s*grid-template-columns: minmax\(0, 1fr\) !important;/)
+  })
+})
+
+// 24 Dec, the audit: the toasts stood over the ✕ of a to-do's details and of the drawer, their Undo right on it: a
+// click to close the panel took back the change just made in it. They stand beside what's open at the right, or at the
+// foot where it fills the page. (Which it is, the page says: todo/TodoPage.narrow.test.tsx, todo/DrawerFrame.test.tsx.)
+describe("the toasts beside what's open at the right (glass box)", () => {
+  const px = (value: string) => Number(/(\d+)px/.exec(value)?.[1])
+  const foot = (selector: string) => {
+    const at = css.search(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\.fr-toasts[^{]*\\{[^}]*top: auto`))
+    expect(at, `${selector}: at the foot`).toBeGreaterThan(-1)
+    return css.slice(at, css.indexOf("}", at))
+  }
+  it("a to-do's details beside the list: clear of the panel's width and margin", () => {
+    const wide = px(/data-open=[^\n]*minmax\(0,1fr\) (\d+px)/.exec(read("todo/TodoPage.tsx"))?.[1] ?? "")
+    expect(wide).toBe(400)
+    expect(px(rule('body:has(.fr-todo-split[data-open="beside"]) .fr-toasts').right)).toBeGreaterThanOrEqual(wide + 12 + 8)
+  })
+  it("the drawer beside the calendar: clear of it, however wide you've made it, and of a block's card over it", () => {
+    const { right } = rule("body:has(.fr-drawer:not([data-over])) .fr-toasts")
+    expect(right).toContain("var(--fr-drawer-room")
+    expect(px(right)).toBe(px(rule("body:has(.fr-block-card) .fr-toasts").right))
+  })
+  it("at the foot, above the Now bar, once the details, the drawer or a card fill the page", () => {
+    for (const what of ['body:has(.fr-todo-split[data-open="alone"])', "body:has(.fr-drawer[data-over])", "body:has(.fr-block-card)"]) expect(foot(what)).toContain("var(--fr-dock")
+  })
+})
+
+// 24 Dec, the audit: the 14 Nov fix for tabs squeezed into each other held only in a window under 620px, and from
+// there to about 800px Insights' "This week" and "2 weeks" still broke in two
+describe("a page's title row in a window of middle width", () => {
+  it("keeps its tabs whole at every width, and scrolls sideways when even they don't fit", () => {
+    expect(rule(".fr-page-head .fr-seg")).toMatchObject({ "flex-shrink": "0", "max-width": "none" })
+    expect(rule(".fr-page-head")).toMatchObject({ "overflow-x": "auto", "scrollbar-width": "none" })
+  })
+  it("a note beside Insights' tabs gives way first, ending in an ellipsis", () => {
+    const note = read("insights/InsightsPage.tsx").match(/className="fr-kicker fr-head-note" style=\{\{([^}]*)\}\}/)?.[1]
+    expect(note).toMatch(/minWidth: 0/)
+    expect(note).toMatch(/overflow: "hidden"/)
+    expect(note).toMatch(/textOverflow: "ellipsis"/)
+  })
+})
+
+// 24 Dec, the audit: "What Friday learned" kept up to 190px for each name, so on a phone its sentence had 70 to 100
+describe("what Friday learned, on a phone", () => {
+  it("has its sentence on a line of its own, as wide as the row", () => {
+    expect(rule("[data-tight] .fr-learned-row")).toEqual({ "grid-template-columns": "20px minmax(0, 1fr) auto !important" })
+    expect(rule("[data-tight] .fr-learned-row > .fr-learned-said")).toEqual({ "grid-column": "2 / -1", "grid-row": "2" })
+    const page = read("insights/Learned.tsx")
+    expect(page).toContain('className="fr-row fr-learned-row"')
+    expect(page).toContain('className="fr-learned-said"')
+  })
+})
+
+// 24 Dec, the audit: with a timer going, each row of a break day's list has Switch and Alongside (191px), and beside
+// the hours in a 720px window the thing's name was left 15px: a column of letters
+describe("a break day's row with both its buttons", () => {
+  const row = read("breaks/BreakDay.tsx").split("function Row(")[1]
+  it("keeps 120px for the name, the buttons under it when they don't fit beside", () => {
+    expect(row).toContain('gridTemplateColumns: "16px 3px minmax(0,1fr)"') // no column of the buttons' own
+    expect(row).toMatch(/display: "flex", flexWrap: "wrap"[^}]*\}\}>\s*<span style=\{\{[^}]*flex: "1 1 120px"[^}]*minWidth: 0/)
+  })
+  it("in the narrowest list, the buttons go one under the other, not past the edge", () => {
+    expect(row).toMatch(/\{!thing\.ticked && !thing\.done \? \(\s*<span style=\{\{ display: "flex", flexWrap: "wrap", gap: 4 \}\}>/)
+  })
+})

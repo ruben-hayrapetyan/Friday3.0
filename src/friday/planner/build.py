@@ -11,9 +11,10 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 from friday.core.guess import EXAM, course_code, same_course, subject_of, subjects
-from friday.core.items import Firmness, Item
+from friday.core.items import Firmness, Item, most_of
 from friday.core.pace import DayScales, budget_factor
 from friday.core.settings import (
+    RuleSpec,
     SleepDay,
     bedtime_minutes,
     breathing_room,
@@ -33,12 +34,14 @@ from friday.core.time import (
     parse_utc,
     planning_date,
     planning_day_start_utc,
+    to_local,
     wake_utc,
 )
 from friday.core.vacations import is_meal
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
-from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, prune
-from friday.engine.rules import RULE_TYPES, build_rules
+from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, locked_runs, prune
+from friday.engine.rules import RULE_TYPES, Scope, build_rules
+from friday.engine.rules.measures import still_wanted, time_began
 from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
@@ -154,6 +157,8 @@ class BuildInput:
     step_waits: Mapping[int, Sequence[int]] = field(default_factory=dict)  # steps that wait for those you picked
     current: Mapping[int, Sequence[tuple[int, int]]] = field(default_factory=dict)  # item id → (start, end) blocks
     day_scales: Sequence[DayScales] | None = None
+    scales_gone: Sequence[DayScales] = ()  # of the days before today, the latest last: a goal's week has them too
+    worked: Sequence[tuple[int, int, int]] = ()  # what you've worked on and when, up to now: item id, start, end
     debt_hours: Mapping[date, float] = field(default_factory=dict)
     multipliers: Mapping[str, float] = field(default_factory=dict)
     minimize_changes_scale: float = 1.0
@@ -167,6 +172,7 @@ class BuildInput:
     done_night: date | None = None  # the night that ended, by its evening (None: the first day's)
     end_utc: int | None = None  # truncates the grid (tests, brute force)
     going: frozenset[int] = frozenset()  # optional events you said you'd go to this time: they hold their time
+    skipped: frozenset[int] = frozenset()  # events you said you're skipping: their time is free, and you're not there
     hidden: frozenset[int] = frozenset()  # events of calendars you hid (planner/hidden.py): not named in the notes
     away: tuple[str, int, int] | None = None  # a nap or a snack now: no work from start to end (`prepare.away_hold`)
     paused_tags: Mapping[tuple[str, ...], Sequence[str]] = field(default_factory=dict)  # a break's tags: their days
@@ -192,14 +198,16 @@ def build_problem(inp: BuildInput) -> Problem:
     if inp.away is not None:  # napping, or a snack: no work until it should be over
         fixed.append(FixedOcc(inp.away[0], "other", inp.away[1], inp.away[2], norm_title=inp.away[0].lower()))
     items = flexible_items(inp, grid, fixed_items)
-    meal_room(items, fixed, grid, [(p.item_id, p.start_utc, p.end_utc) for p in inp.pins if p.kind == "locked"])
+    asleep = nights(inp, grid.spec, grid.slots[0].date, grid.spec.horizon_days)
+    locked = [(p.item_id, p.start_utc, p.end_utc) for p in inp.pins if p.kind == "locked"]
+    meal_room(items, fixed, grid, locked, [night.core for night in asleep.values()])
     pins = pin_slots(inp, grid, items)
     scales = list(inp.day_scales) if inp.day_scales is not None else [DayScales()] * grid.n_days
     problem = Problem(
         grid=grid,
         items=items,
         fixed=fixed,
-        nights=nights(inp, grid.spec, grid.slots[0].date, grid.spec.horizon_days),
+        nights=asleep,
         day_caps=day_caps(inp, grid),
         rules=[],
         scales=scales,
@@ -210,6 +218,8 @@ def build_problem(inp: BuildInput) -> Problem:
         text=settings["text"].rules(),
     )
     problem.done_today = done_today(inp, grid, items, fixed_items)
+    problem.gone = gone_today(inp, problem)
+    open_holds(problem, pins)
     problem.day_caps = repair_locks(problem, pins, inp)
     room_of = breathing_room(settings["rules"])
     for key, item in items.items():
@@ -220,6 +230,8 @@ def build_problem(inp: BuildInput) -> Problem:
             # its own work planned beside a pinned piece keeps the breathing room from it too: they're two things
             item.kept_clear = frozenset(beside(grid, pinned, gap))
         planned = frozenset(s for lo, hi in inp.current.get(id_of(key), ()) for s in held(grid, lo, hi))
+        if item.amount == "target":
+            planned = still_kept(problem, item, planned)
         # A preferred pin counts as already planned there, so `minimize_changes` holds it (×10) even when the plan
         # had the item elsewhere: a block dragged to a new time moves there unless that costs more.
         item.current = planned | item.preferred
@@ -229,17 +241,17 @@ def build_problem(inp: BuildInput) -> Problem:
             item.held = frozenset(grid.slots_in(inp.hold[1], inp.hold[2]))
             item.current = item.current | item.held
     problem.refresh_locks()
-    # A rule whose type a plugin should have defined, but didn't load, is off; the plan report says so.
-    rules = [
-        rule.model_dump(exclude={"enabled"}) for rule in settings["rules"] if rule.type in RULE_TYPES and rule.enabled
-    ]
+    # A rule whose type a plugin should have defined, but didn't load, or that this version can't read, is off; the
+    # plan report says so (assemble.py rules_off).
+    kept = [rule for rule in settings["rules"] if rule.enabled and readable(rule)]
+    rules = [rule.model_dump(exclude={"enabled"}) for rule in kept if rule.type in RULE_TYPES]
     rules = sleep_first(steady(rules))
     problem.rules = build_rules(
         rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
     )
     for rule in problem.rules:
         rule.prepare(problem)
-    set_cutoffs(problem, settings["rules"], settings["time"].timezone)
+    set_cutoffs(problem, kept, settings["time"].timezone)
     for item in problem.items.values():  # nor does long-term work wait for what its rule's last day has gone by
         item.depends_on = tuple(
             d for d in item.depends_on if d.why != "short_term" or not past_cutoff(problem, problem.items[d.key])
@@ -249,6 +261,20 @@ def build_problem(inp: BuildInput) -> Problem:
         prune(problem)
     let_timed_work_be_short(problem)
     return problem
+
+
+def readable(rule: RuleSpec) -> bool:
+    """Whether this version can read a saved rule. One saved by a newer Friday, with a scope or params it doesn't know,
+    would fail every plan (24 Dec, the second audit: back on an older version, nothing was planned again until that
+    rule was deleted, and nothing said so)."""
+    try:
+        if rule.type in RULE_TYPES:
+            build_rules([rule.model_dump(exclude={"enabled"})])
+        elif rule.scope:
+            Scope(**rule.scope)  # one of the planner's own (PLANNER_RULES)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def break_rules(inp: BuildInput) -> list[dict[str, Any]]:
@@ -321,6 +347,7 @@ def fixed_occurrences(inp: BuildInput, now: int, end: int) -> tuple[list[FixedOc
         for t in r.params.get("titles", [])
         if t.strip()
     ]
+    held = {-p.created: p for p in inp.pins if p.want_min}  # an event whose time is for a to-do is one you're at
     out, by_id = [], {}
     for item in inp.items:
         if item.when != "fixed":
@@ -340,10 +367,28 @@ def fixed_occurrences(inp: BuildInput, now: int, end: int) -> tuple[list[FixedOc
         # the plan starts at 10:00 (the next quarter hour from 9:51); dropped as over, its buffer went with it.
         if end_at + after <= now:
             continue
-        skippable = item.blocks_time and item.id not in inp.going and any(has_words(title, o) for o in optional)
-        out.append(FixedOcc(item.title, item.event_kind or "other", start, end_at, tuple(item.tags), before, after,
-                            item.blocks_time and not skippable, title, skippable, item.id in inp.hidden))  # fmt: skip
+        skippable = item.blocks_time and not going_to(inp, item) and any(has_words(title, o) for o in optional)
+        occ = FixedOcc(item.title, item.event_kind or "other", start, end_at, tuple(item.tags), before, after,
+                       item.blocks_time and not skippable, title, skippable, item.id in inp.hidden,
+                       item.id in inp.skipped)  # fmt: skip
+        if (pin := held.get(item.id)) is not None:
+            # no gap before it: the to-do is there already
+            occ = replace(occ, buffer_before=0, held_by=key_of(pin.item_id), given=part_of(pin),
+                          loose=pin.kind == "preferred")  # fmt: skip
+        out.append(occ)
     return out, by_id
+
+
+def part_of(hold: Pin) -> tuple[int, int]:
+    """The whole quarter hours of an event that its to-do needs, from the first."""
+    lo, hi = hold.start_utc + -hold.start_utc % UNIT_MIN, hold.end_utc - hold.end_utc % UNIT_MIN
+    return lo, max(lo, min(hi, lo + hold.want_min + -hold.want_min % UNIT_MIN))
+
+
+def going_to(inp: BuildInput, event: Item) -> bool:
+    """You said you're going, or gave its time to a to-do ("Work through it"): an optional one of either isn't Friday's
+    to decide any more."""
+    return event.id in inp.going or any(p.want_min and p.created == -(event.id or 0) for p in inp.pins)
 
 
 def optional_titles(inp: BuildInput) -> list[str]:
@@ -362,7 +407,7 @@ def optional_titles(inp: BuildInput) -> list[str]:
 def optional_unchosen(inp: BuildInput, item: Item, optional: list[str]) -> bool:
     """An optional event you haven't said you're going to: Friday decides, so it holds no time of its own."""
     title = identity_text(norm(item.title, inp.settings["text"].rules()))
-    return item.id not in inp.going and any(has_words(title, o) for o in optional)
+    return not going_to(inp, item) and any(has_words(title, o) for o in optional)
 
 
 def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> dict[str, EngineItem]:
@@ -388,7 +433,7 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
     steps = open_steps(inp, out)
     for engine_item in out.values():
         engine_item.depends_on = dependency_specs(id_of(engine_item.key), dependencies, out, steps)
-    hold_while_running(inp, out, dependencies, steps)
+    hold_while_running(inp, out, dependencies, steps, grid.now)
     due_by_locks(inp, out, grid.now)
     for item in inp.items:
         if (engine_item := out.get(key_of(item.id or 0))) is not None:
@@ -398,16 +443,17 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
 
 def hold_while_running(
     inp: BuildInput, items: Mapping[str, EngineItem], dependencies: Sequence[Dependency],
-    steps: Mapping[int, list[int]],
+    steps: Mapping[int, list[int]], now: int,
 ) -> None:  # fmt: skip
     """What waits for something that runs by itself starts once it's over, or the part it waits for is. Not started,
     that's the wait's lag (`dependency_specs`); started, it has left the plan, so here (23 Dec, the audit: clothes were
     folded at 9:45 with the laundry on until 11:20)."""
     if not inp.running:
         return
-    locked = {p.item_id for p in inp.pins if p.kind == "locked"}  # your lock stands, as it does over any wait
     for dep in dependencies:
-        waiting = items.get(key_of(dep.item_id)) if dep.item_id not in locked else None
+        # your lock stands, as it does over any wait, while it's ahead (24 Dec, the audit: one from noon, gone by, let
+        # the clothes be folded with the laundry still on)
+        waiting = items.get(key_of(dep.item_id)) if not locked_spans(inp, dep.item_id, now) else None
         for source in steps.get(dep.depends_on_id) or [dep.depends_on_id]:
             if waiting is not None and source in inp.running and source != dep.item_id:
                 began, length = inp.running[source]
@@ -434,7 +480,10 @@ def due_by_locks(inp: BuildInput, items: Mapping[str, EngineItem], now: int) -> 
             if dep.why in WAITS_ADDED or dep.required <= 0 or dep.key not in items:
                 continue
             source, by = items[dep.key], min(starts) - dep.lag_min
-            source.due_utc = min(source.due_utc, by) if source.due_utc is not None else by
+            if source.due_utc is None or by < source.due_utc:
+                if not source.due_by_lock:
+                    source.own_due_utc, source.due_by_lock = source.due_utc, True
+                source.due_utc = by
             begin = by - source.need * UNIT_MIN
             start_by[dep.key] = min(start_by.get(dep.key, begin), begin)
 
@@ -480,7 +529,13 @@ def long_after_short(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[D
         return []
     soon = inp.now_utc + SHORT_TERM_DAYS * 1440
     planned = {item.id: item for item in inp.items if key_of(item.id) in items}
-    due_soon = lambda i: i.due_utc is not None and parse_utc(i.due_utc) <= soon  # noqa: E731
+
+    def due_soon(i: Item) -> bool:
+        """By the due it's planned to, its project's when it has none of its own (24 Dec, the audit: a project's steps
+        due Wednesday held no long-term work back, and a long-term one of them waited for an essay due Friday)."""
+        due = items[key_of(i.id)].due_utc  # type: ignore[arg-type]
+        return due is not None and due <= soon
+
     shorts = [
         i
         for i in planned.values()
@@ -758,9 +813,9 @@ def held_parts(item: Item, inp: BuildInput, progress: int) -> tuple[list[int], i
     parts = []
     for pin in inp.pins:
         if pin.item_id == item.id and pin.want_min and pin.kind == "locked":
-            first, last = pin.start_utc + (-pin.start_utc) % UNIT_MIN, pin.end_utc - pin.end_utc % UNIT_MIN
-            if (inside := min((last - first) // UNIT_MIN, -(-pin.want_min // UNIT_MIN))) > 0:
-                parts.append(inside)
+            first, last = part_of(pin)
+            if last > first:
+                parts.append((last - first) // UNIT_MIN)
     return parts, (item.duration_units or 0) - progress - sum(parts)
 
 
@@ -774,14 +829,17 @@ def shortest_piece(item: Item, inp: BuildInput, progress: int) -> int:
 
 
 def meal_room(
-    items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid, locked: Sequence[tuple[int, int, int]] = ()
-) -> None:
+    items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid, locked: Sequence[tuple[int, int, int]] = (),
+    asleep: Sequence[tuple[int, int]] = (),
+) -> None:  # fmt: skip
     """Each meal's window as the calendar leaves it: its own when events leave room for its minimum, else reaching
     up to MEAL_REACH_MIN either side (priced: `meal_window`), else none asked for that day (minimum 0), so a meal
     that can't be had doesn't count as late work the plan keeps trying to fix. Busy is what's fixed in time: an event
     you go to, and work locked in place (`locked`: item id, start, end), a task held in an event you work through among
-    it (3 Dec: that event left the window looking free, so the meal wasn't let out of it and was skipped)."""
-    events = [(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time]
+    it (3 Dec: that event left the window looking free, so the meal wasn't let out of it and was skipped), and the
+    hours you're asleep or getting ready (`asleep`; 24 Dec, the audit: with a class from just after waking, the hour
+    before it looked free, and breakfast was squeezed or skipped with the morning after the class open)."""
+    events = [(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time] + list(asleep)
     for item in items.values():
         if item.meal_window is None:
             continue
@@ -934,11 +992,14 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
     elif item.amount == "target":
         carried = inp.carried_units.get(item.id, 0)  # an ongoing project's short last week (planner/ongoing.py)
         engine_item.target = (item.target_units or 0) + carried
-        engine_item.cap = (item.cap_units or math.ceil(1.5 * (item.target_units or 0))) + carried
+        engine_item.cap = (item.cap_units or most_of(item.target_units or 0)) + carried
         if item.series_id is not None:
             engine_item.priority = inp.priorities.get(item.series_id, 1.0)
-        if item.cap_units in (None, math.ceil(1.5 * (item.target_units or 0))):  # no most of your own
-            engine_item.cap = max(engine_item.cap, math.ceil(engine_item.target * most_asked(engine_item, inp)))
+        engine_item.paces = paces_of(engine_item, inp)
+        if item.cap_units in (None, most_of(item.target_units or 0)):  # no most of your own
+            # as much as the day that asks for the most (23 Dec, the audit: on a Push the card said 8 hours of a 4-hour
+            # goal, and its room stayed at 6), of all its week: it stays when that day is over
+            engine_item.cap = max(engine_item.cap, math.ceil(engine_item.target * max(engine_item.paces, default=1.0)))
         if item.daily_ceiling_units:  # an ongoing project's rhythm: at most so much a day
             engine_item.day_most = item.daily_ceiling_units
             engine_item.progress_today = inp.progress_today_units.get(item.id, 0)
@@ -951,14 +1012,53 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
     return engine_item
 
 
-def most_asked(goal: EngineItem, inp: BuildInput) -> float:
-    """The most a day's pace asks of a goal, times its target, over the days of its week: its room is at least that (23
-    Dec, the audit: on a Push the card said 8 hours of a 4-hour goal, and its room stayed at 6)."""
-    today = day_began(inp.now_utc, inp) or inp.now_utc
-    scales = list(inp.day_scales or [])
-    first = max(0, ((goal.release_utc or today) - today) // 1440)
-    last = len(scales) if goal.due_utc is None else max(first + 1, math.ceil((goal.due_utc - today) / 1440))
-    return max((budget_factor(day.target_amount, goal.priority) for day in scales[first:last]), default=1.0)
+def paces_of(goal: EngineItem, inp: BuildInput) -> tuple[float, ...]:
+    """What each day of a goal's time asks of it at that day's pace and its priority (`EngineItem.paces`): from the day
+    it began for you to its due, or the plan's days with no due."""
+    time = inp.settings["time"]
+    day_of = lambda t: planning_date(t, time.timezone, minutes_of(time.day_start))  # noqa: E731
+    now = inp.now_utc + -inp.now_utc % UNIT_MIN  # as the grid's first day
+    gone = len(inp.scales_gone)
+    first = gone if goal.due_utc is None else max(0, gone + (day_of(time_began(goal, now)) - day_of(now)).days)
+    days = time.horizon_days if goal.due_utc is None else (day_of(goal.due_utc - 1) - day_of(now)).days + 1
+    last = max(first + 1, gone + days)
+    return tuple(
+        budget_factor(day.target_amount, goal.priority)
+        for day in [*inp.scales_gone, *(inp.day_scales or ())][first:last]
+    )
+
+
+def still_kept(problem: Problem, goal: EngineItem, planned: frozenset[int]) -> frozenset[int]:
+    """The sessions the plan before had of a goal, as far as it still wants them, beside those you put there: the first
+    ones (24 Dec, the audit: with a goal lowered from 10 hours to 5, or met by Tuesday, every session stayed all week:
+    letting go of one was charged for, and nothing said the goal didn't want it)."""
+    units = problem.grid.units
+    yours = goal.locked | goal.preferred
+    left = still_wanted(problem, goal) - sum(int(units[s]) for s in yours)
+    kept: set[int] = set()
+    for run in locked_runs(planned - yours):
+        take = holding(problem.grid, run, max(0, left))
+        got = sum(int(units[s]) for s in take)
+        if got >= min(goal.min_chunk, sum(int(units[s]) for s in run)):  # not a piece too short to be one
+            kept.update(take)
+            left -= got
+    return frozenset(kept | (planned & yours))
+
+
+def gone_today(inp: BuildInput, problem: Problem) -> list[tuple[int, tuple[EngineItem, ...]]]:
+    """Today's quarter hours before the plan begins, but for events and sleep (`Problem.gone`)."""
+    grid = problem.grid
+    start = planning_day_start_utc(grid.slots[0].date, grid.spec.timezone, grid.spec.day_start)
+    busy = [(f.blocked_lo, f.blocked_hi) for f in fixed_occurrences(inp, start, grid.now)[0] if f.blocks_time]
+    busy += [night.core for night in problem.nights.values()]
+    known = {item.key: item for item, _ in problem.done_today}
+    out = []
+    for t in range(start, grid.now, UNIT_MIN):
+        if not any(lo < t + UNIT_MIN and t < hi for lo, hi in busy):
+            here = {key_of(i) for i, lo, hi in inp.worked if lo < t + UNIT_MIN and t < hi}
+            at = to_local(t, grid.spec.timezone)
+            out.append((at.hour * 60 + at.minute, tuple(known[k] for k in sorted(here & known.keys()))))
+    return out
 
 
 def dependency_specs(
@@ -1071,9 +1171,16 @@ def caps_on(inp: BuildInput, days: Sequence[date]) -> list[int]:
     caps = [round(cap_hours_on(inp.settings, inp.day_overrides, d) * 60 / UNIT_MIN) for d in days]
     if caps:
         beside = {i.id for i in (*inp.items, *inp.finished) if not counts_toward_most(i, inp)}
-        done = sum(units for item_id, units in inp.progress_today_units.items() if item_id not in beside)
+        done = sum(units for item_id, units in units_today(inp).items() if item_id not in beside)
         caps[0] = max(0, caps[0] - done)
     return caps
+
+
+def units_today(inp: BuildInput) -> dict[int, int]:
+    """What you've done today, by item id: of what runs by itself, the quarter hour it asked of you (24 Dec, the audit:
+    laundry timed for two and a half hours took that much of the day's most, and an essay due that night was late)."""
+    itself = {i.id for i in (*inp.items, *inp.finished) if i.background}
+    return {i: min(units, 1) if i in itself else units for i, units in inp.progress_today_units.items()}
 
 
 def counts_toward_most(item: Item, inp: BuildInput) -> bool:
@@ -1088,7 +1195,7 @@ def done_today(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem],
     known = {item.id: item for item in (*inp.finished, *inp.items) if item.when != "fixed"}
     by_id = {item.id: item for item in (*inp.finished, *inp.items)}
     out = []
-    for item_id, units in inp.progress_today_units.items():
+    for item_id, units in units_today(inp).items():
         if units > 0 and item_id in known:
             in_plan = items.get(key_of(item_id))
             out.append((in_plan or described(known[item_id], inp, grid, by_id, fixed), units))  # type: ignore[arg-type]
@@ -1136,10 +1243,12 @@ def beside(grid: Grid, pinned: frozenset[int], gap: int) -> set[int]:
 
 def wanted(grid: Grid, pin: Pin) -> list[int]:
     """The slots a pin holds: every whole one inside it; an event's hold, as many of those from the first as cover
-    what the task wants (the grid's slots are quarter or half hours, an event may start at 9:05)."""
+    what the task wants (the grid's slots are quarter or half hours, an event may start at 9:05). Where the grid is
+    half hours and none lies inside the event (9:05 to 9:55), those it's in (24 Dec, the audit: it held nothing)."""
     inside = grid.slots_in(pin.start_utc, pin.end_utc)
     if not pin.want_min:
         return inside
+    inside = inside or [s for s in grid.slots_overlapping(pin.start_utc, pin.end_utc) if int(grid.units[s]) > 1]
     out, got = [], 0
     for s in inside:
         if got >= pin.want_min:
@@ -1147,6 +1256,24 @@ def wanted(grid: Grid, pin: Pin) -> list[int]:
         out.append(s)
         got += int(grid.end[s]) - int(grid.start[s])
     return out
+
+
+def open_holds(problem: Problem, pins: Mapping[str, Mapping[str, set[int]]]) -> None:
+    """An event whose time is for one of your to-dos is that to-do's, and still nobody else's (24 Dec, the audit: given
+    up by the event for the to-do, its first and last ten minutes, and nine days out all of it, went to other work;
+    and an early one no longer woke you). Another event over it is still in the way. Once you've let the to-do move
+    ("Let it move", when its hold made work late), the part it asked for is any work's."""
+    for f in problem.fixed:
+        if f.held_by not in problem.items:
+            continue
+        item = problem.items[f.held_by]
+        others = problem.slots_covered(
+            (g.blocked_lo, g.blocked_hi) for g in problem.fixed if g.blocks_time and g.held_by != f.held_by
+        )
+        its = {s for s in problem.grid.slots_overlapping(f.start_utc, f.end_utc) if not others[s]}
+        item.in_event = item.in_event | its
+        if f.loose:
+            problem.blocked[list(its & pins[item.key]["preferred"])] = False
 
 
 def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: BuildInput) -> list[int]:
@@ -1161,20 +1288,14 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
                 pins[older]["preferred"].add(s)
             owner[s] = key
     for key, slots in pins.items():
-        over_fixed = {s for s in slots["locked"] if problem.blocked[s]}
+        over_fixed = {s for s in slots["locked"] if problem.taken(problem.items[key], s)}
         slots["locked"] -= over_fixed
         slots["preferred"] |= over_fixed
         if over_fixed:  # said in the plan's notes: a lock you made, not kept, and why
-            first = int(grid.start[min(over_fixed)])
-            event = next(
-                (
-                    "an event on a calendar you hid" if f.hidden else f.title
-                    for f in problem.fixed
-                    if f.blocks_time and f.blocked_lo <= first < f.blocked_hi
-                ),
-                "an event",
-            )
-            problem.locks_over_events.append((key, event, first))
+            first = min(over_fixed)
+            names = ("an event on a calendar you hid" if f.hidden else f.title
+                     for f in problem.in_the_way(problem.items[key], first))  # fmt: skip
+            problem.locks_over_events.append((key, next(names, "an event"), int(grid.start[first])))
     for key, slots in pins.items():
         item = problem.items[key]
         locked_units = sum(int(grid.units[s]) for s in slots["locked"])

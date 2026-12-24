@@ -185,6 +185,7 @@ struct DayList: View {
     var body: some View {
         let rows = s.listed(day, showing: showing, now: day == today ? now : nil)
         List {
+            BreakRow(s: s, day: day, now: now)
             ForEach(rows) { block in
                 Button { opened = block } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -203,7 +204,7 @@ struct DayList: View {
         .scrollContentBackground(.hidden)
         .background(Look.leaf, in: UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18))
         .overlay {
-            if rows.isEmpty {
+            if rows.isEmpty && s.breakOn(day) == nil {
                 Text(Lists.empty(day, today: today, pastFrom: s.pastFrom)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding()
             }
         }

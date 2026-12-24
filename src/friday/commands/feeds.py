@@ -15,7 +15,7 @@ from friday.commands.fields import require_item, to_item_values, update_item
 from friday.commands.registry import Ctx
 from friday.commands.series import as_series, length_of, load_series, materialize_series, remove_occurrence, times_of
 from friday.core.db import one, rows
-from friday.core.recurrence import next_occurrence, occurrences, read_repeat
+from friday.core.recurrence import counted_on, next_occurrence, occurrences, read_repeat, rule_and_skips, skips_moved
 from friday.core.series import materialize
 from friday.core.time import format_local, format_utc, parse_local, to_local, to_utc
 
@@ -68,13 +68,29 @@ def moved(fields: dict[str, Any], by: timedelta) -> dict[str, Any]:
     return fields | times
 
 
-def as_it_began(fields: dict[str, Any], proposed: dict[str, Any]) -> dict[str, Any]:
-    """What to add: the repeat from its first time, or from yours when you changed the one proposed."""
+def as_it_began(fields: dict[str, Any], proposed: dict[str, Any], tz: str) -> dict[str, Any]:
+    """What to add: the repeat from its first time, or from yours when you changed the one proposed, with the times it
+    has left."""
     at, fields = starts_by(fields), dict(fields)
     first = fields.pop("first", None)
-    if first is None or fields.get(at) != proposed.get(at):
+    if first is None:
         return fields
+    if fields.get(at) != proposed.get(at):
+        return times_left(fields, proposed, tz)
     return moved(fields, parse_local(first) - parse_local(fields[at]))
+
+
+def times_left(fields: dict[str, Any], proposed: dict[str, Any], tz: str) -> dict[str, Any]:
+    """A repeat under way that begins from your time instead: its "10 times" are those left from the one proposed (24
+    Dec, the audit: a lab moved by ten minutes on its card went on ten weeks more, seven past its end), and the times
+    it leaves out are at yours."""
+    known, at = on_its_clock(proposed, tz), starts_by(proposed)
+    if known is None or not fields.get(at) or fields.get("every") != proposed.get("every"):
+        return fields
+    rule, began, _, zone = known
+    then, now = (to_local(to_utc(parse_local(f[at]), tz), zone) for f in (proposed, fields))
+    left = counted_on(rule, rule_and_skips(rule)[0], began, then.date())
+    return fields | {"every": f"rrule:{skips_moved(left, now - then)}"}
 
 
 def times_ahead(fields: dict[str, Any], tz: str, now_utc: int) -> list[tuple[int, timedelta]] | None:
@@ -112,7 +128,7 @@ def said_no(conn: sqlite3.Connection, raw_id: int, changes: dict[str, Any]) -> b
     """You turned down this very change from this input, and took nothing from it since."""
 
     def as_said(fields: dict[str, Any]) -> dict[str, Any]:  # a repeat's by when it began: its next time moves on
-        return {k: v for k, v in as_it_began(fields, fields).items() if k != "id"}
+        return {k: v for k, v in as_it_began(fields, fields, "UTC").items() if k != "id"}  # (unmoved: no clock asked)
 
     refused = rows(
         conn,

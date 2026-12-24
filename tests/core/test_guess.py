@@ -61,6 +61,21 @@ PRESETS = {"Assignment", "Reading", "Exam prep", "Project", "Errand"}
         ("Group project", "Project"),
         ("Buy groceries", None),
         ("Call mom", None),
+        # "get" that fetches nothing names its kind (24 Dec, the audit)
+        ("get through chapter 5", "Reading"),
+        ("Get ahead on readings", "Reading"),
+        ("get into the reading for psych", "Reading"),
+        ("get going on lab report", "Assignment"),
+        ("get caught up on psets", "Assignment"),
+        ("get help with essay", "Assignment"),
+        ("get feedback on essay", "Assignment"),
+        ("get some feedback on my essay", "Assignment"),
+        ("get chapter 5 done", "Reading"),
+        # and one that does is an errand's, whatever it's called
+        ("get paper", None),
+        ("get lab goggles", None),
+        ("get essay from printer", None),
+        ("pick up reading glasses", None),
         ("", None),
     ],
 )

@@ -1,5 +1,6 @@
 """The executor: EDF agrees with exhaustive search, slack matches feasibility, safe swaps stay safe (DESIGN §14)."""
 
+from dataclasses import replace
 from functools import cache
 
 import pytest
@@ -108,6 +109,24 @@ def test_a_safe_swap_never_makes_feasible_deadlines_infeasible(jobs_raw, free_ra
         rest = [Job(j.key, j.release, j.due, j.minutes - run, j.importance, j.order) if j.key == key else j
                 for j in jobs]  # fmt: skip
         assert edf([j for j in rest if j.minutes > 0], taken).feasible
+
+
+@settings(max_examples=300, deadline=None)
+@given(jobs_st, free_st, st.integers(0, 5), st.integers(1, 4), st.integers(0, 12))
+def test_a_safe_swap_makes_no_deadline_later(jobs_raw, free_raw, who, run, at_minute) -> None:  # noqa: ANN001
+    """Each deadline by itself, those that can't all be met too (24 Dec, the audit: only the worst lateness was
+    compared, so with a report two days late any other work could become late by less than that)."""
+    jobs, free = make(jobs_raw, free_raw)
+    inp = ExecutorInput(0, free, jobs)
+    key = jobs[who % len(jobs)].key
+    before = edf(jobs, free)
+    if not is_safe(inp, key, run, before, at_minute):
+        return
+    left = [replace(j, minutes=j.minutes - run) if j.key == key else j for j in jobs]
+    after = edf([j for j in left if j.minutes > 0], subtract(free, [(at_minute, at_minute + run)]))
+    for job in left:
+        if job.minutes > 0:
+            assert after.finish[job.key] - job.due <= max(0, before.finish[job.key] - job.due), job
 
 
 def test_slack_counts_wall_time_and_free_time_to_the_latest_start() -> None:

@@ -9,7 +9,7 @@ import { Notes } from "./UpdateDialogs"
 import { headline, lookedAgo, macMessage, progressLine, runUpdateAct, testCode, testUserLine, type UpdateStatus } from "./updates"
 
 const version = (v: string) => ({ version: v, released: "2026-11-07", summary: `About ${v}.`, new: [`New in ${v}`], changed: [], fixed: [] })
-const status = (over: Partial<UpdateStatus>): UpdateStatus => ({ checks: true, have: "0.1.0", state: "idle", progress: 0, versions: [], popup: false, whats_new: [], restart: "now", ...over }) as UpdateStatus
+const status = (over: Partial<UpdateStatus>): UpdateStatus => ({ checks: true, have: "0.1.0", state: "idle", progress: 0, versions: [], popup: false, whats_new: [], restart: "now", last_checked: "2026-11-07T11:55", ...over }) as UpdateStatus
 
 describe("what Settings → Updates and the popup say", () => {
   it("says whether a newer Friday is out, or that this build doesn't look", () => {
@@ -18,6 +18,15 @@ describe("what Settings → Updates and the popup say", () => {
     expect(headline(status({ state: "checking" }))).toBe("Looking for a new version…")
     expect(headline(status({ state: "downloading", versions: [version("0.3.0")] }))).toBe("Downloading Friday 0.3.0")
     expect(headline(status({ checks: false }))).toBe("This Friday doesn't look for updates")
+  })
+
+  // 24 Dec, the audit: with no Wi-Fi it said "Friday is up to date" over "Couldn't reach Friday's site"
+  it("never says it's up to date when it couldn't look, or hasn't", () => {
+    expect(headline(status({ state: "failed", message: "Couldn't reach Friday's site." }))).toBe("Couldn't look for a new version")
+    expect(headline(status({ state: "failed", last_checked: null }))).toBe("Couldn't look for a new version")
+    expect(headline(status({ last_checked: null }))).toBe("Friday hasn't looked for a new version yet")
+    expect(headline(status({ state: "failed", versions: [version("0.3.0")] }))).toBe("Friday 0.3.0 is out") // still so
+    expect(headline(status({ message: "Stopped" }))).toBe("Friday is up to date") // a download stopped isn't a look
   })
 
   // 19 Nov, a user: "checked just now" every time; the time came without its zone and read as hours ahead

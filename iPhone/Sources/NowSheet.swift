@@ -211,7 +211,7 @@ struct NowSheet: View {
             SliceView(slice: DaySlice(from: Words.shifted(block.start, by: -reach), to: Words.shifted(block.end, by: reach)),
                       now: now, words: s.words, lanes: [planned(block, now: now, gone: gone, left: left)], height: 300)
                 .padding(.top, 16)
-            then(s.nextAfter(now, besides: [block.itemId]), today: today)
+            then(s.nextAfter(now, besides: []), today: today)  // the same task's next too, as the Mac's (24 Dec, the audit)
             if !line.words.isEmpty { Text(line.words).font(.body).padding(.top, 12).padding(.horizontal, 4) }
             if block.isWork {
                 wide(WideAction(label: "Start", icon: "play.fill", said: "Start the timer", filled: true) {
@@ -227,7 +227,7 @@ struct NowSheet: View {
                      await phone.stop(itemId, done: true)
                  })
         case .free(let next):
-            head("Free", since: next.map { "until \(s.words.when($0.start, today: today))" }, share: 0)
+            head("Free", since: next.map { "until \(s.words.startWhen($0.start, today: today))" }, share: 0)
             Text(next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours.")
                 .font(Look.head(.title)).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12).accessibilityIdentifier("now.sheet.title")
@@ -292,7 +292,7 @@ struct NowSheet: View {
 
     /// Its kind in its paint, and when it's due: "Assignment · due Wed 11pm"; short, the day alone ("due Wed").
     private func kindLine(_ preset: String?, due: String?, area: String?, today: String, short: Bool = false) -> some View {
-        let when = due.map { "due " + s.words.when(short ? String($0.prefix(10)) : $0, today: today) }
+        let when = due.map { "due " + (short ? s.words.dueBy($0, today: today) : s.words.when($0, today: today)) }
         return HStack(spacing: 6) {
             Circle().fill(Paint.color(s.shade(area: area, preset: preset))).frame(width: 8, height: 8)
             Text([preset, when].compactMap { $0 }.joined(separator: " · "))
@@ -306,7 +306,7 @@ struct NowSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("then").foregroundStyle(.secondary)
                 Text(next.title).foregroundStyle(Look.ink).lineLimit(1)
-                Text(s.words.when(next.start, today: today)).font(Look.printed(.subheadline)).foregroundStyle(.secondary)
+                Text(s.words.startWhen(next.start, today: today)).font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                     .fixedSize()
             }
             .font(.subheadline)
@@ -468,7 +468,7 @@ struct SliceView: View {
             }
             let stands = lane.lengthAt.map { min(y($0), yNow) } ?? yNow  // the line the time stands on
             if let up = lane.up {
-                figure(up, lane.upWord, size: lane.big ? 32 : 15, color: Look.ink)
+                figure(up, lane.upWord, size: lane.big ? 32 : 15)
                     .frame(width: width - 12, height: upHeight, alignment: .bottomLeading)
                     .offset(x: 10, y: stands - 6 - upHeight)
                     .accessibilityIdentifier("now.timed")
@@ -482,7 +482,7 @@ struct SliceView: View {
                     .accessibilityIdentifier("now.over")
             }
             if let down = lane.down {
-                figure(down, lane.downWord, size: lane.big ? 20 : 15, color: lane.free ? Look.ink : lane.paint)
+                figure(down, lane.downWord, size: lane.big ? 20 : 15)
                     .frame(width: width - 12, alignment: .leading)
                     .offset(x: 10, y: yNow + 8)
                     .accessibilityIdentifier("now.left")
@@ -519,10 +519,11 @@ struct SliceView: View {
         .offset(y: top)
     }
 
-    private func figure(_ value: String, _ word: String?, size: CGFloat, color: Color) -> some View {
+    /// A length on the slice, in ink: its paint is the block's (24 Dec, the audit: what's left, in yellow, read at 2.6 to 1).
+    private func figure(_ value: String, _ word: String?, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(value).font(.system(size: size, weight: .semibold, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(color).tracking(size > 30 ? -0.6 : 0)
+                .foregroundStyle(Look.ink).tracking(size > 30 ? -0.6 : 0)
             if let word { Text(word).font(Look.printed(.caption)).foregroundStyle(.secondary) }
         }
         .lineLimit(1)
@@ -548,8 +549,10 @@ struct TimeFix: View {
 
     var body: some View {
         let now = Words.localNow(s.timezone, at: Clock.now())
-        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by
-        let at = Words.lately(Words.localNow(s.timezone, at: picked), now: now)
+        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by, or, for
+        // when you stopped, the first after you started
+        let time = Words.localNow(s.timezone, at: picked)
+        let at = ask.kind == .start ? Words.lately(time, now: now) : Words.stopped(time, started: ask.timed.started)
         let said = s.words.pickedWords(at, started: ask.timed.started, stopping: ask.kind == .stop, now: now)
         VStack(alignment: .leading, spacing: 12) {
             Text(ask.kind == .start ? "When did you start?" : "When did you stop?").font(Look.head(.title3))

@@ -6,14 +6,14 @@ from typing import Any
 
 from friday.core import vacations as breaks
 from friday.core.items import Item
-from friday.core.pace import dials_on, scales
+from friday.core.pace import DayScales, dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
 from friday.planner.progress import recorded_minutes, remaining_minutes, slid_since
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
-from friday.planner.timed import timed_over, with_running
+from friday.planner.timed import is_sitting, recorded_spans, timed_over, uncovered, with_running
 
 
 def block_key(item_id: int, start_utc: int) -> str:
@@ -94,12 +94,12 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
             (item_id, parse_utc(r["start_utc"]), parse_utc(r["end_utc"]))
             for item_id, found in snapshot.progress.items()
             for r in found
-            if r["source"] == "timer" and r["start_utc"] and r["end_utc"]
+            if is_sitting(r)
         ),
         (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])),
         upto,
     )
-    background = {i.id for i in snapshot.items if i.background and i.id is not None}
+    background = by_themselves(snapshot)
     gone = away(snapshot)
     out = []
     for block in snapshot.plan_blocks:
@@ -140,21 +140,33 @@ def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]
         for b in assumed_blocks(snapshot)
     ]
     for item_id, since in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])):
-        extra.append((item_id, max(0, snapshot.now_utc - since), True))  # alongside too: its time is being done
+        # alongside too: its time is being done; what of it is recorded already counts once, as when it stops. One on
+        # since the evening before is that day's (24 Dec, the audit: left on overnight, at 8am it had used up the day's
+        # limit)
+        ran = uncovered(since, snapshot.now_utc, recorded_spans(snapshot.progress.get(item_id, ())))
+        extra.append((item_id, sum(hi - lo for lo, hi in ran), day_of(snapshot, since) == this_day))
     for item_id, minutes, todays in extra:
         total[item_id] = total.get(item_id, 0) + minutes
         if todays:
             on_today[item_id] = on_today.get(item_id, 0) + minutes
-    if snapshot.timer is not None:
-        keep_a_hold(snapshot, total, on_today)
+    for item_id in youre_on(snapshot):
+        keep_a_hold(snapshot, item_id, total, on_today)
     return total, on_today
 
 
-def keep_a_hold(snapshot: Snapshot, total: dict[int, int], on_today: dict[int, int]) -> None:
-    """While the timer runs, a hold's worth of its item stays remaining however long it has run (an unreviewed block
+def youre_on(snapshot: Snapshot) -> list[int]:
+    """What you're timing yourself, the last started last: all that's timed but what runs by itself, which asks nothing
+    more of you once begun (24 Dec, the audit: the laundry's timer, started beside your essay, took its hold, so other
+    work was planned over the essay and it left the plan as finished while you were on it)."""
+    background = by_themselves(snapshot)
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    return [item_id for item_id, _ in timed if item_id not in background]
+
+
+def keep_a_hold(snapshot: Snapshot, item_id: int, total: dict[int, int], on_today: dict[int, int]) -> None:
+    """While its timer runs, a hold's worth of an item stays remaining however long it has run (an unreviewed block
     it overlaps counts too): timing past its length extends it in the plan and reflows what came after (scenario
     21), instead of it dropping out as if finished while you're still on it."""
-    item_id = snapshot.timer[0] if snapshot.timer else 0
     item = next((i for i in snapshot.items if i.id == item_id), None)
     full = remaining_minutes(item, 0) if item is not None else None
     if full is None:
@@ -166,11 +178,12 @@ def keep_a_hold(snapshot: Snapshot, total: dict[int, int], on_today: dict[int, i
 
 
 def timer_hold(snapshot: Snapshot) -> tuple[int, int, int] | None:
-    """The timed item, held from the plan's first slot for `timer_hold_min` (§8 rule 2); with no timer, the meal you're
-    eating, its routine held for what's left of its length, so no work is planned while you eat."""
+    """The timed item (the last started of those `youre_on`), held from the plan's first slot for `timer_hold_min` (§8
+    rule 2); with no timer, the meal you're eating, its routine held for what's left of its length, so no work is
+    planned while you eat."""
     at = snapshot.now_utc + (-snapshot.now_utc) % UNIT_MIN
-    if snapshot.timer is not None:
-        return (snapshot.timer[0], at, at + snapshot.settings["planner"].timer_hold_min)
+    if on := youre_on(snapshot):
+        return (on[-1], at, at + snapshot.settings["planner"].timer_hold_min)
     meal = next((i for i in snapshot.items if snapshot.eating and i.id == snapshot.eating[0]), None)
     if meal is None or snapshot.eating is None:
         return None
@@ -188,22 +201,49 @@ def away_hold(snapshot: Snapshot) -> tuple[str, int, int] | None:
     return (title, at, max(at + UNIT_MIN, until + (-until) % UNIT_MIN))
 
 
-def day_scales(snapshot: Snapshot) -> list:
+def scales_on(snapshot: Snapshot, day: date) -> DayScales:
     settings = snapshot.settings
+    periods, pace = list(snapshot.pace_periods), settings["pace"]
+    return scales(dials_on(day, periods, settings["paces"], pace.default, pace.weekly))
+
+
+def day_scales(snapshot: Snapshot) -> list[DayScales]:
+    first, days = today(snapshot), snapshot.settings["time"].allocator_weeks * 7 + 1
+    return [scales_on(snapshot, first + timedelta(days=d)) for d in range(days)]
+
+
+def scales_gone(snapshot: Snapshot) -> list[DayScales]:
+    """The paces of the days before today, back to where the earliest open goal's time began: what a week asks for goes
+    by all its days (`measures.pace_of`)."""
     first = today(snapshot)
-    days = settings["time"].allocator_weeks * 7 + 1
-    return [
-        scales(
-            dials_on(
-                first + timedelta(days=d),
-                list(snapshot.pace_periods),
-                settings["paces"],
-                settings["pace"].default,
-                settings["pace"].weekly,
-            )
-        )
-        for d in range(days)
+    began = [
+        day_of(snapshot, parse_utc(i.release_utc))
+        for i in snapshot.items
+        if i.amount == "target" and i.status == "todo" and i.release_utc
     ]
+    back = (first - min([*began, first])).days
+    return [scales_on(snapshot, first - timedelta(days=d)) for d in range(back, 0, -1)]
+
+
+def worked(snapshot: Snapshot) -> list[tuple[int, int, int]]:
+    """What you've worked on and when, as the plan counts it: the times on record, the blocks taken as done, the timers
+    running; of what runs by itself, the quarter hour it asked of you."""
+    found = [
+        (item_id, parse_utc(r["start_utc"]), parse_utc(r["end_utc"]))
+        for item_id, records in snapshot.progress.items()
+        for r in records
+        if r["start_utc"] and r["end_utc"] and r["minutes"] > 0
+    ]
+    found += [(b.item_id, b.start_utc, b.end_utc) for b in assumed_blocks(snapshot)]
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    found += [(item_id, since, snapshot.now_utc) for item_id, since in timed]
+    background = by_themselves(snapshot)
+    return [(i, lo, min(hi, lo + UNIT_MIN) if i in background else hi) for i, lo, hi in found]
+
+
+def by_themselves(snapshot: Snapshot) -> set[int]:
+    """What runs by itself (laundry), those marked done today too."""
+    return {i.id for i in (*snapshot.items, *snapshot.finished) if i.background and i.id is not None}
 
 
 DEBT_NIGHTS = 3
@@ -266,14 +306,20 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
 def running(snapshot: Snapshot, done: dict[int, int]) -> dict[int, tuple[int, int]]:
     """What runs by itself and has begun, not yet marked done: when it began, and how long it runs, in minutes. It's in
     no plan any more, but what waits for it still does until it's over (`build.hold_while_running`)."""
-    starts: list[tuple[int, int]] = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
-    starts += [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    timed += [
+        (item_id, parse_utc(r["start_utc"]))
+        for item_id, found in snapshot.progress.items()
+        for r in found
+        if r["start_utc"] and r["minutes"] > 0  # not a block you said you didn't do (24 Dec, the audit)
+    ]
+    assumed = [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
     out = {}
     for i in snapshot.items:
         if i.id is None or not i.background or not i.duration_units or done.get(i.id, 0) < UNIT_MIN:
             continue  # begun as the plan sees it: a quarter hour of it done, all it asks of you
-        began = [parse_utc(r["start_utc"]) for r in snapshot.progress.get(i.id, ()) if r["start_utc"]]
-        began += [start for item_id, start in starts if item_id == i.id]
+        # when you really started it, before when a plan had it
+        began = [t for of, t in timed if of == i.id] or [t for of, t in assumed if of == i.id]
         if began:
             out[i.id] = (min(began), i.duration_units * UNIT_MIN)
     return out
@@ -325,6 +371,8 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         step_waits=snapshot.step_waits,
         current=current,
         day_scales=day_scales(snapshot),
+        scales_gone=scales_gone(snapshot),
+        worked=worked(snapshot),
         minimize_changes_scale=stability,
         hold=timer_hold(snapshot),
         away=away_hold(snapshot),
@@ -344,6 +392,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         done_utc=snapshot.sleep.done_utc if snapshot.sleep else None,
         done_night=snapshot.sleep.done_night if snapshot.sleep else None,
         going=snapshot.going,
+        skipped=snapshot.skipped,
         hidden=snapshot.hidden,
     )
     if not originals:

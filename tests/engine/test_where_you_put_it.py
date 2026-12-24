@@ -3,12 +3,18 @@ only says where Friday may place it: a rule's ban, a day whose pace has no room 
 another course's exam. Your own "not before", an event and the night still win. The rest of it goes by the rules."""
 
 import pytest
+from ortools.sat.python import cp_model
 
 from friday.core.pace import DayScales
 from friday.engine.checker import check
+from friday.engine.compile import compile_problem
+from friday.engine.cpsat_deadlines import DeadlineModel
 from friday.engine.evaluate import evaluate
+from friday.engine.kernel import init_state, new_state, total_violations
 from friday.engine.problem import Problem
 from friday.engine.prune import prune
+from friday.engine.scheduler import schedule
+from tests.engine.configs import fast
 from tests.engine.helpers import at, item, problem
 
 BAN = dict(type="time_preference", name="no_mornings", params=dict(end="12:00", price="forbid"))
@@ -69,13 +75,63 @@ def test_open_ended_work_youre_timing_costs_to_move_and_its_old_places_dont() ->
     assert sum(evaluate(p, {"item:1": (0, 1)}).stage_values.values()) == 0
 
 
+def lecture_at(start: str, end: str, item_id: int = 2):  # noqa: ANN201
+    return item("class", item_id, title="Lecture", start_utc=at(0, start), end_utc=at(0, end), buffer_before_min=0,
+                buffer_after_min=0)  # fmt: skip
+
+
+def agreed(p: Problem, plan: dict[str, tuple[int, ...]]) -> list[str]:
+    """What's wrong with a plan by the checker, the kernel and CP-SAT saying the same."""
+    c = compile_problem(p)
+    st = new_state(c.m)
+    init_state(c.m, st, c.owner_from_plan(plan))
+    found = check(p, plan)
+    assert int(total_violations(c.m, st)) == len(found), (plan, found)
+    model, chosen = DeadlineModel(p), {(key, s) for key, slots in plan.items() for s in slots}
+    for var, value in model.x.items():
+        model.m.add(value == int(var in chosen))
+    can_be = cp_model.CpSolver().solve(model.m) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert can_be == (not found), (plan, found)
+    return [v.code for v in found]
+
+
 def test_what_youre_timing_keeps_a_stretch_shorter_than_its_shortest_piece() -> None:
-    """A class in half an hour, and a shortest piece of 45 minutes: with no piece allowed there, it lost its time."""
-    lecture = item("class", 2, title="Lecture", start_utc=at(0, "10:30"), end_utc=at(0, "11:30"),
-                   buffer_before_min=0, buffer_after_min=0)  # fmt: skip
+    """A class in half an hour, and a shortest piece of 45 minutes: with no piece allowed there, it lost its time. Only
+    the piece you're on may be that short (24 Dec, the audit: its shortest piece was lowered for the whole to-do, and
+    the rest of an essay never under an hour went in 45-minute pieces while its timer ran)."""
     essay = item("assignment", 1, duration_units=8, min_chunk_units=3)
-    p = problem([essay, lecture], slots=24, hold=(1, at(0, "10:00"), at(0, "10:30")))
-    assert p.items["item:1"].min_chunk == 2
-    assert check(p, {"item:1": (0, 1, *range(6, 12))}) == []
-    free = problem([essay], slots=24, hold=(1, at(0, "10:00"), at(0, "10:30")))
-    assert free.items["item:1"].min_chunk == 3  # with room to run on, a piece is as long as ever
+    hold = (1, at(0, "10:00"), at(0, "10:30"))
+    p = problem([essay, lecture_at("10:30", "11:30")], slots=24, hold=hold)
+    assert agreed(p, {"item:1": (0, 1, *range(6, 12))}) == []
+    assert agreed(p, {"item:1": (0, 1, *range(6, 10), *range(12, 14))})  # the last piece is half an hour
+    assert agreed(p, {"item:1": (0, *range(6, 13))})  # nor is the one you're on shorter than the time there
+    free = problem([essay], slots=24, hold=hold)
+    assert agreed(free, {"item:1": (0, 1, *range(6, 12))})  # with room to run on, a piece is as long as ever
+
+
+def test_a_to_do_for_one_sitting_youre_timing_keeps_the_time_before_a_class() -> None:
+    """What doesn't fit before the class is one piece after it (24 Dec, the audit: no part of it was allowed before
+    the class, so the bank's call was planned over the errand you were on)."""
+    errand = item("errand", 1, duration_units=8, max_chunk_units=None, shape="one_sitting")
+    hold = (1, at(0, "10:00"), at(0, "10:30"))
+    p = problem([errand, lecture_at("10:45", "11:30")], slots=24, hold=hold)
+    assert agreed(p, {"item:1": (0, 1, 2, *range(6, 11))}) == []
+    assert agreed(p, {"item:1": (0, 1, *range(6, 12))})  # it stops short of the class, with time left before it
+    assert agreed(p, {"item:1": (0, 1, 2, *range(6, 8), *range(12, 15))})  # the rest in two
+    whole = problem([errand, lecture_at("12:00", "13:00")], slots=24, hold=hold)
+    assert whole.items["item:1"].shape == "one_sitting"  # it fits before the class: whole
+    assert agreed(whole, {"item:1": tuple(range(8))}) == []
+
+
+@pytest.mark.parametrize("shape", ["split", "one_sitting"])
+def test_every_way_of_planning_agrees_on_the_piece_youre_on(shape: str) -> None:
+    """The start built from nothing, the annealer, CP-SAT and the checker hold one rule: with nothing else to do, the
+    time you're on is in the plan and the rest is one piece or more, none too short."""
+    essay = item("assignment", 1, duration_units=9, min_chunk_units=4, shape=shape, due_utc=at(0, "16:00"))
+    talks = [lecture_at("10:30", "11:30"), lecture_at("12:15", "13:00", 3)]  # 45 minutes between them
+    p = problem([essay, *talks], ["late_work", "minimize_changes"], slots=24, hold=(1, at(0, "10:00"), at(0, "10:30")))
+    for config in (fast(4000, chains=2), fast(4000, chains=2, fallback=False)):
+        plan = schedule(p, config).plan["item:1"]
+        assert {0, 1} <= set(plan) and len(plan) == 9, plan
+        assert not set(plan) & {6, 7, 8}, plan  # three quarter hours are too few for a piece of an hour
+    assert not agreed(p, {"item:1": plan})

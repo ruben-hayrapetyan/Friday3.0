@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The Now bar with what's on given to it (23 Dec, the audit): switching timers, one of several timed at once, the pill's
 // words, the keyboard in an opened Minimal bar, and long titles.
-import { act, cleanup, screen, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onePage } from "@/test/onePage"
@@ -163,5 +163,75 @@ describe("a long title to start now", () => {
     expect((name.closest("button") as HTMLElement).style.maxWidth).toBe("100%")
     expect(name.nextElementSibling?.textContent).toBe("1h 30m")
     expect((name.nextElementSibling as HTMLElement).style.flex).toMatch(/none|0 0 auto/)
+  })
+})
+
+// 24 Dec, the audit: Enter on Cancel stopped the timer, or saved the start; Enter on Done then stopped it, not done
+describe("Enter in the rows that put a timer's times right", () => {
+  const essay = () => bar({ timer: timer(1, "Essay", "13:30", 1800) }, { current: block(1, "Essay", "13:30", "15:00"), current_source: "timer" })
+  const press = async (row: string, button: string) => {
+    const user = userEvent.setup()
+    const page = essay()
+    await user.click(await screen.findByRole("button", { name: row }))
+    screen.getByRole("button", { name: button }).focus()
+    await user.keyboard("{Enter}")
+    return page.asked.filter((a) => ["stop", "started_at"].includes(a.name)).map((a) => [a.name, a.body.done])
+  }
+
+  it.each(["Forgot to stop?", "Wrong start time?"])("%s: on Cancel it cancels", async (row) => {
+    expect(await press(row, "Cancel")).toEqual([])
+    expect(screen.queryByRole("group", { name: /^When you/ })).toBeNull()
+  })
+
+  it("on Done then, it's done, once", async () => {
+    expect(await press("Forgot to stop?", "Done then")).toEqual([["stop", true]])
+  })
+
+  it("in the time, it saves as before", async () => {
+    const user = userEvent.setup()
+    const page = essay()
+    await user.click(await screen.findByRole("button", { name: "Forgot to stop?" }))
+    screen.getByRole("textbox", { name: "Stopped at" }).focus()
+    await user.keyboard("{Enter}")
+    await vi.waitFor(() => expect(page.asked.filter((a) => a.name === "stop").map((a) => a.body.done)).toEqual([false]))
+  })
+})
+
+// 24 Dec, the audit: in a phone's width the title of what's on had 19px beside the clock and the buttons
+describe("in a narrow window", () => {
+  const width = (w: number) => {
+    ;(window as unknown as { happyDOM: { setViewport(v: { width: number }): void } }).happyDOM.setViewport({ width: w })
+    window.dispatchEvent(new Event("resize"))
+  }
+  afterEach(() => act(() => width(1440)))
+  const lines = async (title: string) => {
+    const column = (await screen.findByTitle(title)).parentElement as HTMLElement
+    return { row: (column.parentElement as HTMLElement).style.flexWrap, column: column.style.flexBasis }
+  }
+  const states = [
+    ["timing it", { timer: timer(1, "Essay", "13:30", 1800) }, { current: block(1, "Essay", "13:30", "15:00"), current_source: "timer" }],
+    ["in its block", {}, { current: block(1, "Essay", "13:30", "15:00"), current_source: "plan" }],
+    ["in a class", {}, { current: { ...block(1, "Essay", "13:30", "15:00"), fixed: true }, current_source: "plan" }],
+  ] as const
+
+  it.each(states)("%s, its name has a line of its own", async (_, status, now) => {
+    act(() => width(390))
+    bar(status, now)
+    expect(await lines("Essay")).toEqual({ row: "wrap", column: "100%" })
+    act(() => width(1440))
+    await waitFor(async () => expect((await lines("Essay")).row).not.toBe("wrap")) // with room, all in one, as it was
+  })
+
+  it("several timed at once stand one under the other, and their links may wrap", async () => {
+    act(() => width(390))
+    bar({ timer: timer(2, "Essay", "13:30", 1800), alongside: [timer(1, "Laundry", "13:00", 3600)] }, { current: block(2, "Essay", "13:30", "15:00"), current_source: "timer" })
+    const [first] = await screen.findAllByTestId("timer")
+    const columns = () => (first.parentElement as HTMLElement).style.gridTemplateColumns
+    expect(columns()).toBe("minmax(0, 1fr)")
+    const links = within(first).getByRole("button", { name: "Wrong start time?" }).parentElement as HTMLElement
+    expect([links.style.flexWrap, links.style.flexShrink]).not.toContain("0")
+    expect(links.style.flexWrap).toBe("wrap")
+    act(() => width(1440))
+    await waitFor(() => expect(columns()).toBe("repeat(2, minmax(0, 1fr))"))
   })
 })

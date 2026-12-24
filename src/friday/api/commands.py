@@ -51,6 +51,10 @@ class AddInput(ItemFields):
 class AddOutput(Model):
     item: ItemOut | None = None
     series_id: int | None = None
+    # a repeat has no one `item`: its name, and how it goes in words ("Every Mon and Wed"), to say what was added
+    # (24 Dec, the audit: "Added  (120)", how many times it had been laid out)
+    title: str | None = None
+    repeats: str | None = None
     occurrences: int = 0
     warnings: list[str] = []
 
@@ -590,7 +594,7 @@ class SetupInput(Model):
     evening_free: float = Field(ge=0, le=24)  # hours kept free on weekday evenings; 0: the rule off
     evening_from: str = Field(pattern=r"^\d{2}:\d{2}$")
     weekend_free: float = Field(ge=0, le=24)  # hours kept free each weekend day; 0: the rule off
-    finish_early_days: int = Field(ge=0, le=60)  # 0: the rule off
+    finish_early_days: float = Field(ge=0, le=60)  # 0: the rule off; a day and a half, as Rules takes it
     brief: bool
     school: bool = True  # in school (C97): school kinds shown and guessed; off, Tasks and Work tasks instead
     calendars: list[SetupCalendar] = []
@@ -1151,6 +1155,12 @@ class MacEvent(Model):
     alert_min: int | None = Field(None, gt=-24 * 60)
 
 
+class MacWriteStartInput(Model):
+    """A change to one of the Mac's events (`mac_writes`) the Mac app is about to make."""
+
+    id: int
+
+
 class MacWrittenInput(Model):
     """What the Mac app made of a change to one of the Mac's events (`mac_writes`)."""
 
@@ -1333,7 +1343,8 @@ class MacReminder(Model):
     id: str  # EventKit's calendarItemIdentifier
     title: str
     notes: str = ""
-    due: str | None = None  # local: "2026-11-20" (a whole day) or "2026-11-20T17:00"
+    # "2026-11-20" (a whole day), "2026-11-20T17:00:00-05:00", or "2026-11-20T17:00": 5pm wherever you are
+    due: str | None = None
     list: str = ""
     list_id: str = ""  # its list's EventKit calendarIdentifier (none from Things, or a Mac app before 13 Nov)
     url: str | None = None
@@ -1395,7 +1406,10 @@ class ReminderJob(Model):
 
 class ReminderWritesOut(Model):
     wanted: bool  # Reminders is connected: the Mac app reads them (asking macOS first) and sends these
+    unread: bool = False  # connected, and Friday has no reading of them (connected again): the Mac app sends them all
     jobs: list[ReminderJob] = []
+    # what kept the Mac app from reading it, as its box says it now; the Mac app says it again when it isn't this
+    problem: Literal["denied", "missing", "failed"] | None = None
 
 
 class ReminderWrittenInput(Model):

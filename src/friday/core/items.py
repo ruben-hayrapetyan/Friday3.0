@@ -92,9 +92,23 @@ def apply_preset(given: Mapping[str, Any], preset: Mapping[str, Any]) -> dict[st
     return {k: v for k, v in preset.items() if k in ITEM_FIELDS} | dict(given)
 
 
+def most_of(target_units: int) -> int:
+    """The most a goal's week may have, unless you set one: half as much again as its hours."""
+    return math.ceil(1.5 * target_units)
+
+
+def with_its_most(held: Mapping[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """The values to change in an item, or in what a repeat's times are made from: a goal's most follows its hours,
+    unless it's one of your own (24 Dec, the audit: a week lowered from 10 hours to 5 could still have 15)."""
+    hours = values.get("target_units")
+    if "cap_units" in values or not hours or held.get("cap_units") != most_of(held.get("target_units") or 0):
+        return values
+    return values | {"cap_units": most_of(hours)}
+
+
 def with_defaults(item: Item) -> Item:
     if item.amount == "target" and item.target_units is not None and item.cap_units is None:
-        item.cap_units = math.ceil(1.5 * item.target_units)
+        item.cap_units = most_of(item.target_units)
     if item.amount == "open" and item.daily_ceiling_units is None:
         item.daily_ceiling_units = DEFAULT_DAILY_CEILING_UNITS
     amount = amount_units(item)

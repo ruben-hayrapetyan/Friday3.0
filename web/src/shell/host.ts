@@ -56,14 +56,19 @@ export function shiftMonth(first: string, by: number): string {
   return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)
 }
 
-/** Where the calendar goes for today, previous, next or a view; null when the request doesn't move it. */
-export function placeAfter(request: HostRequest, place: CalendarPlace, today: string): CalendarPlace | null {
+/** What the calendar shows of the view you chose: a week in a window too narrow to read one is its day. */
+export const shownView = (view: View, weekFits: boolean): View => (view === 7 && !weekFits ? 1 : view)
+
+/** Where the calendar goes for today, previous, next or a view; null when the request doesn't move it. It steps by what
+ * it shows (24 Dec, the audit: seven days from the menu, of a week drawn as one day), and keeps the view you chose. */
+export function placeAfter(request: HostRequest, place: CalendarPlace, today: string, weekFits = true): CalendarPlace | null {
   // A day, three days or a week are centered on `first` (lib/time.ts pageStart), so they step from it.
   const center = place.first ?? today
   const shown = place.view === "month" ? (place.first ?? monthStart(today)) : center
+  const view = shownView(place.view, weekFits)
   const step = (by: number) => ({
     view: place.view,
-    first: place.view === "month" ? shiftMonth(shown, by) : addDaysTo(center, by * place.view),
+    first: view === "month" ? shiftMonth(shown, by) : addDaysTo(center, by * view),
   })
   switch (request.action) {
     case "today":
@@ -101,13 +106,18 @@ export function nextHour(nowMinutes: number): string {
   return fromMin(Math.floor(nowMinutes / 60) * 60 + 60)
 }
 
-// What was asked before anything here could do it, in order: a friday:// link that starts Friday is told to the page
-// while its first answers, or your OK to the terms, are still to come (23 Dec: it opened the Plan, not its page).
+// What was asked before anything here could do it: a friday:// link that starts Friday is told to the page while its
+// first answers, or your OK to the terms, are still to come (23 Dec: it opened the Plan, not its page). The last thing
+// asked is done, not every menu item pressed at the terms, one over the other (24 Dec, the audit); an invite and a to-do
+// Friday refused, which nothing else tells you of, are never lost to a later one.
 const early: HostRequest[] = []
 let listening = 0
+const kept = (r: HostRequest) => r.action === "join" || !!r.why
 globalThis.window?.addEventListener("friday:host", (e) => { // (none in a test without a page)
   const request = listening ? null : readHost((e as CustomEvent).detail)
-  if (request) early.push(request)
+  if (!request) return
+  const again = JSON.stringify(request)
+  early.splice(0, early.length, ...early.filter((r) => kept(r) && JSON.stringify(r) !== again), request)
 })
 
 export function useHost(handle: (request: HostRequest) => void): void {

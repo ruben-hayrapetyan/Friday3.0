@@ -73,7 +73,8 @@ export function LinkIntegration({ entry }: { entry: Entry }) {
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: s.last_error ? "var(--fr-warn)" : undefined }}>
             {s.name}: {s.last_error ? readable(s.last_error) : (s.last_sync ? `read ${when(s.last_sync, today)}` : "reading it within the minute")}
           </span>
-          <button className="btn btn-secondary" onClick={() => remove({ id: s.id })} style={{ fontSize: 12 }}>
+          {/* what it brought that still waits goes with it, as under Calendar links (24 Dec, the audit: it stayed in the Inbox) */}
+          <button className="btn btn-secondary" onClick={() => remove({ id: s.id, forget: true })} style={{ fontSize: 12 }}>
             Remove
           </button>
         </div>

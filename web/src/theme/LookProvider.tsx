@@ -5,14 +5,14 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { PIGMENTS, pigment } from "@/lib/pigments"
 import { applyLook, areaHex, DEFAULT_LOOK, isLight, keptHere, loadLook, type Look, saveLook, type SharedLook, sharedOf, wearing } from "./look"
-import { type Kind, type Skin, skin } from "./skin"
+import { type Kind, type Marks, type Skin, skin } from "./skin"
 
 interface LookContext {
   look: Look
   light: boolean
   setLook: (change: Partial<Look> | null) => void // null resets to the default
   color: (area: string | null | undefined, preset?: string | null) => string
-  skinOf: (kind: Kind, area: string | null | undefined, x?: { isCur?: boolean; sel?: boolean }, preset?: string | null) => Skin
+  skinOf: (kind: Kind, area: string | null | undefined, x?: Marks, preset?: string | null) => Skin
 }
 
 const Ctx = createContext<LookContext | null>(null)
@@ -81,9 +81,15 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
   // This window's own look is moved into settings once: a save that failed puts "none kept" back, and that had sent it
   // again, and again, as fast as the server could refuse.
   const moved = useRef(false)
+  // The look from before the first change ever saved, when settings had none: what Undo of that change goes back to (24
+  // Dec, the audit: it said "Undone" and the page stayed as it was)
+  const before = useRef<Look | null>(null)
+  const saved = useRef(false) // it went through: "none kept" after that is its Undo, not a refusal
   const [refused, setRefused] = useState(0) // a look that couldn't be saved comes off: what's kept is put back on
   const kept = settings?.look
   const loaded = !!settings
+  const none = useRef(false) // settings have come, and keep no look yet
+  none.current = loaded && !kept
   useEffect(() => {
     if (!loaded || resting.current) return
     if (kept) {
@@ -93,6 +99,15 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
         saveLook(worn)
         return worn
       })
+    } else if (kept === null && saved.current && before.current) {
+      const back = sharedOf(before.current)
+      setState((old) => {
+        const worn = wearing(old, back)
+        saveLook(worn)
+        return worn
+      })
+      before.current = null
+      saved.current = false
     } else if (kept === null && keptHere() && !moved.current) {
       moved.current = true
       save({ key: "look", value: sharedOf(current.current) })
@@ -105,11 +120,14 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
       const waits = resting.current !== null
       if (!waits && change !== null && JSON.stringify(shared) === JSON.stringify(sharedOf(current.current))) return
       moved.current = true
+      if (none.current) before.current ??= current.current
       if (resting.current) clearTimeout(resting.current)
       resting.current = null
       const now = async () => {
         resting.current = null
-        if (!(await save({ key: "look", value: shared }))) setRefused((n) => n + 1)
+        if (await save({ key: "look", value: shared })) return void (saved.current = true)
+        if (none.current) before.current = null
+        setRefused((n) => n + 1)
       }
       if (change && Object.keys(change).every((k) => k === "accentHue")) resting.current = setTimeout(() => void now(), INK_RESTS_MS)
       else void now()

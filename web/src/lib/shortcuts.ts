@@ -136,5 +136,6 @@ export function caps(shortcut: string): string[] {
 /** A shortcut in a sentence: "⌘K". */
 export const said = (shortcut: string): string => caps(shortcut).join("")
 
-/** Keys that only modify: a press of one alone isn't a shortcut yet. */
-export const ONLY_MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "OS"])
+/** Keys that only modify: a press of one alone isn't a shortcut yet. AltGraph is AltGr, as Linux's browsers name it (24
+ * Dec, the audit: "[" on a German keyboard, AltGr+8, was kept as "altgraph" before the 8). */
+export const ONLY_MODIFIERS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "NumLock", "ScrollLock", "Fn", "OS"])

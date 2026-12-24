@@ -1,13 +1,14 @@
 """The job loop (DESIGN §3.3 step 5, §15.6): a thread waking every 30 s that runs what is due, catching up once
 after downtime. `job_runs` remembers when each job last ran.
 
+- `config` (every minute, first, also before Friday is set up): apply `friday.toml` when it changed
+  (`server/config.py`).
 - `nightly` (at `jobs.nightly_replan_at`): close yesterday (assumed progress), materialize series, refit the
   learned energy map, back up the database, then a cold replan.
 - `tick` (every `jobs.tick_replan_min`): a warm replan if a block boundary passed since the last plan.
 - `questions` (hourly): draw the day's comparison questions for the evening review, within the budget.
 - `clashes` (nightly, from the night after Friday first runs): what each rule the plan violates is up against, and
   why, kept for the Inbox's "Which should win?" (`commands/rules.find_clashes`).
-- `config` (every minute): apply `friday.toml` when it changed (`server/config.py`).
 - `sync` (every minute): read the sources that are due and make suggestions (`commands/fetching.py`).
 - `publish` (every minute): put a changed plan on the "Friday" Google calendar, debounced (`commands/google.py`).
 - `meals` (every minute, acting once a day): what's learned of the meals your rules leave to Friday, applied
@@ -39,10 +40,11 @@ from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
-from friday.commands.unsent import NEEDS_OK, failed_writes, waiting_writes
+from friday.commands.unsent import NEEDS_OK, QUIET_MIN, failed_writes, waiting_writes, why_waiting
 from friday.core.db import connect, one
 from friday.core.items import FieldError
 from friday.core.paths import config_path
+from friday.core.plain import SIGN_IN_GONE, kept, passing
 from friday.core.settings import VIEW_ONLY, minutes_of
 from friday.core.time import device_zone, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.integrations import sync as integrations
@@ -96,19 +98,19 @@ class JobLoop:
 def run_due(
     conn: sqlite3.Connection, now_utc: int, hub: Hub, supervisor: Supervisor | None, backups: Path, user_id: int = 1
 ) -> list[str]:
-    """Run every job that is due; returns their names."""
+    """Run every job that is due; returns their names. Before Friday is set up, only the settings file is read, which
+    may be what sets it up, or what took it apart (24 Dec, the second audit: the timezone gone, neither mending the
+    file nor deleting it was noticed)."""
     settings = load_settings(conn, user_id)
-    if settings["time"].timezone is None or settings["sleep"] is None:
-        return []
     ran = []
     jobs = (
-        ("zone", every_minute, follow_zone),  # first: everything after it reads the day in Friday's zone
+        ("config", every_minute, config),  # first: the jobs after it go by what it changed
+        ("zone", every_minute, follow_zone),  # then this: everything after it reads the day in Friday's zone
         ("nightly", nightly_due, nightly),
         ("day_start_repeats", every_minute, follow_old_day_start),
         ("tick", tick_due, tick),
         ("questions", questions_due, questions),
         ("clashes", nightly_due, clashes),
-        ("config", every_minute, config),
         # before the calendars and mail: quick, and a first read of a Mac's calendars (hundreds of events) took
         # minutes, which the integrations waited behind (11 Nov, Friday Test)
         ("integrations", every_minute, sync_integrations),
@@ -121,6 +123,9 @@ def run_due(
         ("updates", every_minute, look_for_updates),
     )
     for name, is_due, job in jobs:
+        if name != "config" and (settings["time"].timezone is None or settings["sleep"] is None):
+            break
+        banners = kv_get(conn, "server_problems", {}, user_id)
         try:  # whether it's due too: one raising there (a time that can't be read) stopped every job after it
             if not (is_due(last_run(conn, name, user_id), now_utc, settings) or asked(conn, name, user_id)):
                 continue
@@ -130,6 +135,12 @@ def run_due(
             log.exception("job %s", name)
             record(conn, name, now_utc, user_id, f"{type(error).__name__}: {error}")
         ran.append(name)
+        if kv_get(conn, "server_problems", {}, user_id) != banners:
+            # whichever job it was, raised or not (24 Dec, the second audit: three set or cleared one without a word,
+            # and the open page showed it late, or after it was over)
+            hub.publish("status.changed")
+        if name == "config":
+            settings = load_settings(conn, user_id)
     return ran
 
 
@@ -190,10 +201,9 @@ def follow_zone(
     if zone is None or zone == kv_get(conn, "device_zone", None, user_id):
         return
     if zone != settings["time"].timezone:
-        value = settings["time"].model_dump() | {"timezone": zone}
         try:
-            run(conn, "settings_set", {"key": "time", "value": value}, now_utc=now_utc, actor="job", user_id=user_id,
-                provisional=False)  # fmt: skip
+            run(conn, "settings_set", {"key": "time", "value": {"timezone": zone}}, now_utc=now_utc, actor="job",
+                user_id=user_id, provisional=False)  # fmt: skip
         except FieldError as refused:  # friday.toml sets the zone, and stands: asked once, not every minute
             log.info("this computer's time zone isn't followed: %s", refused)
         else:
@@ -359,11 +369,16 @@ def sync_integrations(
 def google_problem(conn: sqlite3.Connection, settings: dict[str, Any], folder: Path) -> str | None:
     """What Google still has to be asked for, in words. The mail setting is every mailbox's: one read without Google
     (`mailboxes`) needs nothing of it (23 Dec, the audit: an app password's Gmail, iCloud or Outlook working fine had
-    "Google isn't connected" on the Plan page for good)."""
+    "Google isn't connected" on the Plan page for good). Nor does mail whose every Google account you removed (24 Dec,
+    the audit: the last one removed, the same was said until "Read my Gmail" was found and switched off)."""
     chosen = conn.execute("SELECT 1 FROM sources WHERE kind = 'gcal' AND enabled = 1").fetchone() is not None
     calendar = settings["gcal"].read or settings["gcal"].publish or chosen
     # with several accounts, any one allowing it will do
     mail = settings["gmail"].enabled and not connected(folder, (GMAIL_SCOPE,)) and not mailboxes()
+    boxes = "SELECT json_extract(config, '$.account_removed') FROM sources WHERE kind = 'gmail'"
+    removed = [gone for (gone,) in conn.execute(boxes).fetchall()]
+    if removed and all(removed) and not connected(folder):
+        mail = False
     if (calendar or mail) and not connected(folder):
         return "Google isn't connected: press Connect under Google Calendar in Settings → Integrations"
     if mail:
@@ -383,9 +398,28 @@ def publish(
     try:
         publish_plan(conn, now_utc, user_id, backups.parent)
     except Exception as error:
-        set_problem(conn, user_id, "publish", f"Publishing to Google Calendar failed: {error}"[:300])
+        set_problem(conn, user_id, "publish", unpublished(conn, error, now_utc, user_id))
         raise
+    if kv_get(conn, PUBLISH_FAILING, None, user_id) is not None:
+        kv_set(conn, PUBLISH_FAILING, None, user_id)
     set_problem(conn, user_id, "publish", None)
+
+
+PUBLISH_FAILING = "publish_failing"  # since when the plan couldn't be put on Google Calendar
+
+
+def unpublished(conn: sqlite3.Connection, error: Exception, now_utc: int, user_id: int) -> str | None:
+    """Why your plan isn't on Google Calendar, in words, as a change to an event that isn't there yet is said
+    (commands/unsent.py); None for what a few minutes may put right, till they've passed (24 Dec, the second audit:
+    the first plan made with the Wi-Fi off read "Publishing to Google Calendar failed: Unable to find the server at
+    www.googleapis.com"). Google's own words stay in `job_runs`, for Diagnose."""
+    since = kv_get(conn, PUBLISH_FAILING, None, user_id)
+    if since is None:
+        kv_set(conn, PUBLISH_FAILING, since := now_utc, user_id)
+    why = kept(error, "Google")
+    if passing(error) and not SIGN_IN_GONE.search(why) and now_utc - since < QUIET_MIN:
+        return None
+    return f"Your latest plan isn't on Google Calendar yet: {why_waiting(why, 'it')}"
 
 
 def send_event_writes(
@@ -517,14 +551,24 @@ def boundary_passed(conn: sqlite3.Connection, now_utc: int, user_id: int) -> boo
 
 
 def backup(conn: sqlite3.Connection, folder: Path, keep: int, today: date) -> Path:
-    """An online SQLite backup, one per day, keeping the newest `keep`."""
+    """An online SQLite backup, one per day, keeping the newest `keep`. It's a day's backup once it's whole: a full
+    disk left an empty file by that name, which read as the day's and pushed a good one out (24 Dec, the second
+    audit); those there from before are cleared."""
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"friday-{today.isoformat()}.db"
-    copy = sqlite3.connect(target)
+    unfinished = [*folder.glob("friday-*.db.part*"), *(f for f in folder.glob("friday-*.db") if not f.stat().st_size)]
+    for left in unfinished:
+        left.unlink()
+    part = target.with_name(f"{target.name}.part")
     try:
-        conn.backup(copy)
+        copy = sqlite3.connect(part)
+        try:
+            conn.backup(copy)
+        finally:
+            copy.close()
+        part.replace(target)
     finally:
-        copy.close()
+        part.unlink(missing_ok=True)
     for old in sorted(folder.glob("friday-*.db"))[: -max(1, keep)]:  # today's always: `[:-0]` removed none
         old.unlink()
     return target

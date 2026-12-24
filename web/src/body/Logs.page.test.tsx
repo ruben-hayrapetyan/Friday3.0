@@ -59,6 +59,37 @@ describe("a meal in Insights", () => {
     await waitFor(() => expect(sent()).toEqual([["meal_log", { kind: "lunch", start: at("12:30"), end: at("13:00") }], ["meal_remove", { id: 5 }]]))
   })
 
+  // 24 Dec, the audit: a delete answered late closed the card opened since, with the times typed in it
+  it("answered late, closes only its own card", async () => {
+    let answer: (x: unknown) => void = () => {}
+    const { user } = await meals([meal({ start: at("12:30"), end: at("13:00"), minutes: 30 }), meal({ id: 6, kind: "dinner", start: at("18:00"), end: at("18:40"), minutes: 40 })], { meal_remove: () => new Promise((done) => (answer = done)) })
+    await user.click(screen.getByRole("button", { name: /Lunch 12:30/ }))
+    await user.click(screen.getByRole("button", { name: "Delete this meal" }))
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Lunch 12:30/ })).toBeNull()) // gone at once
+    await user.click(screen.getByRole("button", { name: /Dinner 6pm/ }))
+    await retime(user, "Started", "6:15pm")
+    await act(async () => answer(saved))
+    expect((screen.getByRole("textbox", { name: "Started" }) as HTMLInputElement).value).toMatch(/6:15/)
+  })
+
+  // 24 Dec, the audit: Save was gray over "4h 30m" or "23h 30m", with no word why
+  it.each([
+    ["8pm", "12:30am", /4h 30m: a meal is at most 4 hours/],
+    ["12:30pm", "12pm", /The end comes before the start/],
+    ["12:30pm", "12:30pm", /The end must come after the start/],
+  ])("%s to %s: says why it can't be saved", async (from, to, why) => {
+    const { user } = await meals([meal({ start: at("12:30"), end: at("13:00"), minutes: 30 })])
+    await user.click(screen.getByTitle("Log a snack"))
+    await retime(user, "Started", from)
+    await retime(user, "Finished", to)
+    expect(screen.getByRole("group", { name: /^Snack/ }).textContent).toMatch(why)
+    expect((screen.getByRole("button", { name: "Log it" }) as HTMLButtonElement).disabled).toBe(true)
+    await retime(user, "Started", "12pm")
+    await retime(user, "Finished", "12:45pm")
+    expect(screen.getByRole("group", { name: /^Snack/ }).textContent).toMatch(/45m/)
+    expect(screen.queryByText(why)).toBeNull()
+  })
+
   it("refused, keeps the skip and the times you gave", async () => {
     const { user, sent } = await meals([meal({ skipped: true })], { meal_log: () => refused("that's later than now"), meal_remove: saved })
     await user.click(screen.getByRole("button", { name: /Lunch skipped/ }))
@@ -86,6 +117,45 @@ describe("sleep in Insights", () => {
     await retime(user, "Got up", "4:15am")
     await user.click(screen.getByRole("button", { name: "Log it" }))
     await waitFor(() => expect(asked.filter((a) => a.name === "nap_log").map((a) => a.body)).toEqual([{ start: "2026-11-13T03:45", end: "2026-11-13T04:15" }]))
+  })
+
+  // 24 Dec, the audit: a nap of 4h 30m couldn't be saved, with no word why
+  it("a nap too long, or that ends before it begins, says so", async () => {
+    const { user } = await sleep()
+    await user.click(screen.getByRole("button", { name: /Log a nap/ }))
+    const said = () => screen.getByRole("group", { name: "Log a nap" }).textContent
+    for (const [from, to, why] of [["1pm", "5:30pm", "4h 30m: a nap is at most 4 hours"], ["3pm", "2pm", "The end comes before the start"], ["3pm", "3pm", "The end must come after the start"]]) {
+      await retime(user, "Lay down", from)
+      await retime(user, "Got up", to)
+      expect(said()).toContain(why)
+      expect((screen.getByRole("button", { name: "Log it" }) as HTMLButtonElement).disabled).toBe(true)
+    }
+    await retime(user, "Got up", "3:30pm")
+    expect(said()).toContain("30m")
+    expect(said()).not.toMatch(/at most|The end/)
+  })
+
+  // 24 Dec, the audit: a card saved slowly closed the one opened since, with the times typed in it
+  it("a night's or a nap's card answered late closes only itself", async () => {
+    let answer: (x: unknown) => void = () => {}
+    const slow = () => new Promise((done) => (answer = done))
+    const nap = (id: number, from: string, to: string) => ({ id, date: TODAY, start: at(from), end: at(to), minutes: 30, zone: null })
+    const { user } = await sleep({ sleep_mark_edit: slow, nap_edit: slow, sleep: { on: true, weeks: 2, next: null, napping: null, naps: [nap(8, "13:00", "13:30"), nap(9, "10:00", "10:30")], usual_nap_min: null, usual_night_min: null, nights: [night, { ...night, date: "2026-11-10", bed_id: 12 }] } })
+    const [last, before] = screen.getAllByTitle("Change this night")
+    await user.click(last)
+    await retime(user, "Went to bed", "11pm")
+    await user.click(screen.getByRole("button", { name: "Save changes" }))
+    await user.click(before)
+    await act(async () => answer(saved))
+    expect(screen.getByRole("group", { name: /night$/ })).toBeTruthy()
+    await user.click(before)
+    const [first, second] = screen.getAllByTitle("Change this nap")
+    await user.click(first)
+    await retime(user, "Got up", "1:45pm")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await user.click(second)
+    await act(async () => answer(saved))
+    expect(screen.getByRole("group", { name: /^Nap/ })).toBeTruthy()
   })
 
   it("a time missing from a night slept elsewhere is sent with that night's clock (24 Dec, the audit); one slept here isn't", async () => {

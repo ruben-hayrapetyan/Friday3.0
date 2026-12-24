@@ -7,7 +7,6 @@ from typing import Any, Literal
 
 import numpy as np
 
-from friday.core.pace import budget_factor
 from friday.engine.pwl import Hinge, Lin, Measure, curve_from_pairs, lin_sum
 from friday.engine.rules import Clock, Rule, Units, in_hour_window, matching_weekdays, rule_type
 from friday.engine.rules.prices import aim_of
@@ -75,14 +74,39 @@ class Reserve(Rule):
         end: Clock | None = None
         free: Units = 8
 
+    had = 0  # units of today's free time in these hours already gone by
+
+    def prepare(self, problem):
+        super().prepare(problem)
+        self.had = sum(
+            in_hour_window(minute, self.p.start, self.p.end) and not any(self.applies(item) for item in worked_on)
+            for minute, worked_on in problem.gone
+        )
+
+    def on(self, weekday: int) -> bool:
+        return weekday in matching_weekdays(self.p.days, self.p.days_except)
+
+    def still(self, scale: float, today: bool) -> int:
+        """The units still to keep free on a day at that pace: today, less the free time you've had (24 Dec, the audit:
+        with an essay from 8pm and the two hours before it free, the plan moved it to another day as they went by, to
+        keep two more)."""
+        return max(0, round(self.p.free * scale) - (self.had if today else 0))
+
+    def free_still(self, d: int) -> int:
+        return self.still(self.problem.scales[d].reserve_free, d == 0)
+
     def measures(self, ctx):
         grid, problem = ctx.grid, ctx.problem
-        weekdays = matching_weekdays(self.p.days, self.p.days_except)
         for d in range(grid.n_days):
             slots = grid.day_slots[d]
-            if not slots or grid.slots[slots[0]].weekday not in weekdays:
+            if not slots or not self.on(grid.slots[slots[0]].weekday):
                 continue
-            window = [s for s in slots if in_hour_window(grid.slots[s].local_minute, self.p.start, self.p.end)]
+            # An event's time isn't free, nor is the work in one whose time is for a to-do taking any of it.
+            window = [
+                s
+                for s in slots
+                if in_hour_window(grid.slots[s].local_minute, self.p.start, self.p.end) and not problem.blocked[s]
+            ]
             if not window:
                 continue
             # An evening kept free until 11:59pm keeps the rest of that night too: otherwise the work it holds off
@@ -90,11 +114,13 @@ class Reserve(Rule):
             night = []
             end = 1440 if self.p.end == 0 else self.p.end  # until midnight is the end of the evening, not its start
             if self.p.start is not None and end is not None and self.p.start < end >= NIGHT_FROM:
-                night = [s for s in slots if grid.slots[s].day_minute >= end and s not in window]
+                night = [
+                    s for s in slots if grid.slots[s].day_minute >= end and s not in window and not problem.blocked[s]
+                ]
             window += night
-            free_units = sum(int(grid.units[s]) for s in window if not (problem.blocked[s] or problem.core[s]))
-            free_night = sum(int(grid.units[s]) for s in night if not (problem.blocked[s] or problem.core[s]))
-            theta = max(0, free_units - round(self.p.free * problem.scales[d].reserve_free) - free_night)
+            free_units = sum(int(grid.units[s]) for s in window if not problem.core[s])
+            free_night = sum(int(grid.units[s]) for s in night if not problem.core[s])
+            theta = max(0, free_units - self.free_still(d) - free_night)
             items = self.scoped_items()  # all work by default; a meal in the evening isn't work taking the evening
             workable = sum(int(grid.units[s]) for s in window if any(s in it.allowed_set for it in items))
             if workable > theta:
@@ -393,21 +419,42 @@ def window_share(item: Any, now: int, end: int) -> float:
     against it, Guitar's 10 hours with 5 done asked for 30 minutes more on Thursday, with the days to Sunday free)."""
     if item.due_utc is None:
         return 1.0
-    known = [t for t in (item.release_utc, item.began_utc) if t is not None]
-    began = max(known, default=now)
+    began = time_began(item, now)
     full = item.due_utc - (item.release_utc if item.release_utc is not None else began)
     return max(0.0, min(1.0, (min(item.due_utc, end) - began) / full)) if full > 0 else 1.0
 
 
+def time_began(item: Any, now: int) -> int:
+    """When a goal's time began for you: its start, or the day you made it if that's later (now, with neither known)."""
+    return max((t for t in (item.release_utc, item.began_utc) if t is not None), default=now)
+
+
+def pace_of(item: Any, end: int) -> float:
+    """How much of its amount a goal's paces ask for by `end`: the mean over the days of its time up to then, those gone
+    by too, so a week asks for one amount all week. Over the days left, it changed as they went (24 Dec, the audit: 10
+    hours a week with a Push on Sunday asked for 11.4 on Monday and 20 on Sunday; with an Easy weekend, nothing more on
+    Saturday)."""
+    of = item.paces
+    if not of:
+        return 1.0
+    known = [t for t in (item.release_utc, item.began_utc) if t is not None]
+    if item.due_utc is not None and known:
+        of = of[: max(1, math.ceil((min(end, item.due_utc) - max(known)) / 1440))]
+    return sum(of) / len(of)
+
+
 def window_share_and_growth(problem: Any, item: Any) -> tuple[float, float, float]:
-    """(share of the target asked for inside the horizon, mean amount factor, mean weight factor) over its days."""
+    """(share of the target asked for inside the plan's days, how much of it its paces ask for, how much it weighs at
+    them): the last two are one number, as a pace's dial is."""
     grid = problem.grid
-    share = window_share(item, grid.now, grid.horizon_end)
-    days = {grid.slots[s].day for s in item.allowed} or {0}
-    # an ongoing project's priority takes more or less of the pace (budget_factor; weight 1 is the pace as it is)
-    amount = float(np.mean([budget_factor(problem.scales[d].target_amount, item.priority) for d in days]))
-    weight = float(np.mean([budget_factor(problem.scales[d].target_weight, item.priority) for d in days]))
-    return share, amount, weight
+    pace = pace_of(item, grid.horizon_end)
+    return window_share(item, grid.now, grid.horizon_end), pace, pace
+
+
+def still_wanted(problem: Any, item: Any) -> int:
+    """The units a goal still wants inside the plan's days, less what's done of it."""
+    share, amount, _ = window_share_and_growth(problem, item)
+    return max(0, math.ceil(item.target * share * amount - 1e-9) - item.progress)
 
 
 @rule_type("target_shortfall")
@@ -416,6 +463,9 @@ class TargetShortfall(Rule):
 
     class Params(Rule.Params):
         curve: list[list[float]] = [[0.4, 8.0], [1.0, 3.0]]
+        # A hair for each hour more than it asks for: at no cost at all, a goal already met was given up to two and a
+        # half hours more in time that was otherwise free (24 Dec, the audit)
+        beyond: float = 0.2
 
     def measures(self, ctx):
         for item in self.scoped_items():
@@ -423,6 +473,8 @@ class TargetShortfall(Rule):
             expr = ctx.placed_in(item.key, item.allowed) + item.progress
             curve = curve_from_pairs("below", [tuple(p) for p in self.p.curve], item.target * share * amount)
             yield Measure(f"{self.name}:{item.key}", expr, "units", curve, mult=weight)
+            more = (Hinge("above", still_wanted(ctx.problem, item), self.p.beyond),)
+            yield Measure(f"{self.name}:{item.key}:more", ctx.placed_in(item.key, item.allowed), "units", more)
 
 
 @rule_type("elastic_shortfall")
@@ -558,7 +610,12 @@ class Buffer(Rule):
                     continue
                 # g = w × (a chunk starts here) + work in the buffer, w its slots' units; above w only when something
                 # starts (window_units)
-                fixed = sum(int(grid.units[w]) for w in window if problem.blocked[w] and not problem.core[w])
+                # The part of an event a to-do is locked in is that to-do's work, counted with the rest.
+                fixed = sum(
+                    int(grid.units[w])
+                    for w in window
+                    if problem.blocked[w] and not problem.core[w] and w not in problem.lock_owner
+                )
                 w = window_units(grid, window)
                 expr = starts * w + ctx.busy_units(window) + fixed
                 yield Measure(f"{self.name}:b{b}@{s}", expr, "units", (Hinge("above", w, 1.0),))

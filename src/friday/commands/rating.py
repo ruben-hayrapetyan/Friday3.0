@@ -18,7 +18,7 @@ from friday.api.commands import (
     EventKeepInput,
 )
 from friday.commands.categories import CHOICES, clues_for, told
-from friday.commands.fields import planned_itself, require_item
+from friday.commands.fields import is_whole_day, planned_itself, require_item
 from friday.commands.items import edit
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
@@ -28,6 +28,7 @@ from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.ingest import llm
 from friday.ingest.rating import guessed, rate
+from friday.planner.hidden import Hidden, hidden_of
 from friday.planner.snapshot import EVENTS_GOING, EVENTS_YOU_GO_TO, going_ids, gone_to_titles
 from friday.planner.store import kv_get, kv_set, load_settings
 
@@ -37,17 +38,23 @@ AHEAD_DAYS = 14
 def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, client: Any | None = None) -> int:
     """Rate the titles of the next two weeks' events not rated yet, and once a day those only guessed from their words
     (no AI then, or it failed: every call did while the event list went to the command as an option); returns how
-    many were asked."""
-    found = rows(
-        conn,
-        "SELECT id, title, location FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
-        "AND start_utc >= ? AND start_utc < ? ORDER BY start_utc",
-        [user_id, format_utc(now_utc), format_utc(now_utc + AHEAD_DAYS * 1440)],
-    )
+    many were asked. Nothing of a calendar you hid is asked about or said (24 Dec, the audit: asked in words, the AI
+    heard nothing of it, and here it was sent every title on it)."""
+    settings = load_settings(conn, user_id)
+    hidden = hidden_of(conn, settings, user_id)
+    found = [
+        r
+        for r in rows(
+            conn,
+            "SELECT id, title, location FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
+            "AND start_utc >= ? AND start_utc < ? ORDER BY start_utc",
+            [user_id, format_utc(now_utc), format_utc(now_utc + AHEAD_DAYS * 1440)],
+        )
+        if not hidden.calendar(r["id"])
+    ]
     kept = kv_get(conn, "event_ratings", {}, user_id)
     today = format_utc(now_utc)[:10]
     retry = kv_get(conn, "event_ratings_retried", None, user_id) != today
-    settings = load_settings(conn, user_id)
     categories = [c.name for c in settings["categories"].categories]
     # Rated before it was asked for a category, or put in one since deleted: once a day, again, so its events get
     # their color.
@@ -66,8 +73,9 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
     # what Friday knows of each, and what each category has meant for you, as clues for Claude: no extra call, the
     # same one the skip ratings make (31 Oct)
     first = {r["title"]: r for r in reversed(found)}
-    told_ = told(conn, user_id, settings["categories"], [first[t] for t in new if t in first]) if categories else {}
-    examples = clues_for(conn, user_id, settings["categories"]).examples() if categories else {}
+    kinds, unsaid = settings["categories"], only_hidden(conn, user_id, hidden)
+    told_ = told(conn, user_id, kinds, [first[t] for t in new if t in first], unsaid) if categories else {}
+    examples = clues_for(conn, user_id, kinds).examples(unsaid=unsaid) if categories else {}
     rated = rate(
         new,
         client if client is not None else llm.client(settings["llm"]),
@@ -80,6 +88,17 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
     if retry:
         kv_set(conn, "event_ratings_retried", today, user_id)
     return len(new)
+
+
+def only_hidden(conn: sqlite3.Connection, user_id: int, hidden: Hidden) -> set[str]:
+    """The titles, as keys, that only events on calendars you hid have."""
+    if not hidden.events:
+        return set()
+    every = rows(conn, "SELECT id, title FROM items WHERE user_id = ? AND when_kind = 'fixed'", [user_id])
+    away, shown = set(), set()
+    for r in every:
+        (away if hidden.calendar(r["id"]) else shown).add(rating_key(r["title"]))
+    return away - shown
 
 
 def keep_ratings(conn: sqlite3.Connection, rated: dict[str, dict], user_id: int) -> None:
@@ -164,11 +183,11 @@ def event_category(ctx: Ctx, inp: EventCategoryInput) -> Changed:
 
 @command("event_going")
 def event_going(ctx: Ctx, inp: EventGoingInput) -> Changed:
-    """You go to this event: Friday stops offering to skip it."""
+    """You go to this event: Friday only offers to skip it again for work that can't be done late."""
     # titles in a list of their own (24 Nov: kept among the free events' ids, sorting them both crashed)
     going = sorted(gone_to_titles(ctx.conn, ctx.user_id) | {rating_key(inp.title)})
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_YOU_GO_TO}, {"value": json.dumps(going)})
-    return Changed(message=f"Won't suggest skipping {inp.title}")
+    return Changed(message=f"You're going to {inp.title}: only suggested again for work that can't be done late")
 
 
 @command("event_hold", affects_plan=True)
@@ -214,6 +233,9 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     event = require_item(ctx, inp.id)
     if event.when != "fixed":
         raise FieldError("id", f"{event.title} isn't an event")
+    # an all-day event that takes no time from work goes on taking none: its whole day isn't what you said (24 Dec, the
+    # audit: a birthday skipped, then gone to, kept the day's work off it)
+    keeps = event.blocks_time or not is_whole_day(ctx, event)
     through = [e for e in kv_get(ctx.conn, "events_through", [], ctx.user_id) or [] if e != event.id]
     if inp.choice == "through":
         through.append(event.id)
@@ -227,17 +249,17 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     if titles != set(kv_get(ctx.conn, EVENTS_YOU_GO_TO, [], ctx.user_id) or []):
         ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_YOU_GO_TO}, {"value": json.dumps(sorted(titles))})
     going = [e for e in going_ids(ctx.conn, ctx.user_id) if e != event.id]
-    if inp.choice == "going" and event.free:
+    if inp.choice == "going" and event.free and keeps:
         going.append(event.id)  # marked free in its calendar: going makes it take your time, in Friday only
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_GOING}, {"value": json.dumps(sorted(going))})
     # Going keeps an optional event (gym), the others let it go: in this change, so one undo takes it all back (23 Dec,
     # the audit: the card sent `event_keep` beside it, and ⌘Z undid only the last)
     keep(ctx, event.id, inp.choice == "going")
-    blocks = inp.choice == "going"
+    blocks = inp.choice == "going" and keeps
     if event.blocks_time != blocks:
         edit(ctx, EditInput(id=event.id, blocks_time=blocks))  # as Edit would: its calendar told, one time alone
     said = {
-        "going": f"Going to {event.title}: work keeps off it",
+        "going": f"Going to {event.title}: work keeps off it" if keeps else f"Going to {event.title}",
         "through": f"Working through {event.title}: Friday can plan work in its time",
         "skip": f"Skipping {event.title}: its time is free",
     }

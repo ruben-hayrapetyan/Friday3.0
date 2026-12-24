@@ -36,6 +36,15 @@ def test_things_missing_or_automation_refused_is_said_with_what_to_do(w: World) 
     assert [c["last_error"] for c in w.app.do("integrations") if c["id"] == source] == [None]  # allowed: cleared
 
 
+def test_the_mac_app_is_told_which_of_its_words_the_box_has(w: World) -> None:
+    """24 Dec, the audit: "isn't on this Mac", then macOS's refusal, was held back up to ten minutes."""
+    w.connect()
+    for what in ("missing", "denied", "failed"):
+        assert w.app.do("reminder_writes", kind="things")["problem"] != what
+        w.app.do("reminders_sync", kind="things", **{what: True})
+        assert w.app.do("reminder_writes", kind="things")["problem"] == what
+
+
 def test_things_not_answering_is_said_until_a_reading_comes(w: World) -> None:
     """23 Dec, the audit: any answer but a refusal was kept to itself, and the box read "Reading Things for the first
     time…" with no end."""

@@ -7,7 +7,8 @@ an edit when it changes, superseded when it goes):
 - Each side owns its fields (your answer): the service its title, due, notes and whether it's done; Friday the length
   (after the first read), the kind, pins and where it's planned. An edit from the service changes only its own.
 - Gone from the service's open to-dos means done there: done in Friday too, by the sync, so nothing is echoed back;
-  opened again there, open here again.
+  opened again there, open here again. Moved to another list there it's the same to-do (`moved`), and one still open
+  there that isn't yours any more (given to a teammate, in an archived list) only leaves your plan (`still_to_do`).
 - Done and reopen in Friday (and undoing either) go back (two-way connectors) through source_writes, queued in the
   command's own transaction and sent by the integrations job, one unsent for a to-do at a time: your last choice. The
   service out of reach costs no try; one it refuses MAX_TRIES times is said on the source until it's settled.
@@ -196,6 +197,8 @@ def sync_source(
     here: suggestions made or withdrawn, and to-dos ticked off, opened, let go of or put back (23 Dec, the audit: only
     those made were counted, so one ticked off there was done here with the page and the plan not told)."""
     if hasattr(connector, "load"):  # one the Mac app feeds (Apple Reminders): what it last sent
+        if json.loads(source["config"] or "{}").get(REFUSED):
+            return 0  # it can't read them now: what it sent before is no reading, and why stays said
         connector.load(conn, user_id)
     if hasattr(connector, "here"):  # one whose read goes by what Friday knows (Canvas's days, a day in your timezone)
         connector.here = Here(moment(now_utc), settings["time"].timezone, known_dues(conn, int(source["id"])))
@@ -214,14 +217,21 @@ def sync_source(
         return 0
     source = now
     config = json.loads(source["config"] or "{}")
-    off = {name for name, on in (config.get("lists") or {}).items() if not on}
+    off = {name for name, on in lists_of(source).items() if not on}
     if connector.caps.lists and not hasattr(connector, "members"):  # its ids say their list ("<list>/<to-do>")
         remotes = [r for r in remotes if r.external_id.split("/", 1)[0] not in off]
     held = connector.held_back() if hasattr(connector, "held_back") else set()  # in a list you switched off
     open_now = {r.external_id for r in remotes}
     if config.get("unsure"):
         if_another_account(conn, source, open_now)
+    if connector.caps.list_in_id:
+        moved(conn, source, remotes, settings["time"].timezone)
     unsaid = not_said(conn, source, connector, open_now | held, off)
+    if hasattr(connector, "open_there"):
+        away, unanswered = still_to_do(conn, source, connector, open_now | held | unsaid)
+        held, unsaid = held | away, unsaid | unanswered
+        if still_on(conn, source) is None:  # disconnected while the service was asked
+            return 0
     settled(conn, source, open_now, held | unsaid, after, now_utc)
     conn.execute(
         "UPDATE sources SET last_error = ?, failures = 0, last_sync_utc = ? WHERE id = ?",
@@ -229,15 +239,19 @@ def sync_source(
     )
     if hasattr(connector, "adopt"):  # what another source already brought (the Canvas feed's assignments)
         connector.adopt(conn, source)
-    made = 0
-    if connector.caps.off_removes:  # what a list switched off took out, read again: back first, then in step
-        made += put_back(conn, source, open_now, held, now_utc, user_id)
+    # what was let go of, read again: back first, then in step
+    made = put_back(conn, source, open_now, held, now_utc, user_id, for_good=connector.caps.off_removes)
     made += opened_again(conn, source, open_now, now_utc, user_id)
     first = not config.get("synced")
     arrival = config.get("arrival", "inbox_first")
     straight = arrival == "straight" or (arrival == "inbox_first" and not first)
     batch = f"integration:{source['id']}:first" if first and not straight else None
     for r in remotes:
+        # Disconnected, or a list switched on or off, while they're added: no more of them. The read that change asks
+        # for goes on from here (24 Dec, the audit: the rest of a long first read still came in).
+        now = still_on(conn, source)
+        if now is None or lists_of(now) != lists_of(source):
+            return made
         r = dataclasses.replace(r, due=local_due(r.due, settings["time"].timezone))
         f = found_of(r, kind_for(r, connector, settings))
         raw_id = store(conn, int(source["id"]), f, now_utc, user_id)
@@ -252,14 +266,16 @@ def sync_source(
             proposals = [Proposed("add", changed_there(p.input, said)) for p in proposals]
         made += suggest(conn, settings, now_utc, user_id, raw_id, proposals, False, source["name"], batch,
                         late_ok_min=LATE_OK_MIN if connector.caps.late_ok else 0)  # fmt: skip
-        conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [raw_id])
+        conn.execute("UPDATE raw_inputs SET status = 'extracted', error = NULL WHERE id = ?", [raw_id])
         if straight or (before and arrival != "inbox"):
             for s in rows(conn, "SELECT id FROM suggestions WHERE raw_input_id = ? AND status = 'pending'", [raw_id]):
                 accept_trusted(conn, now_utc, user_id, int(s["id"]), source["name"])
+    if still_on(conn, source) is None:
+        return made
     if held:
-        made += let_go(conn, source, held, now_utc, user_id)
+        made += let_go(conn, source, held, open_now, now_utc, user_id)
     if connector.caps.gone_is_done:
-        made += done_there(conn, source, open_now | held | unsaid, now_utc, user_id,
+        made += done_there(conn, source, open_now, held | unsaid, now_utc, user_id,
                            lambda w: after(w) or w["id"] in waited)  # fmt: skip
     learned = getattr(connector, "remember", {})  # what a read learned first stays: `v | …`, the kept one's on top
 
@@ -270,6 +286,21 @@ def sync_source(
     if read_well(config) != config:
         change_config(conn, int(source["id"]), read_well)
     return made
+
+
+def still_on(conn: sqlite3.Connection, source: dict[str, Any]) -> dict[str, Any] | None:
+    """A source's row as it is now; None once it's disconnected."""
+    return one(conn, "SELECT * FROM sources WHERE id = ? AND enabled = 1", [source["id"]])
+
+
+def lists_of(source: dict[str, Any]) -> dict[str, bool]:
+    """Which of its lists you switched on or off."""
+    return json.loads(source["config"] or "{}").get("lists") or {}
+
+
+# In a source's config: the Mac app last said it couldn't read the app (macOS's no, say); its next reading ends it (24
+# Dec, the audit: Friday read what was sent before instead, and the reason was gone within ten minutes)
+REFUSED = "refused"
 
 
 def moment(now_utc: int) -> datetime:
@@ -335,6 +366,75 @@ def if_another_account(conn: sqlite3.Connection, source: dict[str, Any], open_no
                      [source["id"]])  # fmt: skip
 
 
+def moved(conn: sqlite3.Connection, source: dict[str, Any], remotes: list[Remote], timezone: str | None) -> None:
+    """A to-do moved to another list there is the one Friday has, under the id it has now: known by its own part of the
+    id, or, from a service that gives a moved one a new id, as the only one there with its title and due (24 Dec, the
+    audit: filing a task in TickTick, Google Tasks or To Do ticked it off here for good). What waits to go to it goes
+    there too, as with reminders back under other ids (commands/reminders.py renamed)."""
+    kept = rows(conn, "SELECT external_id, title, status FROM raw_inputs WHERE source_id = ?", [source["id"]])
+    have, there = {r["external_id"] for r in kept}, {r.external_id for r in remotes}
+    new = [r for r in remotes if r.external_id not in have]
+    gone = [r for r in kept if r["external_id"] not in there]
+    if not new or not gone:
+        return
+    dues = known_dues(conn, int(source["id"]))
+    due_there = {
+        r.external_id: fields_of(dataclasses.replace(r, due=local_due(r.due, timezone))).get("due") for r in new
+    }
+    now = only_pairs([(own_id(r["external_id"]), r["external_id"]) for r in gone],
+                     [(own_id(r.external_id), r.external_id) for r in new])  # fmt: skip
+    now |= only_pairs(
+        [((r["title"], dues[i]), i) for r in gone if (i := r["external_id"]) in dues and i not in now],
+        [((r.title, due_there[i]), i) for r in new if (i := r.external_id) not in now.values()],
+    )
+    for old, to in now.items():
+        for table in ("raw_inputs", "source_writes"):
+            conn.execute(f"UPDATE {table} SET external_id = ? WHERE source_id = ? AND external_id = ?",
+                         [to, source["id"], old])  # fmt: skip
+
+
+def own_id(external_id: str) -> str:
+    """A to-do's own part of "<list>/<to-do>"."""
+    return external_id.split("/", 1)[-1]
+
+
+def only_pairs(old: list[tuple[Any, str]], new: list[tuple[Any, str]]) -> dict[str, str]:
+    """Each old id with the new one of the same key, where each side has only one with it."""
+    same: dict[Any, tuple[list[str], list[str]]] = {}
+    for side, found in enumerate((old, new)):
+        for key, external_id in found:
+            same.setdefault(key, ([], []))[side].append(external_id)
+    return {a[0]: b[0] for a, b in same.values() if len(a) == len(b) == 1}
+
+
+def still_to_do(
+    conn: sqlite3.Connection, source: dict[str, Any], connector: Any, seen: set[str]
+) -> tuple[set[str], set[str]]:
+    """Of the to-dos open here that this read doesn't show (`seen`: accounted for already), those open there all the
+    same, no longer yours or where Friday reads; and those the service couldn't say of just now, asked again at the next
+    read. Each is asked for once: said, it's done or let go of (24 Dec, the audit: an issue given to a teammate, or a
+    card you were taken off, was recorded as finished by you)."""
+    missing = [
+        r for r in rows(conn, "SELECT id, external_id, content FROM raw_inputs WHERE source_id = ? AND "
+                        "status != 'ignored' ORDER BY id", [source["id"]])
+        if r["external_id"] not in seen and made_items(conn, int(r["id"]))
+    ]  # fmt: skip
+    away: set[str] = set()
+    unanswered: set[str] = set()
+    busy = False  # no use asking of the others just now
+    for r in missing:
+        try:
+            if busy:
+                unanswered.add(r["external_id"])
+            elif connector.open_there(r["external_id"], r["content"] or ""):
+                away.add(r["external_id"])
+        except ConnectorError as error:
+            log.info("%s couldn't say whether a to-do is still open: %s", source["name"], error)
+            unanswered.add(r["external_id"])
+            busy = error.problem in ("down", "rate", "token")
+    return away, unanswered
+
+
 def not_said(
     conn: sqlite3.Connection, source: dict[str, Any], connector: Connector, open_now: set[str], off: set[str]
 ) -> set[str]:
@@ -391,31 +491,47 @@ def given_up(conn: sqlite3.Connection, source: dict[str, Any], now_utc: int) -> 
 
 
 DONE_THERE = "done there"  # an input's note: the to-do was finished here because it was finished there
+MOVED_THERE = "moved there"  # an input's note: its to-do goes on under another id there, which another input keeps
+
+
+def goes_on(conn: sqlite3.Connection, raw_id: int, item_id: int, open_now: set[str]) -> bool:
+    """Whether an item is known from another to-do of the same source too, one still open there: under a new id since it
+    was moved, or two alike there that are one here. Then it isn't over because this one is."""
+    found = rows(
+        conn,
+        "SELECT o.external_id FROM raw_inputs r JOIN raw_inputs o ON o.source_id = r.source_id AND o.id != r.id "
+        "JOIN suggestions s ON s.raw_input_id = o.id WHERE r.id = ? AND ((s.status = 'accepted' AND s.item_id = ?) "
+        "OR (s.status = 'superseded' AND s.duplicate_of = ?))",
+        [raw_id, item_id, item_id],
+    )
+    return any(r["external_id"] in open_now for r in found)
 
 
 def done_there(
-    conn: sqlite3.Connection, source: dict[str, Any], still: set[str], now_utc: int, user_id: int,
+    conn: sqlite3.Connection, source: dict[str, Any], open_now: set[str], unsaid: set[str], now_utc: int, user_id: int,
     after: Callable[[dict], bool],
 ) -> int:  # fmt: skip
     """To-dos no longer open there were done (or deleted) there: their suggestions withdrawn, their items done here.
-    `still`: open there, or this read can't say. One you opened again since the read began (`after`), or whose reopen
-    hasn't gone there yet, stays open: what was read is older than what you said. Returns how much changed here."""
+    `unsaid`: this read can't say, or they were let go of. One you opened again since the read began (`after`), or whose
+    reopen hasn't gone there yet, stays open: what was read is older than what you said. So does one that `goes_on`
+    there. Returns how much changed here."""
     changed = 0
     for r in rows(
         conn, "SELECT id, external_id FROM raw_inputs WHERE source_id = ? AND status != 'ignored'", [source["id"]]
     ):
-        if r["external_id"] in still:
+        if r["external_id"] in open_now or r["external_id"] in unsaid:
             continue
         said = one(conn, "SELECT * FROM source_writes WHERE source_id = ? AND external_id = ? ORDER BY id DESC LIMIT 1",
                    [source["id"], r["external_id"]])  # fmt: skip
         if said and said["op"] == "reopen" and (said["done_utc"] is None or after(said)):
             continue
-        items = made_items(conn, int(r["id"]))
-        changed += withdraw(conn, r["id"], DONE_THERE if items else None)
-        for item in items:
+        found = made_items(conn, int(r["id"]))
+        items = [i for i in found if not goes_on(conn, int(r["id"]), i["id"], open_now)]
+        for item in items:  # done here first: quit, or failed, in between, it's found done there again next time
             run(conn, "done", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             changed += 1
+        changed += withdraw(conn, r["id"], DONE_THERE if items else MOVED_THERE if found else None)
     return changed
 
 
@@ -431,11 +547,11 @@ def opened_again(
     ):  # fmt: skip
         if r["external_id"] not in open_now:
             continue
-        conn.execute("UPDATE raw_inputs SET error = NULL WHERE id = ?", [r["id"]])
         for item in made_items(conn, int(r["id"]), status="done"):
             run(conn, "reopen", {"id": item["id"]}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             opened += 1
+        conn.execute("UPDATE raw_inputs SET error = NULL WHERE id = ?", [r["id"]])
     return opened
 
 
@@ -449,7 +565,8 @@ def withdraw(conn: sqlite3.Connection, raw_id: int, note: str | None = None) -> 
     return gone
 
 
-HELD = "held"  # in a source's config: the items Friday took out because their list was off, to put back
+# In a source's config: the items Friday took out because their list was off or they weren't yours any more, to put back
+HELD = "held"
 
 
 def held_of(config: dict[str, Any]) -> set[int]:
@@ -478,9 +595,12 @@ def brought_from(conn: sqlite3.Connection, source_id: int, items: set[int]) -> l
     return [(int(r["item_id"]), str(r["external_id"])) for r in found]
 
 
-def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now_utc: int, user_id: int) -> int:
-    """Still open there but in a list you switched off (one moved into it there, say): out of Friday, not done, so
-    nothing goes back; held, to be put back once it's read again. Returns how many went, suggestions too."""
+def let_go(
+    conn: sqlite3.Connection, source: dict[str, Any], held: set[str], open_now: set[str], now_utc: int, user_id: int
+) -> int:
+    """Still open there but in a list you switched off (one moved into it there, say), or someone else's now: out of
+    Friday, not done, so nothing goes back; held, to be put back once it's read again. Returns how many went,
+    suggestions too."""
     gone: set[int] = set()
     withdrawn = 0
     for r in rows(
@@ -488,23 +608,26 @@ def let_go(conn: sqlite3.Connection, source: dict[str, Any], held: set[str], now
     ):
         if r["external_id"] not in held:
             continue
-        withdrawn += withdraw(conn, r["id"])
-        for item in brought(conn, int(r["id"])):  # only what it brought in: never a to-do of yours it matched
+        items = brought(conn, int(r["id"]))  # only what it brought in: never a to-do of yours it matched
+        going = [i for i in items if not goes_on(conn, int(r["id"]), i, open_now)]
+        hold(conn, int(source["id"]), set(going), set())  # first, so one taken out is always one to put back
+        for item in going:
             run(conn, "drop", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             gone.add(item)
-    if gone:
-        hold(conn, int(source["id"]), gone, set())
+        withdrawn += withdraw(conn, r["id"], MOVED_THERE if items and not going else None)
     return withdrawn + len(gone)
 
 
 def put_back(
-    conn: sqlite3.Connection, source: dict[str, Any], read: set[str], off: set[str], now_utc: int, user_id: int
-) -> int:
-    """What letting go of a list took out (dropped, not by you), read again: open once more, so the read that follows
-    puts it in step (a new add would be set aside as the same as the one dropped). Its list switched on, or the
-    to-do moved back to one that's on. One no longer open there (`read`, `off`: open in a list that's off) is let
-    go of for good: done or deleted in Reminders meanwhile. Returns how many were opened again."""
+    conn: sqlite3.Connection, source: dict[str, Any], read: set[str], off: set[str], now_utc: int, user_id: int,
+    for_good: bool = False,
+) -> int:  # fmt: skip
+    """What was let go of (dropped, not by you), read again: open once more, so the read that follows puts it in step
+    (a new add would be set aside as the same as the one dropped). Its list switched on, the to-do moved back to one
+    that's on, or yours again. `for_good`, from an app that shows what's open in the lists that are off too (`off`):
+    one no longer open anywhere there is let go of for good, done or deleted meanwhile. Returns how many were opened
+    again."""
     now = one(conn, "SELECT config FROM sources WHERE id = ?", [source["id"]])
     held = held_of(json.loads((now or {}).get("config") or "{}"))
     if not held:
@@ -517,7 +640,7 @@ def put_back(
             run(conn, "reopen", {"id": item}, now_utc=now_utc, actor=f"sync:{source['name']}", user_id=user_id,
                 provisional=False)  # fmt: skip
             opened += 1
-    over = {item for item in held if whence.get(item) not in read | off}
+    over = {item for item in held if item not in whence or (for_good and whence[item] not in read | off)}
     if back or over:
         hold(conn, int(source["id"]), set(), back | over)
     return opened
@@ -543,9 +666,9 @@ def origins(conn: sqlite3.Connection, item_id: int) -> list[dict[str, Any]]:
         conn,
         "SELECT DISTINCT so.id AS source_id, so.kind, r.external_id FROM suggestions s "
         "JOIN raw_inputs r ON r.id = s.raw_input_id JOIN sources so ON so.id = r.source_id "
-        "WHERE so.enabled = 1 AND ((s.status = 'accepted' AND s.item_id = ?) "
+        "WHERE so.enabled = 1 AND coalesce(r.error, '') != ? AND ((s.status = 'accepted' AND s.item_id = ?) "
         "OR (s.status = 'superseded' AND s.duplicate_of = ?)) ORDER BY so.id, r.id",
-        [item_id, item_id],
+        [MOVED_THERE, item_id, item_id],
     )
     return [f for f in found if is_integration(f["kind"])]
 

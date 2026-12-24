@@ -62,6 +62,36 @@ describe("What if", () => {
   })
 
   // 23 Dec, the audit: an Undo of what was tried together had nothing to name it by
+  // 24 Dec, the audit: a block stretched is its new length and its new place, and ⌘Z took back only the place
+  it("⌘Z takes back everything one drag changed, and nothing before it", () => {
+    whatIf.start()
+    whatIf.stage("drop", { id: 4 })
+    const from = staged().length
+    whatIf.stage("edit", { id: 7, duration_min: 180 })
+    whatIf.stage("pin", { id: 7, start: "2026-10-20T09:00" })
+    whatIf.together(from)
+    whatIf.stage("skip", { id: 9 })
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["drop", "edit", "pin"])
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["drop"])
+    whatIf.undoLast()
+    expect(staged()).toEqual([])
+  })
+  it("one of them taken out in the panel, ⌘Z takes back what's left of that drag", () => {
+    whatIf.start()
+    whatIf.stage("drop", { id: 4 })
+    whatIf.stage("edit", { id: 7, duration_min: 180 })
+    whatIf.stage("pin", { id: 7, start: "2026-10-20T09:00" })
+    whatIf.together(1)
+    whatIf.remove(0)
+    expect(staged().map((c) => c.command)).toEqual(["edit", "pin"])
+    whatIf.remove(1)
+    whatIf.stage("skip", { id: 9 })
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["edit"])
+  })
+
   it("takes back the changes named, wherever they are by then, and the rest still point where they did", () => {
     whatIf.start()
     whatIf.stage("add", { text: "laundry ~1h" })
@@ -86,6 +116,40 @@ describe("What if", () => {
     whatIf.replace(0, { title: "Coffee with Sam", when: "fixed", start: "2026-10-20T16:00", end: "2026-10-20T17:00" })
     expect(staged()).toHaveLength(1)
     expect(staged()[0].input.title).toBe("Coffee with Sam")
+  })
+
+  // 24 Dec, the audit: any item a change made was taken for the change itself, so one time of a repeat, saved or
+  // deleted, rewrote or took out the whole change without asking
+  it("an event is a change's own only when it's all the change added", () => {
+    whatIf.start()
+    whatIf.stage("add", { title: "Coffee", when: "fixed", start: "2026-10-20T14:00", end: "2026-10-20T15:00" })
+    whatIf.stage("add", { text: "yoga every wed 6pm" })
+    whatIf.stage("series_edit", { id: 4, every: "mon,wed", from_date: "2026-10-21" })
+    whatIf.stage("repeat", { id: 12, every: "fri" })
+    whatIf.stage("edit", { id: 13, title: "Lab", from_date: "2026-10-21" })
+    whatIf.learned(staged(), answer([[500], [510, 511], [520], [530], [540]]))
+    expect([500, 510, 511, 520, 530, 540].map((id) => whatIf.ownOf(id))).toEqual([0, null, null, null, null, null])
+    expect([500, 511, 520].map((id) => whatIf.madeBy(id))).toEqual([0, 1, 2])
+    // the event made to repeat is yours, and a time of the tried repeat all the same: by the change that did it
+    whatIf.stop()
+    whatIf.start()
+    whatIf.stage("repeat", { id: 12, every: "fri" })
+    whatIf.stage("edit", { id: 14, title: "Lab" })
+    whatIf.learned(staged(), answer([[530], []], {}, [[12], [14]]))
+    whatIf.stage("edit", { id: 12, title: "Coffee" })
+    expect([whatIf.madeBy(12), whatIf.ownOf(12), whatIf.touchedBy(12), whatIf.touchedBy(14), whatIf.touchedBy(9)]).toEqual([null, null, 0, 1, null])
+    whatIf.remove(0)
+    expect(whatIf.touchedBy(12)).toBeNull() // taken out: the answer's word for it goes with it
+  })
+
+  it("and named by the change's own place, it's the change, a repeat too: the panel's pencil", () => {
+    whatIf.start()
+    whatIf.stage("add", { title: "Tea", when: "fixed", start: "2026-10-22T14:00", end: "2026-10-22T15:00", every: "thu" })
+    whatIf.stage("add", { text: "yoga every wed 6pm" })
+    whatIf.stage("series_edit", { id: 4, every: "mon,wed", from_date: "2026-10-21" })
+    expect(whatIf.ownOf(placeholder(0))).toBe(0) // not answered yet: it's drawn once, as the change says it
+    whatIf.learned(staged(), answer([[501, 502], [510, 511], [520]]))
+    expect([whatIf.ownOf(placeholder(0)), whatIf.ownOf(501), whatIf.ownOf(placeholder(1)), whatIf.ownOf(placeholder(2)), whatIf.ownOf(9), whatIf.ownOf(null)]).toEqual([0, null, 1, null, null, null])
   })
 
   it("draws a change the moment it's made, before its answer", () => {
@@ -255,10 +319,42 @@ describe("the calendar beside the trial", () => {
     ]
     const real = plan([lecture(3, "2027-01-18")])
     const view = trialView(real, answer([[700], []], {}, [[], [3]]), changes, 2, { range: RANGE })
-    expect(view.fixed.map((f) => [f.id, f.title, f.start])).toEqual([[3, "Lecture", "2027-01-20T09:00"], [700, "Ski trip", "2027-01-19T09:00"]])
+    const drawn = view.fixed.map((f) => [f.id, f.title, f.start]).sort((a, b) => Number(a[0]) - Number(b[0]))
+    expect(drawn).toEqual([[3, "Lecture", "2027-01-20T09:00"], [700, "Ski trip", "2027-01-19T09:00"]])
     expect(view.tried?.made).toEqual(new Set([700]))
     expect(view.tried?.changed.has(3)).toBe(true)
     expect(view.tried?.pending).toBe(false)
+  })
+
+  // 24 Dec, the audit: "dentist nov 20 2pm", tried in words on Oct 19, was on no day: only an event given as fields was
+  // drawn past the three weeks planned. The answer now has every time the changes made or moved, however far off.
+  it("one tried in words, or a repeat's later times, are drawn wherever the answer has them, once", () => {
+    const changes: Change[] = [
+      { command: "add", input: { text: "dentist nov 20 2pm" } as never },
+      { command: "add", input: { title: "Yoga", when: "fixed", start: "2026-11-18T18:00", end: "2026-11-18T19:00", every: "wed" } as never },
+    ]
+    const far = [event(700, "Dentist", "2026-11-20T14:00", "2026-11-20T15:00"), event(701, "Yoga", "2026-11-18T18:00", "2026-11-18T19:00"), event(702, "Yoga", "2026-11-25T18:00", "2026-11-25T19:00")]
+    const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[700], [701, 702]], { fixed: far }), changes, 2, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([700, 701, 702, 3])
+    expect(within(view, "2026-11-16T00:00", "2026-11-23T00:00").fixed.map((f) => f.id)).toEqual([700, 701])
+    expect(view.tried?.made).toEqual(new Set([700, 701, 702]))
+  })
+
+  it("a repeat changed from a day on isn't also drawn as it was, past the days planned", () => {
+    const old = ["2026-11-17", "2026-11-19", "2026-11-24"].map((d, n) => event(20 + n, "Gym", `${d}T17:00`, `${d}T18:00`))
+    const now = [event(800, "Gym", "2026-11-16T17:00", "2026-11-16T18:00"), event(801, "Gym", "2026-11-18T17:00", "2026-11-18T18:00")]
+    const changes: Change[] = [{ command: "series_edit", input: { id: 4, every: "mon,wed", from_date: "2026-10-21" } as never }]
+    const view = trialView(plan([...old, lecture(3, "2027-01-18")]), answer([[800, 801]], { fixed: now }, [[20, 21, 22]]), changes, 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([800, 801, 3])
+    // each time moved to 6pm: once, where it is now
+    const later = trialView(plan(old), answer([[]], { fixed: old.map((f) => ({ ...f, start: f.start?.replace("17:", "18:") as string, end: f.end?.replace("18:", "19:") as string })) }, [[20, 21, 22]]), [{ command: "edit", input: { id: 20, start: "2026-10-20T18:00", end: "2026-10-20T19:00", from_date: "2026-10-20" } as never }], 1, { range: RANGE })
+    expect(later.fixed.map((f) => [f.id, f.start?.slice(11)])).toEqual([[20, "18:00"], [21, "18:00"], [22, "18:00"]])
+  })
+
+  it("one deleted far off stays, faded, as one nearer does", () => {
+    const view = trialView(plan([lecture(3, "2027-01-18")]), answer([[]], {}, [[3]]), [{ command: "drop", input: { id: 3 } as never }], 1, { range: RANGE })
+    expect(view.fixed.map((f) => f.id)).toEqual([3])
+    expect(view.tried?.gone.has(3)).toBe(true)
   })
 
   it("one moved from further off into those days is where the answer has it, once", () => {

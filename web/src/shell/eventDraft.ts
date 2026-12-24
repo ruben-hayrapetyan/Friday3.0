@@ -3,6 +3,8 @@
 import type { Item } from "@/api/client"
 import { clock, weekday } from "@/lib/format"
 import { addDays, fromMin, toMin } from "@/lib/time"
+import { lastDayOf } from "@/lib/timeRange"
+import { firstAlert } from "./alerts"
 import { movedRule } from "./repeats"
 import type { EventDraft } from "./ShellContext"
 
@@ -90,30 +92,61 @@ export function refreshedDraft(draft: EventDraft, item: Parameters<typeof asSave
   return { ...draft, ...now, ...Object.fromEntries(kept.map((k) => [k, draft[k]])), ...times, was: now }
 }
 
-/** A tried event (What if) saved again: the change that made it, with what you changed here; its repeat too, which
- * the drawer doesn't show (23 Dec, the audit: a weekly event changed once became a single one). */
-export function restaged(input: Record<string, unknown>, draft: EventDraft): Record<string, unknown> {
-  const { text: _, ...was } = input // tried as words: what they made is the draft
-  const every = draft.every ?? movedRule((was.every as string | undefined) ?? null, draft.was?.start ?? draft.start, draft.start)
-  return { ...allOf(draft), ...was, ...changedOf(draft), ...(every ? { every } : {}), when: "fixed" }
+/** What What if answered of the change that made an event: of one that repeats, its first time and its rule. */
+export interface TriedMade {
+  created?: number[]
+  start?: string | null
+  end?: string | null
+  every?: string | null
+}
+
+/** A tried event (What if) saved again: the change that made it, its words too, with what you changed here laid over it
+ * (23 Dec, the audit: a weekly event changed once became a single one; 24 Dec: so did one tried in words). The change is
+ * the whole repeat's, so another of its times moved moves them all by as much, from its own first one: the day only
+ * where its rule moves with it ("every Wed" to "every Thu"; every day stays every day). */
+export function restaged(input: Record<string, unknown>, draft: EventDraft, made: TriedMade = {}): Record<string, unknown> {
+  const { start, end: _, ...changed } = changedOf(draft)
+  const was = draft.was ?? draft
+  const rule = (input.every ?? made.every ?? null) as string | null
+  const every = draft.every ?? movedRule(rule, was.start, draft.start)
+  const kept = { ...input, ...changed, ...(every && every !== rule ? { every } : {}), when: "fixed" }
+  if (start === undefined) return kept
+  const to = rule && every === rule ? was.start.slice(0, 11) + draft.start.slice(11) : draft.start
+  const first = toMin((input.start ?? made.start ?? was.start) as string) + toMin(to) - toMin(was.start)
+  return { ...kept, start: fromMin(first), end: fromMin(first + toMin(draft.end) - toMin(draft.start)) }
 }
 
 /** Its end at another time of day: for an event of a day or more, on the day it ends now; for a shorter one, the next
- * such time after its start (23 Dec, the audit: a trip to Sunday at 2pm, ended at 3pm, ended on Saturday). */
+ * such time after its start (23 Dec, the audit: a trip to Sunday at 2pm, ended at 3pm, ended on Saturday). One that
+ * ends at midnight is on the day before it, and midnight typed is its last day's end (24 Dec, the audit: a trip through
+ * Saturday, ended at 11pm, ended on Sunday). */
 export function withEnd(draft: EventDraft, time: string): { end: string } {
   const long = toMin(draft.end) - toMin(draft.start) >= 24 * 60
-  const end = `${(long ? draft.end : draft.start).slice(0, 10)}T${time}`
+  const day = long ? lastDayOf(draft.end) : draft.start.slice(0, 10)
+  const end = `${long && time === "00:00" ? addDays(day, 1) : day}T${time}`
   return { end: toMin(end) > toMin(draft.start) ? end : fromMin(toMin(end) + 24 * 60) }
 }
 
 /** All day switched on, or off again: back to the time it had, on the day it's on now (23 Dec, the audit: a look at
- * All day made a 2pm event one at nine). One that never had a time gets nine to ten. */
+ * All day made a 2pm event one at nine). On, one of a day or more covers every day it's on (24 Dec, the audit: a weekend
+ * away became its Friday); one that ends at midnight, not the day after. One that never had a time gets nine, on its
+ * first day, to ten on its last. */
 export function withAllDay(draft: EventDraft, on: boolean): Partial<EventDraft> {
   const day = draft.start.slice(0, 10)
-  if (on) return { allDay: true, start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00`, timed: { start: draft.start, end: draft.end } }
-  const had = draft.timed ?? { start: `${day}T09:00`, end: `${day}T10:00` }
+  const long = toMin(draft.end) - toMin(draft.start) >= 24 * 60
+  const last = long ? fromMin(toMin(draft.end) - 1).slice(0, 10) : day
+  if (on) return { allDay: true, start: `${day}T00:00`, end: `${addDays(last, 1)}T00:00`, timed: { start: draft.start, end: draft.end } }
+  const had = draft.timed ?? { start: `${day}T09:00`, end: `${last}T10:00` }
   const start = `${day}T${had.start.slice(11, 16)}`
   return { allDay: false, start, end: fromMin(toMin(start) + toMin(had.end) - toMin(had.start)) }
+}
+
+/** Its alert as All day is switched: the other kind's first one goes to this kind's (10 minutes before, the day before
+ * at 9am), and so does one on an all-day event's own day, which would come after a timed one's start (24 Dec, the audit:
+ * 9 hours after it). Switched back, it has the alert it was saved with. */
+export function alertSwitched(draft: EventDraft, on: boolean): Partial<EventDraft> {
+  if (draft.alert !== firstAlert(!on) && (on || (draft.alert ?? 0) >= 0)) return {}
+  return { alert: draft.was?.allDay === on ? draft.was.alert : firstAlert(on) }
 }
 
 /** When it is, in words, under its times: "Thu 12, 2pm–3pm · 1 h"; one of a day or more names the day it ends too. */

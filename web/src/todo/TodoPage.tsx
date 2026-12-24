@@ -14,8 +14,9 @@ import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
-import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
+import { asOne, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
@@ -26,7 +27,7 @@ import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { pigment } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
-import { AddBox } from "./AddBox"
+import { AddBox, usePresets } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
 import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
 import { useNameClicks } from "./nameClicks"
@@ -80,7 +81,7 @@ const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]
 
 export function TodoPage() {
-  const { today } = useShell()
+  const { today, layout } = useShell()
   const { look, setLook, light } = useLook()
   const copies = useDuplicates().data?.groups.length ?? 0
   const move = useCommand("edit", { label: (o) => `Moved ${o.result.item?.title ?? ""}` })
@@ -89,12 +90,15 @@ export function TodoPage() {
   // Several dropped together: each moved, said once, undone together, as the bar's changes are (todo/Bulk.tsx).
   const moveAll = async (ids: number[], fields: Record<string, unknown>, where: string) => {
     if (ids.length === 1) return void move({ id: ids[0], ...fields })
-    const done: number[] = []
-    for (const id of ids) {
-      const out = await runCommand(client, toast, "edit", { id, ...fields }, { quiet: true })
-      if (out?.command_id != null) done.push(out.command_id)
-    }
-    rememberTogether(done)
+    // one change to ⌘Z from the first of them on (24 Dec, the audit: pressed on the way, it took back only one)
+    const done = await asOne(async () => {
+      const made: number[] = []
+      for (const id of ids) {
+        const out = await runCommand(client, toast, "edit", { id, ...fields }, { part: true })
+        if (out?.command_id != null) made.push(out.command_id)
+      }
+      return made
+    })
     if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
@@ -106,6 +110,8 @@ export function TodoPage() {
   const [fresh, setFresh] = useState<number[]>([])
   const [params, setParams] = useSearchParams()
   const selected = params.get("item") ? Number(params.get("item")) : null
+  // in half a screen the details take the list's place, as on a phone (24 Dec, the audit: beside them no title had room)
+  const open = !selected ? undefined : layout.detailAside ? "beside" : "alone"
   const found = params.get("found") === "1"
   const list: List = (LISTS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as List) : "Short term"
   // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
@@ -118,24 +124,33 @@ export function TodoPage() {
   const items = list === "Due" ? oncePerSeries(listed.filter(isDueWork), nextBlocks(blocks, all)) : listed.filter((i) => i.long_term === (list === "Long term"))
   const status = useStatus().data
   const solving = !!status && status.plan_generation !== null && status.plan_generation < status.generation
-  const always = by === "Kind" ? (list === "Short term" ? [...KINDS_FIRST.filter((k) => k !== "Exam prep"), OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
+  // Kept though empty, for their add lines: only kinds you're offered (24 Dec, the audit: out of school, empty Readings
+  // and Assignments for good; and one for a kind you had deleted, which Friday then refused)
+  const offered = usePresets()
+  const kinds = KINDS_FIRST.filter((k) => k !== "Exam prep" && (!offered.length || offered.includes(k)))
+  const always = by === "Kind" ? (list === "Short term" ? [...kinds, OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
   const groups = grouped(items, blocks, today, by, sort, list === "Due" ? [] : always, all)
   const compact = look.todoRows === "Compact"
   const RowOf = compact ? CompactOrSending : RowOrSending
   const added = (id: number) => setFresh((was) => [...was, id])
   const select = (id: number | null) => setParams({ ...(id ? { item: String(id) } : {}), ...(list !== "Short term" ? { list } : {}) }, { replace: true })
   // another list: what was picked on this one is let go (23 Dec, the audit: a drag there took them along, unseen)
-  const pickList = (next: List) => (setPicked([]), setAnchor(null), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
+  const pickList = (next: List) => (letGo(), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
   // Several at once: ⌘ (or Ctrl) adds one, Shift a run, ⌘A all shown; a plain click goes back to one task's detail.
   const [picked, setPicked] = useState<number[]>([])
-  const [anchor, setAnchor] = useState<number | null>(null)
+  const [anchor, setAnchor] = useState<number | null>(null) // the row clicked last: where Shift's run starts
+  const letGo = () => (setPicked([]), setAnchor(null))
   // what ⌘A and Shift pick from: not a to-do still being added (its id below 0)
   const order = (list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))).filter((id) => id > 0)
   const pickedItems = items.filter((i) => picked.includes(i.id)) // those still here: what the bar changes and a drag carries
   const pickedIds = pickedItems.map((i) => i.id)
   const choose = (id: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     const toggle = e.metaKey || e.ctrlKey
-    if (!toggle && !e.shiftKey) return (setPicked([]), select(id === selected ? null : id))
+    if (!toggle && !e.shiftKey) {
+      // Shift's run starts from here now (24 Dec, the audit: it went on from a row picked before, far up the list)
+      const next = id === selected ? null : id
+      return (setPicked([]), setAnchor(next), select(next))
+    }
     setPicked(pickWith(order, pickedIds.length ? pickedIds : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
     setAnchor(id)
     if (selected) select(null)
@@ -156,10 +171,11 @@ export function TodoPage() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return
-      if (e.key === "Escape" && picked.length && !menuOpen()) setPicked([])
+      if (e.key === "Escape" && picked.length && !menuOpen()) letGo()
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && order.length) {
         e.preventDefault()
         setPicked(order)
+        if (selected) select(null) // as picking any does: deleted with the rest, its panel stayed open over it
       }
     }
     window.addEventListener("keydown", key)
@@ -172,13 +188,14 @@ export function TodoPage() {
         <span data-tour="todo-lists" style={{ flex: "none", display: "flex" }}>
           <Seg options={LISTS} value={list} onPick={pickList} label="List" />
         </span>
-        <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)" }}>
+        <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
           {loaded && summary(items)}
         </span>
         {copies > 0 && (
-          <NavLink to="/inbox" className="fr-pill fr-hover" style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
+          <NavLink to="/inbox" className="fr-pill fr-hover" aria-label={`${copies} with copies · In your Inbox`} style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
             <Icon name="copy" size={12} />
-            {copies} with copies · In your Inbox
+            {/* its number alone where the whole pushed View options out of the window (24 Dec, the audit) */}
+            {layout.main < 800 ? copies : `${copies} with copies · In your Inbox`}
           </NavLink>
         )}
         {solving && (
@@ -215,9 +232,9 @@ export function TodoPage() {
           )}
         </Dropdown>
       </div>
-      <div className="fr-panel fr-todo-split" data-open={selected ? "" : undefined} style={{ display: "grid", gridTemplateColumns: selected ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
-        {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={() => setPicked([])} />}
-        <div className="fr-gutter" style={{ overflowY: "auto", minHeight: 0, padding: `16px 22px ${dockRoom(140)}` }}>
+      <div className="fr-panel fr-todo-split" data-open={open} style={{ display: "grid", gridTemplateColumns: open === "beside" ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
+        {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} />}
+        <div className="fr-gutter" style={{ display: open === "alone" ? "none" : undefined, overflowY: "auto", minHeight: 0, padding: `16px 22px ${dockRoom(140)}` }}>
           <div data-tour="todo-list" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {(by === "When" || list === "Due") && <AddBox compact onAdded={added} longTerm={list === "Long term"} placeholder="Add a to-do…" />}
             {list === "Due" ? (
@@ -344,7 +361,7 @@ function SectionRule({ name, items }: { name: string; items: Item[] | null }) {
 /** A to-do added a moment ago, shown at once until Friday has read it (18 Dec, "every action instant"; now/instant.ts
  * addedStandIn): as the box read it, being added. It can't be opened, ticked or dragged until it's real; then the
  * row Friday made takes its place. */
-function SendingRow({ item }: { item: Item }) {
+export function SendingRow({ item }: { item: Item }) {
   return (
     <div data-todo-row={item.id} aria-disabled="true" className="fr-todo-line" style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) auto", alignItems: "center", gap: 8, minHeight: 28, padding: "0 4px", opacity: 0.6, cursor: "default" }}>
       <span />
@@ -357,6 +374,7 @@ const CompactOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.i
 const RowOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.item} /> : <Row {...p} />)
 
 function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, headed }: RowProps) {
+  const running = useRunningMin(item.id)
   const inherited = useProjectOf(item)?.project.due ?? null
   const { today } = useShell()
   const { color } = useLook()
@@ -373,8 +391,9 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
   const due = useClock() >= (item.due ? toMin(item.due) : Infinity)
   const slip = useStatus().data?.slipping?.find((l) => l.item_id === item.id && !due)
   const isDone = item.status === "done"
-  const left = item.remaining_min ?? 0
-  const share = item.done_min && item.done_min + left ? item.done_min / (item.done_min + left) : 0
+  const shown = isDone ? item : underWay(item, running)
+  const left = shown.remaining_min ?? 0
+  const share = shown.done_min && shown.done_min + left ? shown.done_min / (shown.done_min + left) : 0
   const meta = { fontSize: 11, color: "var(--color-neutral-500)", whiteSpace: "nowrap" } as const
   // What can be changed in the line is changed in the line (double-click the title; click the time left or the
   // due); everything else is a click away, beside the list.
@@ -457,7 +476,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         {slip && !late && !isDone && <SlipTag slip={slip} />}
         {alert && !isDone && !late && <StartBy alert={alert} today={today} />}
         {share > 0 && <Pie share={share} />}
-        <span className="fr-hover" onClick={inline("length")} style={{ ...cell, minWidth: 40 }} title={`${progress(item).text}. Click to change`}>
+        <span className="fr-hover" onClick={inline("length")} style={{ ...cell, minWidth: 40 }} title={`${progress(shown).text}. Click to change`}>
           {left > 0 && !isDone ? dur(left) : "·"}
         </span>
         <span style={{ ...meta, minWidth: 84, textAlign: "right" }} title={next ? "Next planned" : "Not on the plan yet"}>
@@ -465,11 +484,11 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         </span>
         <span className="fr-hover" onClick={inline("due")} style={{ ...cell, minWidth: 104 }} title={item.due ? "Due. Click to change" : "Click to set a due date"}>
           {item.due ? (
-            <DueLabel due={item.due} prefix="due " routine={item.preset === "Routine"} />
+            <DueLabel due={item.due} prefix="due " routine={item.preset === "Routine"} done={isDone} />
           ) : inherited ? (
             // a step with none of its own is due with its project, not blank (27 Nov, a user's notes: Final Draft)
             <span title="With its project" style={{ opacity: 0.7 }}>
-              <DueLabel due={inherited} prefix="due " />
+              <DueLabel due={inherited} prefix="due " done={isDone} />
             </span>
           ) : (
             <span className="fr-todo-more">+ due</span>
@@ -549,6 +568,7 @@ function Pie({ share }: { share: number }) {
 
 /** The two-line row (v22), for those who like progress bars: View options → Rows → Detailed. */
 function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowProps) {
+  const running = useRunningMin(item.id)
   const { today } = useShell()
   const inherited = useProjectOf(item)?.project.due ?? null
   const { color } = useLook()
@@ -564,9 +584,9 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
   // Not once it's due: the due beside it says how far over it is.
   const due = useClock() >= (item.due ? toMin(item.due) : Infinity)
   const slip = useStatus().data?.slipping?.find((l) => l.item_id === item.id && !due)
-  const p = progress(item)
   const isDone = item.status === "done"
-  const soon = item.due && item.firmness === "hard" && toMin(item.due) - toMin(`${today}T00:00`) < 2 * 1440
+  const p = progress(isDone ? item : underWay(item, running))
+  const soon = !isDone && item.due && item.firmness === "hard" && toMin(item.due) - toMin(`${today}T00:00`) < 2 * 1440
   return (
     <div
       data-todo-row={item.id}
@@ -627,7 +647,7 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
         ) : (
           <span style={{ color: "var(--color-neutral-300)" }}>{next ? plannedWhen(next.start, today) : isDone ? "Done" : "not planned"}</span>
         )}
-        <span style={{ color: soon ? "var(--fr-due)" : "var(--color-neutral-500)" }}>{item.due ? <DueLabel due={item.due} routine={item.preset === "Routine"} /> : inherited ? <><DueLabel due={inherited} />, with its project</> : "No due date"}</span>
+        <span style={{ color: soon ? "var(--fr-due)" : "var(--color-neutral-500)" }}>{item.due ? <DueLabel due={item.due} routine={item.preset === "Routine"} done={isDone} /> : inherited ? <><DueLabel due={inherited} done={isDone} />, with its project</> : "No due date"}</span>
         {late && !isDone && <LateTag hours={late.hours} />}
         {slip && !late && !isDone && <SlipTag slip={slip} />}
       </div>

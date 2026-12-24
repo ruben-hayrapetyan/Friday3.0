@@ -6,8 +6,10 @@ import { Chip, H } from "@/components/fr/controls"
 import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { useLook } from "@/theme/LookProvider"
 import { LengthField } from "@/todo/Pickers"
+import { MOST_A_WEEK } from "./model"
 import { menuOpenIn } from "./Rows"
 
 export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
@@ -18,6 +20,7 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
   const [hours, setHours] = useState(3)
   const add = useCommand("ongoing_add", { label: () => "Ongoing project made; Friday finds it time each week" })
   const sending = useRef(false) // a second click while the first is on its way makes it once
+  const stillOpen = useStillOpen()
   const [busy, setBusy] = useState(false)
   const create = async () => {
     if (sending.current || !title.trim()) return
@@ -25,7 +28,7 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
     setBusy(true)
     try {
       const out = await add({ title: title.trim(), hours_per_week: hours, area })
-      if (out) onClose((out.result as { id: number }).id)
+      if (out && stillOpen()) onClose((out.result as { id: number }).id)
     } finally {
       sending.current = false
       setBusy(false)
@@ -58,7 +61,7 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
           <span className="fr-kicker" style={{ width: 120 }}>
             Hours a week
           </span>
-          <LengthField value={Math.round(hours * 60)} onPick={(m) => m && setHours(Math.min(60, m / 60))} label="Hours a week" unit=" a week" amounts={[60, 120, 180, 300, 480, 600]} />
+          <LengthField value={Math.round(hours * 60)} onPick={(m) => m && setHours(m / 60)} most={MOST_A_WEEK} label="Hours a week" unit=" a week" amounts={[60, 120, 180, 300, 480, 600]} />
           <span className="fr-kicker">From this week; this week's rest counts as part of a week.</span>
         </div>
         <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>

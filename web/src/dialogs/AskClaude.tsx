@@ -17,8 +17,8 @@ import { useSettings } from "@/hooks/queries"
 import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
 import { inAnotherDialog } from "@/lib/focusTrap"
 import { useShell } from "@/shell/ShellContext"
-import { type Applied, asking, useAsking, waiting } from "./asking"
-import { useDialogKeys } from "./Dialogs"
+import { type Applied, asking, useAsking, useTakenBack, waiting } from "./asking"
+import { useCloseMine, useDialogKeys } from "./Dialogs"
 
 /** Claude's proposals you kept, run in order as one change: Undo takes them all back, and one that fails takes back
  * those before it. Whether they all ran. */
@@ -53,11 +53,15 @@ async function putQuestion(text: string, purpose: "anything" | "rule", { auto, a
   try {
     const { result } = await command("ask_claude", { text, purpose }, { signal })
     if (!asking.awaits(id)) return // stopped, or another asked since
-    const now = withoutAsking(result.actions, auto)
+    // the switch as it was when you asked and as it is now (24 Dec, the audit: turned off while it was asked, the events
+    // still changed)
+    const still = client.getQueryData<{ claude?: { events_without_asking?: boolean } }>(["settings"])?.claude?.events_without_asking
+    const now = withoutAsking(result.actions, auto && !!still)
     const did = now.length ? await runActions(now.map((i) => result.actions[i]), client, toast) : null // null too when they failed and were taken back: yours to apply
+    const done: Applied | undefined = did ? { at: now, ...did } : undefined
     // the window's own Undo goes when it closes; this one stays
-    if (did) toast({ message: did.staged.length && !did.ids.length ? "Added to What if without asking" : `Changed ${now.length === 1 ? "an event" : `${now.length} events`} without asking`, action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
-    asking.settle(id, result, did ? { at: now, ...did } : undefined)
+    if (did) toast({ message: did.staged.length && !did.ids.length ? "Added to What if without asking" : `Changed ${now.length === 1 ? "an event" : `${now.length} events`} without asking`, action: { label: "Undo", run: () => void undoApplied(client, toast, done!) } })
+    asking.settle(id, result, done)
     // you closed the window to keep working: say it's here, and open it again on a click
     if (!asking.isOpen()) toast({ message: `${ai} answered “${shortened(text)}”`, action: { label: "See it", run: see } })
   } catch (e) {
@@ -66,6 +70,12 @@ async function putQuestion(text: string, purpose: "anything" | "rule", { auto, a
     asking.fail(id, said)
     if (!asking.isOpen()) toast({ message: `${ai} couldn't answer: ${said}`, tone: "error" })
   }
+}
+
+/** What applied by itself, taken back: one Undo, in the toast and in the window (24 Dec, the audit: undone from the toast,
+ * the window still said it was done, with an Undo that was refused). */
+function undoApplied(client: QueryClient, toast: ReturnType<typeof useToast>, done: Applied): Promise<boolean> {
+  return asking.takeBack(done, () => undoTogether(client, toast, { ids: done.ids, staged: done.staged ?? [] }))
 }
 
 const shortened = (text: string) => (text.length > 40 ? `${text.slice(0, 40)}…` : text)
@@ -128,6 +138,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
   const ai = useAi().name
   const saveSetting = useCommand("settings_set", { label: () => (auto ? `${ai} asks before changing events` : `${ai} changes events without asking`) })
   const box = useDialogKeys(onClose)
+  const close = useCloseMine(onClose)
   useEffect(() => field.current?.focus(), [])
   const run = () => {
     if (!text.trim() || busy) return
@@ -143,21 +154,26 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
     setApplying(true)
     const ok = await applyActions(kept.map((i) => answer.actions[i]), client, toast)
     setApplying(false)
-    if (ok) onClose()
+    if (ok) close()
   }
   const [undoing, setUndoing] = useState(false)
   const undoDone = async () => {
     if (!done || undoing) return
     setUndoing(true)
-    const out = await undoTogether(client, toast, { ids: done.ids, staged: done.staged ?? [] })
+    await undoApplied(client, toast, done) // refused: it still stands
     setUndoing(false)
-    if (!out) return // refused: it still stands
-    setKept((was) => inOrder([...was, ...done.at]))
-    setDone(null)
   }
+  const back = useTakenBack(done)
+  useEffect(() => {
+    if (!done || !back) return
+    setKept((was) => inOrder([...was, ...done.at])) // yours to apply again
+    setDone(null)
+  }, [done, back])
   // ⌘↩ wherever the focus is: the button you pressed is gone while it asks
   const go = useRef(run)
-  go.current = () => (answer && kept.length ? void apply() : run())
+  // with the answer there, it applies what's ticked, and with nothing ticked does nothing (24 Dec, the audit: it asked
+  // the same again, and what applies by itself was made a second time)
+  go.current = () => (!answer ? run() : kept.length ? void apply() : undefined)
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || !box.current || inAnotherDialog(box.current)) return

@@ -19,11 +19,13 @@ OFFSET = 4 * 1440
 
 
 # Parameters added after the research (M14), off as the research had them: a floor under even_load's share, a price
-# on the hour after waking, and spreading over the days before a due rather than every day (14 Nov).
+# on the hour after waking, spreading over the days before a due rather than every day (14 Nov), and a hair for an hour
+# more than a goal asks for (24 Dec).
 ADDED_SINCE = {
     "even_load": {"floor": 0},
     "late_night": {"morning": 0, "before_bed_h": 99, "night_before": False, "midnight": False},
     "spread": {"before_due": False},
+    "target_shortfall": {"beyond": 0},
 }
 
 
@@ -126,6 +128,10 @@ def problem(fixture: dict[str, Any]) -> Problem:
             # The research scaled a goal by the days left of its week from its own now. Friday counts from the day the
             # goal was made (23 Dec, the audit: measures.window_share); made at that now, the two are the same.
             one.began_utc = grid.now
+            # And asked for the mean of the paces of the days with time for it; Friday, of all its days (24 Dec, the
+            # audit: measures.pace_of).
+            days = sorted({grid.slots[s].day for s in one.allowed}) or [0]
+            one.paces = (sum(day_scales[d].target_amount for d in days) / len(days),)
     for rule in built.rules:
         rule.prepare(built)
     return built

@@ -5,11 +5,11 @@ import type { Item, Schemas } from "@/api/client"
 import { H, Icon } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useHorizon } from "@/hooks/queries"
-import { clock, dur, startWhen, weekday, when } from "@/lib/format"
+import { clock, dur, startWhen, weekday } from "@/lib/format"
 import { dayRange, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
-import { dueAt, finishWords, frame, place } from "./gantt"
+import { dueAt, finishLine, frame, place } from "./gantt"
 
 type Project = Schemas["ProjectOut"]
 type Block = Schemas["BlockOut"]
@@ -31,13 +31,7 @@ export function Timeline({ p, steps, tone }: { p: Project; steps: Item[]; tone: 
   const day = layout.tight ? 54 : 72 // the narrowest a day gets before the chart scrolls
   const nowAt = fromMin(now)
   const showNow = nowAt.slice(0, 10) >= f.first && x(nowAt) > 0 && x(nowAt) < 100
-  const finish = p.planned_finish
-  const line =
-    p.status === "unplanned"
-      ? "Some steps don't fit before the due: free up time, or move the due."  // (a client: "give them a length" showed though all had one)
-      : finish && due
-        ? `Planned to finish ${when(finish, today)}, ${finishWords(finish, due)}.`
-        : ""
+  const line = finishLine(p, today, nowAt)
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
@@ -84,7 +78,7 @@ export function Timeline({ p, steps, tone }: { p: Project; steps: Item[]; tone: 
           </div>
         </div>
       </div>
-      {line && <span style={{ fontSize: 12, color: tone }}>{line}</span>}
+      {line && <span data-finish style={{ fontSize: 12, color: tone }}>{line}</span>}
     </div>
   )
 }
@@ -120,7 +114,7 @@ function Due({ at, text }: { at: number; text: string }) {
 
 /** One step's sessions, each a bar from its start to its end (never thinner than 6px), the pigment on its spine
  * and a wash of it, as the calendar paints blocks; beside them, when it's planned. */
-function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: number; title: string; bs: Block[]; x: (t: string) => number; skin: { bg: string; stripe: string; sub: string }; done: boolean; later: boolean; why: string | null; today: string }) {
+function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: number; title: string; bs: Block[]; x: (t: string) => number; skin: { bg: string; stripe: string }; done: boolean; later: boolean; why: string | null; today: string }) {
   const quiet = { position: "absolute", top: 0, bottom: 0, display: "flex", alignItems: "center", fontSize: 11, whiteSpace: "nowrap", color: "var(--color-neutral-500)" } as const
   if (!bs.length) {
     return (
@@ -157,7 +151,7 @@ function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: numbe
         )
       })}
       {/* on whichever side of the bars has more room */}
-      <span className="tnum" style={{ ...quiet, ...(100 - to >= from ? { left: `calc(${to}% + 12px)` } : { right: `calc(${100 - from}% + 8px)` }), color: skin.sub }}>
+      <span className="tnum" style={{ ...quiet, ...(100 - to >= from ? { left: `calc(${to}% + 12px)` } : { right: `calc(${100 - from}% + 8px)` }), color: done ? quiet.color : "var(--color-neutral-300)" }}>
         {note}
       </span>
     </div>

@@ -39,5 +39,6 @@ def test_a_birthday_deleted_here_is_deleted_on_the_mac_from_then_on(friday: Frid
     friday.c("series_delete", id=made["series_id"])
     (gone,) = friday.q("mac_writes")
     assert gone["op"] == "delete_from" and gone["calendar"] == "gmail-cal"
+    friday.c("mac_write_start", id=gone["id"])  # asked about once more as the Mac app makes it (24 Dec)
     friday.c("mac_written", id=gone["id"], ok=True)
     assert friday.q("mac_writes") == []

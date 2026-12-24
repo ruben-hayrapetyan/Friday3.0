@@ -10,7 +10,7 @@ import { useNavigate } from "react-router"
 import type { Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useMeals } from "@/hooks/queries"
-import { useAsks } from "@/inbox/asks"
+import { plannedAt, useAsks } from "@/inbox/asks"
 import { clockTime, clock, dayLabel, dur, weekday, zoneNote } from "@/lib/format"
 import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
@@ -185,7 +185,7 @@ function Offers({ meals }: { meals: Schemas["MealsOut"] }) {
         <span key={`time-${t.kind}`} style={row}>
           <span>
             You usually have {t.kind} around <b style={{ fontWeight: 500 }}>{clockTime(t.usual_start)}</b>
-            <span style={{ color: "var(--color-neutral-500)" }}>; it's planned {clockTime(t.start)}–{clockTime(t.end)}</span>
+            <span style={{ color: "var(--color-neutral-500)" }}>; it's planned {plannedAt(t)}</span>
           </span>
           {act(t.kind)}
         </span>

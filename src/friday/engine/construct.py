@@ -353,7 +353,7 @@ def prefix_holding(M: Model, run: list[int], units: int) -> list[int]:
 def fill_run(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndarray, i: int, run: list[int],
              remaining: int) -> int:  # fmt: skip
     """Fill a run of consecutive free slots with chunks of legal size, one planning day at a time."""
-    smallest, largest = int(M.min_chunk[i]), int(M.max_chunk[i])
+    shortest, largest = int(M.min_chunk[i]), int(M.max_chunk[i])
     pieces, current = [], []
     for t in run:
         if current and M.day[t] != M.day[current[-1]]:
@@ -366,6 +366,7 @@ def fill_run(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndar
         pos = 0
         while pos < len(piece) and remaining - total > 0:
             left = remaining - total
+            smallest = int(M.held_least[i]) if M.held[i, piece[pos:]].any() else shortest
             room = day_room(M, day_units, i, int(M.day[piece[pos]]))
             # Work of its own right before (a lock, or the last chunk of the day before, as one planning day runs
             # into the next) joins this chunk: together they keep to the longest chunk. Joined past it, a lock you
@@ -383,8 +384,8 @@ def fill_run(M: Model, owner: np.ndarray, day_units: np.ndarray, placed: np.ndar
                 units += u
             if largest >= 0 and units > largest - before:
                 chunk, units = cut_to(M, chunk, largest - before)
-            if 0 < left - units < smallest:  # leave a remainder that is still a legal chunk
-                chunk, units = cut_to(M, chunk, left - smallest)
+            if 0 < left - units < shortest:  # leave a remainder that is still a legal chunk
+                chunk, units = cut_to(M, chunk, left - shortest)
             if chunk and largest >= 0 and before + units + own_run(M, owner, i, chunk[-1], 1) > largest:
                 chunk, units = cut_to(M, chunk, units - int(M.units[chunk[-1]]))  # a free slot before what follows
             if units < smallest or not chunk:

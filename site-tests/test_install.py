@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -58,6 +59,78 @@ def test_the_script_checks_the_download_before_installing_and_keeps_the_old_copy
     assert "pgrep" in script and "Quit it" in script  # never replaces a Friday that's open
     # a Friday.app.new left by a run cut short is cleared, not copied into (audit, 12 Nov: a mix of two versions)
     assert script.index('rm -rf "$app.new"') < script.index('ditto "$mount')
+
+
+MAC = {  # a Mac with Apple silicon, its downloads and its disk images, wherever the tests run
+    "uname": '[ "$1" = -s ] && echo Darwin || echo arm64',
+    "sw_vers": "echo 15.1",
+    "pgrep": "exit 1",
+    "curl": 'touch "$HERE/downloaded"; while [ "$1" != -o ]; do shift; done; echo image > "$2"',
+    "shasum": f"echo {hashlib.sha256(b'a disk image').hexdigest()} Friday.dmg",
+    "hdiutil": "exit 0",
+    "ditto": 'mkdir -p "$2/Contents" && echo new > "$2/Contents/version"',
+    "open": 'echo "$1" > "$HERE/opened"',
+}
+
+
+@pytest.fixture
+def install(tmp_path: Path) -> Iterator[Callable[[], subprocess.CompletedProcess[str]]]:
+    """The script run into a folder of its own, on a stand-in Mac."""
+    here = tmp_path / "here"
+    (here / "bin").mkdir(parents=True)
+    for name, does in MAC.items():
+        (here / "bin" / name).write_text(f"#!/bin/sh\n{does}\n")
+        (here / "bin" / name).chmod(0o755)
+    script = made(tmp_path)
+    env = os.environ | {"PATH": f"{here / 'bin'}:{os.environ['PATH']}", "HERE": str(here),
+                        "FRIDAY_INSTALL_DIR": str(here / "Applications")}  # fmt: skip
+    yield lambda: subprocess.run(["sh"], input=script, env=env, capture_output=True, text=True, timeout=60)
+    subprocess.run(["chmod", "-R", "u+w", str(here)], check=False)
+
+
+def old_friday(tmp_path: Path) -> Path:
+    contents = tmp_path / "here" / "Applications" / "Friday.app" / "Contents"
+    (contents / "Resources").mkdir(parents=True)
+    (contents / "version").write_text("old")
+    (contents / "Resources" / "friday").write_text("old")
+    return contents
+
+
+def test_the_script_puts_the_new_version_in_place_of_the_old_one(install, tmp_path: Path) -> None:
+    contents = old_friday(tmp_path)
+    said = install()
+    assert said.returncode == 0, said.stderr
+    assert (contents / "version").read_text() == "new\n" and not (contents / "Resources").exists()
+    assert (tmp_path / "here" / "opened").exists()
+
+
+def test_a_friday_of_another_account_is_said_before_the_download(install, tmp_path: Path) -> None:
+    """24 Dec, the second audit: after 240 MB, "rm: ...: Permission denied" for every file in it, no sentence, and
+    a whole second copy left as Friday.app.new."""
+    contents = old_friday(tmp_path)
+    contents.chmod(0o555)
+    said = install()
+    folder = contents.parent.parent
+    assert said.returncode == 1 and f"the Friday in {folder} belongs to another account on this Mac" in said.stderr
+    assert "FRIDAY_INSTALL_DIR" in said.stderr and "Permission denied" not in said.stderr
+    assert not (tmp_path / "here" / "downloaded").exists() and [p.name for p in folder.iterdir()] == ["Friday.app"]
+
+
+def test_an_old_friday_that_cant_be_taken_away_is_said_and_no_copy_is_left(install, tmp_path: Path) -> None:
+    contents = old_friday(tmp_path)
+    (contents / "Resources").chmod(0o555)  # only a part of it
+    said = install()
+    assert said.returncode == 1 and "Friday wasn't installed: couldn't take away the old Friday" in said.stderr
+    assert [p.name for p in contents.parent.parent.iterdir()] == ["Friday.app"]
+    assert not (tmp_path / "here" / "opened").exists()
+
+
+def test_the_script_served_is_the_one_the_template_makes() -> None:
+    """A change to the template reaches the site with the next version, or with this."""
+    served = (SITE / "install.sh").read_text()
+    version, digest = re.search(r'VERSION="(.+)"', served)[1], re.search(r'SHA256="(.+)"', served)[1]
+    filled = TEMPLATE.read_text().replace("@VERSION@", version).replace("@SHA256@", digest).replace("@SITE@", ADDRESS)
+    assert served == filled
 
 
 def test_the_site_serves_the_script_for_the_disk_image_it_offers(site: str) -> None:  # noqa: F811

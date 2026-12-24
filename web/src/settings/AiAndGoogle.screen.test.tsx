@@ -234,7 +234,7 @@ describe("Google's own connection", () => {
 
   it("copies the Terminal way to sign in", async () => {
     await yourOwn()
-    undo.push(answer("google_connect_status", () => ({ json: { ...connectedAccess, client_file: false, calendar: false, accounts: [] } })))
+    undo.push(answer("google_connect_status", () => ({ json: { ...connectedAccess, client_file: false, calendar: false, accounts: [], terminal: true } })))
     const { user, dialog } = await openBox(/^Google Calendar/)
     await user.click(within(dialog).getByRole("button", { name: /^Advanced:/ }))
     expect(await within(dialog).findByText("fridayd google-login --client-file ~/Downloads/client_secret.json")).toBeTruthy()

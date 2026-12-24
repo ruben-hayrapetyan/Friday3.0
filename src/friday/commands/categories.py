@@ -14,6 +14,7 @@ An event on a calendar that doesn't count as busy, others' room bookings, isn't 
 import hashlib
 import re
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from friday.commands.registry import Ctx
@@ -124,10 +125,14 @@ def model(ctx: Ctx) -> Clues:
 
 
 def told(
-    conn: sqlite3.Connection, user_id: int, categories: CategorySettings, events: list[dict[str, object]]
+    conn: sqlite3.Connection,
+    user_id: int,
+    categories: CategorySettings,
+    events: list[dict[str, object]],
+    unsaid: Collection[str] = (),
 ) -> dict[str, str]:
     """What Friday knows of each event's title, for Claude to weigh: its calendar, its place, the sender, the event
-    it's most like and that one's category. Keyed by title."""
+    it's most like and that one's category (none whose title's key is `unsaid`). Keyed by title."""
     clues = clues_for(conn, user_id, categories)
     links = event_links(conn, user_id)
     sent = senders(conn, user_id)
@@ -142,7 +147,7 @@ def told(
             f"calendar: {calendar}" if calendar else "",
             f"place: {location}" if location else "",
             f"from: {sender}" if sender else "",
-            f'like "{like.title}" ({like.category})' if like else "",
+            f'like "{like.title}" ({like.category})' if like and like.key not in unsaid else "",
         ]
         if any(parts):
             out[title] = "; ".join(p for p in parts if p)

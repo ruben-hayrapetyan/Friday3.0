@@ -4,6 +4,7 @@
 import { useNavigate } from "react-router"
 import type { Block, Item, Schemas } from "@/api/client"
 import { useCalendar } from "@/hooks/queries"
+import { useClock } from "@/hooks/useClock"
 import { clock, dayLabel, dur, when } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
@@ -32,13 +33,14 @@ const became = (b: Block) => (b.state === "missed" ? "Missed" : b.state === "don
 
 export function DayAside({ date, calendar, plan }: { date: string; calendar: Schemas["CalendarOut"]; plan: Schemas["PlanOut"] }) {
   const { today, select } = useShell()
+  const now = useClock() // not the calendar's, read when something last changed (24 Dec, the audit: what ended stayed lit)
   const { color } = useLook()
   const navigate = useNavigate()
   const day = calendar.days.find((d) => d.date === date)
   const hours = plan.day_hours[date] ?? 0
   // What the calendar beside it draws (plan/drawn.ts), by what became of it (23 Dec, the audit: a deleted to-do's block
   // and a missed one were both "Planned" here, and what you timed was left out).
-  const drawn = useDrawn(plan, { has: (d) => d === date && !!day?.vacation })
+  const drawn = useDrawn(plan, { has: (d) => calendar.days.some((x) => x.date === d && !!x.vacation) })
   const work = (b: Block, note: string, open = () => select(b)): Row => ({ key: b.key, time: clock(b.start), start: b.start, end: b.end, title: b.title, area: b.area, note, fixed: false, allDay: false, length: toMin(b.end) - toMin(b.start), open })
   // Not one you said you're not going to, or a break paused: it isn't on your day (as the sidebar's list, 20 Nov).
   const { going, proposed } = layers(plan.fixed.filter((f): f is Item & { start: string; end: string } => !!f.end && isOnDay(f, date)))
@@ -109,7 +111,7 @@ export function DayAside({ date, calendar, plan }: { date: string; calendar: Sch
           In order
         </span>
         {rows.map((r) => {
-          const past = toMin(r.end) <= toMin(calendar.now)
+          const past = toMin(r.end) <= now
           return (
             <button
               key={r.key}

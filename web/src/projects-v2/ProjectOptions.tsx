@@ -6,10 +6,12 @@ import { type QueryClient, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { H } from "@/components/fr/controls"
+import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { dur } from "@/lib/format"
+import { fromMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
-import { aimFor, dayOnWeeks, EARLY_DAYS, PACES, type Project } from "./model"
+import { aimFor, dayOnWeeks, earlyChoices, PACES, type Project } from "./model"
 import { Choices, Rows, SettingRow } from "./Rows"
 
 type Options = Schemas["ProjectOptionsOut"]
@@ -45,6 +47,7 @@ export function ProjectOptions({ p }: { p: Project }) {
   const total = p.done_min + p.remaining_min
   const pace = PACES.find((x) => x.value === pacing) ?? PACES[0]
   const aim = due && early ? aimFor(due, early) : null
+  const days = earlyChoices(due ?? null, fromMin(useClock()), early)
   return (
     <section aria-label="Options" style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 760 }}>
       <H size={20}>Options</H>
@@ -54,11 +57,12 @@ export function ProjectOptions({ p }: { p: Project }) {
             label="Finish early"
             value={early}
             onPick={(d: number) => (d !== early && set({ id: p.item.id, early_days: d }), setOpen(null))}
-            options={EARLY_DAYS.map((d) => {
+            options={days.map((d) => {
               const by = due && d ? aimFor(due, d) : null
               return { value: d, label: d ? `${d} ${d === 1 ? "day" : "days"} early` : "No", desc: d ? `Aim to be done by ${by ? dayOnWeeks(by, today) : "then"}, leaving room before it's due` : "It can take until its due" }
             })}
           />
+          {days.length === 1 && <span className="fr-kicker" style={{ padding: "4px 8px" }}>There isn't time to finish it a day early.</span>}
         </SettingRow>
         <SettingRow label="Pace" value={pace.label} open={open === "pace"} onToggle={() => setOpen(open === "pace" ? null : "pace")} note={`${sentence(pace.desc)}${total ? ` (${dur(total)} in all)` : ""}. Shows on projects due more than two weeks off.`}>
           <Choices label="Pace" value={pacing} onPick={(v: string) => (v !== pacing && set({ id: p.item.id, pacing: v as "front" | "linear" | "back" | "kind" }), setOpen(null))} options={PACES.map((x) => ({ value: x.value as string, label: x.label, desc: sentence(x.desc) }))} />

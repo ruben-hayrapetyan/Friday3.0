@@ -1,3 +1,4 @@
+import CloudKit
 import Combine
 import SwiftUI
 import UserNotifications
@@ -19,7 +20,6 @@ struct FridayPhoneApp: App {
     @StateObject private var ways = WaysFinder()  // other ways being found, on with their sheet closed
     @StateObject private var samples = SampleSwitch()  // the sample week, when it's open
     private let linked: Bool
-    private let cloud: CloudStore?
     private let every: Double
     @Environment(\.scenePhase) private var scenePhase
 
@@ -33,6 +33,7 @@ struct FridayPhoneApp: App {
             for key in Self.keptViews { UserDefaults.standard.removeObject(forKey: key) }
         }
         let store: RecordStore
+        let cloud: CloudStore?
         let keep: FileKeep?  // what's kept between launches, for this zone alone
         if let standIn = given["FRIDAY_STANDIN"] {
             store = URL(string: standIn).map(StandInStore.init(base:)) ?? NoZone()
@@ -52,12 +53,13 @@ struct FridayPhoneApp: App {
         linked = !(store is NoZone)
         let phone = Phone(store: store, keep: keep)
         _phone = StateObject(wrappedValue: phone)
+        if let cloud { phone.linkUp = { [weak phone] in await Self.linkUp(cloud, phone) } }
         Self.outside(phone)
         Look.registerFaces()  // the Mac's heading faces, before any heading draws
         Look.titles()
     }
 
-    private static var hearing: AnyCancellable?
+    private static var hearing: [AnyCancellable] = []
 
     /// What Friday does outside its window (20 Dec): Pause and Done on the live timer are the Now bar's; iCloud's push
     /// reads the zone, waited for before iOS is told it's done; and the glances and notifications follow what's shown.
@@ -71,27 +73,35 @@ struct FridayPhoneApp: App {
         Pushes.whenPushed = {
             await phone.refresh()
             await GlanceSync.update(phone.shown)?.value
-            if let said = phone.shown?.notifications { await TellingCenter.tell(said) }  // as the Mac's
+            if let said = phone.telling { await TellingCenter.tell(said) }  // as the Mac's
         }
-        hearing = phone.onShown { shown in
+        hearing = [NotificationCenter.default.publisher(for: .CKAccountChanged).sink { [weak phone] _ in
+            Task { await phone?.link() }  // signed out, or in as someone else (24 Dec, the audit)
+        }, phone.onShown { [weak phone] shown in
             GlanceSync.update(shown)
             // Friday's own events at their alerts, the Inbox's new things once (21 Dec): the linked Mac's, never the
             // sample week's
-            if let said = shown?.notifications { Task { await TellingCenter.tell(said) } }
-        }
+            if let said = phone?.telling { Task { await TellingCenter.tell(said) } }
+        }]
         UNUserNotificationCenter.current().delegate = TellingInFront.shared
     }
 
     /// iCloud asked whether it's there (signed in, not restricted); there, the phone asks to be woken when the Mac
     /// saves something. Asked again each time the app comes to the front (13 Dec, the review: signed in later, the
-    /// phone said "Sign in to iCloud" until it was started again, and was never woken).
-    private func linkUp() async {
-        guard let cloud else { return }
+    /// phone said "Sign in to iCloud" until it was started again, and was never woken), and until it agrees (Phone.link).
+    /// Signed in as someone else, nothing of the last account's stays.
+    private static func linkUp(_ cloud: CloudStore, _ phone: Phone?) async -> Bool {
         let words = await CloudStore.unavailable()
+        guard let phone else { return false }
         if phone.iCloud != words { phone.iCloud = words }
-        guard words == nil else { return }
-        try? await cloud.subscribe()  // iCloud wakes the phone when the Mac saves something
+        guard words == nil else { return false }
+        if phone.signedIn(as: await cloud.account()) {
+            await GlanceSync.clear()
+            Task { await phone.refresh() }
+        }
         UIApplication.shared.registerForRemoteNotifications()
+        do { try await cloud.subscribe() } catch { return false }  // iCloud wakes the phone when the Mac saves something
+        return true
     }
 
     /// The screen tests' (FRIDAY_SAMPLE_WHILE_HELD): what happens under a finger that holds a block or its edge, as that
@@ -138,22 +148,24 @@ struct FridayPhoneApp: App {
                     samples.open()
                     whileHeld()
                 }
-                .task { await linkUp() }
+                .task { await phone.link() }
                 .task {  // what was kept from the last launch, before anything changes (`outside` hears the rest)
                     GlanceSync.update(phone.shown)
-                    if let said = phone.shown?.notifications { await TellingCenter.tell(said) }
+                    if let said = phone.telling { await TellingCenter.tell(said) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }
                 }
                 .onChange(of: scenePhase) { _, phase in  // back in front: read at once, and iCloud asked again
                     guard phase == .active else { return }
+                    let shown = (samples.phone ?? phone).shown  // a day chosen before, gone by since: today (Day.still)
+                    place.turned(to: Words.calendarDay(Words.localNow(shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
                     Task {
                         await phone.refresh()
                         // the live timer of what the Mac began while Friday was away: iOS lets it start only in front, and
                         // a push may have read it already
                         GlanceSync.update(phone.shown)
-                        await linkUp()
+                        await phone.link()
                     }
                 }
         }

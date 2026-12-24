@@ -105,6 +105,15 @@ class TestLaterNights:
         found = later_nights([night_how({"mon": 90})] * 3, {"mon": 200})
         assert found is not None and dict(found.margins) == {"mon": 240}
 
+    def test_how_much_the_nights_really_grow_is_the_most_any_does(self) -> None:
+        """24 Dec, the audit: with three and a half hours already, "Plan up to 1h 30m later" added 30 minutes."""
+        near = later_nights([night_how({"mon": 90})] * 3, {"mon": 210})
+        assert near is not None and (near.extra_min, near.grows_min) == (90, 30)
+        mixed = later_nights([night_how({"mon": 90, "tue": 90})] * 3, {"mon": 210, "tue": 180})
+        assert mixed is not None and mixed.grows_min == 60
+        roomy = later_nights([night_how({"mon": 90, "tue": 90})] * 3, {"mon": 210, "tue": 60})
+        assert roomy is not None and roomy.grows_min == roomy.extra_min == 90
+
     def test_an_evening_already_at_four_hours_is_left_out(self) -> None:
         assert later_nights([night_how({"mon": 90})] * 3, {"mon": 240}) is None
 

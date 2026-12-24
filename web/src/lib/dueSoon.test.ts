@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dayLabel, dueGroups, dueSoon, isDeadline, lateWarning, overdueBy, stillMatters } from "./dueSoon"
-import { toMin } from "./time"
+import { addDays, toMin } from "./time"
 
 const NOW = toMin("2026-11-03T22:00") // a Tuesday evening
 const item = (id: number, due: string | null, extra: Partial<Item> = {}): Item =>
@@ -28,6 +28,22 @@ describe("due this week", () => {
       ["2026-11-05", [3, 1]],
       ["2026-11-09", [4]],
     ])
+  })
+
+  // 24 Dec, the audit: a repeat's window ends as the planning day starts, which is the end of the day before
+  it("lists a window that ends at your day start under the day it ends", () => {
+    const out = dueSoon([item(1, "2026-11-04T04:00"), item(2, "2026-11-05T04:00"), item(3, "2026-11-05T09:00"), item(4, "2026-11-10T04:00")], NOW)
+    expect(out.days.map((d) => [d.day, ids(d.rows)])).toEqual([
+      ["2026-11-03", [1]],
+      ["2026-11-04", [2]],
+      ["2026-11-05", [3]],
+      ["2026-11-09", [4]],
+    ])
+    const nights = dueSoon([item(1, "2026-11-05T03:00"), item(2, "2026-11-05T04:00"), item(3, "2026-11-05T09:00")], NOW)
+    expect(nights.days.map((d) => [d.day, ids(d.rows)])).toEqual([["2026-11-04", [2]], ["2026-11-05", [1, 3]]]) // 3am's is that night's own day
+    const afterMidnight = dueSoon([item(1, "2026-11-04T04:00")], toMin("2026-11-04T01:00"))
+    expect(afterMidnight.overdue).toEqual([])
+    expect(afterMidnight.days.map((d) => d.day)).toEqual(["2026-11-04"]) // still today's, and named so
   })
 
   it("keeps overdue work that still matters on top, and leaves off what stopped mattering at its due", () => {
@@ -112,10 +128,41 @@ describe("dueSoon's edges", () => {
     const out = dueSoon(items, NOW)
     const listed = out.days.flatMap((d) => ids(d.rows))
     expect(new Set(listed).size).toBe(listed.length)
-    const expected = items.filter((i) => toMin(i.due!) >= NOW && i.due! < "2026-11-10T00:00").map((i) => i.id)
+    // 24 Dec, the audit: at 4am, your day start, it's the end of the day before
+    const dayOf = (i: Item) => (i.due!.endsWith("T04:00") ? addDays(i.due!.slice(0, 10), -1) : i.due!.slice(0, 10))
+    expect(items.some((i) => i.due!.endsWith("T04:00"))).toBe(true)
+    const expected = items.filter((i) => toMin(i.due!) >= NOW && dayOf(i) < "2026-11-10").map((i) => i.id)
     expect([...listed].sort((a, b) => a - b)).toEqual([...expected].sort((a, b) => a - b))
     expect(out.days.map((d) => d.day)).toEqual([...out.days.map((d) => d.day)].sort())
-    for (const d of out.days) expect(d.rows.every((r) => r.item.due!.startsWith(d.day))).toBe(true)
+    for (const d of out.days) expect(d.rows.every((r) => dayOf(r.item) === d.day)).toBe(true)
+  })
+})
+
+// 24 Dec, the audit: a weekly problem set ("every friday") is due as Saturday starts, 4am. Its row said "due Fri, end of
+// day" under "Sat 24", and on the Friday itself it was under Tomorrow; one due at the end of the last day was left out
+describe("work due at the end of a day, kept as the next day's start", () => {
+  const FRI_END = "2026-10-24T04:00"
+  const names = (now: string, due = FRI_END) => dueGroups([item(1, due, { series_id: 7 })], toMin(now)).map((g) => g.name)
+  it("is under the day it's the end of, all week", () => {
+    expect(names("2026-10-21T14:00")).toEqual(["Fri 23"])
+    expect(names("2026-10-22T14:00")).toEqual(["Tomorrow"])
+    expect(names("2026-10-23T14:00")).toEqual(["Today"])
+  })
+  it("shares that day with what's due by the clock on it, in order", () => {
+    const groups = dueGroups([item(1, FRI_END, { series_id: 7 }), item(2, "2026-10-23T23:59"), item(3, "2026-10-24T09:00")], toMin("2026-10-21T14:00"))
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([["Fri 23", [2, 1]], ["Sat 24", [3]]])
+  })
+  it("and one due in the small hours, before your day starts, is under the day it says, once each", () => {
+    const groups = dueGroups([item(1, FRI_END, { series_id: 7 }), item(2, "2026-10-24T01:00"), item(3, "2026-10-23T09:00")], toMin("2026-10-21T14:00"))
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([["Fri 23", [3, 1]], ["Sat 24", [2]]])
+  })
+  it("is listed on the last of the seven days, and not a day before its week comes", () => {
+    expect(names("2026-10-17T14:00")).toEqual(["Fri 23"])
+    expect(names("2026-10-16T14:00")).toEqual([])
+  })
+  it("is still today's in the small hours before it's due, never under a day gone by, and overdue after", () => {
+    expect(names("2026-10-24T01:30")).toEqual(["Today"])
+    expect(names("2026-10-24T04:30")).toEqual(["Overdue"])
   })
 })
 

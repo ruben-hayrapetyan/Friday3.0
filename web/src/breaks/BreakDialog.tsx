@@ -11,6 +11,8 @@ import { DayBox } from "@/components/fr/DayBox"
 import { Modal } from "@/dialogs/Dialogs"
 import { useItems, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useStillOpen } from "@/hooks/useStillOpen"
+import { dueDay } from "@/lib/format"
 import type { BreakEdit } from "@/shell/ShellContext"
 import { useShell } from "@/shell/ShellContext"
 import { useOnce } from "@/settings/Held"
@@ -58,6 +60,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
   const add = useCommand("vacation_add", { label: (o) => o.result.message })
   const remove = useCommand("vacation_delete", { label: (o) => o.result.message })
   const [refused, setRefused] = useState<string | null>(null)
+  const stillOpen = useStillOpen()
   const [adding, once] = useOnce() // a second press while it's on its way adds no second break (23 Dec, the audit)
   // A saved break's name while it's typed: saved on leaving the box, and when the dialog closes with it still there,
   // as Escape does (23 Dec, the audit: the new name was lost).
@@ -80,7 +83,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
   const create = async () => {
     const name = v.name.trim() || "Break"
     const out = await add({ name, start: v.start, end: v.end, mode: v.mode, work_min: v.work_min, pause: full(v.pause), plan_meals: v.plan_meals, plan_repeating: v.plan_repeating, keep_sleep: v.keep_sleep, count_meals: v.count_meals, count_sleep: v.count_sleep })
-    if (out) onClose()
+    if (out && stillOpen()) onClose()
   }
   const badDays = v.end < v.start
   return (
@@ -101,7 +104,10 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         placeholder="Name this break"
         aria-label="Name"
         onChange={(e) => (isNew ? setDraft({ ...draft, name: e.target.value }) : (typedName.current = e.target.value))}
-        onBlur={() => saveName.current()}
+        onBlur={(e) => {
+          saveName.current()
+          if (!isNew && !e.target.value.trim()) e.target.value = v.name // blank isn't a name: it keeps the one it has (24 Dec, the audit)
+        }}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         style={{ fontSize: 28, lineHeight: 1.15, width: "100%", background: "transparent", border: 0, outline: 0, padding: "4px 0", color: "var(--color-text)" }}
       />
@@ -263,9 +269,12 @@ function Toggle({ on, label, onToggle, children }: { on: boolean; label: string;
   )
 }
 
-/** Work due during a break: not meals, routines or habits, which are part of the day (as Insights counts work). */
-export function dueInside<T extends { due?: string | null; preset?: string | null; when?: string | null }>(items: T[], start: string, end: string): T[] {
-  return items.filter((i) => !!i.due && i.due.slice(0, 10) >= start && i.due.slice(0, 10) <= end && i.preset !== "Routine" && i.preset !== "Habit" && i.when !== "fixed")
+/** Work due during a break: not meals, routines or habits, which are part of the day (as Insights counts work), nor a
+ * repeating to-do's times, which the Repeating tasks row speaks for (24 Dec, the audit: "read 20 min, read 20 min, read
+ * 20 min and 4 more. Planned in the days before it starts." over "Repeating tasks: Not planned"). */
+export function dueInside<T extends { due?: string | null; preset?: string | null; when?: string | null; series_id?: number | null }>(items: T[], start: string, end: string): T[] {
+  const work = items.filter((i) => i.preset !== "Routine" && i.preset !== "Habit" && i.when !== "fixed" && i.series_id == null)
+  return work.filter((i) => !!i.due && dueDay(i.due) >= start && dueDay(i.due) <= end)
 }
 
 /** What's due during a break, and what happens to it. */

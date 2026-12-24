@@ -153,6 +153,7 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
+    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
     generation: int
     plan_id: int | None
     plan_generation: int | None
@@ -232,6 +233,7 @@ class VacationDay(Model):
     days: int
     work_min: int  # Light: about this much work a day
     keep_sleep: bool = False  # the night is drawn as usual only when the break keeps your sleep schedule
+    plan_meals: bool = False  # whether it plans meals: the phone asks at mealtimes only then (24 Dec)
     things: int = 0  # on the day's list
     ticked: int = 0  # ticked off it
 
@@ -409,7 +411,7 @@ class WeekItem(Model):
     item_id: int
     title: str
     area: str | None
-    when: str  # local time: when it was finished, is due, or happens
+    when: str  # local time: when it was finished, is due, or happens; a whole-day event's date alone
     note: str = ""
 
 
@@ -439,13 +441,21 @@ class Question(Model):
     fixed: list[dict[str, Any]] = []  # the day's classes and events (title, start, end), the same in both
 
 
+class WallAsk(Model):
+    """A hard rule you worked past: keep it hard, or let it bend?"""
+
+    rule: str  # its name
+    sentence: str
+    last: str  # when you last began work inside its hours (local), so Not now holds until you do again
+
+
 class QuestionsOut(Model):
     """What the evening review asks (DESIGN §18.9): at most two comparisons a day, a rule proposal or a wall
     question, and a check-in when state inference is on."""
 
     comparisons: list[Question]
     proposal: dict[str, str] | None  # {name, sentence}
-    wall: dict[str, str] | None  # {rule, sentence}
+    wall: WallAsk | None
     checkin: bool
 
 
@@ -469,7 +479,8 @@ class LearningOut(Model):
     digest: list[str]
     durations: dict[str, Any] | None = None  # new lengths from what you timed: in use, and from how many
     durations_wanted: bool = True  # the switch as you set it, on until you turn it off (22 Dec)
-    energy: dict[str, Any] | None = None  # learned hours: in use, observations, the hours where work slips most
+    # learned hours: in use, observations, the hours where work slips most, declined (you said no: not asked about)
+    energy: dict[str, Any] | None = None
     order: OrderOut | None = None  # a kind you keep starting before another that's planned first
     # What each learner has to go on so far, and what it waits for before it can suggest anything: {have, need}.
     # lengths: finished things you timed; order: times you started one kind before another planned first.
@@ -539,7 +550,7 @@ class RepeatFound(Model):
     calendar: str
     pattern: str  # "Every Mon, Wed and Fri, 12:20–13:10"
     count: int  # how many times within the planning horizon
-    first: str | None  # the next one's start or due, local
+    first: str | None  # the next one's start or due, local; a whole-day event's date alone
     tag: str | None = None  # the course its title names, as a tag to start with ("CS 2110")
     location: str | None = None  # where it is, as the calendar says
 
@@ -588,6 +599,7 @@ class GoogleConnectOut(Model):
     url: str | None = None  # while waiting: Google's page, to open again
     account: str | None = None  # the sign-in's account: the one asked for (None: any), the one it connected after
     client_file: bool  # the OAuth client JSON Friday signs in with is there
+    terminal: bool = False  # `fridayd` is a command on this computer, so `fridayd google-login` can be offered
     calendar: bool  # some Google account is connected
     gmail: bool  # and one lets Friday read its mail
     events: bool  # and one lets Friday save changes to its events
@@ -871,7 +883,7 @@ class SeriesRow(Model):
     area: str | None
     fixed: bool  # a class or commitment at a set time, rather than flexible work
     pattern: str  # the repeat in words
-    next: str | None  # the next open occurrence's start or due, local
+    next: str | None  # the next open occurrence's start or due, local; a whole-day event's date alone
     source: str  # "you", or the feed or calendar it came from
     active: bool
     external: bool = False  # it repeats in a calendar, which makes its times: changed there, not here
@@ -956,6 +968,11 @@ class WhatIfChangeOut(Model):
     late: list[str] = []  # the quick check, on top of the changes before it: what it leaves short ("Essay 2 h")
     created: list[int] = []  # items it makes, as the trial calendar shows them
     changed: list[int] = []  # items it moves, skips or drops
+    # of an event it adds that repeats: its first time and its rule, as `add` takes them (24 Dec, the audit: the page
+    # knew neither of one tried in words, and a change to it in the drawer made it a single event)
+    start: str | None = None
+    end: str | None = None
+    every: str | None = None
 
 
 class WhatIfDay(Model):
@@ -1042,6 +1059,8 @@ class MealsOut(Model):
     again: str | None = None  # the meal you last had today, offered again when you aren't eating ("Another dinner")
     days: list[MealDayOut] = []  # the period's days, newest first
     learned: list[MealLearnedOut] = []  # what's usual in those days (the card's figures)
+    known: list[MealLearnedOut] = []  # what Friday learned from the last eight weeks: what it plans by
+    known_days: int = 0  # the days of one meal counted in those weeks, of the meal with most: `min_days` to be learned
     weeks: int = 2  # the period
     changes: list[MealChangeOut] = []  # routine lengths 10 minutes or more off what you take
     min_days: int = 4

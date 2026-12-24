@@ -67,6 +67,12 @@ enum Ink {
     /// The ink deep enough for white words in the dark (a row's swipe buttons; 13 Dec, the review).
     static func deepHex(_ hue: Int) -> UInt32 { oklch(0.44, 0.1, Double(hue)) }
 
+    /// A paint deep enough for white words on it (Done's swipe; 24 Dec, the audit: white on the dark page's pale teal read at
+    /// 2.5 to 1).
+    static func deep(_ paint: UInt32) -> UInt32 {
+        [100, 92, 84, 76, 68].map { mix(paint, 0, $0) }.first { contrast(0xffffff, $0) >= reads } ?? mix(paint, 0, 60)
+    }
+
     /// The theme as the phone's: dark, light, or the phone's own (nil).
     static func dark(_ theme: String) -> Bool? { theme == "Dark" ? true : theme == "Light" ? false : nil }
 

@@ -181,7 +181,11 @@ const NUDGES = [-15, 15, 30, 60]
 export function EstimateAction({ g }: { g: Group }) {
   const sized = g.items.filter((i) => i.amount === "fixed")
   if (!sized.length) return null
-  const by = (step: number) => g.edit((i) => (i.amount === "fixed" && i.duration_min != null ? { duration_min: Math.max(15, i.duration_min + step) } : null))
+  // never under 15 minutes, nor one shorter made longer; one it can't shorten isn't changed, or counted (24 Dec, the
+  // audit: "Took 3 tasks 15m off" with two of them 15 minutes as before)
+  const nudged = (i: Item, step: number) => (i.duration_min == null ? null : Math.max(Math.min(15, i.duration_min), i.duration_min + step))
+  const changes = (i: Item, step: number) => i.amount === "fixed" && nudged(i, step) !== (i.duration_min ?? null)
+  const by = (step: number) => g.edit((i) => (changes(i, step) ? { duration_min: nudged(i, step) } : null))
   return (
     <Dropdown icon="hourglass-medium" label={g.working("length", "Estimate")} {...useBarLook()}>
       {(close) => (
@@ -189,7 +193,7 @@ export function EstimateAction({ g }: { g: Group }) {
           <span className="fr-eyebrow">Each one</span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {NUDGES.map((step) => (
-              <Chip key={step} onClick={() => (close(), g.each("length", (n) => `${step < 0 ? "Took" : "Gave"} ${tasks(n)} ${dur(Math.abs(step))} ${step < 0 ? "off" : "more"}`, by(step)))}>
+              <Chip key={step} disabled={!sized.some((i) => changes(i, step))} onClick={() => (close(), g.each("length", (n) => `${step < 0 ? "Took" : "Gave"} ${tasks(n)} ${dur(Math.abs(step))} ${step < 0 ? "off" : "more"}`, by(step)))}>
                 {step < 0 ? `−${dur(-step)}` : `+${dur(step)}`}
               </Chip>
             ))}

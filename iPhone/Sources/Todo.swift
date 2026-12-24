@@ -138,13 +138,14 @@ struct TodoRow: View {
 
     var body: some View {
         let sending = Phone.isSending(todo)
-        let checked = ticked || isDone
+        let checked = ticked || isDone, stands = Lists.row(todo, done: checked, now: now)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Button {
                 if isDone {
                     Task { await phone.reopen(todo.id) }
                     return
                 }
+                guard !ticked else { return }  // tapped twice (24 Dec, the audit: "That's done already")
                 ticked = true
                 Task {
                     try? await Task.sleep(nanoseconds: 350_000_000)  // the tick seen, then gone (Things' beat)
@@ -168,7 +169,7 @@ struct TodoRow: View {
                 let mark = Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
                     .foregroundColor(Paint.of(todo, in: s))
                 let dot = sending ? Text("") : Text("\(mark)  ")
-                let words = Text(caption).font(.caption).foregroundColor(overdue ? Look.now : .secondary)
+                let words = Text(caption).font(.caption).foregroundColor(stands.overdue ? Look.now : .secondary)
                 Text("\(dot)\(words)")
                 if detailed {  // the Mac's two-line rows: how far it has come (17 Dec)
                     let (share, said) = Lists.progress(todo)
@@ -186,7 +187,7 @@ struct TodoRow: View {
                 }
             }
             Spacer(minLength: 0)
-            if let left = todo.remainingMin, !sending {
+            if let left = stands.left, !sending {
                 Text(Words.dur(left)).font(Look.printed(.footnote)).foregroundStyle(.secondary)
             }
         }
@@ -223,12 +224,10 @@ struct TodoRow: View {
                     .tint(Look.deepAccent)
             } else if !sending {
                 Button { Task { await phone.done(todo.id) } } label: { Label("Done", systemImage: "checkmark") }
-                    .tint(Paint.color("green"))
+                    .tint(Look.deepGreen)
             }
         }
     }
-
-    private var overdue: Bool { todo.due.map { $0 < now } ?? false }
 
     /// The Mac's Rows: Two lines (look todo_rows "Detailed"), with how far each has come.
     private var detailed: Bool { Look.worn.todoRows == "Detailed" && !Phone.isSending(todo) && !isDone }

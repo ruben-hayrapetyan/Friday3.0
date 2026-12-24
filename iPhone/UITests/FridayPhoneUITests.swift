@@ -235,9 +235,9 @@ final class FridayPhoneUITests: XCTestCase {
         shot("5-inbox")
         app.buttons["Leave it late"].firstMatch.tap()
         XCTAssert(app.buttons["Leave it late"].waitForNonExistence(timeout: 2), "answered at once")
-        // the sample's suggestions still wait on the Mac: never "Nothing waiting." over them (23 Dec, the audit)
+        // the sample's suggestions still wait on the Mac: never as if none did (23 Dec, the audit)
         XCTAssert(containing("suggestions wait in Friday's Inbox on your Mac").exists)
-        XCTAssertFalse(app.staticTexts["Nothing waiting."].exists)
+        XCTAssertFalse(containing("No questions for you here").exists)
         XCTAssert(app.descendants(matching: .any)["toast"].waitForExistence(timeout: 90), "the Mac's answer")
         XCTAssert(containing("Left it late").exists, "in its words")
     }

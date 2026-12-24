@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from tests.integrations.fake_google_tasks import FakeGoogleTasks
+from tests.integrations.fake_google_tasks import FakeGoogleTasks, refile
 from tests.integrations.kit import Harness
 
 LINK = "https://script.google.com/macros/s/AKfycbz-stand-in-deployment-id_0123456789/exec"
@@ -91,4 +91,5 @@ HARNESS = Harness(
     lengths=False,
     times=False,
     token_word="script",
+    refile=refile,
 )

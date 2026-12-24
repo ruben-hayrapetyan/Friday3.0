@@ -11,12 +11,15 @@ import { useToast } from "@/components/Toasts"
 import { runCommand, undoAll } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useClock } from "@/hooks/useClock"
+import { useOpenedFocus } from "@/hooks/useOpenedFocus"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { clockTime, weekday } from "@/lib/format"
 import { dayStartMin, minutesOf } from "@/lib/dayStart"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 import { markShoved } from "./shoved"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { whatIf } from "@/whatif/store"
 
 type Decision = "ask" | "shove_anyway" | "keep_must_dos"
 
@@ -57,14 +60,19 @@ export function ShovePop() {
   const now = useClock()
   const [hours, setHours] = useState(1)
   const [mustDo, setMustDo] = useState(shoveAsk) // the question it was closed before being asked, "Choose" in its toast
-  const open = useRef(false)
-  useEffect(() => {
-    open.current = true
-    setShoveAsk(null) // asked now: not again the next time it's opened
-    return () => void (open.current = false)
-  }, [setShoveAsk])
+  const stillOpen = useStillOpen()
+  const box = useRef<HTMLDivElement>(null)
+  useOpenedFocus(box, "shove", "panel")
   const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
   const [done, setDone] = useState<Done | null>(null)
+  // asked now, here or in the panel opened again meanwhile (24 Dec, the audit: Choose did nothing in that one, and the
+  // question came up the next time Shove was opened): not again the next time
+  useEffect(() => {
+    if (!shoveAsk) return
+    setMustDo(shoveAsk)
+    setDone(null)
+    setShoveAsk(null)
+  }, [shoveAsk, setShoveAsk])
   const close = useCallback(() => setPop(null), [setPop]) // steady, so the clock's ticks don't restart its timer
   const nowClock = fromMin(now).slice(11, 16)
   // Any stretch of any day this week: from the next quarter hour for an hour, unless you say otherwise.
@@ -79,10 +87,14 @@ export function ShovePop() {
   const wrong = "wrong" in chosen ? chosen.wrong : null
   const shove = async (key: string, range: string, decision: Decision = "ask") => {
     if (busy) return
+    // In What if it's one more change being tried, drawn on the calendar and listed in its panel (24 Dec, the audit: this
+    // one said "Nothing cleared", and pressed again it was tried twice).
+    const staged = whatIf.stages("shove")
     setBusy(key)
     const out = await runCommand(client, toast, "shove", { range, decision }, { label: (o) => o.result.message ?? "Shoved", quiet: true })
     setBusy(null)
     if (!out) return
+    if (staged) return setPop(null)
     const list = out.result.must_do ?? []
     const created = out.result.created ?? []
     const message = out.result.message ?? "Shoved"
@@ -92,7 +104,7 @@ export function ShovePop() {
     markShoved(created)
     // Closed before Friday had answered: a toast says it (23 Dec, the audit: neither what was cleared nor what it needed
     // to know was ever seen).
-    if (!open.current) {
+    if (!stillOpen()) {
       const undo = { label: "Undo", run: () => void undoAll(client, toast, [out.command_id as number]) }
       const choose = { label: "Choose", run: () => (setShoveAsk(question), setPop("shove")) }
       return toast({ message, action: question ? choose : created.length && out.command_id !== null ? undo : undefined })
@@ -115,7 +127,7 @@ export function ShovePop() {
   ]
   const working = (key: string, idle: ReactNode) => (busy === key ? <Working /> : idle)
   return (
-    <div className="fr-float" style={{ position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
+    <div ref={box} tabIndex={-1} role="group" aria-label="Shove" className="fr-float" style={{ outline: "none", position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
       {done ? (
         done.created.length ? <Shoved done={done} onClose={close} /> : <NothingCleared message={done.message} onBack={() => setDone(null)} />
       ) : (

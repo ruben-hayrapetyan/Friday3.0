@@ -35,6 +35,7 @@ from friday.core.items import FieldError
 from friday.core.settings import validate_value
 from friday.core.time import clock_time, format_utc, parse_utc, planning_date, to_local
 from friday.engine.rules import RULE_TYPES, build_rules
+from friday.planner.holds import all_given
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
 from friday.planner.store import current_plan, kv_get, load_item
@@ -265,7 +266,7 @@ def checked_rules(raw: list[dict[str, Any]]) -> tuple:
     try:
         specs = validate_value("rules", raw)
         build_rules(r.model_dump(exclude={"enabled"}) for r in specs if r.type in RULE_TYPES)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:  # a scope with a part that isn't one is a TypeError
         raise FieldError("rules", str(error)) from error
     return specs
 
@@ -363,10 +364,12 @@ def pickable_events(ctx: Ctx, snapshot: Any, late: dict[int, float]) -> list[Tri
     until = help_until(snapshot, late)
     if until is None:
         return []
+    given = all_given(snapshot.items, snapshot.pins)  # all of its time is a to-do's of yours already
     found = [
         e
         for e in snapshot.items
-        if e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
+        if e.id not in given
+        and e.when == "fixed" and e.blocks_time and e.status == "todo" and e.start_utc and e.end_utc
         and e.id not in snapshot.hidden and ctx.now_utc <= parse_utc(e.start_utc) < until
     ]  # fmt: skip
     found.sort(key=lambda e: e.start_utc or "")

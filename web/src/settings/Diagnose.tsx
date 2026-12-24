@@ -7,12 +7,14 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
+import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { useOnce } from "./Held"
 
 type Problem = Schemas["Problem"]
+const DAYS = 14
 
 /** A plain text report: what went wrong, then everything Friday did in the last day, for a bug report. */
 export function reportText(problems: Problem[], timeline: { at: string; kind: string; summary: string }[]): string {
@@ -45,17 +47,19 @@ export function problemKeys(problems: Pick<Problem, "at" | "where" | "what">[]):
 export function Diagnose() {
   const { today } = useShell()
   const toast = useToast()
-  const problems = useQuery({ queryKey: ["problems"], queryFn: () => query("problems", { days: 14 }) }).data
+  const read = useQuery({ queryKey: ["problems"], queryFn: () => query("problems", { days: DAYS }) })
+  const problems = read.data
   const [open, setOpen] = useState<string | null>(null)
   const keys = problemKeys(problems ?? [])
   const [byHand, setByHand] = useState<string | null>(null) // the report, when it couldn't be copied for you
   const [busy, once] = useOnce()
-  // 23 Dec, the audit: when it couldn't, the button did nothing and said nothing
+  // 23 Dec, the audit: when it couldn't, the button did nothing and said nothing. What went wrong is asked now, with the
+  // rest (24 Dec, the audit: copied before the list was in, or when it couldn't be read, the report said "Nothing.").
   const copy = () =>
     once(async () => {
       let report: string
       try {
-        report = reportText(problems ?? [], await query("diagnose", { hours: 24 }))
+        report = reportText(...(await Promise.all([query("problems", { days: DAYS }), query("diagnose", { hours: 24 })])))
       } catch (error) {
         return toast({ message: errorWords(error), tone: "error" })
       }
@@ -70,6 +74,7 @@ export function Diagnose() {
   return (
     <div id="diagnose" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <span className="fr-kicker">What went wrong in the last two weeks, newest first. Click one for the detail a bug report needs.</span>
+      {read.isError && !problems && <Unread of="what went wrong" error={read.error} />}
       {problems && problems.length === 0 && <span style={{ fontSize: 13 }}>Nothing has gone wrong in the last two weeks.</span>}
       <div role="list" aria-label="What went wrong" style={{ display: "flex", flexDirection: "column" }}>
         {(problems ?? []).map((p, i) => (

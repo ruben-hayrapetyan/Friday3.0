@@ -3,8 +3,9 @@ todoist-api-python uses it): open tasks from GET tasks in pages of up to 200 (`r
 `due.date` is a day ("2026-11-20"), a local time ("2026-11-20T17:00:00") or UTC ("…Z"), its `deadline.date` a day,
 its `duration` an amount in minutes or days; done is POST tasks/{id}/close, open again POST tasks/{id}/reopen. A
 personal token from Todoist's Settings → Integrations → Developer, sent as a Bearer token. A task in a shared project
-given to someone else (`responsible_uid`) isn't yours, so it stays out (23 Dec, the audit); GET user says which is
-you, asked only when a task is given to someone. That part is from the reference, never seen against the real API."""
+given to someone else (`responsible_uid`) isn't yours, so it stays out (23 Dec, the audit), and leaves your plan when
+it's given away after it came in (24 Dec); GET user says which is you, asked only when a task is given to someone.
+That part is from the reference, never seen against the real API."""
 
 import os
 from typing import Any, ClassVar, Literal
@@ -57,8 +58,10 @@ class Todoist:
             raise
         return str(me["id"]) if isinstance(me, dict) and me.get("id") else None
 
-    def unsaid(self, missing: set[str]) -> set[str]:
-        return missing & self.others  # given to someone else since: not done
+    def held_back(self) -> set[str]:
+        """Given to someone else since: not done, and not yours to plan or tick (24 Dec, the audit: it stayed in the
+        plan, and ticking it here closed it for them)."""
+        return self.others
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         self.http.call("POST", f"/tasks/{external_id}/{'close' if op == 'done' else 'reopen'}")

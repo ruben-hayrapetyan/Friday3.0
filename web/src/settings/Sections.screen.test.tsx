@@ -205,7 +205,7 @@ describe("Tags/Kinds", () => {
     const { user, client } = await openFriday("/settings/tags")
     const names = (await screen.findAllByRole("textbox", { name: "Tag name" })) as HTMLInputElement[]
     expect(names.map((n) => n.value)).toEqual(["CHEM 2090", "ENGL 1170", "MATH 1910", "PHYS 1112", "Rocketry"])
-    expect(within(tagRow("CHEM 2090")).getByText(/^[\d.]+ h this week$/)).toBeTruthy()
+    expect(await within(tagRow("CHEM 2090")).findByText(/^[\d.]+ h this week$/)).toBeTruthy() // once they're known, never as 0 before (24 Dec)
     const rocketry = names[4]
     await user.clear(rocketry)
     await user.type(rocketry, "Rocketry team{Enter}")

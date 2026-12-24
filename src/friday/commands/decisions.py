@@ -115,11 +115,29 @@ def asked_late(ctx: Ctx, late: list[LateItem]) -> list[LateItem]:
 def still_locked(ctx: Ctx) -> Callable[[dict], bool]:
     """Whether a lock the plan asked about still holds: its work still locked at that time, or an event's time still
     held for it (the event's id, negative), not let go (`resolve`) since that plan (23 Dec, the audit: the question came
-    back, with its badge, until Friday had planned again, and answering it again was refused)."""
+    back, with its badge, until Friday had planned again, and answering it again was refused). An event deleted, over,
+    or given to other work since holds nothing for it either (24 Dec, the audit)."""
     found = rows(ctx.conn, "SELECT item_id, start_utc FROM pins WHERE user_id = ? AND kind = 'locked'", [ctx.user_id])
     locks = {(r["item_id"], r["start_utc"]) for r in found}
     loose = set(kv_get(ctx.conn, "event_holds_loose", [], ctx.user_id) or [])
-    return lambda c: (c["item_id"], c["start"]) in locks if c["pin_id"] > 0 else -c["pin_id"] not in loose
+    holds = kv_get(ctx.conn, "event_holds", {}, ctx.user_id) or {}
+    to_come = {
+        r["id"]
+        for r in rows(
+            ctx.conn,
+            "SELECT id FROM items WHERE user_id = ? AND status = 'todo' AND (end_utc IS NULL OR end_utc > ?)",
+            [ctx.user_id, ctx.now_text],
+        )
+    }
+
+    def still(c: dict) -> bool:
+        event = -c["pin_id"]
+        if event < 0:
+            return (c["item_id"], c["start"]) in locks
+        held = event not in loose and holds.get(str(event)) == c["item_id"]
+        return held and event in to_come and c["item_id"] in to_come
+
+    return still
 
 
 def holding_up(
@@ -216,14 +234,21 @@ def report_of(ctx: Ctx) -> dict:
 
 def lock_key(conflict: dict) -> str:
     """What "Keep" was said of: that work, locked at that time. Not the lock's number, which a new lock takes once the
-    old one is gone (23 Dec, the audit: a new lock making work late was never asked about)."""
-    return f"{conflict['item_id']}@{conflict['start']}"
+    old one is gone (23 Dec, the audit: a new lock making work late was never asked about). For an event holding the
+    work's time (its id, negative), that work in that event: its time starts now once the event is under way, so the
+    question came back every quarter of an hour (24 Dec, the audit)."""
+    at = conflict["start"] if conflict["pin_id"] > 0 else f"event:{-conflict['pin_id']}"
+    return f"{conflict['item_id']}@{at}"
 
 
 def locks_now(ctx: Ctx) -> set[str]:
     """Every lock there is, an event holding a task's time too, as the plan has them."""
     pins = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id).pins
-    return {lock_key({"item_id": p.item_id, "start": format_utc(p.start_utc)}) for p in pins if p.kind == "locked"}
+    return {
+        lock_key({"pin_id": p.id, "item_id": p.item_id, "start": format_utc(p.start_utc)})
+        for p in pins
+        if p.kind == "locked"
+    }
 
 
 @command("lock_keep")

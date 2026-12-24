@@ -3,7 +3,7 @@
 // ended four seconds after the last one did, whatever was showing then), and isn't cut short on a wide window (23 Dec).
 // The guide is a stand-in: no WebGL here.
 import { act, cleanup, render, screen } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
+import { MemoryRouter, useLocation } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ShellProvider, useShell } from "./ShellContext"
 import { Tour } from "./Tour"
@@ -32,6 +32,7 @@ function Page() {
   const { tour, setTour } = useShell()
   return (
     <>
+      <output>{useLocation().pathname}</output>
       <button onClick={() => setTour(true)}>Take the tour</button>
       {tour && <Tour />}
     </>
@@ -51,8 +52,9 @@ async function tourEnded() {
   act(() => screen.getByRole("button", { name: "Take the tour" }).click())
   await act(async () => void (await vi.dynamicImportSettled()))
   act(() => screen.getByRole("button", { name: "End the tour" }).click())
+  const at = () => container.querySelector("output")?.textContent
   const after = async (ms: number) => (await act(async () => void vi.advanceTimersByTime(ms)), !!container.querySelector(".gd-strip"))
-  return { after }
+  return { after, at }
 }
 
 describe("the guide's way off the window", () => {
@@ -72,6 +74,16 @@ describe("the guide's way off the window", () => {
 })
 
 describe("the tour, ended", () => {
+  // 24 Dec, the audit: while the guide walked off, → opened the tour's next page, its card already gone
+  it("has no keys any more while the guide walks off", async () => {
+    const { after, at } = await tourEnded()
+    expect(at()).toBe("/")
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" })))
+    expect(at()).toBe("/")
+    expect(await after(400)).toBe(false) // and it's gone as it would be
+  })
+
+
   it("doesn't end the tour taken again soon after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     window.innerWidth = 1440

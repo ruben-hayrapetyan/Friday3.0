@@ -64,6 +64,44 @@ def test_skips_count_only_the_days_that_count(app: App) -> None:
     assert (usual["days"], usual["skip_share"]) == (5, 0.2)  # 1 of 5, not 6 of 10
 
 
+# 24 Dec, the audit: Insights' Learned said "5 of 4 days of the same meal recorded", a full meter, and nothing learned:
+# the page counted a break's days itself, and knew nothing of a meal you only ever skip. The server says both now.
+def so_far(app: App, weeks: int = 2) -> tuple[int, list[tuple[str, str | None]]]:
+    found = app.do("meals", weeks=weeks)
+    return found["known_days"], [(x["kind"], x["usual_start"]) for x in found["known"]]
+
+
+def test_how_far_a_meal_is_from_learned_counts_the_days_it_is_learned_from(app: App) -> None:
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    app.do("vacation_add", name="Fall break", start=BREAK[0], end=BREAK[-1], mode="off")
+    assert so_far(app) == (0, [])
+    for day in BREAK:
+        app.do("meal_log", kind="lunch", start=f"{day}T12:00", end=f"{day}T12:30")
+    assert so_far(app) == (0, [])  # on a break that doesn't count them
+    for day in WEEK[:3]:
+        app.do("meal_log", kind="lunch", start=f"{day}T12:00", end=f"{day}T12:30")
+    app.do("meal_log", kind="lunch", start=f"{WEEK[0]}T15:00", end=f"{WEEK[0]}T15:20")  # the same day's again
+    app.do("meal_log", kind="lunch", start="2026-10-10T12:00", end="2026-10-10T12:30")  # a Saturday: learned apart
+    app.do("meal_log", kind="dinner", start=f"{WEEK[3]}T18:00", end=f"{WEEK[3]}T18:30")  # and another meal
+    assert so_far(app) == (3, [])
+    app.do("meal_log", kind="lunch", start=f"{WEEK[3]}T12:00", end=f"{WEEK[3]}T12:30")
+    assert so_far(app) == (4, [("lunch", "12:00")])
+
+
+def test_a_meal_only_ever_skipped_is_learned(app: App) -> None:
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    for day in WEEK:
+        app.do("meal_skip", kind="breakfast", date=day)
+    assert so_far(app) == (5, [("breakfast", None)])
+
+
+def test_what_is_learned_is_the_same_whatever_period_is_shown(app: App) -> None:
+    dinners(app, plan_meals=True)
+    app.now_utc += 10 * 24 * 60  # those dinners are three weeks back: in the eight weeks Friday learns from
+    assert app.do("meals", weeks=2)["learned"] == []  # the card's own figures are of the days listed
+    assert so_far(app, 2) == so_far(app, 12) == (5, [("dinner", "17:30")])
+
+
 def nights(app: App, days: tuple[str, ...], bed: str, up: str) -> None:
     for day in days:
         app.do("sleep_mark", kind="bed", at=f"{day}T{bed}")

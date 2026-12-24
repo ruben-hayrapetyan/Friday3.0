@@ -8,6 +8,7 @@ from typing import Any
 from friday.api.commands import AiKeyInput, AiModelsInput, Changed, LocalModelInput, SettingsSetInput
 from friday.api.types import Empty
 from friday.api.views import AiModelsOut, LocalDownload, LocalModel, LocalModelsOut, ModelCheck
+from friday.commands.inbox import forget_refusals
 from friday.commands.registry import Ctx, command, query, run
 from friday.core.db import connect
 from friday.core.integrations import PROVIDERS, LlmSettings
@@ -64,6 +65,7 @@ def ai_key_set(ctx: Ctx, inp: AiKeyInput) -> Changed:
             if not kept[section]:
                 del kept[section]
         write_private(path, toml_of(kept))
+    forget_refusals(ctx.conn, ctx.user_id)
     name = {"claude": "Anthropic", "openai": "OpenAI", "compatible": "AI service"}.get(
         inp.provider, PROVIDERS[inp.provider].name
     )

@@ -156,9 +156,11 @@ def test_08_the_review_fits_the_answers_into_a_suggestion(friday: Friday) -> Non
 
 def test_09_work_inside_a_never_rule_asks_whether_to_keep_it_hard(friday: Friday) -> None:
     wall = friday.q("questions")["wall"]
+    late = (NOW - timedelta(days=2)).replace(hour=23, minute=15)
     assert wall == {
         "rule": LATE,
         "sentence": f"You worked during '{LATE}'. Keep it as a hard rule? (No makes it a strong preference.)",
+        "last": local(late),  # when: Not now holds until you do again (24 Dec, the audit)
     }
 
 

@@ -32,7 +32,7 @@ from friday.core.dates import day_words
 from friday.core.db import one, rows
 from friday.core.guess import subject_of, subjects
 from friday.core.rows import item_from_row
-from friday.core.time import UNIT_MIN, event_day, event_on_day, format_utc, parse_utc
+from friday.core.time import UNIT_MIN, event_day, event_on_day, format_utc, parse_utc, starts_local
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.snapshot import day_overrides, pace_periods, with_steps
 from friday.planner.store import area_names, current_plan, kv_get
@@ -107,7 +107,7 @@ def brief(ctx: Ctx, inp: Empty) -> BriefOut:
     planned: dict[int, int] = defaultdict(int)
     left: dict[int, int] = defaultdict(int)  # of it, from now on
     for b in today.blocks:
-        if b.item_id not in todo:
+        if b.item_id not in todo or b.state in ("missed", "gone"):  # missed, it's planned again (24 Dec, the audit)
             continue
         start, end = parse_utc_local(ctx, b.start), parse_utc_local(ctx, b.end)
         if b.background:  # a task that runs by itself asks only its first quarter hour of you
@@ -437,12 +437,18 @@ def events_from(ctx: Ctx, condition: str, days: list[date]) -> list[dict[str, An
 def week_items(ctx: Ctx, found: list[dict[str, Any]]) -> list[WeekItem]:
     """Those items for the week's lists, soonest first."""
     areas = area_names(ctx.conn, ctx.user_id)
+
+    def when(r: dict[str, Any]) -> str:
+        if r["when_kind"] == "fixed" and r["end_utc"]:
+            return starts_local(parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), ctx.tz)
+        return ctx.local(r["at"]) or ""
+
     return [
         WeekItem(
             item_id=r["id"],
             title=r["title"],
             area=areas.get(r["area_id"]),
-            when=ctx.local(r["at"]) or "",
+            when=when(r),
             note="fixed" if r["when_kind"] == "fixed" else ("due" if r["due_utc"] else ""),
         )
         for r in sorted(found, key=lambda r: r["at"])

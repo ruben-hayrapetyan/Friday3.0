@@ -7,7 +7,6 @@ has a switch for each; one switched off asks the same of what that list brought 
 import json
 import re
 import sqlite3
-import time
 from typing import Any
 
 from friday.api.commands import (
@@ -26,17 +25,19 @@ from friday.api.commands import (
 )
 from friday.api.types import Empty
 from friday.commands.gmail_app import switch_on
-from friday.commands.registry import Ctx, command, query, run
+from friday.commands.mail import leave_unread
+from friday.commands.registry import Ctx, command, query
 from friday.commands.suggesting import made_items
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
 from friday.integrations.base import ConnectorError
-from friday.planner.store import kv_set, load_settings
+from friday.planner.store import kv_get, kv_set
 
 
 @command("integration_connect", logged=False)  # a token is never logged
 def integration_connect(ctx: Ctx, inp: ConnectInput) -> ConnectOutput:
+    """Connect Todoist, Notion or another service, to read its work into Friday."""
     if not sync.is_integration(inp.kind):
         raise FieldError("kind", f"Friday doesn't connect to “{inp.kind}”")
     make = sync.CONNECTORS[inp.kind]
@@ -132,7 +133,8 @@ def connect_again(
     """A source's own row, signed in to again, its choices kept. Where the service doesn't say whose account it is
     (`same` False), its next read settles it (`sync.if_another_account`)."""
     source_id, old = int(row["id"]), row["config"]
-    config = {k: v for k, v in old.items() if k != "problem"} | {"own_token": bool(token.strip())} | given
+    config = {k: v for k, v in old.items() if k not in ("problem", sync.REFUSED)} | {"own_token": bool(token.strip())}
+    config |= given
     if not same:
         config["unsure"] = True
     if not row["enabled"]:  # one you disconnected: as new, its first read reviewed together
@@ -145,7 +147,9 @@ def connect_again(
     conn.execute("UPDATE sources SET config = ?, enabled = 1, last_error = NULL, failures = 0, last_sync_utc = NULL "
                  "WHERE id = ?", [json.dumps(config), source_id])  # fmt: skip
     conn.execute("UPDATE source_writes SET tries = 0 WHERE source_id = ? AND done_utc IS NULL", [source_id])
-    if not sync.CONNECTORS[kind].caps.on_mac:
+    if sync.CONNECTORS[kind].caps.on_mac:  # what the Mac app sent before you disconnected isn't what's there now
+        conn.execute("DELETE FROM kv WHERE user_id = ? AND key = ?", [user_id, sync.CONNECTORS[kind].kv])
+    else:
         sync.keep_token(source_id, kind, token)
     sync.read_soon(conn, user_id)
     return source_id
@@ -197,10 +201,6 @@ def signed_in(conn: sqlite3.Connection, state: str, code: str | None, error: str
     user_id = int(pending.fields.get("_user", 1))
     if getattr(connector, "mail", False):  # a mailbox (Outlook): read as the others are, a mail source of its own
         outlook.keep(account, token)
-        if not load_settings(conn, user_id)["gmail"].enabled:  # the mail settings every mailbox shares
-            gmail = load_settings(conn, user_id)["gmail"].model_dump() | {"enabled": True}
-            run(conn, "settings_set", {"key": "gmail", "value": gmail}, now_utc=int(time.time() // 60),
-                actor="you", user_id=user_id, provisional=False)  # fmt: skip
         switch_on(conn, user_id, "mail", account)
         kv_set(conn, "sync_now", True, user_id)
         conn.commit()
@@ -215,6 +215,7 @@ def signed_in(conn: sqlite3.Connection, state: str, code: str | None, error: str
 
 @command("integration_set")
 def integration_set(ctx: Ctx, inp: ArrivalInput) -> Connected:
+    """Choose whether a connected service's work goes straight in or waits in the Inbox."""
     source = require(ctx, inp.id)
     config = json.loads(source["config"] or "{}") | {"arrival": inp.arrival}
     ctx.db.update("sources", {"id": inp.id}, {"config": json.dumps(config)})
@@ -223,21 +224,33 @@ def integration_set(ctx: Ctx, inp: ArrivalInput) -> Connected:
 
 @command("integration_disconnect", affects_plan=True)
 def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
+    """Disconnect a service; its work stays in Friday, or goes with it."""
     source = require(ctx, inp.id)
+    config = json.loads(source["config"] or "{}")
     if not inp.keep:
         from friday.api.commands import ItemRef
         from friday.commands.items import drop  # in this command's own transaction, so one undo brings them back
 
-        for item in made(ctx, inp.id):
+        gone = made(ctx, inp.id)
+        for item in gone:
             drop(ctx, ItemRef(id=item))
+        config = removed_with_it(config, gone)
     # what it still offers in the Inbox goes with it, kept or removed (23 Dec, the audit: it stayed, from nowhere)
     let_go(ctx, rows(ctx.conn, "SELECT DISTINCT r.id FROM raw_inputs r JOIN suggestions s ON s.raw_input_id = r.id "
                      "WHERE r.source_id = ? AND s.status = 'pending'", [inp.id]))  # fmt: skip
-    ctx.db.update("sources", {"id": inp.id}, {"enabled": 0})
-    ctx.conn.execute("UPDATE source_writes SET done_utc = ? WHERE source_id = ? AND done_utc IS NULL",
-                     [ctx.now_text, inp.id])  # fmt: skip
+    ctx.db.update("sources", {"id": inp.id}, {"enabled": 0, "config": json.dumps(config)})
+    leave_unread(ctx, inp.id, "Disconnected before this was read")
+    # what waited to go there won't; an undo has it wait again (24 Dec, the audit: a tick made offline never went)
+    for w in rows(ctx.conn, "SELECT id FROM source_writes WHERE source_id = ? AND done_utc IS NULL", [inp.id]):
+        ctx.db.update("source_writes", {"id": w["id"]}, {"done_utc": ctx.now_text})
     sync.forget_token(int(source["id"]))
     return connected(ctx, inp.id)
+
+
+def removed_with_it(config: dict[str, Any], items: list[int]) -> dict[str, Any]:
+    """A source's config with the items you had Friday take out as it, or one of its lists, went: not things you
+    deleted, so brought in again they're offered again (duplicates.candidates)."""
+    return config | {"removed": sorted({*(config.get("removed") or []), *items})} if items else config
 
 
 @query("integration_token_page")
@@ -289,6 +302,12 @@ def integration_list_set(ctx: Ctx, inp: ListSetInput) -> Connected:
         name = next((t.name for t in connector.lists() if t.id == inp.list), None)
         if name is not None:
             config["list_names"] = (config.get("list_names") or {}) | {inp.list: name}
+    if inp.on and not caps.off_removes:
+        # Kept in step again, so what was finished there meanwhile is finished here (24 Dec, the audit: it stayed
+        # planned for good). Not part of an undo: with its list off, the sync leaves it alone.
+        for r in of_list(ctx, inp.id, inp.list, within, "= 'ignored'"):
+            if made_items(ctx.conn, int(r["id"])):
+                ctx.conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])
     if inp.on and caps.off_removes:
         back = [i for i, external in sync.brought_from(ctx.conn, inp.id, held) if external in (within or set())]
         for item in back:
@@ -302,6 +321,8 @@ def integration_list_set(ctx: Ctx, inp: ListSetInput) -> Connected:
                 drop(ctx, ItemRef(id=item))
             if caps.off_removes:
                 held |= set(gone)
+            else:
+                config = removed_with_it(config, gone)
         # let go: not taken as done when it isn't read (read again, switched back on, it's in step again)
         let_go(ctx, of_list(ctx, inp.id, inp.list, within))
     ctx.db.update("sources", {"id": inp.id}, {"config": json.dumps(sync.with_held(config, held))})
@@ -344,10 +365,12 @@ def in_list(list_id: str | None, within: set[str] | None) -> tuple[str, list[Any
     return " AND r.external_id LIKE ?", [f"{list_id}/%" if list_id else "%"]
 
 
-def of_list(ctx: Ctx, source_id: int, list_id: str, within: set[str] | None) -> list[dict]:
-    """What one of its lists brought, still kept in step."""
+def of_list(
+    ctx: Ctx, source_id: int, list_id: str, within: set[str] | None, status: str = "!= 'ignored'"
+) -> list[dict]:
+    """What one of its lists brought, still kept in step (or, `status`, no longer)."""
     where, values = in_list(list_id, within)
-    return rows(ctx.conn, f"SELECT r.id FROM raw_inputs r WHERE r.source_id = ? AND r.status != 'ignored'{where}",
+    return rows(ctx.conn, f"SELECT r.id FROM raw_inputs r WHERE r.source_id = ? AND r.status {status}{where}",
                 [source_id, *values])  # fmt: skip
 
 
@@ -384,20 +407,25 @@ def connected(ctx: Ctx, source_id: int) -> Connected:
     s = one(ctx.conn, "SELECT * FROM sources WHERE id = ?", [source_id])
     assert s is not None
     config = json.loads(s["config"] or "{}")
+    make = sync.CONNECTORS[s["kind"]]
+    # one the Mac app reads: when it last did, not when Friday looked at that (24 Dec, the audit: "Read 9:10" of what
+    # was read before macOS stopped it)
+    sent = kv_get(ctx.conn, make.kv, None, ctx.user_id) if make.caps.on_mac else None
+    read = (sent or {}).get("at") if make.caps.on_mac else s["last_sync_utc"]
     return Connected(
         id=source_id,
         kind=s["kind"],
         name=s["name"],
         arrival=config.get("arrival", "inbox_first"),
-        two_way=sync.CONNECTORS[s["kind"]].caps.two_way,
-        last_sync=ctx.local(s["last_sync_utc"]) if s["last_sync_utc"] else None,
+        two_way=make.caps.two_way,
+        last_sync=ctx.local(read) if read else None,
         last_error=s["last_error"],
         made=len(made(ctx, source_id)),
         waiting=waiting(ctx, source_id),
-        lists=sync.CONNECTORS[s["kind"]].caps.lists,
-        off_removes=sync.CONNECTORS[s["kind"]].caps.off_removes,
+        lists=make.caps.lists,
+        off_removes=make.caps.off_removes,
         reading=not config.get("synced") and not s["last_error"],
-        signs_in=hasattr(sync.CONNECTORS[s["kind"]], "provider"),
+        signs_in=hasattr(make, "provider"),
         # a disconnect forgets the token and Undo can't bring a secret back (24 Nov), or the service refused it: the
         # row asks to sign in again
         needs_sign_in=needs_token(s["kind"], config, source_id),

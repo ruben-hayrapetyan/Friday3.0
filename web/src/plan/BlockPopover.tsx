@@ -7,18 +7,20 @@
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation } from "react-router"
-import type { Item, Schemas } from "@/api/client"
+import type { Block, Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
-import { sittingOf, useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { placeEvent } from "@/hooks/useDrop"
+import { useOpenedFocus } from "@/hooks/useOpenedFocus"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
 import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
-import { clock, dayLabel, dur, sittings, startWhen, when } from "@/lib/format"
+import { clock, dur, sittings, startWhen, when } from "@/lib/format"
 import { replanning, useWantedPlan } from "@/lib/replan"
 import { addDays, nearestAt } from "@/lib/time"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
@@ -30,10 +32,11 @@ import { useShell } from "@/shell/ShellContext"
 import { ProjectName, StepOf, useProjectOf } from "@/projects/StepOf"
 import { projectOf, withoutStepProjects } from "@/lib/todo"
 import { useWhatIf, whatIf } from "@/whatif/store"
-import { CHOOSABLE, type Choice } from "./choice"
+import { asks, CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
 import { useSaid } from "./said"
+import { cardTime } from "./wholeDay"
 
 const KIND: Record<string, string> = {
   planned: "Planned · Friday decides",
@@ -46,8 +49,15 @@ const KIND: Record<string, string> = {
   timed: "Timed · when you worked on it",
   missed: "Missed · Friday planned it again",
   counted: "Past · counted as done",
+  gone: "Past · deleted or skipped",
 }
 const FIRM: Record<string, string> = { hard: "Hard deadline", soft: "Soft deadline", none: "No deadline" }
+
+/** Whether a block is time gone by: a sitting you timed, or one the server says what became of. */
+const isPast = (b: Block) => b.key.startsWith("S") || (b.key.startsWith("T") && !!b.state)
+/** What became of it: timed (its own time covered it), missed, counted done, or its to-do since deleted or skipped (24
+ * Dec, the audit: a piece you had timed said "Planned · Friday decides", and "Pin here" pinned the work back to it). */
+const becameOf = (b: Block) => (b.state === "missed" ? "missed" : b.state === "done" ? "counted" : b.state === "gone" ? "gone" : "timed")
 
 function BigButton({ icon, label, note, onClick, primary, tight, hint }: { icon: string; label: string; note: string; onClick: () => void; primary?: boolean; tight?: boolean; hint?: string }) {
   return (
@@ -76,6 +86,7 @@ export function BlockPopover() {
   }, [pathname, select])
   const { color, light } = useLook()
   const card = useRef<HTMLElement>(null)
+  useOpenedFocus(card, b?.key ?? null, "button")
   const { data: detail, dataUpdatedAt: read } = useItem(b?.item_id ?? null)
   // a step with no due of its own is due when its project is, with its project's deadline (the planner's view of it)
   const project = useProjectOf(detail?.item)?.project
@@ -109,9 +120,9 @@ export function BlockPopover() {
     if (!b) return
     const press = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return
-      // Not before we know if it repeats; a sitting, or a past block missed or counted done, isn't deleted (no Delete
-      // button shows for them either); and only on the plan, where Backspace means nothing else.
-      const past = b.key.startsWith("S") || (!/^[FD]/.test(b.key) && (b.state === "missed" || b.state === "done"))
+      // Not before we know if it repeats; time gone by isn't deleted (no Delete button shows for it either); and only on
+      // the plan, where Backspace means nothing else.
+      const past = isPast(b)
       if ((e.key !== "Delete" && e.key !== "Backspace") || !detail || past || pathname !== "/") return
       e.preventDefault()
       if (repeats) setAsking(true)
@@ -142,14 +153,16 @@ export function BlockPopover() {
   const other = timing && !timedNow ? (timing.title ?? "what you're timing") : null
   const item = detail?.item
   const close = () => select(null)
-  // A past block: what became of it (the server says), as a sitting you timed, a block missed, or one counted done.
-  const kind = b.key.startsWith("F") ? "fixed" : b.key.startsWith("D") ? "due" : b.key.startsWith("S") ? "timed" : b.state === "missed" ? "missed" : b.state === "done" ? "counted" : kindOf(b)
-  const sitting = kind === "timed" || kind === "missed" || kind === "counted" // what happened: nothing to move or pin
+  const past = isPast(b) // what happened: nothing to move, pin or delete
+  const kind = b.key.startsWith("F") ? "fixed" : b.key.startsWith("D") ? "due" : past ? becameOf(b) : kindOf(b)
   const flexible = kind !== "fixed" && kind !== "due"
   const event = kind === "fixed" ? item : undefined
+  // nothing more to plan: open it again, or delete it (24 Dec, the audit: it was offered a pin, which Friday refused)
+  const finished = flexible && !past && item?.status === "done"
+  const planned = flexible && !past && !finished
   const dot = event ? eventPaint(event, light) : color(b.area ?? item?.area)
   const date = b.start.slice(0, 10)
-  const whenText = kind === "due" ? `Due ${when(b.start, today)}` : `${dayLabel(date)} · ${clock(b.start)}–${clock(b.end)}`
+  const whenText = kind === "due" ? `Due ${when(b.start, today)}` : cardTime(b)
   // What you do in the card leaves it open, showing what changed (12 Nov: "the sidebar shouldn't close ... don't have
   // that be a thing for any sidebar"); what takes the block away, or opens it elsewhere, closes it
   const run = (f: () => void) => () => f()
@@ -159,7 +172,8 @@ export function BlockPopover() {
   const startNote = timing?.item_id ? "Pauses what's running" : worked ? `${dur(worked)} done${item?.remaining_min ? ` · ${dur(item.remaining_min)} left` : ""}` : "Times this sitting"
   return (
     <>
-      <aside ref={card} className="fr-float fr-block-card" style={{ position: "absolute", right: 24, top: 72, width: 340, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 96px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* named, but not a dialog: the arrows go on moving its block (hooks/useKeys.ts busy) */}
+      <aside ref={card} role="group" aria-label={b.title} className="fr-float fr-block-card" style={{ position: "absolute", right: 24, top: 72, width: 340, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 96px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
@@ -178,7 +192,9 @@ export function BlockPopover() {
             <Icon name="x" />
           </button>
         </div>
-        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={event.id} event={event} read={read} />}
+        {/* each with a key of its own: with the same one, a second event opened by the keyboard kept the first's choices on
+            top, which changed the first, and one that asks no more stayed drawn (24 Dec, the audit) */}
+        {event && event.event_kind !== "shove" && asks(event) && <EventChoice key={`choice${event.id}`} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -203,7 +219,7 @@ export function BlockPopover() {
             Didn’t do it? Plan it again
           </button>
         )}
-        {flexible && item?.status !== "done" && kind !== "missed" && kind !== "counted" && (
+        {flexible && item?.status !== "done" && kind !== "missed" && kind !== "counted" && kind !== "gone" && (
           // Large and first: what you came to the block for (personal's popover).
           <div style={{ display: "grid", gridTemplateColumns: other ? "1fr 1.3fr 1fr" : "1fr 1fr", gap: 8 }}>
             {timedNow ? (
@@ -218,7 +234,7 @@ export function BlockPopover() {
             <BigButton icon="check" label="Done" note="Ticks it off" tight={!!other} onClick={run(() => (timedNow ? stop({ id: b.item_id, done: true }) : done({ id: b.item_id })))} />
           </div>
         )}
-        <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>
+        {!finished && <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>}
         {why && (
           <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 10%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-accent-300)" }}>
@@ -228,8 +244,8 @@ export function BlockPopover() {
             <div style={{ textWrap: "pretty" }}>{why.sentence}</div>
           </div>
         )}
-        {event && <EventFacts key={event.id} event={event} read={read} paint={dot} />}
-        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={event.id} event={event} read={read} />}
+        {event && <EventFacts key={`facts${event.id}`} event={event} read={read} paint={dot} />}
+        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={`held${event.id}`} event={event} read={read} />}
         {item && !event && (
           <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px", fontSize: 12 }}>
             <span style={{ color: "var(--color-neutral-500)" }}>Due</span>
@@ -242,19 +258,7 @@ export function BlockPopover() {
             ) : (
               <span>{item.remaining_min != null ? `${dur(item.remaining_min)} left${item.duration_min ? ` of ${dur(item.duration_min)}` : ""}` : "—"}</span>
             )}
-            {worked > 0 && (
-              <>
-                <span style={{ color: "var(--color-neutral-500)" }}>Done so far</span>
-                <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span>{dur(worked)}</span>
-                  {item.duration_min ? (
-                    <span style={{ height: 4, borderRadius: 2, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
-                      <span style={{ display: "block", height: "100%", width: `${Math.min(100, (worked / item.duration_min) * 100)}%`, background: dot }} />
-                    </span>
-                  ) : null}
-                </span>
-              </>
-            )}
+            <DoneSoFar item={item} paint={dot} />
             {timed && (
               <>
                 <span style={{ color: "var(--color-neutral-500)" }}>Timed</span>
@@ -263,7 +267,8 @@ export function BlockPopover() {
             )}
           </div>
         )}
-        {kind === "timed" && b.item_id != null && <SittingTimes itemId={b.item_id} start={b.start} end={b.end} onDone={close} />}
+        {/* a sitting's own times; by its key, so another one opened from it doesn't start with this one's (24 Dec, the audit) */}
+        {b.key.startsWith("S") && b.item_id != null && <SittingTimes key={b.key} itemId={b.item_id} start={b.start} end={b.end} onDone={close} />}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {event && event.event_kind !== "shove" && (
             <button className="btn btn-secondary" onClick={runAndClose(() => setEvent(draftOf(event)))} title="Open it in the drawer: title, day, times, color, notes">
@@ -271,7 +276,7 @@ export function BlockPopover() {
               Edit
             </button>
           )}
-          {flexible && item && !sitting && (
+          {planned && item && (
             <button
               className="btn btn-ghost"
               onClick={run(() => tentative({ id: b.item_id, certainty: item.certainty === "tentative" ? "planned" : "tentative" }))}
@@ -281,7 +286,7 @@ export function BlockPopover() {
               {item.certainty === "tentative" ? "It will happen" : "Might not happen"}
             </button>
           )}
-          {flexible && !sitting && kind !== "locked" && (
+          {planned && kind !== "locked" && (
             <button
               className="btn btn-secondary"
               onClick={run(() => (kind === "preferred" ? unpin({ id: b.item_id }) : pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end })))}
@@ -290,13 +295,13 @@ export function BlockPopover() {
               {kind === "preferred" ? "Unpin" : "Pin here"}
             </button>
           )}
-          {kind === "locked" && (
+          {planned && kind === "locked" && (
             <button className="btn btn-secondary" onClick={run(() => pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end }))}>
               <Icon name="lock-simple-open" />
               Unlock
             </button>
           )}
-          {item?.series_id != null && !event && !asking && (
+          {item?.series_id != null && !event && !finished && !asking && kind !== "gone" && (
             <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
               <Icon name="skip-forward" />
               Skip this one
@@ -321,7 +326,7 @@ export function BlockPopover() {
                 From this one on
               </button>
             </span>
-          ) : sitting ? null : event?.event_kind === "shove" ? (
+          ) : past ? null : event?.event_kind === "shove" ? (
             // Time you shoved, given back to the plan (3 Nov: `unshove` had no button; ⌘Z only took back the last)
             <button className="btn btn-secondary" onClick={runAndClose(() => giveBack({ id: event.id }))} title="Friday may plan work here again" style={{ marginLeft: "auto" }}>
               <Icon name="arrow-counter-clockwise" />
@@ -334,7 +339,7 @@ export function BlockPopover() {
             </button>
           )}
         </div>
-        {flexible && !sitting && <Elsewhere block={b} onMoved={close} />}
+        {planned && <Elsewhere block={b} onMoved={close} />}
         {item?.series_id != null ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
@@ -363,7 +368,7 @@ export function BlockPopover() {
             </div>
           )
         )}
-        {(event || (flexible && !sitting)) && <span className="fr-kicker">Double-click its time on the calendar to type a new one</span>}
+        {(event || (flexible && !past)) && <span className="fr-kicker">Double-click its time on the calendar to type a new one</span>}
       </aside>
     </>
   )
@@ -373,10 +378,26 @@ export function BlockPopover() {
  * another, second by second as the Now bar does (23 Dec, the audit: the card said "1h left" for as long as it stayed
  * open, and more than the Now bar beside it). */
 function Expected({ itemId }: { itemId: number }) {
-  const status = useStatus().data
-  const timer = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === itemId)
-  const running = useElapsed(timer?.elapsed_s, sittingOf(timer))
-  return <EstimateNudge itemId={itemId} runningMin={timer ? running / 60 : 0} />
+  return <EstimateNudge itemId={itemId} runningMin={useRunningMin(itemId)} />
+}
+
+/** The time put in, the sitting under way counted as the line above it counts it; nothing when there's none. */
+function DoneSoFar({ item, paint }: { item: Item; paint: string }) {
+  const { done_min: worked } = underWay(item, useRunningMin(item.status === "done" ? null : item.id))
+  if (!worked) return null
+  return (
+    <>
+      <span style={{ color: "var(--color-neutral-500)" }}>Done so far</span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span>{dur(worked)}</span>
+        {item.duration_min ? (
+          <span style={{ height: 4, borderRadius: 2, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
+            <span style={{ display: "block", height: "100%", width: `${Math.min(100, (worked / item.duration_min) * 100)}%`, background: paint }} />
+          </span>
+        ) : null}
+      </span>
+    </>
+  )
 }
 
 /** A sitting's times as typed, on the dates that leave them where it was: the start on the date that puts it inside
@@ -396,22 +417,22 @@ function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: s
   const [to, setTo] = useState(end.slice(11, 16))
   const edit = useCommand("sitting_edit", { label: () => "Sitting changed" })
   const remove = useCommand("sitting_delete", { label: (o) => o.result.message ?? "Sitting removed" })
+  const stillOpen = useStillOpen()
   const span = { id: itemId, start, end }
+  const then = async (saved: Promise<unknown>) => void ((await saved) && stillOpen() && onDone())
   if (!open)
     return (
       <div style={{ display: "flex", gap: 12, fontSize: 12 }}>
         <button className="fr-link" onClick={() => setOpen(true)}>
           Change when you worked
         </button>
-        <button className="fr-link" onClick={async () => (await remove(span)) && onDone()} style={{ color: "var(--fr-due)" }}>
+        <button className="fr-link" onClick={() => then(remove(span))} style={{ color: "var(--fr-due)" }}>
           Remove this sitting
         </button>
       </div>
     )
   const typed = sittingSpan(start, end, from, to)
-  const save = async () => {
-    if (await edit({ ...span, new_start: typed.start, new_end: typed.end })) onDone()
-  }
+  const save = () => then(edit({ ...span, new_start: typed.start, new_end: typed.end }))
   return (
     // Return in a time saves; on a button it's that button's own press (23 Dec, the audit: on Cancel it saved)
     <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>

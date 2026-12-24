@@ -99,6 +99,30 @@ describe("a break's name", () => {
     await new Promise((r) => setTimeout(r, 200))
     expect(edits()).toEqual([])
   })
+
+  // 24 Dec, the audit: cleared and left, the box said "Name this break" over "Changes are saved as you make them",
+  // while the break kept its name everywhere else
+  it("cleared and left, comes back in the box: the break still has it", async () => {
+    const { user, dialog } = await open("Summer")
+    const name = within(dialog).getByRole("textbox", { name: "Name" }) as HTMLInputElement
+    await user.clear(name)
+    await user.tab()
+    expect(name.value).toBe("Summer")
+    await user.clear(name)
+    await user.type(name, "  ")
+    await user.tab()
+    expect(name.value).toBe("Summer")
+    expect(edits()).toEqual([])
+    await user.clear(name)
+    await user.type(name, "Summer away")
+    await user.tab()
+    await waitForSent("vacation_edit")
+    expect(name.value).toBe("Summer away")
+    await user.clear(name)
+    await user.tab()
+    expect(name.value).toBe("Summer away") // the name it has now, not the one it opened with
+    expect(edits()).toHaveLength(1)
+  })
 })
 
 describe("adding a break", () => {

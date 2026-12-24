@@ -20,7 +20,10 @@ from friday.core.time import UNIT_MIN, format_utc, parse_utc
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.store import current_plan
 
-AHEAD_DAYS = 120  # a term's worth: finals included, not next year's
+AHEAD_DAYS = 120  # a term's worth of what's like an exam, and of a repeating one: finals included, not next year's
+# An exam you made is listed however far off it is (24 Dec, the audit: a licensing exam five months off was added, then
+# on no page). A calendar's comes once Friday reads that far ahead (ahead.window_end).
+AN_EXAM = "series_id IS NULL AND (event_kind = 'exam' OR preset = 'Exam')"
 NEAR_MIN = 3 * 1440  # exam prep due within three days of an exam is for it (planner/build.exam_due reads it so too)
 
 
@@ -98,6 +101,13 @@ def prep_of(ctx: Ctx, exam: Item) -> list[Item]:
     return [work[i] for i in linked_prep(events, work, waits).get(exam.id or 0, [])]
 
 
+def before_its_exam(ctx: Ctx, item: Item) -> bool:
+    """Whether what an item prepares for, an exam or a quiz, hasn't begun yet."""
+    events, work, waits = gathered(ctx)
+    prep = linked_prep(events, work, waits)
+    return any(item.id in prep[e.id or 0] for e in events if e.start_utc and parse_utc(e.start_utc) > ctx.now_utc)
+
+
 def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]]]:
     """The events ahead, the work done or to do, and what each waits on."""
     now = format_utc(ctx.now_utc)
@@ -107,7 +117,7 @@ def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]
         for r in rows(
             ctx.conn,
             "SELECT * FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' AND end_utc > ? "
-            "AND start_utc < ? ORDER BY start_utc, id",
+            f"AND (start_utc < ? OR ({AN_EXAM})) ORDER BY start_utc, id",  # noqa: S608 (no value in it)
             [ctx.user_id, now, until],
         )
         if not ctx.hidden.calendar(r["id"])

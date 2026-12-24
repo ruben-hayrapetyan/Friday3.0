@@ -195,8 +195,13 @@ def nights_offer(found: Summary) -> Clash:
         update="rule",
         about=json.dumps(dict(nights.margins), sort_keys=True),
         options=(
+            # what saying yes adds, which nights near their four hours have less left of (24 Dec, the audit: with three
+            # and a half already, "up to 1h 30m later" added 30 minutes)
             Option(
-                "later", f"Plan up to {extra} later on those nights", "Only when work would be late otherwise.", True
+                "later",
+                f"Plan up to {spoken(nights.grows_min / 60)} later on those nights",
+                "Only when work would be late otherwise.",
+                True,
             ),  # fmt: skip
             Option("keep", "Keep my nights as they are", "Friday keeps showing that work late."),
         ),

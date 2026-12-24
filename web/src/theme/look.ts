@@ -85,6 +85,9 @@ export const PAPER = { light: ["#eceee9", "#fbfbf8", "#1a1d1c"], dark: ["#0f1113
 // The reserved red (now and overdue) and the gold mark (attention), per appearance.
 export const NOW = { light: "#c7332a", dark: "#ee6a5e" }
 const MARK = { light: "#b08423", dark: "#d8a94a" }
+// The amber words are written in ("review first", a note that a rule bends): the mark itself is too pale on paper. As
+// dark as it takes to be read on its own wash there too (24 Dec, the audit: 3.8 to 1 on the light page's tags).
+export const WARN = { light: "#7a5810", dark: MARK.dark }
 
 export const FACES = {
   serif: "ui-serif, 'New York', 'Source Serif 4', Georgia, serif",
@@ -167,7 +170,7 @@ export function applyLook(look: Look): void {
   set("--fr-now", light ? NOW.light : NOW.dark)
   set("--fr-due", light ? NOW.light : NOW.dark) // one red: overdue is the same mark as now
   set("--fr-mark", light ? MARK.light : MARK.dark)
-  set("--fr-warn", light ? "#8a6514" : MARK.dark)
+  set("--fr-warn", light ? WARN.light : WARN.dark)
   set("--fr-knob", light ? surface : bg)
   set("--fr-fresh", light ? "#1d3557" : "#8aaedc") // personal's iron-gall navy: short term
   set("--fr-aged", light ? "#7c4a32" : "#cc9270") // and its sepia: long term
@@ -191,7 +194,10 @@ export function applyLook(look: Look): void {
   applyGlowAndType(look, light)
 }
 
-function applyChrome(look: Look, light: boolean): void {
+/** How a floating panel is drawn, and whether it's lighter than a card: in the dark, Tonal and Flat lift it off the page,
+ * so its grays and its red are a little stronger there (friday.css, 24 Dec, the audit: notes on a block's card read
+ * 3.8 to 1). */
+export function panels(look: Look, light: boolean): { bg: string; shadow: string; lifted: boolean } {
   const chrome: Record<Look["chrome"], [string, string]> = {
     Outline: ["var(--color-surface)", "var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)"],
     Shadow: [
@@ -204,9 +210,16 @@ function applyChrome(look: Look, light: boolean): void {
     ],
     Flat: [light ? "color-mix(in srgb, var(--color-text) 4%, var(--color-surface))" : "color-mix(in srgb, var(--color-text) 10%, var(--color-surface))", "none"],
   }
-  const [floatBg, floatShadow] = chrome[look.chrome] ?? chrome.Tonal
-  set("--fr-float-bg", floatBg)
-  set("--fr-float-sh", floatShadow)
+  const worn = chrome[look.chrome] ? look.chrome : "Tonal"
+  const [bg, shadow] = chrome[worn]
+  return { bg, shadow, lifted: !light && (worn === "Tonal" || worn === "Flat") }
+}
+
+function applyChrome(look: Look, light: boolean): void {
+  const { bg, shadow, lifted } = panels(look, light)
+  set("--fr-float-bg", bg)
+  set("--fr-float-sh", shadow)
+  document.documentElement.dataset.panels = lifted ? "lifted" : "plain"
   set("--fr-chip-bg", `color-mix(in srgb, var(--color-text) ${look.chrome === "Outline" ? 6 : 8}%, transparent)`)
 }
 

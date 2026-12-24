@@ -25,7 +25,7 @@ async function worker(network: () => Promise<Response>, full = () => false) {
   const listeners = new Map<string, Listener>()
   const data = cacheOf(full)
   vi.stubGlobal("self", { addEventListener: (name: string, run: Listener) => listeners.set(name, run), location: { origin: HOST }, clients: { claim: async () => {} }, skipWaiting: async () => {}, __WB_MANIFEST: [] })
-  vi.stubGlobal("caches", { open: async () => data, match: async (r: Request) => data.match(r), delete: async () => true })
+  vi.stubGlobal("caches", { open: async () => data, match: async (r: Request) => data.match(r), delete: async () => true, keys: async () => ["friday-data"] })
   vi.stubGlobal("fetch", vi.fn(network))
   vi.resetModules()
   const file = new URL("./sw.ts", import.meta.url).pathname // by path: its types are the worker's, not the page's (tsconfig.sw.json)
@@ -105,5 +105,74 @@ describe("the service worker's copies", () => {
     expect(kept.filter((u) => u.includes("text="))).toEqual([])
     expect(kept.length).toBeLessThanOrEqual(20)
     expect(kept.at(-1)).toContain("start=59")
+  })
+})
+
+// 24 Dec, the audit: the copy the page runs on was let go before the new one was in, so an update cut short left none
+describe("the page kept for when Friday is stopped", () => {
+  /** A browser over several builds: what it keeps, by name, and a server that can go away in the middle. */
+  function browser() {
+    const kept = new Map<string, Map<string, string>>()
+    let version = ""
+    let fails = false
+    const at = (r: Request | string) => (typeof r === "string" ? r : new URL(r.url).pathname)
+    const open = async (name: string) => {
+      if (!kept.has(name)) kept.set(name, new Map())
+      const files = kept.get(name) as Map<string, string>
+      return { addAll: async (urls: string[]) => { if (fails) throw new TypeError("Failed to fetch"); for (const url of urls) files.set(url, version) }, keys: async () => [], put: async () => {}, delete: async () => true } // all or none, as a browser's
+    }
+    const match = async (r: Request | string, { cacheName }: { cacheName: string }) => {
+      const found = kept.get(cacheName)?.get(at(r))
+      return found === undefined ? undefined : new Response(found)
+    }
+    /** A build's worker, read in and installed; it runs the page once it's activated. */
+    async function build(name: string, files: { url: string; revision: string | null }[]) {
+      version = name
+      const listeners = new Map<string, Listener>()
+      vi.stubGlobal("self", { addEventListener: (event: string, run: Listener) => listeners.set(event, run), location: { origin: HOST }, clients: { claim: async () => {} }, skipWaiting: async () => {}, __WB_MANIFEST: files })
+      vi.stubGlobal("caches", { open, match, keys: async () => [...kept.keys()], delete: async (cache: string) => kept.delete(cache) })
+      vi.stubGlobal("fetch", async () => Promise.reject(new TypeError("Failed to fetch"))) // Friday is stopped
+      vi.resetModules()
+      await import(/* @vite-ignore */ new URL("./sw.ts", import.meta.url).pathname)
+      const run = async (event: string) => {
+        const waits: Promise<unknown>[] = []
+        listeners.get(event)?.({ waitUntil: (p: Promise<unknown>) => void waits.push(p) })
+        await Promise.all(waits)
+      }
+      const page = async () => {
+        let answer: Promise<Response> | undefined
+        const request = Object.defineProperty(new Request(`${HOST}/`), "mode", { value: "navigate" })
+        listeners.get("fetch")?.({ request, respondWith: (r: Promise<Response>) => (answer = r), waitUntil: () => {} })
+        return (await answer)?.text()
+      }
+      return { install: () => run("install"), activate: () => run("activate"), page }
+    }
+    return { build, kept, cutOff: (on: boolean) => (fails = on) }
+  }
+  const files = (revision: string) => [{ url: "index.html", revision }, { url: `assets/index-${revision}.js`, revision: null }]
+
+  it("stays the old build's when a new one's files can't all be read", async () => {
+    const { build, cutOff } = browser()
+    const old = await build("old", files("1"))
+    await old.install()
+    await old.activate()
+    cutOff(true)
+    const next = await build("new", files("2"))
+    await expect(next.install()).rejects.toThrow()
+    expect(await old.page()).toBe("old")
+  })
+  it("is the new build's once it runs, and the old one's is let go", async () => {
+    const { build, kept } = browser()
+    const old = await build("old", files("1"))
+    await old.install()
+    await old.activate()
+    kept.set("friday-shell", new Map([["/", "from before builds had names"]]))
+    const next = await build("new", files("2"))
+    await next.install()
+    expect(await old.page()).toBe("old") // still running the page
+    await next.activate()
+    expect(await next.page()).toBe("new")
+    expect([...kept.keys()].filter((name) => name.startsWith("friday-shell"))).toHaveLength(1)
+    expect(kept.has("friday-data")).toBe(true) // what Friday last said is no build's
   })
 })

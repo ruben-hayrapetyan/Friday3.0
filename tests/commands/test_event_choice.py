@@ -5,11 +5,15 @@ from pathlib import Path
 
 import pytest
 
+from friday.api.types import BlockOut, ItemOut
+from friday.commands.queries import optional_marked
+from friday.commands.registry import Ctx
+from friday.commands.writer import Writer
 from friday.core.items import FieldError
 from friday.core.time import parse_utc
 from friday.planner.service import replan
 from friday.planner.snapshot import EVENTS_GOING
-from friday.planner.store import kv_get
+from friday.planner.store import kv_get, load_settings
 from tests.commands.helpers import App, new_app
 
 
@@ -174,3 +178,61 @@ def test_an_app_that_still_sends_both_ends_the_same(app: App) -> None:
     app.do("event_choice", id=event, choice="skip")
     app.do("event_keep", id=event, going=False)
     assert kept(app) == []
+
+
+# 24 Dec, the audit: a skipped optional event was still said to give way to the work in its time, so the phone went on
+# asking "Skip?" of it after you'd answered, and the Mac did again once its plan was read.
+
+
+def in_its_time(app: App, event: int, choice: str | None) -> tuple:
+    """The plan's event as marked with an essay planned in its time, after a choice."""
+    if choice:
+        app.do("event_choice", id=event, choice=choice)
+    essay = BlockOut(
+        key="T9@2026-10-20T18:00", item_id=9, title="Essay", start="2026-10-20T18:00", end="2026-10-20T19:00"
+    )
+    ctx = Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn, 1))
+    (marked,) = optional_marked(ctx, [ItemOut.model_validate(facts(app, event))], [essay])
+    return marked.optional, marked.left_out, marked.gives_way_to
+
+
+def test_an_optional_event_youve_answered_for_no_longer_gives_way(app: App) -> None:
+    event = gym(app)
+    assert in_its_time(app, event, None) == (True, None, "Essay")
+    assert in_its_time(app, event, "skip") == (True, "skipped", None)
+    assert in_its_time(app, event, "through") == (True, "through", None)
+    assert in_its_time(app, event, "going") == (True, None, None)
+
+
+# 24 Dec, the audit: an all-day event (a birthday) was offered the three choices though it takes no time: skipping it
+# changed nothing, and going to it after that took the whole day from work.
+
+
+def whole_day(app: App, **more: object) -> int:
+    given = {"when": "fixed", "start": "2026-10-20T00:00", "end": "2026-10-21T00:00"}
+    return app.do("add", **({"title": "Sam's birthday"} | given | more))["item"]["id"]
+
+
+def test_going_to_an_all_day_event_doesnt_take_the_day_from_work(app: App) -> None:
+    birthday = whole_day(app)
+    assert facts(app, birthday)["blocks_time"] is False
+    for choice in ("going", "skip", "going", "through", "going"):
+        said = app.do("event_choice", id=birthday, choice=choice)["message"]
+        assert (facts(app, birthday)["blocks_time"], facts(app, birthday)["left_out"]) == (False, None), choice
+        assert "work keeps off" not in said, said
+    app.conn.execute("UPDATE items SET free = 1 WHERE id = ?", [birthday])  # marked free in its calendar: the same
+    app.do("event_choice", id=birthday, choice="going")
+    assert facts(app, birthday)["blocks_time"] is False and (kv_get(app.conn, EVENTS_GOING, []) or []) == []
+
+
+def test_one_that_does_keep_its_day_from_work_can_be_let_go_and_says_so(app: App) -> None:
+    away = whole_day(app, title="Away", blocks_time=True)
+    assert facts(app, away)["blocks_time"] is True
+    made = app.full("event_choice", payload={"id": away, "choice": "skip"})
+    assert facts(app, away)["blocks_time"] is False
+    app.do("undo", command_id=made.command_id)
+    assert facts(app, away)["blocks_time"] is True
+    timed = lecture(app)
+    assert facts(app, timed)["blocks_time"] is True
+    essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+    assert facts(app, essay)["blocks_time"] is None  # not an event

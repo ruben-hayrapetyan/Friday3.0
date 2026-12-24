@@ -1340,6 +1340,9 @@ final class MemoryStore: RecordStore {
     var dropped = false  // the zone's data deleted from iCloud: nothing there, and anything saved would make it again
     struct Refused: Error {}
     struct Dropped: Error {}
+    // one at a time, as iCloud answers: the link saves and deletes from several tasks at once (24 Dec: the tests crashed
+    // now and then, two of them inside `records` together)
+    private let one = NSLock()
 
     func passing(_ error: Error) -> Bool { !(error is Refused) && !(error is Dropped) }
     func gone(_ error: Error) -> Bool { error is Dropped }
@@ -1351,28 +1354,34 @@ final class MemoryStore: RecordStore {
 
     func save(_ record: LinkRecord) async throws {
         if failSaves { throw StandInStore.Refused(status: 503) }
-        if dropped { saved.append(record); throw Dropped() }
-        change += 1
-        records[record.name] = (record, change)
-        deleted[record.name] = nil
-        saved.append(record)
+        try one.withLock {
+            if dropped { saved.append(record); throw Dropped() }
+            change += 1
+            records[record.name] = (record, change)
+            deleted[record.name] = nil
+            saved.append(record)
+        }
     }
 
     func delete(_ name: String) async throws {
-        guard records.removeValue(forKey: name) != nil else { return }
-        change += 1
-        deleted[name] = change
+        one.withLock {
+            guard records.removeValue(forKey: name) != nil else { return }
+            change += 1
+            deleted[name] = change
+        }
     }
 
     func changes(since token: String?) async throws -> (records: [LinkRecord], deleted: [String], token: String?) {
         if failChanges { throw StandInStore.Refused(status: 503) }
         if dropped { throw Dropped() }
-        reads += 1
-        if let token, refusing.contains(token) { throw Refused() }
-        let since = Int(token ?? "0") ?? 0
-        let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
-        let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
-        return (changed, gone, String(change))
+        return try one.withLock {
+            reads += 1
+            if let token, refusing.contains(token) { throw Refused() }
+            let since = Int(token ?? "0") ?? 0
+            let changed = records.values.filter { $0.change > since }.sorted { $0.change < $1.change }.map(\.record)
+            let gone = deleted.filter { $0.value > since }.sorted { $0.value < $1.value }.map(\.key)
+            return (changed, gone, String(change))
+        }
     }
 
     /// As the phone saves a change it made; `at`: when iCloud got it, as it says for each record.
@@ -1983,7 +1992,7 @@ test("phone link: a change this Friday doesn't know yet says to update it (23 De
     let unknown = ["detail": [["type": "extra_forbidden", "loc": ["body", "at"], "msg": "Extra inputs are not permitted"]]]
     let (link, store, friday) = linked()
     friday.answers["start"] = (422, unknown)
-    friday.answers["done"] = (500, nil)
+    friday.answers["done"] = (409, nil)  // (a 500 until 24 Dec: that one is asked again now)
     store.phoneSends("a", "start", #"{"id": 4, "at": "2026-10-20T20:10:00"}"#)
     store.phoneSends("b", "done", #"{"id": 4}"#)
     waited { await link.apply() }
@@ -1998,6 +2007,98 @@ test("what's asked before the page has loaded waits for it, in order, once (23 D
     check(asked.loaded() == [.go("/inbox"), .newEvent], "told once it's there")
     check(asked.loaded().isEmpty, "not again when the page is loaded again")
     check(asked.now(.today) == [.today], "from then on, at once")
+}
+
+// MARK: - the second audit, 24 Dec: the Mac's side of the link
+
+test("phone link: a new Mac set up from an old one makes what waits for that one, till it's heard again (24 Dec, the audit)") {
+    // moved to a new Mac: what was added on the phone meanwhile was named for the old one, and nothing ever made it
+    let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
+    let old = PhoneLinkService.macID(defaults, hardware: "A")
+    check(PhoneLinkService.movedFrom(defaults) == nil, "never moved")
+    let before = Date()
+    let mine = PhoneLinkService.macID(defaults, hardware: "B")
+    let from = PhoneLinkService.movedFrom(defaults)
+    check(from?.mac == old && (from.map { $0.at >= before.addingTimeInterval(-1) && $0.at <= Date() } ?? false), "the old name, and when: \(String(describing: from))")
+    _ = PhoneLinkService.macID(defaults, hardware: "B")
+    check(PhoneLinkService.movedFrom(defaults)?.at == from?.at, "kept from then on")
+
+    let moved = Date(timeIntervalSince1970: 1_797_000_000)
+    let plan = { (mac: String, at: Date) in LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: ["mac": mac], at: at) }
+    let (store, friday) = (MemoryStore(), FakeFriday())
+    _ = waited { try? await store.save(plan("mac-old", moved - 3600)) }
+    store.phoneSends("a-1@mac-old", "add", #"{"text": "Milk"}"#)
+    store.phoneSends("a-2@mac-other", "done", #"{"id": 3}"#)
+    let link = PhoneLink(store: store, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a-1@mac-old"], "the old one's made here, the same data and numbers; another's isn't: \(friday.sent.map(\.once))")
+    check(store.records["result/a-1@mac-old"] != nil && store.records["command/a-1@mac-old"] == nil, "answered")
+    store.phoneSends("a-3@mac-old", "add", #"{"text": "Bread"}"#)
+    waited { await link.round() }
+    check(friday.sent.count == 2, "until the phone has the new plan too")
+    // the old one used again: its numbers are its own now
+    _ = waited { try? await store.save(plan("mac-old", moved + 60)) }
+    store.phoneSends("a-4@mac-old", "done", #"{"id": 3}"#)
+    waited { await link.round() }
+    store.phoneSends("a-5@mac-old", "done", #"{"id": 4}"#)
+    waited { await link.round() }
+    check(friday.sent.count == 2, "the old Mac is heard again: its changes are its own: \(friday.sent.map(\.once))")
+    let again = PhoneLink(store: store, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await again.round() }
+    check(friday.sent.count == 2, "after a restart too")
+    // a plan of the old one's that doesn't say when it was saved: left alone, as before
+    let quiet = MemoryStore()
+    _ = waited { try? await quiet.save(LinkRecord(type: "Snapshot", name: "snapshot/mac-old", fields: [:])) }
+    quiet.phoneSends("a-1@mac-old", "add")
+    let unsure = PhoneLink(store: quiet, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await unsure.round() }
+    check(friday.sent.count == 2 && quiet.records["command/a-1@mac-old"] != nil, "not known when: left for it")
+}
+
+test("phone link: a server that trips for a moment is asked again, in order, and not for ever (24 Dec, the audit)") {
+    // another write held Friday's data for a few seconds: the phone's change was undone, with words about a Settings page
+    // the phone doesn't have
+    let (link, store, friday) = linked()
+    let tripped = ["message": "Something went wrong inside Friday (OperationalError). Try again; if it keeps happening, the details are in Settings → Advanced → Diagnose."]
+    friday.answers["done"] = (500, tripped)
+    store.phoneSends("a", "done", #"{"id": 4}"#)
+    store.phoneSends("b", "add", #"{"text": "Milk"}"#)
+    waited { await link.round() }
+    check(store.records["command/a"] != nil && store.records["result/a"] == nil && store.records["command/b"] != nil,
+          "left in the zone, the later one behind it")
+    friday.answers["done"] = nil
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a", "a", "b"], "asked again with the same key, then the next: \(friday.sent.map(\.once))")
+    check(store.records["result/a"]?.record.fields["ok"] == "true", "made")
+    // one that trips every time doesn't hold up the rest for good
+    friday.answers["drop"] = (500, tripped)
+    store.phoneSends("c", "drop", #"{"id": 5}"#)
+    store.phoneSends("d", "add", #"{"text": "Bread"}"#)
+    for _ in 1..<PhoneLink.tries { waited { await link.round() } }
+    check(store.records["result/c"] == nil, "still asked")
+    waited { await link.round() }
+    let said = store.records["result/c"]?.record.fields ?? [:]
+    check(said["ok"] == "false" && said["message"] == PhoneLink.tripped, "then refused: \(said)")
+    check(!PhoneLink.tripped.contains("Settings"), "in words the phone can use: \(PhoneLink.tripped)")
+    check(store.records["result/d"]?.record.fields["ok"] == "true", "and the next made")
+    // a question's too: whoever asks is waiting, so it's answered at once, in the same words
+    friday.replies["why_not"] = (500, tripped)
+    store.phoneSends("q", "why_not", #"{"key": "x"}"#)
+    waited { await link.round(); await link.answered() }
+    check(store.records["result/q"]?.record.fields["message"] == PhoneLink.tripped, "\(store.records["result/q"]?.record.fields ?? [:])")
+}
+
+test("cloud store: which of iCloud's refusals are of the record itself (24 Dec, the audit)") {
+    // anything but offline or busy was taken for one: a change lost on the way let the next go before it
+    for code in [CKError.Code.invalidArguments, .limitExceeded, .serverRejectedRequest, .permissionFailure, .constraintViolation,
+                 .incompatibleVersion] {
+        check(CloudStore.refuses(CKError(code)), "\(code.rawValue): never taken")
+    }
+    for code in [CKError.Code.networkFailure, .quotaExceeded, .zoneNotFound, .userDeletedZone, .internalError, .serverResponseLost,
+                 .accountTemporarilyUnavailable, .notAuthenticated, .zoneBusy, .partialFailure] {
+        check(!CloudStore.refuses(CKError(code)), "\(code.rawValue): may go yet")
+    }
+    check(!CloudStore.refuses(URLError(.timedOut)), "nor out of reach")
 }
 
 calendarTests()

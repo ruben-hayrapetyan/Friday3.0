@@ -16,7 +16,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -40,7 +40,7 @@ from friday.commands.registry import Ctx, command, query, run
 from friday.commands.series import create_series, edit_series_from, ends_of, follow_you, load_series, series_stop
 from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.settings import minutes_of
 from friday.core.time import (
     UNIT_MIN,
@@ -54,7 +54,19 @@ from friday.core.time import (
     to_local,
     to_zoned,
 )
-from friday.learn.meals import Learned, Meal, learn, length_changes, meal_name, nths, planned_length
+from friday.learn.meals import (
+    GROUPS,
+    Learned,
+    Meal,
+    group_of,
+    learn,
+    length_changes,
+    meal_name,
+    most_days,
+    nths,
+    planned_length,
+    usual_of,
+)
 from friday.planner.store import kv_get, kv_set, load_item, load_settings
 
 SHIFT_OFF_BY = 45  # minutes a usual meal's middle must be off its window's middle (or outside it) to offer moving it
@@ -224,7 +236,7 @@ def usual_length(ctx: Ctx, kind: str) -> int:
     if found is not None and found.usual_min:
         return int(found.usual_min)
     planned = planned_routines(ctx).get(kind)
-    return int(planned[1]) if planned else 30
+    return planned[0].minutes if planned else 30
 
 
 @command("meal_log", affects_plan=True)
@@ -326,21 +338,51 @@ def meal_remove(ctx: Ctx, inp: MealRef) -> Changed:
     return Changed(message=f"Removed {meal['kind']}")
 
 
-def planned_routines(ctx: Ctx) -> dict[str, tuple]:
-    """Each planned meal's next routine and its planned length in minutes."""
-    out = {}
+@dataclass(frozen=True)
+class Routine:
+    """A meal's repeat, as planned."""
+
+    item: Item  # its next open one
+    groups: tuple[str, ...]  # the days it's the meal on: weekdays, weekends or both
+
+    @property
+    def minutes(self) -> int:
+        """How long the calendar has it: its most, which it's planned at wherever there's room."""
+        return (self.item.max_units or self.item.ideal_units or self.item.min_units or 1) * UNIT_MIN
+
+
+Planned = Mapping[str, list[Routine]]
+
+
+def planned_routines(ctx: Ctx) -> dict[str, list[Routine]]:
+    """Each planned meal's routines, one or two: the one for weekdays first. A breakfast at 7 on weekdays and another at
+    10 on weekends are two, each with what's learned on its own days (24 Dec, the audit)."""
+    out: dict[str, list[Routine]] = {}
     for kind in PLANNED:
         named = rows(
             ctx.conn,
-            "SELECT id, title FROM items WHERE user_id = ? AND preset = 'Routine' AND series_id IS NOT NULL "
-            "AND status = 'todo' AND occurrence_date >= ? AND lower(title) LIKE ? ORDER BY occurrence_date, id",
+            "SELECT id, title, series_id, occurrence_date FROM items WHERE user_id = ? AND preset = 'Routine' "
+            "AND series_id IS NOT NULL AND status = 'todo' AND occurrence_date >= ? AND lower(title) LIKE ? "
+            "ORDER BY occurrence_date, id",
             [ctx.user_id, ctx.today.isoformat(), f"%{kind}%"],
         )
-        row = min(named, key=lambda r: how_near(r["title"], kind), default=None)  # its next one: they're in order
-        item = load_item(ctx.conn, row["id"], ctx.user_id) if row else None
-        if item is not None:
-            out[kind] = (item, (item.ideal_units or item.min_units or 1) * UNIT_MIN)
+        nearest = min((how_near(r["title"], kind) for r in named), default=0)
+        days: dict[str, dict] = {}  # each group's next one
+        for r in named:
+            if how_near(r["title"], kind) == nearest:
+                days.setdefault(group_of(date.fromisoformat(r["occurrence_date"])), r)
+        for series in dict.fromkeys(days[g]["series_id"] for g in GROUPS if g in days):
+            its = tuple(g for g in GROUPS if g in days and days[g]["series_id"] == series)
+            soonest = min((days[g] for g in its), key=lambda r: r["occurrence_date"])
+            item = load_item(ctx.conn, soonest["id"], ctx.user_id)
+            if item is not None:
+                out.setdefault(kind, []).append(Routine(item, its))
     return out
+
+
+def its_days(routine: Routine, all_of_them: list[Routine]) -> str:
+    """Which of a meal's two routines is meant, " on weekdays" or " on weekends"; nothing for its only one."""
+    return f" on {routine.groups[0]}" if len(all_of_them) > 1 else ""
 
 
 def meals_follow_you(ctx: Ctx, old_zone: str, zone: str) -> None:
@@ -402,16 +444,18 @@ def not_counted(ctx: Ctx, what: str) -> Callable[[date], bool]:
 @command("meal_use_length", affects_plan=True)
 def meal_use_length(ctx: Ctx, inp: MealLengthInput) -> Changed:
     """Plan a meal's routine at the length you take, from today on (what Insights → Meals offers)."""
-    found = planned_routines(ctx).get(inp.kind)
-    if found is None:
+    planned = planned_routines(ctx).get(inp.kind, [])
+    if not planned:
         raise FieldError("kind", f"there's no {inp.kind} routine to change")
-    item, planned = found
-    usual = length_changes(learned(ctx), {inp.kind: planned}).get(inp.kind)
-    if usual is None:
+    found = length_change(learned(ctx), inp.kind, planned)
+    if found is None:
         raise FieldError("kind", f"Friday hasn't learned a different length for {inp.kind}")
-    length = planned_length(usual)  # up to the quarter hour that covers it
-    low, high = (item.min_units or 1) * UNIT_MIN, (item.max_units or 1) * UNIT_MIN
-    given: dict[str, Any] = {"ideal_min": length, "min_min": min(low, length), "max_min": max(high, length)}
+    routine, usual = found
+    item, length = routine.item, planned_length(usual)  # up to the quarter hour that covers it
+    # its most too: a meal is planned at its most wherever there's room (24 Dec, the audit: "Lunch is planned at 30 min
+    # from today", and every lunch stayed an hour)
+    given: dict[str, Any] = {"ideal_min": length, "max_min": length}
+    given["min_min"] = min((item.min_units or 1) * UNIT_MIN, length)
     if item.release_utc and item.due_utc:
         opens = parse_utc(item.release_utc)
         if (
@@ -419,13 +463,19 @@ def meal_use_length(ctx: Ctx, inp: MealLengthInput) -> Changed:
         ):  # a window it can't fit in (23 Dec, the audit: 45 min in 12-12:30pm)
             given["due"] = format_local(to_local(opens + length, ctx.tz))
     edit_from(ctx, item, ctx.today.isoformat(), given)
-    return Changed(message=f"{inp.kind.capitalize()} is planned at {length} min from today (you take about {usual})")
+    days = its_days(routine, planned)
+    return Changed(
+        message=f"{inp.kind.capitalize()} is planned at {length} min{days} from today (you take about {usual})"
+    )
 
 
-def usual_of(found: list[Learned], kind: str) -> Learned | None:
-    """What's learned of a meal, weekdays where there are enough of them, else weekends."""
-    mine = [x for x in found if x.kind == kind]
-    return next((x for x in mine if x.group == "weekdays"), None) or next(iter(mine), None)
+def length_change(found: list[Learned], kind: str, planned: list[Routine]) -> tuple[Routine, int] | None:
+    """The first of a meal's routines planned at another length than you take on its days, and the length you take."""
+    for routine in planned:
+        its = [x for x in found if x.group in routine.groups]
+        if (took := length_changes(its, {kind: routine.minutes}).get(kind)) is not None:
+            return routine, took
+    return None
 
 
 def day_minutes(stored: str, ctx: Ctx, day_start: int) -> int:
@@ -439,41 +489,65 @@ def hhmm(minutes: int) -> str:
     return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
 
 
-def time_changes(ctx: Ctx, found: list[Learned], planned: dict[str, tuple]) -> list[MealTimeOut]:
-    """Routines whose window is well off when you eat: moved to sit around your usual time, the same width, or as wide
-    as the meal takes you when that's longer (23 Dec, the audit: 45 minutes never fit in 12 to 12:30pm, so the same
-    12 to 12:30pm was offered again after every yes, and applied again each night when Friday decides that meal)."""
-    out = []
-    for kind, (item, minutes) in planned.items():
-        usual = usual_of(found, kind)
-        if usual is None or usual.usual_start is None or not item.release_utc or not item.due_utc:
-            continue
-        length = usual.usual_min or minutes
-        start = int(usual.usual_start[:2]) * 60 + int(usual.usual_start[3:])
-        start += 1440 if start < ctx.day_start else 0
-        lo, hi = day_minutes(item.release_utc, ctx, ctx.day_start), day_minutes(item.due_utc, ctx, ctx.day_start)
-        inside = lo <= start and start + length <= hi
-        if inside and abs((start + length / 2) - (lo + hi) / 2) < SHIFT_OFF_BY:
-            continue
-        width = max(hi - lo, planned_length(length))
-        new_lo = round((start + length / 2 - width / 2) / UNIT_MIN) * UNIT_MIN
-        if (new_lo, new_lo + width) == (lo, hi):  # as near as the quarter hours allow already
-            continue
-        out.append(MealTimeOut(kind=kind, usual_start=usual.usual_start, start=hhmm(lo), end=hhmm(hi),
-                               new_start=hhmm(new_lo), new_end=hhmm(new_lo + width)))  # fmt: skip
+def time_changes(ctx: Ctx, found: list[Learned], planned: Planned) -> dict[str, tuple[Routine, MealTimeOut]]:
+    """Each meal's first routine whose window is well off when you eat on its days, and where it would go. Its other
+    one, when that's off too, is asked about once this one is right."""
+    out = {}
+    for kind, routines in planned.items():
+        offers = ((r, time_change(ctx, kind, r, usual_of(found, kind, r.groups))) for r in routines)
+        if (first := next(((r, offer) for r, offer in offers if offer is not None), None)) is not None:
+            out[kind] = first
     return out
 
 
-def plan_offers(found: list[Learned], planned: dict[str, tuple]) -> list[MealPlanOut]:
+def time_change(ctx: Ctx, kind: str, routine: Routine, usual: Learned | None) -> MealTimeOut | None:
+    """A routine's window moved to sit around your usual time, when it's well off it: the same width, or as wide as the
+    meal takes you when that's longer (23 Dec, the audit: 45 minutes never fit in 12 to 12:30pm, so the same 12 to
+    12:30pm was offered again after every yes, and applied again each night when Friday decides that meal). One that
+    may be at any time of the day gets the room a meal Friday starts planning gets (24 Dec, the audit: "It's planned
+    4am-4am", and a yes left it half an hour)."""
+    item = routine.item
+    if usual is None or usual.usual_start is None or not item.release_utc or not item.due_utc:
+        return None
+    length = usual.usual_min or routine.minutes
+    start = int(usual.usual_start[:2]) * 60 + int(usual.usual_start[3:])
+    start += 1440 if start < ctx.day_start else 0
+    lo, hi = day_minutes(item.release_utc, ctx, ctx.day_start), day_minutes(item.due_utc, ctx, ctx.day_start)
+    hi += 1440 if hi <= lo else 0  # due as the day ends, which is when it starts: 4am is the next one
+    if hi - lo >= 1440:
+        new_lo, new_hi = start - MEAL_ROOM, start + planned_length(length) + MEAL_ROOM
+    else:
+        inside = lo <= start and start + length <= hi
+        if inside and abs((start + length / 2) - (lo + hi) / 2) < SHIFT_OFF_BY:
+            return None
+        width = max(hi - lo, planned_length(length))
+        new_lo = round((start + length / 2 - width / 2) / UNIT_MIN) * UNIT_MIN
+        new_hi = new_lo + width
+    if (new_lo, new_hi) == (lo, hi):  # as near as the quarter hours allow already
+        return None
+    return MealTimeOut(kind=kind, usual_start=usual.usual_start, start=hhmm(lo), end=hhmm(hi),
+                       new_start=hhmm(new_lo), new_end=hhmm(new_hi))  # fmt: skip
+
+
+def mostly_skipped(found: list[Learned], kind: str, planned: list[Routine]) -> list[Routine]:
+    """The routines of a meal you mostly skip on the days they're on."""
+    usual = ((r, usual_of(found, kind, r.groups)) for r in planned)
+    return [r for r, u in usual if u is not None and u.skip_share is not None and u.skip_share >= STOP_FROM]
+
+
+def plan_offers(found: list[Learned], planned: Planned) -> list[MealPlanOut]:
     """Meals to plan (you have them most days and none is planned) or to stop planning (you mostly skip them)."""
     out = []
     for kind in PLANNED:
-        usual = usual_of(found, kind)
-        if usual is None or usual.skip_share is None:
-            continue
-        start = kind not in planned and usual.skip_share < PLAN_BELOW and usual.usual_start
-        if start or (kind in planned and usual.skip_share >= STOP_FROM):
-            out.append(MealPlanOut(kind=kind, plan=bool(start), usual_start=usual.usual_start,
+        if kind in planned:
+            skipped = mostly_skipped(found, kind, planned[kind])
+            usual = usual_of(found, kind, skipped[0].groups) if skipped else None
+        else:
+            usual = usual_of(found, kind)
+            if usual is None or usual.skip_share is None or usual.skip_share >= PLAN_BELOW or not usual.usual_start:
+                continue
+        if usual is not None:
+            out.append(MealPlanOut(kind=kind, plan=kind not in planned, usual_start=usual.usual_start,
                                    usual_min=usual.usual_min))  # fmt: skip
     return out
 
@@ -493,11 +567,11 @@ def from_when(ctx: Ctx, kind: str) -> tuple[date, str]:
 def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     """Plan a meal's routine around when you usually eat it, from today on (what Insights → Meals offers)."""
     planned = planned_routines(ctx)
-    found = planned.get(inp.kind)
-    offer = next((t for t in time_changes(ctx, learned(ctx), planned) if t.kind == inp.kind), None)
-    if found is None or offer is None or found[0].series_id is None:
+    found = time_changes(ctx, learned(ctx), planned).get(inp.kind)
+    if found is None or found[0].item.series_id is None:
         raise FieldError("kind", f"Friday hasn't learned a different time for {inp.kind}")
-    item = found[0]
+    routine, offer = found
+    item = routine.item
     first = parse_local(load_series(ctx, item.series_id)["dtstart_local"])
     base = first.hour * 60 + first.minute
     lo = int(offer.new_start[:2]) * 60 + int(offer.new_start[3:])
@@ -510,23 +584,29 @@ def meal_use_time(ctx: Ctx, inp: MealLengthInput) -> Changed:
     day, named = from_when(ctx, inp.kind)
     edit_series_from(ctx, item.series_id, day.isoformat(), {}, offsets=offsets, zone=ctx.tz)
     return Changed(
-        message=f"{inp.kind.capitalize()} is planned {clock_time(offer.new_start)} to {clock_time(offer.new_end)} "
-        f"from {named}"
+        message=f"{inp.kind.capitalize()} is planned {clock_time(offer.new_start)} to {clock_time(offer.new_end)}"
+        f"{its_days(routine, planned[inp.kind])} from {named}"
     )
 
 
 @command("meal_plan", affects_plan=True)
 def meal_plan(ctx: Ctx, inp: MealPlanInput) -> Changed:
-    """Plan a meal every day at the time and length you have it, or stop planning it (what Insights → Meals offers)."""
-    kind, planned = inp.kind, planned_routines(ctx)
+    """Plan a meal every day at the time and length you have it, or stop planning it (what Insights → Meals offers).
+
+    One with a routine for weekdays and another for weekends stops on the days you mostly skip it."""
+    kind, planned, found = inp.kind, planned_routines(ctx).get(inp.kind, []), learned(ctx)
     if not inp.plan:
-        if kind not in planned or planned[kind][0].series_id is None:
+        if not planned:
             raise FieldError("plan", f"there's no {kind} routine to stop")
-        series_stop(ctx, SeriesRef(id=planned[kind][0].series_id))
-        return Changed(message=f"{kind.capitalize()} is no longer planned")
-    if kind in planned:
+        gone = mostly_skipped(found, kind, planned) or planned
+        for routine in gone:
+            if routine.item.series_id is not None:
+                series_stop(ctx, SeriesRef(id=routine.item.series_id))
+        days = its_days(gone[0], planned) if len(gone) < len(planned) else ""
+        return Changed(message=f"{kind.capitalize()} is no longer planned{days}")
+    if planned:
         raise FieldError("plan", f"{kind} is already planned")
-    usual = usual_of(learned(ctx), kind)
+    usual = usual_of(found, kind)
     if usual is None or usual.usual_start is None:
         raise FieldError("plan", f"Friday hasn't learned when you have {kind} yet")
     length = max(UNIT_MIN, round((usual.usual_min or UNIT_MIN) / UNIT_MIN) * UNIT_MIN)
@@ -571,12 +651,14 @@ def decide(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> list[str
     for offered in look().plans:
         if offered.kind in kinds:
             do("meal_plan", {"kind": offered.kind, "plan": offered.plan})
-    for moved in look().times:
-        if moved.kind in kinds:
-            do("meal_use_time", {"kind": moved.kind})
-    for change in look().changes:
-        if change.kind in kinds:
-            do("meal_use_length", {"kind": change.kind})
+    for _ in GROUPS:  # a meal's weekday routine and its weekend one, offered one after the other
+        for moved in look().times:
+            if moved.kind in kinds:
+                do("meal_use_time", {"kind": moved.kind})
+    for _ in GROUPS:
+        for change in look().changes:
+            if change.kind in kinds:
+                do("meal_use_length", {"kind": change.kind})
     kv_set(conn, "meals_decided", key, user_id)
     return said
 
@@ -683,10 +765,11 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
     days, eating, now = as_days(shown)
     away = not_counted(ctx, "meals")  # a break's meals only when it counts them (30 Nov), as `learned` does
     since = ctx.today - timedelta(days=LEARN_DAYS)
-    found = learn([m for m in every if m.date >= since and not away(m.date)], settings.min_days)  # what Friday plans by
+    counted = [m for m in every if m.date >= since and not away(m.date)]
+    found = learn(counted, settings.min_days)  # what Friday plans by
     usual = learn([m for m in shown if not away(m.date)], settings.min_days)  # the card's: the days listed
     planned = planned_routines(ctx)
-    changes = length_changes(found, {kind: minutes for kind, (_, minutes) in planned.items()})
+    changes = {kind: change for kind in planned if (change := length_change(found, kind, planned[kind]))}
     return MealsOut(
         on=True,
         eating=eating,
@@ -694,13 +777,15 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
         again=None if now else again(ctx, shown),
         days=days,
         learned=[MealLearnedOut(**vars(x)) for x in usual],
+        known=[MealLearnedOut(**vars(x)) for x in found],
+        known_days=most_days(counted),
         weeks=inp.weeks,
         changes=[
-            MealChangeOut(kind=k, planned_min=planned[k][1], usual_min=v, new_min=planned_length(v))
-            for k, v in changes.items()
+            MealChangeOut(kind=kind, planned_min=routine.minutes, usual_min=took, new_min=planned_length(took))
+            for kind, (routine, took) in changes.items()
         ],  # fmt: skip
         min_days=settings.min_days,
-        times=time_changes(ctx, found, planned),
+        times=[offer for _, offer in time_changes(ctx, found, planned).values()],
         plans=plan_offers(found, planned),
         decided=decided(ctx.settings),
     )

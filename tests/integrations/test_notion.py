@@ -294,3 +294,85 @@ def test_a_list_switched_off_while_notion_is_read_keeps_its_to_dos(world: World)
     world.sync()
     world.sync()
     assert {i["title"] for i in world.items()} == {"Write", "Plan launch"}
+
+
+def test_a_page_given_to_someone_else_in_a_team_list_leaves_and_isnt_done(world: World) -> None:
+    """24 Dec, the audit: a team's list is read for your pages only, so one given to a teammate counted as finished."""
+    page = world.fake.add("Mine", "2026-10-23", source="ds-team", people=[ME])
+    source = world.connect()
+    world.app.do("integration_list_set", id=source, list="ds-team", on=True)
+    world.sync()
+    mine = world.item("Mine")["id"]
+    column = world.fake.pages[page]["properties"]["Assignee"]
+    column["people"] = [{"object": "user", "id": "u-sam"}]
+    world.sync()
+    assert world.items() == [] and world.ticked_off() == [] and world.writes() == []
+    column["people"] = [{"object": "user", "id": ME}]
+    world.sync()
+    assert [i["id"] for i in world.items()] == [mine]
+
+
+def test_a_page_moved_to_a_list_that_is_off_leaves_and_comes_back_when_it_is_switched_on(world: World) -> None:
+    world.fake.add("Write", "2026-10-22")
+    page = world.fake.add("Plan launch", "2026-10-23")
+    source = world.connect()
+    world.app.do("integration_list_set", id=source, list="ds-projects", on=False)
+    world.sync()
+    mine = world.item("Plan launch")["id"]
+    there = world.fake.pages.pop(world.fake.add("Plan launch", "2026-10-23", source="ds-projects"))
+    world.fake.pages[page] |= {"parent": there["parent"], "properties": there["properties"]}  # Notion fits it in
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Write"] and world.ticked_off() == []
+    world.app.do("integration_list_set", id=source, list="ds-projects", on=True)
+    world.sync()
+    assert world.item("Plan launch")["id"] == mine and world.ticked_off() == []
+
+
+def test_finished_in_notion_while_its_list_was_off_it_is_finished_here_once_it_is_on(world: World) -> None:
+    """24 Dec, the audit: only what was finished after the list was on again was ticked off; the rest stayed open and
+    planned for good."""
+    rent = world.fake.add("Pay rent", "2026-10-22")
+    paint = world.fake.add("Buy paint", "2026-10-23")
+    source = world.connect()
+    world.sync()
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=False, keep=True)
+    world.h.finish(world.fake, rent)
+    world.sync()
+    assert len(world.items()) == 2 and world.ticked_off() == []
+    out = world.app.full("integration_list_set", payload={"id": source, "list": "ds-tasks", "on": True},
+                         provisional=False)  # fmt: skip
+    world.app.do("undo", command_id=out.command_id)  # off again: still nothing said of it
+    world.sync()
+    assert len(world.items()) == 2
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=True)
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Buy paint"], "finished there while its list was off, still planned"
+    world.h.finish(world.fake, paint)
+    world.sync()
+    assert world.items() == []
+
+
+def test_a_list_removed_with_its_to_dos_and_switched_on_again_offers_them_again(world: World) -> None:
+    """24 Dec, the audit: they were set aside as things you had deleted."""
+    world.fake.add("Pay rent", "2026-10-22")
+    world.fake.add("Plan launch", "2026-10-23", source="ds-projects", status=1)
+    source = world.connect()
+    world.sync()
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=False, keep=False)
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Plan launch"]
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=True)
+    world.sync()
+    assert {i["title"] for i in world.items()} == {"Pay rent", "Plan launch"}
+
+
+def test_a_list_switched_off_while_its_to_dos_are_added_brings_no_more(world: World) -> None:
+    """24 Dec, the audit: the rest of a list switched off during a long first read still came in."""
+    for n in range(4):
+        world.fake.add(f"Task {n}", "2026-10-22")
+    source = world.connect()
+    off = {"id": source, "list": "ds-tasks", "on": False, "keep": False}
+    with world.while_adding(2, lambda: world.app.do("integration_list_set", **off)):
+        world.sync()
+    world.sync()
+    assert world.items() == [] and world.ticked_off() == []

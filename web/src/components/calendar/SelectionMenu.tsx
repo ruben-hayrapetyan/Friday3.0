@@ -3,10 +3,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
+import { useSettings } from "@/hooks/queries"
+import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import type { Selection } from "@/hooks/useDrop"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { clock, dur, startWhen as when } from "@/lib/format"
-import { fromMin, toMin } from "@/lib/time"
+import { addDays, fromMin, ROW_MIN, toMin } from "@/lib/time"
 import { draftAt } from "@/shell/EventPane"
 import { useShell } from "@/shell/ShellContext"
 
@@ -22,6 +25,14 @@ interface Props {
 export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
   const { start, end } = selection
   const minutes = toMin(end) - toMin(start)
+  // of a time that has begun, what fits from the next quarter hour, where it's then put (24 Dec, the audit: at 10:07
+  // nothing fitted 10 to 11, "without something going late")
+  const now = useClock()
+  const from = toMin(start) < now ? fromMin(Math.ceil(now / ROW_MIN) * ROW_MIN) : start
+  const left = toMin(end) - toMin(from)
+  const settings = useSettings().data as Record<string, { horizon_days?: number }> | undefined
+  const days = settings?.time?.horizon_days
+  const unplanned = days !== undefined && start.slice(0, 10) >= addDays(today, days)
   const [mode, setMode] = useState<"menu" | "fits">("menu")
   const { setEvent } = useShell()
   const [fits, setFits] = useState<Schemas["Swap"][] | null>(null)
@@ -38,14 +49,16 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
       window.removeEventListener("keydown", escape)
     }
   }, [onClose])
+  const stillOpen = useStillOpen()
   const run = async (promise: Promise<unknown>) => {
-    if (await promise) onClose()
+    if ((await promise) && stillOpen()) onClose()
   }
   const showFits = async () => {
     setMode("fits")
+    if (left <= 0) return setFits([])
     // what fits then, not now (23 Dec, the audit: Friday 3-4pm offered work due before Friday); and a check that failed
     // says so, which isn't that nothing fits
-    await query("fits", { minutes, start }).then(setFits, (e) => setFailed(errorWords(e)))
+    await query("fits", { minutes: left, start: from }).then(setFits, (e) => setFailed(errorWords(e)))
   }
   // On the screen whatever it holds: moved up as far as it needs, and scrolling once it's taller than the window (23 Dec,
   // the audit: low on the calendar, the last of what fits was below the window's edge)
@@ -86,14 +99,14 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
           </div>
         ) : fits.length === 0 ? (
           <div className="fr-kicker" style={{ padding: "4px 6px" }}>
-            Nothing fits without something going late.
+            {left <= 0 ? "That time is over." : unplanned ? "Friday hasn’t planned that far yet." : "Nothing fits without something going late."}
           </div>
         ) : (
           fits.map((f) => (
             <Item
               key={f.item_id}
               onClick={() =>
-                run(pin({ id: f.item_id, start, end: fromMin(toMin(start) + Math.min(minutes, f.minutes)), kind: "preferred" }))
+                run(pin({ id: f.item_id, start: from, end: fromMin(toMin(from) + Math.min(left, f.minutes)), kind: "preferred" }))
               }
             >
               <span style={{ flex: 1 }}>{f.title}</span>

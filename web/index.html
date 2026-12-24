@@ -4,6 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Friday</title>
+    <script>
+      // The look kept here (theme/look.ts), worn before the page's own script has come (24 Dec, the audit: Friday set to
+      // Light on a dark computer opened dark for a moment). applyLook puts on the rest; ownTheme.test.tsx has the two agree.
+      ;(function () {
+        var look = {}
+        try {
+          look = JSON.parse(localStorage.getItem("friday-look-v8")) || {}
+        } catch (e) {
+          // none kept, or a private window: the computer's own
+        }
+        var light = look.theme === "Light" || (look.theme !== "Dark" && matchMedia("(prefers-color-scheme: light)").matches)
+        var paper = light ? ["#eceee9", "#fbfbf8", "#1a1d1c"] : ["#0f1113", "#1a1d20", "#e8ebe7"]
+        var root = document.documentElement
+        root.dataset.theme = root.style.colorScheme = light ? "light" : "dark"
+        ;["bg", "surface", "text"].forEach(function (name, n) {
+          root.style.setProperty("--color-" + name, paper[n])
+        })
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

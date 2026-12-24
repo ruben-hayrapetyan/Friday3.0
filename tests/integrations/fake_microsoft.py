@@ -140,6 +140,13 @@ def _move(fake: FakeGraph, task: str, due: str | None) -> None:
     fake.tasks[task]["dueDateTime"] = due and {"dateTime": f"{due[:10]}T00:00:00.0000000", "timeZone": "UTC"}
 
 
+def _refile(fake: FakeGraph, task: str) -> str:
+    """To Do gives a task moved to another list a new id: it's made there and deleted here."""
+    moved = f"AAMk{next(fake.ids):04d}"
+    fake.tasks[moved] = fake.tasks.pop(task) | {"id": moved, "list": "L-home"}
+    return moved
+
+
 HARNESS = Harness(
     kind="microsoft_todo",
     token=TOKENS,
@@ -153,4 +160,6 @@ HARNESS = Harness(
     two_way=True,
     lengths=False,
     times=False,
+    token_word="sign",
+    refile=_refile,
 )

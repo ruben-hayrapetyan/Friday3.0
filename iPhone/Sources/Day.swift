@@ -104,12 +104,14 @@ enum Day {
         Int((points / (perHour / 60) / 15).rounded()) * 15
     }
 
-    /// An event's say over its time, as the Mac's Plan page tells them apart (web/src/plan/Pieces.tsx, layers.ts):
-    /// Friday's suggestion to give it to work first, then one you're not going to (or a break pauses), then one whose
-    /// time is free for work, then one holding a task's time.
+    /// An event's say over its time, as the Mac's Plan page tells them apart (web/src/plan/Pieces.tsx, layers.ts): one
+    /// you're not going to (or a break pauses), then one you're giving to work, then Friday's suggestion to, then one whose
+    /// time is free for work, then one holding a task's time. What you chose is first: a Mac from before 24 Dec goes on
+    /// saying its suggestion after "Skip it".
     static func held(_ e: Snapshot.Event) -> String? {
-        if e.givesWayTo != nil { return "proposed" }
         if e.leftOut == "skipped" || e.leftOut == "paused" { return "off" }
+        if e.leftOut == "through" { return "open" }
+        if e.givesWayTo != nil { return "proposed" }
         if e.leftOut != nil { return "open" }
         return e.holds != nil ? "holds" : nil
     }
@@ -238,6 +240,25 @@ enum Day {
     /// overnight, the day shown stayed yesterday; 23 Dec, the audit: chosen in Month or by a glance it still did).
     static func keeping(_ day: String, today: String) -> String? { day == today ? nil : day }
 
+    /// The day chosen, once the clock has gone on: none when it's today by now, or was ahead as it was chosen and has gone by
+    /// (24 Dec, the audit: left on tomorrow, two days later the calendar opened on yesterday).
+    static func still(_ day: String?, chosenOn: String, today: String) -> String? {
+        guard let day, day != today else { return nil }
+        return day > chosenOn && day < today ? nil : day
+    }
+
+    /// How many of a day's all-day events its row shows, and how many more: three, as the Mac's (WholeDays.tsx), till you
+    /// open the rest (24 Dec, the audit: a dozen left the day's hours no room).
+    static func allDayRow(_ count: Int, open: Bool) -> (shown: Int, more: Int) { open || count <= 3 ? (count, 0) : (3, count - 3) }
+
+    /// Whether an event's card asks what you'll do in its time: not of one you hid, filtered, or that holds a to-do's time
+    /// alone; nor of an all-day one, unless it keeps its day from work (24 Dec, the audit: a birthday's said "Work keeps off
+    /// its time", and skipped then gone to, it did, all day).
+    static func choosable(_ e: Snapshot.Event) -> Bool {
+        if e.isAllDay && e.blocksTime != true { return false }
+        return e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
+    }
+
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
         var start: Int
@@ -355,8 +376,19 @@ enum Day {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
                            block: at.first { $0.itemId == item })
         }
-        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block) }
-        return .free(next: today.first { $0.start > local })
+        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block.isFixed ? block : whole(block, in: s)) }
+        let next = today.first { $0.start > local }
+        return .free(next: s.busyUnnamed(after: local, before: next?.start) ?? next)
+    }
+
+    /// Work under way, from when it began: the Mac's plan cuts it at the last quarter hour, for its calendar to say what
+    /// became of the part gone by (24 Dec, the audit: planned 9 to 11, at 9:50 the Now sheet said "9:45–11am, 5m gone").
+    private static func whole(_ block: Snapshot.Block, in s: Snapshot) -> Snapshot.Block {
+        var whole = block
+        while let before = s.plan.blocks.first(where: { $0.itemId == whole.itemId && $0.end == whole.start && $0.start < whole.start }) {
+            whole.start = before.start
+        }
+        return whole
     }
 
     /// The line along the Mac's Now bar (web/src/now/lineShare.ts; 11 Dec, the user: "the red dot that fill on the
@@ -370,11 +402,12 @@ enum Day {
     }
 
     /// What the ring fills with, as the Mac's Now bar's line: for work, how much of it is done, with what the timer has
-    /// run; in an event, how much of it has gone; free time, nothing (the Now bar and its sheet both draw it).
-    static func line(_ s: Snapshot, _ state: Now, at now: String) -> Line {
+    /// run; in an event, how much of it has gone; free time, nothing (the Now bar and its sheet both draw it). `ran`: the
+    /// timer's whole minutes, counted from its second (Timed.ranMin; 24 Dec, the audit: a minute ahead of the sheet's).
+    static func line(_ s: Snapshot, _ state: Now, at now: String, ran: Int? = nil) -> Line {
         switch state {
         case .timing(let itemId, _, let since, _):
-            return taskLine(s.todos.first { $0.id == itemId }, runningMin: since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
+            return taskLine(s.todos.first { $0.id == itemId }, runningMin: ran ?? since.flatMap { Words.minutes(from: $0, to: now) } ?? 0)
         case .on(let block):
             return block.isFixed ? eventLine(block, at: now) : taskLine(s.todos.first { $0.id == block.itemId })
         case .free:
@@ -427,6 +460,20 @@ enum Day {
         return b.tentative == true ? "tentative" : "planned"
     }
 
+    /// What an open card is of: what you were timing, once it's `timed` no more, is paused (24 Dec, the audit: its card,
+    /// open since, went on saying "Timing now" over Resume, and hid Delete).
+    static func cardKind(of b: Snapshot.Block, timed: Bool) -> String {
+        let kind = cardKind(of: b)
+        return kind == "running" && !timed ? "paused" : kind
+    }
+
+    /// The card's line for its kind; how it was planned, or that it's paused, no more once its to-do is done (24 Dec, the
+    /// audit: "Planned · Friday decides" beside "Done").
+    static func cardWords(_ kind: String, done: Bool) -> String? {
+        if done && (pinnable(kind) || kind == "paused") { return nil }
+        return kind == "paused" ? "Paused" : cardKinds[kind]
+    }
+
     /// Whether a block of this kind can be pinned, locked or planned loosely: work still ahead, never what's happened or
     /// is being timed now (23 Dec, the audit: a running timer's card offered all three, and they did nothing).
     static func pinnable(_ kind: String) -> Bool { ["planned", "preferred", "locked", "tentative"].contains(kind) }
@@ -437,11 +484,11 @@ enum Day {
     static let sections = ["Today", "This week", "Later", "Someday", "Ongoing", "Waiting on"]
 
     /// A to-do's section (web/src/lib/todo.ts sectionOf): waiting on something, ongoing, else by its next block or
-    /// its due: today, within the week, later, or someday without either.
-    static func section(of todo: Snapshot.Todo, next: String?, today: String) -> String {
+    /// the day it's due (`words`' own): today, within the week, later, or someday without either.
+    static func section(of todo: Snapshot.Todo, next: String?, today: String, words: Words = Words()) -> String {
         if !(todo.waitingOn ?? []).isEmpty { return "Waiting on" }
         if todo.amount == "open" { return "Ongoing" }
-        guard let day = (next ?? todo.due).map({ String($0.prefix(10)) }) else { return "Someday" }
+        guard let day = next.map({ String($0.prefix(10)) }) ?? todo.due.map(words.dueDay) else { return "Someday" }
         if day <= today { return "Today" }
         return day < (Words.adding(7, to: today) ?? today) ? "This week" : "Later"
     }
@@ -503,22 +550,39 @@ struct EventDraft: Equatable {
         EventDraft(start: start, end: Repeat.later(start, by: 60))
     }
 
-    /// A new event on `day`: at the next hour when that's today, else 9am; an hour long.
+    /// A new event on `day`: at the next hour when that's today (after 11pm, midnight: 24 Dec, the audit, it began at 11),
+    /// else 9am; an hour long.
     static func on(_ day: String, now: String) -> EventDraft {
-        let hour = day == String(now.prefix(10)) ? min(23, Words.hourMinute(String(now.prefix(16))).0 + 1) : 9
-        let start = String(format: "%@T%02d:00", day, hour)
+        let start = day == Words.calendarDay(now) ? Words.shifted("\(now.prefix(13)):00", by: 60) : "\(day)T09:00"
         return EventDraft(start: start, end: Words.shifted(start, by: 60))
     }
 
-    /// The first and last day an all-day event covers, and the switch between all day and times (as the pane: 9 to 10).
     var day: String { String(start.prefix(10)) }
 
+    /// All day switched on, or off again, as the Mac's pane (web/src/shell/eventDraft.ts withAllDay): on, its day, or for one
+    /// of a day or more, to the last it's on; off, back to the time it had, on the day it's on now; one that never had a
+    /// time, 9am on its first day to 10am on its last (24 Dec, the audit: a look at it made a 2pm event one at nine, and a weekend away its Friday).
     mutating func setAllDay(_ on: Bool) {
-        if alert == EventDraft.firstAlert(allDay: !on) { alert = EventDraft.firstAlert(allDay: on) }  // as the Mac's pane
+        // as the Mac's pane: the other kind's first one, or one on the day itself, which would come hours after a timed
+        // event's start (24 Dec, the audit)
+        if alert == EventDraft.firstAlert(allDay: !on) || (!on && (alert ?? 0) < 0) { alert = EventDraft.firstAlert(allDay: on) }
         allDay = on
-        start = on ? "\(day)T00:00" : "\(day)T09:00"
-        end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"
+        // one that ends at midnight ends the day before
+        let long = Words.minutes(from: start, to: end) ?? 0 >= 1440
+        let last = long ? String(Words.shifted(end, by: -1).prefix(10)) : day
+        if on {
+            timed = Times(start: start, end: end)
+            (start, end) = ("\(day)T00:00", "\(Words.adding(1, to: last) ?? last)T00:00")
+        } else if let timed {
+            start = "\(day)T\(timed.start.suffix(5))"
+            end = Words.shifted(start, by: Words.minutes(from: timed.start, to: timed.end) ?? 60)
+        } else {
+            (start, end) = ("\(day)T09:00", "\(last)T10:00")
+        }
     }
+
+    struct Times: Equatable { let start, end: String }
+    private(set) var timed: Times? = nil  // its times before All-day went on
 
     /// Starts moved: ends with it, keeping the length (as Calendar does); a repeat goes to the new day, as the Mac's pane
     /// moves it (23 Dec, the audit: "Every week on Wednesday" moved to a Thursday still repeated on Wednesdays).
@@ -528,6 +592,13 @@ struct EventDraft: Equatable {
         start = newStart
         end = Words.shifted(newStart, by: max(length, allDay ? 1440 : 15))
         if let row { every = repeatChoices[row].value }
+    }
+
+    /// Why its times can't be saved, said under them (24 Dec, the audit: Add only went gray); all day, the day in Ends is the
+    /// one before its midnight.
+    var wrongTimes: String? {
+        if end > start { return nil }
+        return end == start && !allDay ? "It ends as it starts." : "It ends before it starts."
     }
 
     var valid: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty && end > start }

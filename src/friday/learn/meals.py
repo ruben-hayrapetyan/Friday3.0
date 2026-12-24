@@ -22,6 +22,7 @@ from friday.core.time import minutes_between
 
 KINDS = ("breakfast", "lunch", "dinner", "snack")
 WEEKENDS = (5, 6)  # Saturday, Sunday
+GROUPS = ("weekdays", "weekends")  # apart, weekdays first
 QUARTER = 15
 OFF_BY = 10  # minutes a learned length must differ from the planned one to be worth offering
 
@@ -73,16 +74,27 @@ def clock(minutes: int) -> str:
     return f"{rounded // 60 % 24:02d}:{rounded % 60:02d}"
 
 
-def learn(meals: Iterable[Meal], min_days: int) -> list[Learned]:
-    """Each meal's usual start, length, regularity and skips, by weekdays and weekends, where there are enough days."""
+def by_day(meals: Iterable[Meal]) -> dict[tuple[str, str], dict[date, Meal]]:
+    """Each meal's recorded days, weekdays and weekends apart, with the one that counts of each day."""
     by: dict[tuple[str, str], dict[date, Meal]] = {}
     for m in meals:
         days = by.setdefault((m.kind, group_of(m.date)), {})
         if m.date not in days or (days[m.date].skipped and not m.skipped):  # a meal eaten counts over a skip
             days[m.date] = m
+    return by
+
+
+def most_days(meals: Iterable[Meal]) -> int:
+    """The recorded days of the meal nearest to being learned: how far it is from `min_days`."""
+    return max((len(days) for days in by_day(meals).values()), default=0)
+
+
+def learn(meals: Iterable[Meal], min_days: int) -> list[Learned]:
+    """Each meal's usual start, length, regularity and skips, by weekdays and weekends, where there are enough days."""
+    by = by_day(meals)
     out = []
     for kind in KINDS:
-        for group in ("weekdays", "weekends"):
+        for group in GROUPS:
             days = by.get((kind, group), {})
             if len(days) < min_days:
                 continue
@@ -114,18 +126,24 @@ def planned_length(took: int) -> int:
     return max(QUARTER, math.ceil(took / QUARTER) * QUARTER)
 
 
+def usual_of(found: Iterable[Learned], kind: str, groups: Iterable[str] = GROUPS) -> Learned | None:
+    """What's learned of a meal on the days of these groups: weekdays where there are enough of them, else weekends.
+    For a routine, the groups of the days it's on (24 Dec, the audit: a weekend breakfast was offered the weekdays'
+    hours, from Friday evening on)."""
+    mine = {x.group: x for x in found if x.kind == kind}
+    return next((mine[g] for g in GROUPS if g in groups and g in mine), None)
+
+
 def length_changes(learned: list[Learned], planned: dict[str, int]) -> dict[str, int]:
     """Meals whose routine (`planned`: minutes, by meal) is 10 minutes or more off what you take, and would be planned
     at another length for it (`planned_length`): the length you take, from the weekdays' days where there are enough,
     else the weekends'. One that fits in what's planned isn't asked about."""
     out = {}
     for kind, minutes in planned.items():
-        mine = [x for x in learned if x.kind == kind and x.usual_min]
-        usual = next((x.usual_min for x in mine if x.group == "weekdays"), None) or next(
-            (x.usual_min for x in mine), None
-        )
-        if usual is not None and abs(usual - minutes) >= OFF_BY and planned_length(usual) != minutes:
-            out[kind] = usual
+        usual = usual_of([x for x in learned if x.usual_min], kind)
+        took = usual.usual_min if usual else None
+        if took and abs(took - minutes) >= OFF_BY and planned_length(took) != minutes:
+            out[kind] = took
     return out
 
 

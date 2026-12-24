@@ -452,6 +452,45 @@ def test_done_with_work_at_4am_still_offers_going_to_bed(app: App) -> None:
     assert night["bed"] and night["up"]  # one night, from bed at 4:20am to up at 12:30pm
 
 
+def done_at_half_past_eleven(app: App, wake: str = "06:30") -> None:
+    on(app)
+    days = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    app.do("settings_set", key="sleep", value={d: {"wake": wake, "bedtime": "23:00", "margin_min": 30} for d in days})
+    app.at("2026-10-19T23:30")
+    app.do("sleep_mark", kind="done")
+
+
+def test_the_morning_after_done_with_no_bed_tap_offers_im_up(app: App) -> None:
+    """24 Dec, the audit: "Done with work" at 11:30pm, asleep with no "Going to bed": until 7:30 the only tap was
+    "Heading to sleep? Going to bed", and it wrote down a bedtime of 6:45am. Offered till your time to be up has come,
+    and four hours since (an all-nighter done at 7 is not up at 7:30)."""
+    done_at_half_past_eleven(app)
+    for time, offered in (("02:00", "bed"), ("06:15", "bed"), ("06:30", "up"), ("06:45", "up"), ("09:00", "up")):
+        app.at(f"2026-10-20T{time}")
+        assert app.do("sleep")["next"] == offered, time
+    app.do("sleep_mark", kind="up")
+    assert app.do("sleep")["next"] == "ready"
+
+
+def test_once_youre_up_you_arent_asked_if_youre_heading_to_sleep(app: App) -> None:
+    done_at_half_past_eleven(app, wake="08:00")
+    app.at("2026-10-20T06:00")  # up two hours early, said where it's always offered (Insights, or in words)
+    app.do("sleep_mark", kind="up")
+    assert app.do("sleep")["next"] == "ready"
+    app.do("sleep_mark", kind="ready")
+    assert app.do("sleep")["next"] is None
+
+
+def test_an_all_nighters_done_still_offers_going_to_bed(app: App) -> None:
+    done_at_half_past_eleven(app, wake="07:30")
+    app.do("sleep_mark_remove", id=next(n for n in app.do("sleep")["nights"] if n["date"] == "2026-10-19")["done_id"])
+    app.at("2026-10-20T07:00")
+    app.do("sleep_mark", kind="done")
+    for time, offered in (("07:10", "bed"), ("07:45", "bed"), ("10:55", "bed"), ("11:00", "up")):
+        app.at(f"2026-10-20T{time}")
+        assert app.do("sleep")["next"] == offered, time
+
+
 def current_blocks(app: App, item_id: int) -> list[tuple[str, str]]:
     found = app.conn.execute(
         "SELECT b.start_utc, b.end_utc FROM blocks b JOIN plans p ON p.id = b.plan_id "

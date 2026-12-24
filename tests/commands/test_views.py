@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from tests.commands.helpers import new_app
+import pytest
+
+from tests.commands.helpers import App, new_app
 
 
 def test_days_carry_sleep_caps_and_a_pace_off_the_default(tmp_path: Path) -> None:
@@ -29,6 +31,30 @@ def test_due_markers_fall_in_the_range(tmp_path: Path) -> None:
     app.do("add", text="thesis due dec 1 ~10h")
     out = app.do("calendar", days=3)
     assert [(d["title"], d["due"]) for d in out["dues"]] == [("essay", "2026-10-21T17:00")]
+
+
+def marked(app: App, start: str, days: int) -> list[tuple[str, str]]:
+    return [(d["title"], d["due"]) for d in app.do("calendar", start=start, days=days)["dues"]]
+
+
+@pytest.mark.parametrize("day_start", ["04:00", "06:00", "00:00"])
+def test_a_window_that_ends_as_the_day_starts_is_marked_on_the_day_it_ends(tmp_path: Path, day_start: str) -> None:
+    """24 Dec, the audit: a weekly problem set due "Mon, end of day" stood on Tuesday at 4am, on every calendar."""
+    app = new_app(tmp_path)
+    app.do("settings_set", key="time", value=app.do("settings")["time"] | {"day_start": day_start})
+    app.do("add", text="problem set every week 2h")
+    due = min(i["due"] for i in app.do("items") if i["title"] == "problem set")
+    assert due == f"2026-10-26T{day_start}"  # as Monday starts
+    assert marked(app, "2026-10-25", 1) == [("problem set", "2026-10-25T23:59")]  # Sunday alone
+    assert marked(app, "2026-10-26", 1) == []
+    assert marked(app, "2026-10-26", 7) == [("problem set", "2026-11-01T23:59")]  # the clocks changed between
+
+
+def test_a_due_just_before_the_day_starts_is_that_mornings(tmp_path: Path) -> None:
+    app = new_app(tmp_path)
+    app.do("add", title="Boarding pass", due="2026-10-27T03:59", duration_min=15)
+    assert marked(app, "2026-10-26", 1) == []
+    assert marked(app, "2026-10-27", 1) == [("Boarding pass", "2026-10-27T03:59")]
 
 
 def test_areas_list_their_colors(tmp_path: Path) -> None:

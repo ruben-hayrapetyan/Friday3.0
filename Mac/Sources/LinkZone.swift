@@ -38,6 +38,8 @@ protocol RecordStore: AnyObject {
     func passing(_ error: Error) -> Bool
     /// Whether what went wrong is that the zone isn't there any more (Friday's data deleted in iCloud's settings).
     func gone(_ error: Error) -> Bool
+    /// Whether it's this record the zone won't take, however often it's asked: the rest may still go.
+    func refuses(_ error: Error) -> Bool
 }
 
 extension RecordStore {
@@ -45,6 +47,7 @@ extension RecordStore {
     func hasZone() async throws -> Bool { true }  // the stand-in's and memory's: always there
     func passing(_ error: Error) -> Bool { true }  // the stand-in's: a token it doesn't know reads from its start
     func gone(_ error: Error) -> Bool { false }
+    func refuses(_ error: Error) -> Bool { false }
 
     /// What changed after `token`, as `changes(since:)`; a token the zone refuses is dropped and the zone read from its
     /// start, as on a first launch. Kept, it was refused every round, and the iPhone said "Can't reach iCloud" for

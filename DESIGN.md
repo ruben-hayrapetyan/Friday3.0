@@ -404,7 +404,7 @@ A **series** creates items. It stores:
 
 - Each occurrence is an ordinary `items` row with `series_id`, `occurrence_date` and `occurrence_n` (1 … per_window). These are UNIQUE together.
 - Fixed series give fixed items at the rule's local time.
-- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
+- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
 - A target typed with no window and no repeat ("MCAT practice /goal ~6h") is a weekly series, its length the target (M15).
 - No backfilling: occurrences whose due is before the series was created are not made.
 - A flexible window that opened before today and is still open comes in: a weekly problem set added on Wednesday,
@@ -948,7 +948,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `quota` | deadlines | measure | items with quotas | Per week in the horizon: progress this week + placed this week, below the quota; slope 1/h |
 | `late_night` | wellbeing | price | all | `a × max(0, min(τ, B) − G) + b × m × max(0, τ − B)`: τ = slot end in local hours, G = `gradient_start`, B = that night's bedtime, m = the night's sleep-debt multiplier (12.3). Gentle before bedtime, steep in the margin. Plus `morning` (2) points per hour in the first `morning_min` (60) after waking |
 | `deep_run` | wellbeing | measure | scope (default energy deep; the reference rule adds light, so a reading doesn't run five hours either) | For every window of K+1 consecutive units with enough allowed in-scope slots: in-scope units placed, above K; slope 1/h |
-| `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h |
+| `reserve` | wellbeing | measure | all | Per matching day: units busy inside the window, above (free units in the window − `free`); slope 1/h. Time a fixed event or a lock takes isn’t free, and today keeps only what’s left to keep, less the window’s free time you’ve already had |
 | `daily_load` | wellbeing | measure | scope | Per day: in-scope units, above `threshold`, today's with what's done today; slope 1/h (a soft cap below the hard cap) |
 | `even_load` | wellbeing (the reference rule sets preferences, M15) | measure | scope (default firmness hard) | Per day: in-scope units, above E = max(⌈H / n⌉, `floor`), where H is the remaining in-scope work due inside the horizon, n the days before its latest due that have free time, and `floor` (3 h, one long sitting) keeps a light day from being evened out into scraps; slope 1/h. Its weight comes from the spread dial |
 | `time_preference` | preferences | price, forbids | scope | A slot matches if its weekday is in `days` (or not in `days_except`; default every day) and, when `start`/`end` are given, its local start is in [start, end), which may wrap midnight. With `other_days`, every slot of the other weekdays matches too ("groceries on sunday afternoons": then, not on Monday). A matching slot costs `price`, or is removed if `price = FORBID`. Covers rest days, preferred days and disliked hours |
@@ -962,7 +962,7 @@ Notation: `end(s)` and `start(s)` are slot times; `imp` is importance; w is weig
 | `spread` | preferences | measure | scope (none: nothing) | Per in-scope item and day: units placed, above ⌈remaining / available days⌉; slope 1/h. From a rule you write ("spread my essays over several days") |
 | `cluster` | preferences | measure | scope (none: nothing) | Per in-scope item, days used (`any_of` per day), above 1; slope `per_day` per extra day. From a rule you write ("keep problem sets on few days") |
 | `batch_by_day` | preferences | measure | scope, grouped `by` area or preset | Per group and day, a helper `y[g,d] ≥ x[i,s]` for every in-scope item of the group and slot of the day. Measure = Σ_d y[g,d]: each extra day a group spreads across costs the weight |
-| `target_shortfall` | preferences | measure | target | h = progress + placed in the window. `curve` lists below-hinges at fractions of T′ (target + carry; scaled by the share of the window inside the horizon when the window runs past it, counted from the window's start or the day you made it, never from now), slopes per hour. Decreasing slopes make the first hours count most. Hours above T′ are free |
+| `target_shortfall` | preferences | measure | target | h = progress + placed in the window. `curve` lists below-hinges at fractions of T′ (target + carry; scaled by the share of the window inside the horizon when the window runs past it, counted from the window's start or the day you made it, never from now; days of another pace count for more or less, as that pace grows a goal), slopes per hour. Decreasing slopes make the first hours count most. Hours beyond T′ cost a hair (0.2 an hour; 24 Dec), so none are planned for nothing |
 | `elastic_shortfall` | preferences (the reference rules add a second one, `elastic_minimum`, in wellbeing with `gentle` 0, M16) | measure | elastic | Placed + progress: below `min` slope `steep`, below `ideal` slope `gentle`. A meal below its minimum is a skipped meal (wellbeing); its ideal length stays a preference |
 | `open_value` | preferences | measure | open | Per item and day: placed + that day's progress, below-hinges at fractions of the daily ceiling (default curve `[[0.5, 1], [1.0, 0.5]]`). So the first hours of a day are worth the most and later ones less. Slopes × the growth dial |
 | `minimize_changes` | preferences (the reference rule sets wellbeing: among preferences, any wellbeing gain outweighed keeping the plan, and replans reshuffled hours of work for nothing) | measure | non-tentative, non-open | Units of the current plan given up: Σ over current ∩ allowed of (1 − x). Slope 1 point per hour; preferred-pin units use `preferred_multiplier`. Past or removed slots are ignored. A trade, not a guarantee. The planner splits it (29 Oct): work with a due, and pinned or timed time, stays in the rule's stage (`which = dated`); the rest of undated work's place is weighed among preferences (`which = undated`), so dated work takes that time first |
@@ -1128,7 +1128,7 @@ This latest start is conservative: it assumes every other job is also left as la
 - have their dependencies satisfied by recorded progress;
 - are not forbidden at the current slot by pruning (fixed items, sleep core, `FORBID` rules).
 
-For each candidate c, take Δ = `min(remaining_c, swap_run_min (30), time until the next blocking fixed item)`. Remove [now, now + Δ] from free time, and reduce c's remaining if c is itself a job. Re-run EDF. c is **safe** if `L_max_after ≤ max(0, L_max_before)`.
+For each candidate c, take Δ = `min(remaining_c, swap_run_min (30), time until the next blocking fixed item)`. Remove [now, now + Δ] from free time, and reduce c's remaining if c is itself a job. Re-run EDF. c is **safe** if every job j left keeps its deadline or ends no later past it than before: `finish_after(j) − due(j) ≤ max(0, finish_before(j) − due(j))`. (24 Dec: it was the worst lateness, `L_max`, which work already overdue decides, so any other job could be made late.)
 
 **Ranking:**
 1. The sum of c's wellbeing and preferences prices at the current slot, using the same rule objects. Cheapest first.
@@ -1313,7 +1313,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 
 The full list is `SETTINGS_TYPES` in `core/settings.py`, with the outside world's keys from `core/integrations.py`. Beyond the table: `clock` (12-hour by default), `kind_order`, `short_term_first`, `school`, `mac_plan`, `sleep_tracking`, `meal_tracking`, `phone`, `updates`, `notes` (22.5), `categories`, `busy`, `pointless_late` and `fading_late` (12.6), `sittings`, `calendar_look`, `breaks`, `todo_view`, `exam_focus_each`, and `llm`, `claude`, `google`, `gcal`, `gmail`, `ingest`, `sources`, `webhooks` (22.9).
 
-**First run.** `fridayd init` and the app's first-run screen ask for timezone, sleep times and daily cap. Nothing personal is shipped as a default.
+**First run.** `fridayd init` and the app's first-run screen ask for timezone, sleep times and daily cap. Run on a Friday that has some of these, `fridayd init` sets only what's missing. Nothing personal is shipped as a default.
 
 ### 17.3 Export and import
 
@@ -1965,7 +1965,14 @@ due_pattern = "^(due|deadline)[: ]"
 
 - **How it applies.** At start, and within a minute of the file changing, fridayd validates the whole file
   (nothing applies if anything is wrong; the error shows as a red banner and in Settings) and writes each key it
-  sets through `settings_set` as actor `config`, so every change is logged and undoable like any other.
+  sets through `settings_set` as actor `config`, so every change is logged and undoable like any other. It is read
+  before Friday is set up too, and taken as read only once all of it is saved: a busy database is tried again the
+  next minute.
+- **A table changes what it names.** The rest of that setting stays as it is (24 Dec, the second audit: a `[time]`
+  table with only `day_start` took the timezone away), also inside a part with fields of its own (`[sleep.mon]`,
+  `[paces.Easy]`, `[breaks.pause]`); a list, and a mapping of your own names inside a part (`[pace.weekly]`), is
+  given whole. So a line taken out of the file leaves its value as it was, as deleting the file does. A `[time]`
+  table that names no timezone leaves the timezone yours: `fridayd init` and this Mac's moves still set it.
 - **The file wins for what it sets.** Keys the file sets show in the app as "set in friday.toml", read-only, so
   the app and the file never fight; keys it leaves out stay editable in the app. Sources listed in the file are
   matched by name and created, updated or disabled to match.

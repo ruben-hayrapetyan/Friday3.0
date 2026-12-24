@@ -7,8 +7,11 @@ from pathlib import Path
 import pytest
 
 from friday.commands.archive import ARCHIVED
+from friday.commands.eventwrites import write_events
+from friday.commands.fetching import sync
 from friday.core.items import FieldError
 from friday.planner.store import kv_get
+from friday.sim.fakes import FakeGoogle, event
 from tests.commands.helpers import App, new_app
 
 
@@ -146,3 +149,82 @@ def test_opened_again_the_app_it_came_from_hears_of_it(app: App, monkeypatch: py
     app.do("done", id=project)
     app.do("project_unarchive", id=project)
     assert told == [(project, "done"), (project, "reopen")]
+
+
+# 24 Dec, the audit: a project archived or deleted with a meeting among its steps left the meeting on your Google
+# calendar for good; and one deleted from its To-do details (opened from Search) left its steps planned under a project
+# that was gone. However it goes, its steps go with it as each would by itself.
+
+CALENDAR = "Classes@group"
+DELETES = ["project_delete", "project_archive", "drop"]
+
+
+def on_google(app: App) -> FakeGoogle:
+    google = FakeGoogle({CALENDAR: [event("a1", "Lecture", "2026-11-10T10:00", "2026-11-10T11:15")]})
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"]})
+    sync(app.conn, app.now_utc, google=google)
+    app.do("settings_set", key="gcal",
+           value={"read": ["Classes"], "trusted": ["Classes"], "new_events_to": CALENDAR})  # fmt: skip
+    return google
+
+
+def sent(app: App, google: FakeGoogle) -> set[str]:
+    """What's on the calendar once Friday's changes have gone out and it has been read again."""
+    write_events(app.conn, app.now_utc, google=google)
+    sync(app.conn, app.now_utc, google=google)
+    return {e["summary"] for e in google.calendars_by_id[CALENDAR] if e.get("status") != "cancelled"}
+
+
+def thesis_with_meetings(app: App) -> tuple[int, FakeGoogle]:
+    google = on_google(app)
+    project = app.do("add", title="Thesis", preset="Project")["item"]["id"]
+    part = app.do("add", title="Chapter 1", duration_min=60, parent_id=project)["item"]["id"]
+    app.do("add", title="Kickoff", start="2026-11-09T10:00", end="2026-11-09T11:00", parent_id=project)
+    app.do("add", title="Group meeting", start="2026-11-12T15:00", end="2026-11-12T16:00", parent_id=project)
+    app.do("add", title="Read-through", start="2026-11-13T15:00", end="2026-11-13T16:00", parent_id=part)
+    assert sent(app, google) == {"Lecture", "Kickoff", "Group meeting", "Read-through"}
+    return project, google
+
+
+@pytest.mark.parametrize("command", DELETES)
+def test_its_meetings_to_come_leave_your_calendar_and_undo_puts_them_back(app: App, command: str) -> None:
+    project, google = thesis_with_meetings(app)
+    app.at("2026-11-10T09:00")  # the kickoff is over: it happened, and stays on your calendar
+    made = app.full(command, payload={"id": project}, provisional=False)
+    assert {i["title"] for i in app.table("items") if i["status"] == "todo"} == {"Lecture"}
+    assert sent(app, google) == {"Lecture", "Kickoff"}
+    app.do("undo", command_id=made.command_id)
+    assert {"Group meeting", "Read-through"} <= sent(app, google)
+
+
+def test_unarchived_its_meetings_are_back_on_your_calendar(app: App) -> None:
+    project, google = thesis_with_meetings(app)
+    app.do("project_archive", id=project)
+    assert "Group meeting" not in sent(app, google)
+    app.do("project_unarchive", id=project)
+    assert {"Group meeting", "Read-through", "Kickoff"} <= sent(app, google)
+
+
+@pytest.mark.parametrize("command", ["project_delete", "drop"])
+def test_deleted_from_its_page_or_its_details_its_steps_go_with_it(app: App, command: str) -> None:
+    project, steps = essay(app)
+    inner = app.do("add", title="Find quotes", duration_min=30, parent_id=steps["Draft"])["item"]["id"]
+    app.do("done", id=steps["Outline"])
+    other = app.do("add", title="Laundry", duration_min=30)["item"]["id"]
+    app.do("start", id=inner)
+    app.at("2026-11-09T09:40")
+    made = app.full(command, payload={"id": project}, provisional=False)
+    assert {status(app, i) for i in (project, *steps.values(), inner)} == {"dropped"} and status(app, other) == "todo"
+    assert app.table("timer") == [] and [p["minutes"] for p in app.table("progress")] == [40]  # its time kept
+    app.do("replan")
+    assert {b["item_id"] for b in app.do("plan")["blocks"]} == {other}
+    app.do("undo", command_id=made.command_id)
+    assert (status(app, project), status(app, steps["Outline"]), status(app, inner)) == ("todo", "done", "todo")
+
+
+def test_a_step_deleted_takes_the_steps_under_it_and_leaves_the_others(app: App) -> None:
+    project, steps = essay(app)
+    inner = app.do("add", title="Find quotes", duration_min=30, parent_id=steps["Draft"])["item"]["id"]
+    app.do("drop", id=steps["Draft"])
+    assert (status(app, steps["Draft"]), status(app, inner)) == ("dropped", "dropped")
+    assert (status(app, project), status(app, steps["Outline"])) == ("todo", "todo")

@@ -9,7 +9,6 @@ from friday.api.types import Empty
 from friday.commands.ai import toml_of
 from friday.commands.gmail_app import of_mailbox, secrets, switch_off, switch_on
 from friday.commands.registry import Ctx, command, query
-from friday.commands.settings import write_setting
 from friday.core.items import FieldError
 from friday.core.paths import secrets_path
 from friday.integrations import outlook
@@ -23,6 +22,7 @@ HOST = r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 
 @command("mail_app_set", logged=False)  # the password is never logged, so there is nothing to undo with
 def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
+    """Connect an iCloud, Yahoo, Fastmail or other mailbox with an app password, to read its mail for things to do."""
     provider = imap_any.PROVIDERS[inp.provider]
     address = inp.address.strip().lower()
     password = inp.password.strip()
@@ -66,9 +66,6 @@ def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
             {"host": host} if host else {}
         )
         write_private(secrets_path(), toml_of(kept))
-    gmail = ctx.settings["gmail"]  # the mail settings every mailbox shares (what's read, the pre-filter)
-    if not gmail.enabled:
-        write_setting(ctx, "gmail", gmail.model_dump() | {"enabled": True})
     switch_on(ctx.conn, ctx.user_id, "mail", address)
     kv_set(ctx.conn, "sync_now", True, ctx.user_id)
     return Changed(message=f"{provider.name} connected: Friday reads {address}'s new mail within the minute")
@@ -76,6 +73,7 @@ def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
 
 @command("mail_app_forget", logged=False)
 def mail_app_forget(ctx: Ctx, inp: MailAppForgetInput) -> Changed:
+    """Forget a mailbox connected here (any but Gmail), and stop reading it."""
     address = inp.address.strip().lower()
     with SECRETS_HELD:  # one change to secrets.toml at a time (audit, 12 Nov)
         kept = secrets()

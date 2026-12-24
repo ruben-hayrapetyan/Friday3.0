@@ -34,7 +34,7 @@ TODO = Provider(
 class MicrosoftTodo:
     kind: ClassVar[str] = "microsoft_todo"
     name: ClassVar[str] = "Microsoft To Do"
-    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False)
+    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False, list_in_id=True)
     provider: ClassVar[Provider] = TODO
     here: Here | None = None
 
@@ -43,7 +43,12 @@ class MicrosoftTodo:
         self.session = Session(self.provider, token, config.get("_keep"), load=config.get("_load"))
         base = os.environ.get("FRIDAY_API_GRAPH") or API  # another address: only a fake service, in system tests
         self.http = Http(
-            self.name, base, {}, transport, fresh=lambda: {"Authorization": f"Bearer {self.session.access()}"}
+            self.name,
+            base,
+            {},
+            transport,
+            fresh=lambda: {"Authorization": f"Bearer {self.session.access()}"},
+            signs_in=True,
         )
 
     def check(self) -> str:

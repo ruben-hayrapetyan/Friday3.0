@@ -3,7 +3,7 @@
 // anything using it stops working at once. Each token is shown once, when it's made.
 
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { query } from "@/api/client"
 import { Icon, Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -20,7 +20,19 @@ export function Tokens() {
   const [name, setName] = useState("")
   const [scope, setScope] = useState<"read" | "read-write">("read")
   const [made, setMade] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<"copied" | "selected" | null>(null)
+  const shown = useRef<HTMLElement>(null)
+  // On a phone, or wherever the browser gives no clipboard, the token is selected to copy by hand, and that's said (24
+  // Dec, the audit: the button did nothing, beside "it isn't shown again")
+  const copy = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(token)
+      setCopied("copied")
+    } catch {
+      if (shown.current) window.getSelection()?.selectAllChildren(shown.current)
+      setCopied("selected")
+    }
+  }
   const [asking, setAsking] = useState<string | null>(null) // a token's name, or "*" for all of them
   const taken = tokens.some((t) => t.name === name.trim())
   const day = (local: string) => (local.startsWith(today) ? `today, ${when(local, today)}` : when(local, today))
@@ -90,7 +102,7 @@ export function Tokens() {
               const out = await add({ name: name.trim(), scope })
               if (out) {
                 setMade(out.result.token)
-                setCopied(false)
+                setCopied(null)
                 setName("")
               }
             }}
@@ -103,13 +115,15 @@ export function Tokens() {
         {taken && <span style={{ fontSize: 12, color: "var(--fr-due)" }}>There's already a token called {name.trim()}.</span>}
         {made && (
           <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 12px" }}>
-            <code style={{ wordBreak: "break-all", fontSize: 12 }}>{made}</code>
+            <code ref={shown} style={{ wordBreak: "break-all", fontSize: 12, userSelect: "all" }}>{made}</code>
             <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <button className="btn btn-secondary" onClick={() => navigator.clipboard?.writeText(made).then(() => setCopied(true))} style={{ fontSize: 12 }}>
-                <Icon name={copied ? "check" : "copy"} />
-                {copied ? "Copied" : "Copy"}
+              <button className="btn btn-secondary" onClick={() => copy(made)} style={{ fontSize: 12 }}>
+                <Icon name={copied === "copied" ? "check" : "copy"} />
+                {copied === "copied" ? "Copied" : "Copy"}
               </button>
-              <span className="fr-kicker">Copy it now; it isn’t shown again.</span>
+              <span className="fr-kicker" role="status">
+                {copied === "selected" ? "It’s selected: copy it yourself, as it isn’t shown again." : "Copy it now; it isn’t shown again."}
+              </span>
             </span>
           </div>
         )}

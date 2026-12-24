@@ -30,6 +30,17 @@ describe("shortcuts", () => {
     expect(press("3")).toBe("three") // the 3 days view
   })
 
+  // 24 Dec, the audit: ⌘Z then ⌘⇧Z, to have it back as everywhere else, took one more change back
+  it("⌘⇧Z, Redo everywhere else, undoes nothing: Friday has no redo", () => {
+    const shifted = (key: string, extra: object = {}) => press(key, { meta: true, shift: true, ...extra } as never)
+    expect([shifted("Z"), shifted("z")]).toEqual([null, null])
+    expect(shifted("Z", { keys: { shove: "cmd+z", undo: "cmd+u" } })).toBeNull() // whatever ⌘Z is
+    expect(press("z", { meta: true, shift: false } as never)).toBe("undo")
+    expect(press("Z", { meta: true })).toBe("undo") // Caps Lock is no Shift
+    expect(shifted("+", { keys: { shove: "cmd+plus" } })).toBe("shove") // a character that needs ⇧ goes on working
+    expect(shifted("K")).toBe("palette")
+  })
+
   it("follow the keys you changed in Settings → Shortcuts (21 Dec)", () => {
     const keys = { quickAdd: "q", palette: "cmd+p", three: "y" }
     expect(press("q", { keys } as never)).toBe("quickAdd")

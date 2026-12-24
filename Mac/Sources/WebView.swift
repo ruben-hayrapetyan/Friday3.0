@@ -8,7 +8,7 @@ import WebKit
 final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     static let shared = Page()
     let view: WKWebView
-    private var loaded = false
+    private var loaded: URL?  // the address it was loaded from
     private var early = EarlyActions()
     private var saving: [ObjectIdentifier: (coming: URL, chosen: URL)] = [:]  // downloads under way
     /// The app has drawn itself: the start's ring can close (`LaunchView`).
@@ -27,9 +27,11 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
         view.uiDelegate = self
     }
 
+    /// The page, loaded once; and again from Friday's new address when another program took its port (24 Dec, the audit:
+    /// the window stayed at the old one, "Reconnecting to Friday…", and ⌘R opened a browser).
     func load() {
-        guard !loaded else { return }
-        loaded = true
+        guard loaded != Server.base else { return }
+        loaded = Server.base
         view.load(URLRequest(url: Server.base))
     }
 
@@ -78,12 +80,15 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
         panel.nameFieldStringValue = suggestedFilename
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.begin { answer in
-            guard answer == .OK, let chosen = panel.url, let folder = Downloads.folder(for: chosen) else {
-                return completionHandler(nil)
+            guard answer == .OK, let chosen = panel.url else { return completionHandler(nil) }  // you canceled
+            do {
+                let coming = try Downloads.folder(for: chosen).appendingPathComponent(chosen.lastPathComponent)
+                self.saving[ObjectIdentifier(download)] = (coming, chosen)
+                completionHandler(coming)
+            } catch {
+                completionHandler(nil)
+                self.say(error.localizedDescription)
             }
-            let coming = folder.appendingPathComponent(chosen.lastPathComponent)
-            self.saving[ObjectIdentifier(download)] = (coming, chosen)
-            completionHandler(coming)
         }
     }
 

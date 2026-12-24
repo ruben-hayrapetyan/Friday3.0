@@ -4,7 +4,7 @@
 // work that's pointless once late) is left off: it's on the To-do page.
 
 import type { Item } from "@/api/client"
-import { lateBy, weekday } from "./format"
+import { dueDay, lateBy, weekday } from "./format"
 import { addDays, fromMin, toMin } from "./time"
 
 export type Late = { item_id: number; hours: number; planned?: boolean }
@@ -27,18 +27,19 @@ export function isDeadline(item: Item): boolean {
 /** `now` is local minutes (useClock); `late` is the plan's late and slipping work, so a row can say Friday has it late. */
 export function dueSoon(items: Item[], now: number, late: Late[] = []): DueSoon {
   const today = fromMin(now).slice(0, 10)
-  const end = `${addDays(today, DAYS)}T00:00`
+  const end = addDays(today, DAYS)
   const lateOf = new Map(late.map((l) => [l.item_id, l]))
   const row = (item: Item): DueRow => ({ item, late: lateOf.get(item.id) })
   const open = items.filter((i) => i.status === "todo" && i.due && isDeadline(i)).sort(byDue)
   const overdue = open.filter((i) => toMin(i.due!) < now && stillMatters(i)).map(row)
-  const days: DueDay[] = []
-  for (const item of open.filter((i) => toMin(i.due!) >= now && i.due! < end)) {
-    const day = item.due!.slice(0, 10)
-    if (days.at(-1)?.day !== day) days.push({ day, rows: [] })
-    days.at(-1)!.rows.push(row(item))
+  const days = new Map<string, DueRow[]>()
+  for (const item of open.filter((i) => toMin(i.due!) >= now && dueDay(i.due!) < end)) {
+    const its = dueDay(item.due!)
+    const day = its < today ? today : its // after midnight, what's due by your day start is still today's
+    days.set(day, [...(days.get(day) ?? []), row(item)])
   }
-  return { overdue, days }
+  // by day, as one due at 3am comes before one due at your day start, which is the day before's
+  return { overdue, days: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, rows]) => ({ day, rows })) }
 }
 
 /** A list's groups, as the to-do drawer shows them: Overdue (red) first, then a group per day named as you'd say it. */

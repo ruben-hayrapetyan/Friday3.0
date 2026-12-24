@@ -67,9 +67,13 @@ PRELIM = FEED.replace(
 def test_a_moved_exam_edits_the_exam_and_its_prep_stays_a_prep(app: App) -> None:
     feed(app, PRELIM)
     app.do("suggestion_accept", id=pending(app)["CHEM Prelim 2"]["id"])
+    (exam,) = [i["id"] for i in app.table("items") if i["preset"] == "Exam"]
     sync(app.conn, app.now_utc + 60, fetch=lambda url: PRELIM.replace("20261029T2330", "20261029T2300"))
     found = pending(app)
-    assert found["CHEM Prelim 2"]["command"] == "edit" and found["CHEM Prelim 2"]["input"]["preset"] == "Exam"
+    change = found["CHEM Prelim 2"]
+    assert change["command"] == "edit" and change["input"]["id"] == exam
+    # its new time, and no kind: the calendar changed none, and that's yours to choose (24 Dec, the audit)
+    assert change["input"]["start"] == "2026-10-29T19:00" and "preset" not in change["input"]
     assert found["Prep: CHEM Prelim 2"]["command"] == "add"
 
 

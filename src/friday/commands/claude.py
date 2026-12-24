@@ -237,37 +237,49 @@ def touches_event(ctx: Ctx, name: str, given: dict[str, Any]) -> bool:
 class Held:
     """The events you already have, to know a new one proposed again (8 Nov: a list of birthdays asked three times,
     each answer adding them all again, gave five of Mira's): an event of the same name starting at the same time,
-    on its own or as a time of something that repeats. Names match whatever their case, accents and punctuation
+    on its own or as a time of something that repeats. A time of a repeat is where its own row says: its rule tells only
+    of those not made yet (24 Dec, the audit: one you skipped, deleted or moved couldn't be added back, as "already"
+    there, and one moved was offered again at its new time). Names match whatever their case, accents and punctuation
     ("Rosas birthday" is "Rosa's Birthday")."""
 
     def __init__(self, ctx: Ctx):
-        self.once = {
-            (same_name(r["title"]), ctx.local(r["start_utc"]))
+        self.there = {  # each one's name and start, and whether it's a time of something that repeats
+            (same_name(r["title"]), ctx.local(r["start_utc"])): r["series_id"] is not None
             for r in rows(
                 ctx.conn,
-                "SELECT title, start_utc FROM items WHERE user_id = ? AND status = 'todo' AND when_kind = 'fixed' "
-                "AND series_id IS NULL AND start_utc IS NOT NULL",
+                "SELECT title, start_utc, series_id FROM items WHERE user_id = ? AND status = 'todo' "
+                "AND when_kind = 'fixed' AND start_utc IS NOT NULL ORDER BY series_id IS NULL",
                 [ctx.user_id],
             )  # fmt: skip
         }
+        self.made = {  # each repeat's times that have a row of their own, whatever became of them
+            (r["series_id"], r["occurrence_date"])
+            for r in rows(ctx.conn, "SELECT series_id, occurrence_date FROM items WHERE user_id = ? AND series_id "
+                                    "IS NOT NULL", [ctx.user_id])
+        }  # fmt: skip
         self.repeats = [
-            (same_name(json.loads(r["template"]).get("title") or ""), its_rule(ctx, r), parse_local(r["dtstart_local"]))
+            (r["id"], same_name(json.loads(r["template"]).get("title") or ""), its_rule(ctx, r),
+             parse_local(r["dtstart_local"]))
             for r in rows(
                 ctx.conn,
-                "SELECT template, rrule, zone, dtstart_local FROM series WHERE user_id = ? AND active = 1",
+                "SELECT id, template, rrule, zone, dtstart_local FROM series WHERE user_id = ? AND active = 1",
                 [ctx.user_id],
             )
-        ]
+        ]  # fmt: skip
 
     def __call__(self, given: dict[str, Any]) -> str | None:
         """What a proposed new event is already, said for you; None when it's new."""
         key, at = event_key_of(given)
         if key is None or at is None:
             return None
-        if (key, format_local(at)) in self.once:
-            return f"You already have {given['title']} then"
-        for name, rule, first in self.repeats:
-            if name == key and occurrences(rule, first, at, at + timedelta(minutes=1)):
+        repeating = self.there.get((key, format_local(at)))
+        if repeating is not None:
+            return f"You already have {given['title']} then{', repeating' if repeating else ''}"
+        for series_id, name, rule, first in self.repeats:
+            if name != key or not occurrences(rule, first, at, at + timedelta(minutes=1)):
+                continue
+            # the repeat asked for again, from a time you took out: it would double the others
+            if given.get("every") or (series_id, f"{at:%Y-%m-%d}") not in self.made:
                 return f"You already have {given['title']} then, repeating"
         return None
 
@@ -346,7 +358,7 @@ def context(ctx: Ctx) -> str:
     ]
     until = format_utc(ctx.now_utc + int(timedelta(days=14).total_seconds() // 60))
     away = ctx.hidden  # a calendar you hid isn't the AI's to name either (planner/hidden.py)
-    unnamed = hidden_series(ctx.conn, away)
+    unnamed = hidden_series(ctx.conn, away, ctx.now_utc)
     events = [
         {"id": r["id"], "title": r["title"], "start": ctx.local(r["start_utc"]), "end": ctx.local(r["end_utc"])}
         | ({"location": r["location"]} if r["location"] else {})

@@ -2,6 +2,7 @@
 // late, a calendar that refused it, the to-do list asked for; and an event opened from another page.
 import { act, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
+import { dayLabel } from "@/lib/format"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
 
 const field = (name: string) => screen.getByRole("textbox", { name }) as HTMLInputElement
@@ -164,7 +165,7 @@ describe("the slid-out sidebar, in a narrow window", () => {
       const gone = () => waitFor(() => expect(screen.queryByRole("complementary")).toBeNull())
       await user.click((await slid()).getByRole("link", { name: /^Plan/ }))
       await gone()
-      await user.click((await slid()).getByRole("button", { name: dayOn(1) }))
+      await user.click((await slid()).getByRole("button", { name: dayLabel(dayOn(1), { long: true }) }))
       await gone()
       await user.click((await slid()).getByRole("button", { name: "Next month" })) // only looking around: it stays
       expect(screen.queryByRole("complementary")).toBeTruthy()

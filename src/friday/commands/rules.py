@@ -59,6 +59,9 @@ from friday.planner.views import rule_clashes as find_clashes_of
 
 DEFAULT_WEIGHT = {r.name: r.weight for r in REFERENCE_RULES}
 LEARNED_WEIGHT = 1.0  # a rule a yes to a proposal adds (`learn/proposals.py`) starts at this weight
+# "Finish Essay 3 days early", set on the project's page (`project_options`): three times what a rule of this kind
+# weighs (17 Nov: at 1, other prices beat it with room to spare)
+EARLY_WEIGHT = 3.0
 ALWAYS = {"late_work", "late_tasks", "quota"}  # deadlines: they never bend
 SAID = {
     "late_work": "Deadlines come first",
@@ -182,11 +185,21 @@ def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
     return read_out(ctx, reading, strength, inp.editing)
 
 
+# A weekday's pace, a repeat's spacing and deadlines first aren't rules of their own, so a rule isn't edited into one.
+SAID_ELSEWHERE = ("pace", "deadlines", "spacing")
+NOT_AN_EDIT = "that's said elsewhere (your week, a repeat, or built in): add it as a new rule"
+
+
 def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> RuleReadOut:
     """What one rule would be and do, and the rules it would contradict."""
-    if wrong := wrong_with(reading):  # shown as it stands, still there to correct
-        lacks = wrong[1][:1].upper() + wrong[1][1:]
-        return RuleReadOut(reading=reading.to_dict(), strength=strength, sentence="", effect=lacks)
+    lacks = (wrong_with(reading) or ("", ""))[1]
+    # an edit's words that Save would refuse are refused as they're typed (24 Dec, the audit: "It takes its place as a
+    # new rule", with Save on, which then said no)
+    if not lacks and reading.kind in SAID_ELSEWHERE and editing in readings(ctx):
+        lacks = NOT_AN_EDIT
+    if lacks:  # shown as it stands, still there to correct
+        said = lacks[:1].upper() + lacks[1:]
+        return RuleReadOut(reading=reading.to_dict(), strength=strength, sentence="", effect=said)
     new = made(ctx, reading, strength, "preview")
     effect = EFFECT.get(reading.kind if reading.kind in ("ahead", "meals_kept") else new["type"], "")
     if reading.kind == "runs_while_working" and "meals" in (reading.events or ()):  # 23 Nov
@@ -496,8 +509,8 @@ def reworded(ctx: Ctx, rules: list[dict[str, Any]], at: int, inp: RuleEditInput,
     if reading is None:
         raise FieldError("text", "Friday can’t read that as a rule; say it another way")
     checked(reading)
-    if reading.kind in ("pace", "deadlines", "spacing"):
-        raise FieldError("text", "that's said elsewhere (your week, a repeat, or built in): add it as a new rule")
+    if reading.kind in SAID_ELSEWHERE:
+        raise FieldError("text", NOT_AN_EDIT)
     strength = inp.strength or stored["strength"]
     same = same_kind(old, stored, made(ctx, reading, strength, old["name"]), reading)
     taken = {r["name"] for r in rules} - {old["name"]}
@@ -635,9 +648,12 @@ def restrength(ctx: Ctx, rule: dict[str, Any], strength: str) -> None:
 
 def base_weight(name: str) -> float | None:
     """A rule's weight at Prefer: a default's, or a learned rule's (12 Nov: each Strongly on a learned rule tripled
-    it again, and Prefer never brought it back), None for one Friday doesn't know the start of."""
+    it again, and Prefer never brought it back), or that of a project's own (24 Dec, the audit: the same of it), None
+    for one Friday doesn't know the start of."""
     if name in DEFAULT_WEIGHT:
         return DEFAULT_WEIGHT[name]
+    if name.startswith("you:project:"):
+        return EARLY_WEIGHT
     return LEARNED_WEIGHT if name.startswith("learned:") else None
 
 

@@ -4,7 +4,8 @@ Numba keeps this file's compiled code until this file changes, and it builds in 
 change to that check in kernel.py needs a change here too, or the cached chain keeps the old one (16 Nov: a target's
 most a day, an ongoing project's rhythm, was counted by the kernel but not by a chain compiled before it, and plans
 broke the wall). Kernel wall checks as of: open items and rhythm targets count units a day; a day's most work leaves
-out what isn't `capped`, a meal or a break's repeat (23 Dec). The same holds for the
+out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're timing may be shorter than the shortest
+piece, to `held_least` (24 Dec). The same holds for the
 moves it builds in from moves.py; moves as of: an insert that doesn't fit whole opens as much as fits, a half hour
 less at a time down to its least, and a one-sitting item is inserted a unit over when only a coarse slot fits it (17
 Nov).
@@ -39,6 +40,15 @@ def violation_change(M, st, touched, n, new_counts):
 @kernel
 def weighted(sv, weights):
     return weights[0] * sv[0] + weights[1] * sv[1] + weights[2] * sv[2]
+
+
+@kernel
+def over_cap(st, cap):
+    """Whether a stage is over its cap, or the deadlines stage's part that isn't lateness over cap[3], where given."""
+    for k in range(3):
+        if cap[k] >= 0 and st.stage_value[k] > cap[k]:
+            return True
+    return cap.shape[0] > 3 and cap[3] >= 0 and st.besides_late[0] > cap[3]
 
 
 @kernel
@@ -86,7 +96,8 @@ def run_chain(
 
     walls = 1: every move that breaks a wall is rejected (the state starts valid).
     walls = 0: each violation costs `penalty` instead, and only valid states can become the best (repair).
-    cap[k] ≥ 0 rejects any move raising stage k above it (the lexpolish polish phase).
+    cap[k] ≥ 0 rejects any move raising stage k above it, cap[3] what isn't lateness in the deadlines stage (the
+    lexpolish polish phase).
     stats[move] = (proposed, accepted, rejected by a wall); best_info = (best energy, its step, violations).
     cancel[0] ≠ 0, checked every 50k steps, stops the chain early.
     """
@@ -121,12 +132,9 @@ def run_chain(
         if walls == 1 and (violations > 0 or breaks_protection(M, st, protected, touched, n)):
             reject = True
             stats[move, 2] += 1
-        if not reject:
-            for k in range(3):
-                if cap[k] >= 0 and st.stage_value[k] > cap[k]:
-                    reject = True
-                    stats[move, 2] += 1
-                    break
+        if not reject and over_cap(st, cap):
+            reject = True
+            stats[move, 2] += 1
         if not reject:
             e_new = weighted(st.stage_value, weights) + penalty * violations
             delta = e_new - e_current
@@ -220,9 +228,8 @@ def tabu(M, st, protected, weights, cap, cumulative, touched, new_counts, n_iter
             valid = st.counters[1] + change + day_violations(M, st) == 0
             if breaks_protection(M, st, protected, touched, n):
                 valid = False
-            for k in range(3):
-                if cap[k] >= 0 and st.stage_value[k] > cap[k]:
-                    valid = False
+            if over_cap(st, cap):
+                valid = False
             e_new = weighted(st.stage_value, weights)
             is_tabu = False
             for k in range(n):

@@ -1,6 +1,7 @@
 """A stand-in for Trello's REST API (https://trello.com/1), the parts Friday uses, as Trello's reference has them:
 GET members/me, GET members/me/cards (`filter=open`: the open cards you're a member of), GET members/me/boards (their
-names), PUT cards/{id} (`dueComplete`). The OAuth 2.0 access token comes as a Bearer (C117). Cards look as Trello
+names), GET cards/{id} (`fields`), PUT cards/{id} (`dueComplete`).
+The OAuth 2.0 access token comes as a Bearer (C117). Cards look as Trello
 sends them: `name`, `desc`, `due` (a UTC moment, or null), `dueComplete`, `idBoard`, `idMembers`, `closed`, `url`. A
 due picked as a day in Trello is noon that day, your time."""
 
@@ -60,10 +61,12 @@ class FakeTrello(FakeService):
         if method == "GET" and path == "/members/me/boards":
             return httpx.Response(200, json=list(self.boards.values()))
         parts = path.strip("/").split("/")
-        if method == "PUT" and len(parts) == 2 and parts[0] == "cards":
+        if method in ("GET", "PUT") and len(parts) == 2 and parts[0] == "cards":
             card = self.cards.get(parts[1])
             if card is None:
                 return httpx.Response(404, text="The requested resource was not found.")
+            if method == "GET":
+                return httpx.Response(200, json={k: card[k] for k in ("id", *params["fields"].split(","))})
             card.update({k: v for k, v in self.body(request).items() if k in ("dueComplete", "closed")})
             return httpx.Response(200, json=card)
         return httpx.Response(404, text=f"Cannot {method} {path}")
@@ -81,4 +84,7 @@ HARNESS = Harness(
     is_done=lambda fake, card: fake.cards[card]["dueComplete"],
     two_way=True,
     lengths=False,
+    token_word="sign",
+    give_away=lambda fake, card: fake.cards[card].update(idMembers=[]),
+    give_back=lambda fake, card: fake.cards[card].update(idMembers=[ME]),
 )

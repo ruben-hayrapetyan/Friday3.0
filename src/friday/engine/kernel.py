@@ -8,6 +8,7 @@ State, all arrays mutated in place:
   measure_value[m]      value of measure m's linear expression
   group_count[g]        occupied members of any-of group g
   stage_value[k]        exact integer stage values: deadlines, wellbeing, preferences
+  besides_late[0]       the part of the deadlines value that isn't lateness: weekly shares, pins, your musts
   day_units[d]          units placed on planning day d that count toward its most (`capped`: a meal's don't)
   item_violations[i]    cached wall-violation count of item i, the same count `check()` gives
   log_slot, log_owner   every owner change of the current move, so it can be undone
@@ -46,6 +47,7 @@ MOVE_NAMES = (
     "eject",
 )
 N_MOVES = len(MOVE_NAMES)
+BESIDES_LATE = 3  # the row of `price` and `over_cost` after the three stages (compile.py)
 LOG_SIZE = 4096
 CANCEL_EVERY = 50_000
 
@@ -56,6 +58,7 @@ class State(NamedTuple):
     measure_value: np.ndarray
     group_count: np.ndarray
     stage_value: np.ndarray
+    besides_late: np.ndarray
     day_units: np.ndarray
     item_violations: np.ndarray
     log_slot: np.ndarray
@@ -70,6 +73,7 @@ def new_state(M: Model) -> State:
         np.zeros(M.M, dtype=np.int64),
         np.zeros(M.G, dtype=np.int64),
         np.zeros(3, dtype=np.int64),
+        np.zeros(1, dtype=np.int64),
         np.zeros(M.D, dtype=np.int64),
         np.zeros(M.I, dtype=np.int64),
         np.zeros(LOG_SIZE, dtype=np.int64),
@@ -111,7 +115,10 @@ def bump(M, st, m, change):
     old = st.measure_value[m]
     new = old + change
     st.measure_value[m] = new
-    st.stage_value[M.m_stage[m]] += measure_cost(M, m, new) - measure_cost(M, m, old)
+    added = measure_cost(M, m, new) - measure_cost(M, m, old)
+    st.stage_value[M.m_stage[m]] += added
+    if M.m_besides_late[m]:
+        st.besides_late[0] += added
 
 
 @kernel
@@ -140,6 +147,7 @@ def placed_changed(M, st, i, old_placed, new_placed):
         return
     for k in range(3):
         st.stage_value[k] += M.over_cost[k, i] * change
+    st.besides_late[0] += M.over_cost[BESIDES_LATE, i] * change
     for e in range(M.ov_ptr[i], M.ov_ptr[i + 1]):
         bump(M, st, M.ov_m[e], M.ov_c[e] * change)
 
@@ -151,6 +159,7 @@ def leave_slot(M, st, i, s):
     u = M.units[s]
     for k in range(3):
         st.stage_value[k] -= M.price[k, i, s]
+    st.besides_late[0] -= M.price[BESIDES_LATE, i, s]
     for e in range(M.x_ptr[idx], M.x_ptr[idx + 1]):
         bump(M, st, M.x_m[e], -M.x_c[e])
     for e in range(M.ag_ptr[idx], M.ag_ptr[idx + 1]):
@@ -172,6 +181,7 @@ def enter_slot(M, st, i, s):
     u = M.units[s]
     for k in range(3):
         st.stage_value[k] += M.price[k, i, s]
+    st.besides_late[0] += M.price[BESIDES_LATE, i, s]
     for e in range(M.x_ptr[idx], M.x_ptr[idx + 1]):
         bump(M, st, M.x_m[e], M.x_c[e])
     for e in range(M.ag_ptr[idx], M.ag_ptr[idx + 1]):
@@ -241,15 +251,20 @@ def init_state(M, st, owner):
     st.placed[:] = 0
     st.group_count[:] = 0
     st.stage_value[:] = 0
+    st.besides_late[0] = 0
     st.day_units[:] = 0
     for m in range(M.M):
         st.measure_value[m] = M.m_const[m]
-        st.stage_value[M.m_stage[m]] += measure_cost(M, m, M.m_const[m])
+        cost = measure_cost(M, m, M.m_const[m])
+        st.stage_value[M.m_stage[m]] += cost
+        if M.m_besides_late[m]:
+            st.besides_late[0] += cost
     for i in range(M.I):
         missing = overflow(M, i, 0)
         if missing != 0:
             for k in range(3):
                 st.stage_value[k] += M.over_cost[k, i] * missing
+            st.besides_late[0] += M.over_cost[BESIDES_LATE, i] * missing
             for e in range(M.ov_ptr[i], M.ov_ptr[i + 1]):
                 bump(M, st, M.ov_m[e], M.ov_c[e] * missing)
     st.counters[0] = 0
@@ -271,6 +286,7 @@ def item_violations(M, st, i):
     chunk_units = 0
     has_coarse = False
     in_chunk = False
+    youre_on = False  # the piece holds time you're timing now, which may be shorter (EngineItem.least_piece)
     kind = M.amount_kind[i]
     per_day = kind == 3 or (kind == 2 and M.ceiling[i] > 0)  # open, or a target with a rhythm (most a day)
     units_today = 0
@@ -288,6 +304,9 @@ def item_violations(M, st, i):
             else:
                 chunks += 1
                 chunk_units = u
+                youre_on = False
+            if M.held[i, s]:
+                youre_on = True
             if first_unlocked < 0 and not M.locked[i, s]:
                 first_unlocked = s
             if per_day:
@@ -303,7 +322,7 @@ def item_violations(M, st, i):
             in_chunk = True
         else:
             if in_chunk:
-                if chunk_units < M.min_chunk[i]:
+                if chunk_units < (M.held_least[i] if youre_on else M.min_chunk[i]):
                     count += 1
                 if M.max_chunk[i] >= 0 and chunk_units > M.max_chunk[i]:
                     count += 1

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useLocation } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { query } from "@/api/client"
+import { readStatus } from "@/hooks/queries"
 import { replanning, useWantedPlan } from "@/lib/replan"
 
 export const DONE_MS = 2500
@@ -15,7 +15,7 @@ export function ReplanStatus() {
   const want = useWantedPlan()
   // status asked again each second while a plan is coming: nothing else says when it lands on a page without the plan
   const [watching, setWatching] = useState(false)
-  const status = useQuery({ queryKey: ["status"], queryFn: () => query("status"), refetchInterval: watching ? 1000 : false })
+  const status = useQuery({ queryKey: ["status"], queryFn: readStatus, refetchInterval: watching ? 1000 : false })
   const lost = status.isError
   const busy = replanning(status.data, want)
   useEffect(() => setWatching(busy), [busy])

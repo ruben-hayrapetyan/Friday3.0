@@ -32,11 +32,14 @@ from friday.commands.registry import Ctx, command, query
 from friday.core import vacations as breaks
 from friday.core.dates import day_words
 from friday.core.db import one, rows
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.rows import item_from_row
 from friday.core.settings import minutes_of
-from friday.core.time import format_utc, parse_utc, planning_day_start_utc
+from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_day_start_utc
+from friday.planner.prepare import progress_minutes
+from friday.planner.snapshot import read_snapshot
 from friday.planner.store import area_names, current_plan, kv_get
+from friday.planner.timed import IS_SITTING
 
 DEFAULT_NAME = "Break"
 # A break's days must make sense: a date box gives half a typed year as a date, and one from the year 2 to this week
@@ -154,7 +157,7 @@ def vacation_day_of(v: breaks.Vacation, day: date, ctx: Ctx | None = None) -> Va
         counted = {"things": len(things), "ticked": sum(t.ticked for t in things)}
     return VacationDay(
         id=v.id, name=v.name, mode=v.mode, day_n=v.day_n(day), days=v.days, work_min=v.work_min,  # type: ignore[arg-type]
-        keep_sleep=v.keep_sleep, **counted,
+        keep_sleep=v.keep_sleep, plan_meals=v.plan_meals, **counted,
     )  # fmt: skip  # type: ignore[arg-type]
 
 
@@ -177,12 +180,13 @@ def planned_minutes(ctx: Ctx, day: date) -> dict[int, tuple[int, int]]:
 
 
 def timed_minutes(ctx: Ctx, day: date) -> dict[int, int]:
+    """What you did of each thing that day, timed or logged."""
     lo, hi = day_bounds(ctx, day)
     out: dict[int, int] = {}
     for r in rows(
         ctx.conn,
-        "SELECT p.item_id, p.minutes FROM progress p JOIN items i ON i.id = p.item_id WHERE i.user_id = ? "
-        "AND p.source = 'timer' AND p.start_utc >= ? AND p.start_utc < ?",
+        f"SELECT item_id, minutes FROM progress WHERE user_id = ? AND {IS_SITTING} AND start_utc >= ? "
+        "AND start_utc < ?",
         [ctx.user_id, format_utc(lo), format_utc(hi)],
     ):
         out[r["item_id"]] = out.get(r["item_id"], 0) + r["minutes"]
@@ -237,8 +241,10 @@ def vacation_things(ctx: Ctx, day: date) -> list[VacationThing]:
 @command("vacation_tick", affects_plan=True)
 def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
     """Tick a thing off a break day's list, or untick it. Ticked, a thing whose work is all on that day is done; a
-    bigger one counts that day's share as done (less what you timed of it that day) and stays open."""
+    bigger one counts that day's share as done (less what you timed or logged of it that day) and stays open. Today's,
+    being timed, stops."""
     from friday.commands.items import done, reopen  # items imports a great deal: here, not at the top
+    from friday.commands.timer import stop_timer
 
     v = breaks.on(inp.date, all_of(ctx))
     if v is None:
@@ -263,6 +269,8 @@ def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
         return Changed(message=f"{title} is ticked already")
     if row["status"] != "todo":
         raise FieldError("item_id", f"{title} isn't open")
+    if inp.date == ctx.today:  # 24 Dec, the audit: its timer went on, and its hour came on top of the whole part
+        stop_timer(ctx, item_id=inp.item_id)
     share, _ = planned_minutes(ctx, inp.date).get(inp.item_id, (0, 0))
     lo, hi = day_bounds(ctx, inp.date)
     saved = current_plan(ctx.conn, ctx.user_id)
@@ -273,11 +281,11 @@ def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
         "AND end_utc > ?))", [saved["id"], inp.item_id, format_utc(hi), format_utc(lo), ctx.now_text],
     )  # fmt: skip
     progress_id = None
-    finished = not more
+    logged = max(0, share - timed_minutes(ctx, inp.date).get(inp.item_id, 0))
+    finished = not more and covers_it(ctx, item_from_row(row), logged)
     if finished:
         done(ctx, DoneInput(id=inp.item_id))
     else:
-        logged = max(0, share - timed_minutes(ctx, inp.date).get(inp.item_id, 0))
         if logged:
             progress_id = ctx.db.insert(
                 "progress",
@@ -289,6 +297,15 @@ def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
          "created_utc": ctx.now_text},
     )  # fmt: skip
     return Changed(message=f"{title} done" if finished else f"{title}: today's part done")
+
+
+def covers_it(ctx: Ctx, item: Item, minutes: int) -> bool:
+    """Whether `minutes` more finish an item, with what's done of it as the plan counts it. 24 Dec, the audit: the one
+    part planned so far of a six-hour essay, its rest past the plan's days, finished it when ticked."""
+    lengths = {"fixed": item.duration_units, "elastic": item.min_units, "target": item.target_units}
+    needs = lengths.get(item.amount)  # none for open work: the plan's last part of it is all there is
+    so_far = progress_minutes(read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id))[0].get(item.id or 0, 0)
+    return needs is None or so_far + minutes >= needs * UNIT_MIN
 
 
 def paused_events(ctx: Ctx, fixed: list[Any]) -> list[int]:
@@ -307,7 +324,9 @@ def paused_events(ctx: Ctx, fixed: list[Any]) -> list[int]:
 def break_choices(ctx: Ctx, inp: Empty) -> BreakChoicesOut:
     """What a break can pause: every calendar, tag and repeating event (events made here are on "Friday").
 
-    For a chooser that stays usable with twenty calendars (18 Nov)."""
+    For a chooser that stays usable with twenty calendars (18 Nov): not a repeat that has ended (24 Dec, the audit: a
+    class over since Oct 1 was offered in November)."""
+    from friday.commands.series import ends_of
     from friday.core.recurrence import describe
     from friday.planner.hidden import CALENDAR_KINDS
     from friday.planner.snapshot import break_calendars
@@ -316,12 +335,14 @@ def break_choices(ctx: Ctx, inp: Empty) -> BreakChoicesOut:
     series = []
     for r in rows(
         ctx.conn,
-        "SELECT s.id, s.rrule, s.template, (SELECT min(i.id) FROM items i WHERE i.series_id = s.id "
-        "AND i.when_kind = 'fixed') AS one FROM series s WHERE s.user_id = ? AND s.active = 1",
+        "SELECT s.*, (SELECT min(i.id) FROM items i WHERE i.series_id = s.id AND i.when_kind = 'fixed') AS one "
+        "FROM series s WHERE s.user_id = ? AND s.active = 1",
         [ctx.user_id],
     ):
         if r["one"] is None:
             continue  # a repeating task, not an event
+        if (ends := ends_of(ctx, r)) is not None and ends < ctx.today:
+            continue
         title = str(json.loads(r["template"]).get("title") or "Event")
         calendar = calendars.get(r["one"]) or breaks.FRIDAY_CALENDAR
         series.append(SeriesChoice(id=r["id"], title=title, calendar=calendar, every=describe(r["rrule"])))

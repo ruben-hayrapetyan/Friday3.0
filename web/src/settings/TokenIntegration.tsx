@@ -89,18 +89,25 @@ export function Spinner() {
   return <span className="fr-spinner" data-spinner aria-hidden="true" />
 }
 
+/** Whether this mailbox was signed in to since it was `was`: added, its trouble gone, or forgotten when it was last read. */
+function signedInSince(was: MailAccount | undefined, now: MailAccount): boolean {
+  return !was || (!!was.last_error && !now.last_error) || (!!was.last_sync && !now.last_sync)
+}
+
 /** Outlook (C109): the mailboxes read by Microsoft's sign-in, each with Remove, and Sign in to add one. */
 export function OutlookMail({ entry }: { entry: Entry }) {
   const [waiting, setWaiting] = useState(false)
   const boxes = useQuery({ queryKey: ["mail_app_accounts"], queryFn: () => query("mail_app_accounts") as Promise<MailAccount[]>, refetchInterval: waiting ? 3000 : false })
   const forget = useCommand("mail_app_forget", { label: (o) => o.result.message })
   const mine = (boxes.data ?? []).filter((b) => b.provider === "outlook")
-  const count = mine.length
-  const [before, setBefore] = useState(count)
+  // Signed in, a mailbox is new, reads again, or is to be read from the start: stop asking. By what each was, not how
+  // many (24 Dec, the audit: signing in again to one that's here waited on, over "Signed in")
+  const before = useRef<MailAccount[] | null>(null)
   useEffect(() => {
-    if (waiting && count > before) setWaiting(false) // the new mailbox is here: stop asking
-    if (!waiting) setBefore(count)
-  }, [waiting, count, before])
+    if (!boxes.data) return
+    if (!waiting || !before.current) before.current = mine
+    else if (mine.some((b) => signedInSince(before.current?.find((was) => was.address === b.address), b))) setWaiting(false)
+  }, [waiting, boxes.data, mine])
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {mine.map((b) => (

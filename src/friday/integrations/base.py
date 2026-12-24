@@ -16,6 +16,7 @@ from typing import Any, ClassVar, Literal, Protocol
 import httpx
 
 TIMEOUT_S = 30
+GONE = (404, 410)
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class Caps:
     on_mac: bool = False  # read and written by the Mac app (Apple Reminders), not over the internet
     lists: bool = False  # you choose which of its lists are read (Notion's databases); its ids are "<list>/<to-do>"
     # (or it says which list each is in: `members`, Apple Reminders)
+    list_in_id: bool = False  # its ids are "<list>/<to-do>": one moved to another list there has a new one
     off_removes: bool = False  # a list switched off takes its to-dos out of Friday at once, not asking (Reminders)
     gone_is_done: bool = True  # one no longer there was done there; not for Slack's mentions, which only age out
     late_ok: bool = True  # an open task overdue by under a year still comes in; not a school's (a missed deadline)
@@ -94,11 +96,20 @@ class Connector(Protocol):
 
     # And only where a service needs it (the sync asks with hasattr): `here`, what Friday knows (Here), set before a
     # read; `unsaid(ids)`, those of the to-dos missing from the read that this read couldn't have shown (in a list no
-    # longer read, before the days asked for), so nothing says they were done; `remember`, what a read learned that the
-    # next ones go by, kept in the source's config.
+    # longer read, before the days asked for), so nothing says they were done; `held_back()`, those it saw that aren't
+    # for Friday now (in a list switched off, given to someone else): out of your plan, not done; `open_there(id,
+    # said)`, asked of one missing from the read (`said`: its text as last read), whether it's to do there all the same,
+    # so it left your plan without being done (False: finished, or gone); `remember`, what a read learned that the next
+    # ones go by, kept in the source's config.
 
 
 Transport = httpx.BaseTransport | None  # a fake service, in tests
+
+
+def signed_out(name: str) -> ConnectorError:
+    """A sign-in the service no longer takes, or won't renew (24 Dec, the audit: "make a new token and paste it again",
+    over a Sign in button; or the service's own "AADSTS70000: …")."""
+    return ConnectorError("token", f"{name}'s sign-in ran out or was taken back: press Sign in again")
 
 
 @dataclass
@@ -111,6 +122,7 @@ class Http:
     transport: Transport = None
     sent: list[str] = field(default_factory=list)  # method and path of each request, for the contract
     fresh: Callable[[], dict[str, str]] | None = None  # headers made for each request (a signed-in service's token)
+    signs_in: bool = False  # connected by signing in on the service's page (integrations/oauth.py): no token to paste
 
     def client(self) -> httpx.Client:
         headers = self.headers | (self.fresh() if self.fresh else {})
@@ -130,6 +142,8 @@ class Http:
         if answer.status_code in allow:
             return answer
         if answer.status_code in (401, 407):
+            if self.signs_in:
+                raise signed_out(self.name)
             raise ConnectorError("token", f"{self.name} didn't accept the token: make a new one and paste it again")
         if answer.status_code == 403:
             raise ConnectorError("access", f"{self.name} refused: the token can't see this (check its permissions)")
@@ -144,7 +158,14 @@ class Http:
         return answer
 
     def json(self, method: str, path: str, allow: tuple[int, ...] = (), **kw: Any) -> Any:
-        answer = self.call(method, path, allow, **kw)
+        return self.body_of(self.call(method, path, allow, **kw))
+
+    def one(self, path: str, **kw: Any) -> Any:
+        """One thing, asked for by its id; None when it's gone."""
+        answer = self.call("GET", path, allow=GONE, **kw)
+        return None if answer.status_code in GONE else self.body_of(answer)
+
+    def body_of(self, answer: httpx.Response) -> Any:
         try:
             return answer.json()
         except ValueError as error:

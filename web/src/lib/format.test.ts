@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
+import { dayLabel, dueDay, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
 import { setDayStart } from "./dayStart"
 import { toMin } from "./time"
 
@@ -27,6 +27,12 @@ describe("when", () => {
 
   it("reads a repeat's window ending at the day start as the end of the day before", () => {
     expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Mon, end of day")
+  })
+
+  // 24 Dec, the audit: it was listed under Tuesday, a day more than there was
+  it("puts a due at the day start on the day before, and no other", () => {
+    expect([dueDay("2026-10-27T04:00"), dueDay("2026-10-27T03:59"), dueDay("2026-10-27T23:59"), dueDay("2026-10-27")]).toEqual(["2026-10-26", "2026-10-27", "2026-10-27", "2026-10-27"])
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
   })
 })
 
@@ -58,6 +64,26 @@ describe("dates in US order", () => {
   it("keep the end of day after the date", () => {
     expect(when("2026-11-07T04:00", "2026-10-19")).toBe("Fri, Nov 6, end of day")
     expect(when("2026-10-23T04:00", "2026-10-19")).toBe("Thu, end of day")
+  })
+})
+
+// 24 Dec, the audit: "problem set every friday" is due as Saturday starts (4am), and said "Fri, end of day", but the
+// To-do drawer, the sections by when and a break's "Due in it" had it on Saturday
+describe("dueDay", () => {
+  it("one due as your day starts belongs to the day before; any other to its own", () => {
+    expect(dueDay("2026-10-24T04:00")).toBe("2026-10-23")
+    expect(["2026-10-24T03:45", "2026-10-24T04:15", "2026-10-24T23:59", "2026-10-24T00:00", "2026-10-24"].map(dueDay)).toEqual(Array(5).fill("2026-10-24"))
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
+  })
+  it("goes by your own day start, and says the day `when` says", () => {
+    setDayStart("06:30")
+    try {
+      expect(dueDay("2026-10-24T06:30")).toBe("2026-10-23")
+      expect(dueDay("2026-10-24T04:00")).toBe("2026-10-24")
+      expect(when("2026-10-24T06:30", "2026-10-21")).toBe("Fri, end of day")
+    } finally {
+      setDayStart("04:00")
+    }
   })
 })
 
@@ -114,6 +140,26 @@ describe("a task said with whose it is", () => {
     expect(named("Prep: cs final", "CS Final")).toBe("Prep: cs final")
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
+  })
+  // 24 Dec, the audit: "Email the TA" for the project "AI" was shown with no project, as "Email" has "ai" in it
+  it("a short name inside another word isn't said already", () => {
+    expect(named("Email the TA", "AI")).toBe("Email the TA: AI")
+    expect(named("Start outline", "Art")).toBe("Start outline: Art")
+    expect(named("Kapitel überarbeiten", "Über")).toBe("Kapitel überarbeiten: Über")
+    expect(named("Unit 12 notes", "Unit 1")).toBe("Unit 12 notes: Unit 1")
+  })
+  it("as words of its own it is, wherever it stands and whatever is around it", () => {
+    for (const title of ["AI: outline", "Read about ai", "Slides (AI)", "AI", "pre-AI survey"]) expect(named(title, " AI ")).toBe(title)
+    expect(named("Homework for C++ (draft)", "C++")).toBe("Homework for C++ (draft)") // not read as a pattern
+    expect(named("Homework", "C++")).toBe("Homework: C++")
+  })
+  // 24 Dec, the audit: "Email Sam", a step of "AI", was shown without it
+  it("isn't said by letters inside another word", () => {
+    expect(named("Email Sam", "AI")).toBe("Email Sam: AI")
+    expect(named("Start sketch", "Art")).toBe("Start sketch: Art")
+    expect(named("Read C++ notes", "C++")).toBe("Read C++ notes")
+    expect(named("AI: email Sam", "ai")).toBe("AI: email Sam")
+    expect(named("Précis", "Pr")).toBe("Précis: Pr")
   })
 })
 

@@ -42,7 +42,6 @@ const SHOWN_BY_PAGE: Record<string, string> = {
   event_hold: "the card shows the to-do picked (BlockPopover's picked)",
   event_keep: "the card shows the choice (EventChoice's said)",
   event_calendar: "the event pane's draft shows the calendar",
-  week_note: "what you typed stays in the box",
   stuck: "the Now bar's switch opens at once",
   other_way_pick: "Other ways draws the way before it's sent (usePick), and takes it off if refused",
 }

@@ -16,9 +16,10 @@ from friday.commands import ahead
 from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
-from friday.commands.mail import read_mail
+from friday.commands.mail import read_mail, switched_off
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
+from friday.commands.underway import ids_on_the_way
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
@@ -53,14 +54,18 @@ def sync(
     # What you uploaded first: you're waiting on it (30 Oct: a syllabus uploaded in setup waited five minutes behind
     # a new user's first read of every calendar on the Mac).
     forced = kv_get(conn, "sync_now", None, user_id) is not None
-    conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
     if forced:  # you asked, so the AI's command is asked too, though it didn't answer minutes ago
+        # Only the asking seen here is over: one saved since waits for the next pass (24 Dec, the audit: "Syncing within
+        # a minute" was thrown away).
+        conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
         AiCommand(conn, user_id).ask_now()
     made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
         last = parse_utc(source["last_sync_utc"]) if source["last_sync_utc"] else None
         if forced or last is None or now_utc - last >= settings["ingest"].poll_min:
-            made += read_feed(conn, source, settings, now_utc, user_id, fetch, client)
+            made += as_chosen(
+                conn, source["id"], user_id, lambda s, now: read_feed(conn, s, now, now_utc, user_id, fetch, client)
+            )
     if forced or due(conn, "gcal", settings, now_utc, user_id):
         calendar_apis = google_auth.per_account(google, folder, google_auth.calendar)
 
@@ -159,6 +164,35 @@ def due(conn: sqlite3.Connection, kind: str, settings: dict, now_utc: int, user_
     return at is None or bool(found and found["unread"]) or now_utc - parse_utc(at) >= settings["ingest"].poll_min
 
 
+def as_chosen(
+    conn: sqlite3.Connection, source_id: int, user_id: int, read: Callable[[dict[str, Any], dict[str, Any]], int]
+) -> int:
+    """One calendar read by what you've chosen for it now, not when the sync began: a first reading takes minutes, which
+    is when its kind and all-day events are set. Changed while it's read itself, what it brought that you haven't
+    answered is read again at the next pass (24 Dec, the audit: kept as read the old way, it never changed again)."""
+    on = "SELECT * FROM sources WHERE id = ? AND enabled = 1"
+    source, settings = one(conn, on, [source_id]), load_settings(conn, user_id)
+    if source is None:
+        return 0
+    made = read(source, settings)
+    now = one(conn, on, [source_id])
+    if now is not None and chosen(now, load_settings(conn, user_id)) != chosen(source, settings):
+        conn.execute(
+            "UPDATE raw_inputs SET content_hash = '' WHERE source_id = ? AND NOT EXISTS (SELECT 1 FROM suggestions s "
+            "WHERE s.raw_input_id = raw_inputs.id AND s.status IN ('accepted', 'rejected'))",
+            [source_id],
+        )
+        kv_set(conn, "sync_now", True, user_id)
+    return made
+
+
+def chosen(source: dict[str, Any], settings: dict[str, Any]) -> tuple[Any, ...]:
+    """What decides how a calendar's events are read."""
+    config = json.loads(source["config"] or "{}")
+    patterns = [config.get(k) for k in ("kind", "due_pattern", "class_pattern")]
+    return source["trusted"], patterns, settings["gcal"].include_all_day, settings["ingest"], settings["presets"]
+
+
 WHO = {
     "gmail": "Gmail",
     "mail": "Your mail",
@@ -204,8 +238,8 @@ def read_calendars(
     alerts = {c["id"]: c.get("alert") for c in listed}  # each calendar's default alert, for events that don't say
     tz, since = settings["time"].timezone, now_utc - 24 * 60
     until = now_utc + settings["time"].allocator_weeks * 7 * 24 * 60
-    made = 0
-    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gcal' AND enabled = 1", [user_id]):
+
+    def read_one(source: dict[str, Any], settings: dict[str, Any]) -> int:
         config = json.loads(source["config"])
         way = event_reading(settings, config.get("kind"), settings["gcal"].include_all_day)
 
@@ -219,6 +253,8 @@ def read_calendars(
                 raise LookupError(f"{owners[calendar_id]} isn't connected any more")
             google = services[account]
             events = gcal.events(google, calendar_id, gcal.rfc3339(since), gcal.rfc3339(until))
+            just_made = ids_on_the_way(conn, user_id)
+            events = [e for e in events if e["id"] not in just_made]
             series = {e.get("recurringEventId", "") for e in events} - {""}
             rules = gcal.repeat_rules(google, calendar_id, series)
             keep_calendar_rules(conn, user_id, {k: str(v) for k, v in rules.items() if v}, format_utc(now_utc))
@@ -228,7 +264,7 @@ def read_calendars(
             )
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
+        made = take(conn, source, read, settings, now_utc, user_id, until, client, since)
         calendar_id = config.get("calendar")
         readable = calendar_id in owners and owners[calendar_id] not in broken
         if readable and ahead.due(conn, user_id, source["id"], now_utc):
@@ -246,7 +282,10 @@ def read_calendars(
                 later, found = ahead.from_google(kept, tz, way, format_local(to_local(year_utc, tz))[:16])
                 ahead.keep(conn, user_id, source["id"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
                            found, tz)  # fmt: skip
-    return made
+        return made
+
+    on = rows(conn, "SELECT id FROM sources WHERE user_id = ? AND kind = 'gcal' AND enabled = 1", [user_id])
+    return sum(as_chosen(conn, s["id"], user_id, read_one) for s in on)
 
 
 def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: int, client: Any | None = None) -> int:
@@ -256,8 +295,9 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
-    tz, made = settings["time"].timezone, 0
-    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id]):
+    tz = settings["time"].timezone
+
+    def read_one(source: dict[str, Any], settings: dict[str, Any]) -> int:
         config = json.loads(source["config"])
         way = event_reading(settings, config.get("kind"), settings["gcal"].include_all_day)
 
@@ -275,8 +315,10 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
             found = (ics.google_event(e, tz, way, e.get("recurrence")) for e in mine)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
-    return made
+        return take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
+
+    on = rows(conn, "SELECT id FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id])
+    return sum(as_chosen(conn, s["id"], user_id, read_one) for s in on)
 
 
 def list_calendars(
@@ -467,8 +509,15 @@ def extract_pending(
     command = AiCommand(conn, user_id)
     if kinds == ("upload",):  # what the command failed on waits behind everything else (commands/ai_command.py)
         pending = [r for r in pending if not command.failed_before(r["id"])]
-    if not pending or now_utc < command.next:
+    if not pending:
         return 0
+    if now_utc < command.next:
+        # each good reading of a mailbox takes its error away; why its mail waits is said until it doesn't (24 Dec, the
+        # audit: signed out, the AI was named for ten minutes of each hour). One that can't be reached says that.
+        for source_id in {r["source_id"] for r in pending} if command.why else ():
+            conn.execute("UPDATE sources SET last_error = ? WHERE id = ? AND failures = 0", [command.why, source_id])
+        return 0
+    settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
     client = client or llm.client(settings["llm"])
     if client is None:
         waiting = {r["source_id"] for r in pending}
@@ -481,6 +530,8 @@ def extract_pending(
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
     for r in command.in_line(pending):
+        if not command.waits(r["id"]):  # its mailbox was removed, or it was, while others were read
+            continue
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
@@ -497,16 +548,16 @@ def extract_pending(
                 settings["notes"],
             )
         except Exception as error:
-            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc)
+            why = kept(error, "The AI")
+            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc, why)
             if provider_down(error) and not own:  # every input would fail the same way; they wait, the source shows why
-                why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
                     fix = "Check or replace it in Settings → Integrations → AI."
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break
-            failed = once(kept(error, "The AI"))  # nothing tries it again by itself: "Read again" does
+            failed = once(why)  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
             if own:
                 break  # the command isn't asked again for a while
@@ -514,6 +565,8 @@ def extract_pending(
             continue
         command.answered()
         record_spend(conn, user_id, today.isoformat(), tokens)
+        if not command.waits(r["id"]):  # removed while the AI had it: nothing of it is suggested
+            continue
         conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
@@ -589,14 +642,22 @@ def returned_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:
     """Sources still read that failed often enough in a row for a banner, in words that say what to do (2 Nov: the
     banner read "RefreshError: ('invalid_grant: Token has been expired or revoked.', …)"); with no internet, one line
-    for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read")."""
+    for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read"), nor Gmail while
+    "Read my Gmail" is off (24 Dec, the audit)."""
+    settings = load_settings(conn, user_id)
     found = rows(
         conn,
-        "SELECT name, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? ORDER BY id",
+        "SELECT kind, name, config, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? "
+        "ORDER BY id",
         [user_id, FAILURES_FOR_BANNER],
     )
+    found = [r for r in found if not switched_off(r, settings)]
     away = [r["name"] for r in found if is_offline(r["last_error"])]
-    said = [f"{r['name']} can't be read: {why(r['last_error'])}" for r in found if not is_offline(r["last_error"])]
+    said = [
+        f"{r['name']} can't be read: {why(r['last_error'], r['kind'] in GOOGLES)}"
+        for r in found
+        if not is_offline(r["last_error"])
+    ]
     return ([offline_words(away)] if away else []) + said
 
 
@@ -614,8 +675,11 @@ def offline_words(names: list[str]) -> str:
     )
 
 
-def why(error: str | None) -> str:
-    if error and SIGN_IN_GONE.search(error):
+GOOGLES = ("gmail", "gcal", "google_tasks")  # sources read with Google's sign-in
+
+
+def why(error: str | None, googles: bool = True) -> str:
+    if googles and error and SIGN_IN_GONE.search(error):
         return "Google's sign-in for it expired or was taken back. Connect it again in Settings → Integrations."
     if is_offline(error):
         return "Friday can't reach the internet. It reads again once you're back online."

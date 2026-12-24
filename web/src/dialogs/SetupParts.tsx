@@ -138,11 +138,12 @@ export function HourBar(props: { label: string; value: number; min: number; segm
     if (v !== value) onPick(v)
   }
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const most = Math.max(segments, value) // one typed past the bar's end isn't lowered by its keys (24 Dec, the audit)
     const steps: Record<string, number> = { ArrowRight: 0.5, ArrowUp: 0.5, ArrowLeft: -0.5, ArrowDown: -0.5, PageUp: 1, PageDown: -1 }
-    let v: number | null = e.key in steps ? value + steps[e.key] : e.key === "Home" ? min : e.key === "End" ? segments : null
+    let v: number | null = e.key in steps ? value + steps[e.key] : e.key === "Home" ? min : e.key === "End" ? most : null
     if (v === null) return
     e.preventDefault()
-    v = Math.max(min, Math.min(segments, v))
+    v = Math.max(min, Math.min(most, v))
     if (v !== value) onPick(v)
   }
   const named = names?.[value]
@@ -166,7 +167,7 @@ export function HourBar(props: { label: string; value: number; min: number; segm
         tabIndex={0}
         aria-label={label}
         aria-valuemin={min}
-        aria-valuemax={segments}
+        aria-valuemax={Math.max(segments, value)}
         aria-valuenow={value}
         aria-valuetext={named ?? say(value)}
         style={vars({ "--hue": hue })}
