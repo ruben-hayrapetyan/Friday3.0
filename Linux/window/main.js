@@ -13,6 +13,7 @@ import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
+import { heard as looksHeard, MINE as LOOKS, putBack } from "./keeps.js"
 import { KeyKeeper } from "./keys.js"
 import { addLinked, hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
@@ -50,7 +51,7 @@ let hash = "" // the page it's on, after the # in its address, or was on before 
 let starting = null
 let helper = null // friday-open, while it starts Friday
 
-// ---- small things kept between starts: where the window was, what the Inbox had
+// ---- small things kept between starts: where the window was and how it looked, what the Inbox had
 
 const KEPT = join(CONFIG, `${UNIT}-window`, "friday-window.json")
 let kept = {}
@@ -482,6 +483,14 @@ ipcMain.on("friday", (event, message) => {
     if (!message.recording) void keeper.refresh()
   }
   if (typeof message.login === "boolean") openAtLogin(message.login)
+  const look = looksHeard(message, Number(server.port()))
+  if (look) keep({ look })
+})
+
+/** Asked before the page starts: how this window looked at the port Friday was on. */
+ipcMain.on("friday:window", (event) => {
+  const back = fromFriday(event) ? putBack(kept.look, Number(server.port())) : null
+  event.returnValue = back && { kept: back, mine: LOOKS.source }
 })
 
 /** What this desktop has, for Settings to say (never a switch that does nothing). */

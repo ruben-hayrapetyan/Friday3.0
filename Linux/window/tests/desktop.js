@@ -81,7 +81,7 @@ export async function opened(t, { args = [], answers = {}, commands = {}, serve 
   await import(pathToFileURL(join(app, "main.js")))
   const { did } = desk
   return {
-    friday, did,
+    friday, did, electron: desk,
     ran: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
     /** The top bar's menu, a label a line. */
     menu: () => did.menu.filter((i) => i.label).map((i) => i.label),
