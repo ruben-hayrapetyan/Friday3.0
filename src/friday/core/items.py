@@ -1,8 +1,8 @@
 """Items: facets, presets and validation (DESIGN §6). Pure types, no I/O."""
 
 import math
-from collections.abc import Container, Iterable, Mapping
-from dataclasses import dataclass, field, fields, replace
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 When = Literal["fixed", "window", "anytime"]
@@ -97,13 +97,13 @@ def most_of(target_units: int) -> int:
     return math.ceil(1.5 * target_units)
 
 
-def with_its_most(before: Item, after: Item, given: Container[str]) -> Item:
-    """A goal's most follows its hours when they change, unless it's one of your own (24 Dec, the audit: a week lowered
-    from 10 hours to 5 could still have 15)."""
-    if "cap_min" in given or not before.target_units or not after.target_units:
-        return after
-    return replace(after, cap_units=most_of(after.target_units)) if before.cap_units == most_of(before.target_units) \
-        else after  # fmt: skip
+def with_its_most(held: Mapping[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    """The values to change in an item, or in what a repeat's times are made from: a goal's most follows its hours,
+    unless it's one of your own (24 Dec, the audit: a week lowered from 10 hours to 5 could still have 15)."""
+    hours = values.get("target_units")
+    if "cap_units" in values or not hours or held.get("cap_units") != most_of(held.get("target_units") or 0):
+        return values
+    return values | {"cap_units": most_of(hours)}
 
 
 def with_defaults(item: Item) -> Item:

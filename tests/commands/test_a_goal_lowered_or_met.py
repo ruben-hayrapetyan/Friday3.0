@@ -3,6 +3,7 @@ week, lowered to 5: all four sessions stayed, that day and every day after, and 
 still planned 6 more. Giving a planned quarter hour up was charged for, and nothing said the goal didn't want it. With
 the engine a real Friday uses as well as the tests' short one: only the first let go of all of it by luck."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -97,3 +98,17 @@ def test_the_most_a_goal_may_have_follows_its_hours(app: App) -> None:
     app.do("edit", id=week, cap_min=360)
     app.do("edit", id=week, target_min=240)
     assert most() == 24  # yours stays
+
+
+@pytest.mark.parametrize("how", ["edit", "series_edit"])
+def test_the_most_a_goal_may_have_follows_its_hours_every_week_from_then_on(app: App, how: str) -> None:
+    """The weeks already made, the one you've put time in, and those not made yet, which kept 15 hours at most."""
+    week = next(r for r in app.table("items") if r["id"] == this_week(app))
+    app.do("log", id=week["id"], start="2026-12-14T06:00", end="2026-12-14T07:00")
+    its = {"id": week["id"] if how == "edit" else week["series_id"], "from_date": week["occurrence_date"]}
+    app.do(how, **its, target_min=300)
+    weeks = [r for r in app.table("items") if r["title"] == "Guitar" and r["status"] == "todo"]
+    assert week["id"] in {r["id"] for r in weeks} and len(weeks) > 1
+    assert {(r["target_units"], r["cap_units"]) for r in weeks} == {(20, 30)}
+    later = json.loads(app.table("series")[-1]["template"])
+    assert (later["target_units"], later["cap_units"]) == (20, 30)
