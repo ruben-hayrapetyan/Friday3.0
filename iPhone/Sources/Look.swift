@@ -74,6 +74,9 @@ enum Look {
     /// The navy behind white words the system draws (a row's swipe buttons): deep enough for them in the dark too.
     static var deepAccent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.deepHex(worn.accentHue)) }
 
+    /// The same for Done's, green.
+    static let deepGreen = paper(Ink.deep(Ink.pigments["green"]!.light), Ink.deep(Ink.pigments["green"]!.light))
+
     /// What you're looking at: in the Mac's Heading face and weight (17 Dec), sized with the text style.
     static func head(_ style: Font.TextStyle, _ weight: Font.Weight = .semibold) -> Font {
         if let face = Ink.face(worn.headFont, worn.headWeight, number(weight)) {

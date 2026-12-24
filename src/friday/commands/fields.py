@@ -345,8 +345,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     reason = left_out(item.title, calendar, item.free, ctx.settings["categories"], ctx.settings["busy"])
     # one you said you're not going to (30 Oct: "when i click an event (like salsa) it should give me the option to
     # skip"): on your calendar still, its time Friday's to plan; an all-day one never blocked time
-    start, end = times_of(ctx, item)
-    all_day = bool(start and end and start.endswith("T00:00") and end.endswith("T00:00"))
+    all_day = is_whole_day(ctx, item)
     if reason == "free":
         # Marked free in its calendar: worked through until you choose (16 Nov, a client's note: free events had none
         # of the three choices); going, it takes your time as a busy one does; skipped, it's crossed out.
@@ -379,6 +378,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
         "category_like": placed.like,
         "category_hint": placed.hint,
         "holds": held_task(ctx, item.id, item),
+        "blocks_time": item.blocks_time,
         "left_out": reason,
         "filtered": is_filtered(item.title, ctx.settings["categories"]),
         "hidden_calendar": ctx.hidden.calendar(item.id),
@@ -401,6 +401,11 @@ def times_of(ctx: Ctx, item: Item) -> tuple[str | None, str | None]:
     if item.start_utc and item.end_utc:
         return event_local(parse_utc(item.start_utc), parse_utc(item.end_utc), ctx.tz)
     return ctx.local(item.start_utc), ctx.local(item.end_utc)
+
+
+def is_whole_day(ctx: Ctx, item: Item) -> bool:
+    start, end = times_of(ctx, item)
+    return bool(start and end and start.endswith("T00:00") and end.endswith("T00:00"))
 
 
 def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:

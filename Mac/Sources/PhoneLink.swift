@@ -85,10 +85,15 @@ final class PhoneLink {
         return failure.map(LinkReport.failed) ?? .linked
     }
 
-    init(store: RecordStore, api: FridayAPI, mac: String) {
+    private let was: (mac: String, at: Date)?  // the Mac this one was set up from, and when (PhoneLinkService.movedFrom)
+    private var heardAgain = false
+    private var tried: [String: Int] = [:]  // how often each change tripped the server, by name (`run`)
+
+    init(store: RecordStore, api: FridayAPI, mac: String, was: (mac: String, at: Date)? = nil) {
         self.store = store
         self.api = api
         self.mac = mac
+        self.was = was
     }
 
     /// One round, once a phone has shown up: the phone's changes made, each answered, then what the phone shows saved
@@ -114,8 +119,8 @@ final class PhoneLink {
 
     /// The phone's changes since the last round, run in the order they were made, each answered. One the server
     /// didn't answer (it was starting, or busy) stays, with every later one, for the next round: the token only moves
-    /// past what's been answered. One made on another Mac's plan is left for that Mac (LinkZone). Returns how many were
-    /// answered; questions aren't among them.
+    /// past what's been answered. One made on another Mac's plan is left for that Mac (LinkZone), unless this one was set
+    /// up from it and it hasn't been heard since (`replaces`). Returns how many were answered; questions aren't among them.
     @discardableResult
     func apply() async -> Int {
         failure = nil  // each round says afresh how it went (it starts here)
@@ -129,10 +134,11 @@ final class PhoneLink {
         }
         for record in found.records where record.type == "Result" { answers[record.name] = record.at ?? clock() }
         for name in found.deleted { answers[name] = nil }
+        let old = replaces(found.records)
         var answered = 0
         var questions: [LinkRecord] = []
         for record in found.records where record.type == "Command" {
-            guard LinkZone.mac(of: record.name) ?? mac == mac else { continue }
+            guard [nil, mac, old].contains(LinkZone.mac(of: record.name)) else { continue }
             if PhoneLink.questions.contains(record.fields["name"] ?? "") {
                 questions.append(record)
                 continue
@@ -146,6 +152,16 @@ final class PhoneLink {
         await clear()
         await asked.take(questions, withdrawn: found.deleted) { await self.answer($0) }
         return answered
+    }
+
+    /// The Mac this one was set up from (Migration Assistant, a backup), while that one hasn't saved its plan since: what
+    /// waits for it is made here, where its data and numbers are now (24 Dec, the audit: nothing ever made it). Once it's
+    /// heard again its numbers are its own, and so for good: its later plan is in the zone. One whose time iCloud doesn't
+    /// say may be from now.
+    private func replaces(_ records: [LinkRecord]) -> String? {
+        guard let was, !heardAgain else { return nil }
+        heardAgain = records.contains { $0.name == "snapshot/\(was.mac)" && ($0.at.map { $0 > was.at } ?? true) }
+        return heardAgain ? nil : was.mac
     }
 
     /// How long an answer waits for its phone, seconds: each phone takes out its own (23 Dec), so one that's gone leaves
@@ -168,7 +184,13 @@ final class PhoneLink {
     /// Once the questions found so far are answered: for whoever ends after a round (the tests, tools/PhoneLinkRound).
     func answered() async { await asked.finish() }
 
-    /// What came of one change, as its Result record; nil when the server didn't answer.
+    /// How often a change that trips the server is asked before it's refused.
+    static let tries = 4
+    static let tripped = "Friday on your Mac couldn't do that just now. Try it again in a minute."
+
+    /// What came of one change, as its Result record; nil when the server didn't answer, or tripped (another write held
+    /// its data, say): asked again next round, the same once, a few times before it's refused, as the ones after it wait
+    /// (24 Dec, the audit: a moment's trouble undid what was done on the phone).
     func run(_ command: LinkRecord) async -> LinkRecord? {
         let id = LinkZone.id(of: command.name)
         let name = command.fields["name"] ?? ""
@@ -176,9 +198,13 @@ final class PhoneLink {
         // the zone its times are in comes in its input, where iCloud's schema takes it: no field of the command's own
         let zone = input.removeValue(forKey: "zone") as? String
         guard let reply = await api.send(name, input, once: id, zone: zone) else { return nil }
+        let trips = reply.status >= 500 ? (tried[id] ?? 0) + 1 : 0
+        tried[id] = trips == 0 || trips >= PhoneLink.tries ? nil : trips
+        if tried[id] != nil { return nil }
         let ok = reply.status == 200
-        var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok, command: name),
-                      "command": name]
+        // a trip's own words send you to a Settings page the phone doesn't have
+        let message = trips > 0 ? PhoneLink.tripped : PhoneLink.words(of: reply.answer, ok: ok, command: name)
+        var fields = ["ok": ok ? "true" : "false", "message": message, "command": name]
         if let answer = reply.answer as? [String: Any], let commandID = answer["command_id"] as? Int {
             fields["command_id"] = String(commandID)
         }
@@ -205,7 +231,7 @@ final class PhoneLink {
         guard let reply = await api.ask(name, PhoneLink.input(of: question)) else { return false }
         let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
             .flatMap(LinkZone.packed) : nil
-        let message = packed ?? PhoneLink.words(of: reply.answer, ok: false, command: name)
+        let message = packed ?? (reply.status >= 500 ? PhoneLink.tripped : PhoneLink.words(of: reply.answer, ok: false, command: name))
         let result = LinkRecord(type: "Result", name: "result/\(id)",
                                 fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
         guard (try? await store.save(result)) != nil else { return false }

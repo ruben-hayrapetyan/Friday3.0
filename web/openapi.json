@@ -23847,6 +23847,17 @@
       ],
       "title": "Chroma Color"
      },
+     "blocks_time": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Blocks Time"
+     },
      "left_out": {
       "anyOf": [
        {
@@ -43380,6 +43391,11 @@
      "keep_sleep": {
       "type": "boolean",
       "title": "Keep Sleep",
+      "default": false
+     },
+     "plan_meals": {
+      "type": "boolean",
+      "title": "Plan Meals",
       "default": false
      },
      "things": {

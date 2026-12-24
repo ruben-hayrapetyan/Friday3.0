@@ -75,14 +75,15 @@ struct MealsSleepView: View {
                        since: start, now: now)
                 Primary(label: "Done eating", icon: "checkmark") { Task { await phone.mealEnd() } }
             } else {
-                if let next = meals.next {
+                let next = s.mealTap(at: now)
+                if let next {
                     Text("\(Snapshot.mealLabel(next))?").font(.body).foregroundStyle(Look.ink)
                     HStack(spacing: 10) {
                         Primary(label: "Eating now", icon: "fork.knife") { Task { await phone.mealStart(next) } }
                         Secondary(label: "Skip") { Task { await phone.mealSkip(next) } }
                     }
                 }
-                Text(meals.next == nil ? "Eating now?" : "Eating something else?").font(.subheadline).foregroundStyle(.secondary)
+                Text(next == nil ? "Eating now?" : "Eating something else?").font(.subheadline).foregroundStyle(.secondary)
                 // in a row while they fit; larger, two by two, then one under another (23 Dec, the audit: Snack ran off)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { others(["breakfast", "lunch", "dinner", "snack"]) }

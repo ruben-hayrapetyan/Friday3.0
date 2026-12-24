@@ -269,6 +269,58 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertFalse(app.buttons["Lock here"].exists)
     }
 
+    func testAGlancesTapLeavesAnEventBeingEdited() {
+        // 24 Dec, the audit: its card closed under it, and took what was typed; Show stayed over the day asked for
+        let appointment = block("Advising appointment")
+        for _ in 0..<4 where !appointment.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        appointment.tap()
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        let title = app.textFields["event.title"]
+        XCTAssert(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("Bring the form ")
+        let typed = title.value as? String
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        sleep(2)
+        XCTAssert(title.exists, "still being edited")
+        XCTAssertEqual(title.value as? String, typed, "as typed")
+        app.buttons["Cancel"].tap()
+        XCUIDevice.shared.system.open(URL(string: "friday://today")!)
+        XCTAssert(app.buttons["event.edit"].waitForNonExistence(timeout: 10), "done with: its card closes as before")
+        app.buttons["Show"].tap()
+        let show = app.navigationBars["Show"]
+        XCTAssert(show.waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        XCTAssert(show.waitForNonExistence(timeout: 10), "Show closes")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
+    }
+
+    func testTheNowBarsButtonsHaveAThumbsRoom() {
+        // 24 Dec, the audit: only their icons answered, 12 points apart: Pause's neighbor marks it done
+        let pause = app.buttons["Pause the timer"].firstMatch, done = app.buttons["Stop the timer and mark it done"].firstMatch
+        XCTAssert(pause.waitForExistence(timeout: 5))
+        for button in [pause, done] {
+            XCTAssert(button.frame.width >= 44 && button.frame.height >= 44, "\(button.label): \(button.frame)")
+        }
+        XCTAssertFalse(pause.frame.insetBy(dx: 0.5, dy: 0).intersects(done.frame), "each its own")
+        shot("now-bar")
+    }
+
+    func testTheListOfDaysReadsAtTheLargestTextSize() {
+        // 24 Dec, the audit: "11:30am–12:4…" in a column that kept its width as the text grew
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssert(app.buttons["View"].waitForExistence(timeout: 30))
+        app.buttons["View"].tap()
+        app.buttons["List"].tap()
+        let time = app.staticTexts["4:40–5:10pm"], title = app.staticTexts["Advising appointment"]
+        XCTAssert(time.waitForExistence(timeout: 5) && title.exists)
+        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+        shot("list-large")
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
@@ -363,6 +415,16 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["now.break"].exists, "an event you're in keeps its row")
         // today's list in one place (20 Dec: "just keep the bottom one"): while the bar is busy, the band is its way in
         XCTAssert(band.exists, "in an event, the band opens today's list")
+        // 24 Dec, the audit: the list of days said "Nothing planned." of a break day with things to do; it's in it as it is
+        // on the day, and the month's list the same
+        app.buttons["View"].tap()
+        app.buttons["List"].tap()
+        XCTAssert(band.waitForExistence(timeout: 5), "in the list of days")
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(band.waitForExistence(timeout: 5), "in the month's list")
+        band.tap()
+        XCTAssert(app.buttons["Put Research paper back on the list"].waitForExistence(timeout: 5), "and opens its list")
     }
 
     func testTheGlancesWearFridaysAppearance() {

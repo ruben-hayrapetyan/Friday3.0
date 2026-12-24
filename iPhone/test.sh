@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 OUT="${TMPDIR:-/tmp}/friday-iphone-tests-$$"
 mkdir -p "$OUT"
 xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-  ../Mac/Sources/LinkZone.swift ../Mac/Shared/FridayCountdown.swift ../Mac/Shared/Telling.swift ../Mac/Glances/MacGlanceFeed.swift Sources/Words.swift Sources/Ink.swift Sources/Snapshot.swift Sources/Lists.swift Sources/Repeats.swift Sources/Clock.swift Sources/Phone.swift Sources/Day.swift Sources/Elsewhere.swift Sources/OtherWays.swift Sources/Timing.swift Sources/Glance.swift Sources/Sample.swift Tests/main.swift \
+  ../Mac/Sources/LinkZone.swift ../Mac/Shared/FridayCountdown.swift ../Mac/Shared/Telling.swift ../Mac/Glances/MacGlanceFeed.swift Sources/Words.swift Sources/Ink.swift Sources/Snapshot.swift Sources/Lists.swift Sources/Repeats.swift Sources/Clock.swift Sources/Phone.swift Sources/Day.swift Sources/Elsewhere.swift Sources/OtherWays.swift Sources/Timing.swift Sources/Glance.swift Sources/Place.swift Sources/Sample.swift Tests/main.swift \
   -o "$OUT/tests"
 FIXTURE="$PWD/Tests/snapshot.json" "$OUT/tests" "$@"
 status=$?

@@ -29,7 +29,7 @@ enum Elsewhere {
 
     /// "Tue 2pm costs 0.9 points more:", or "costs no more.".
     static func cost(_ found: Found, _ words: Words, today: String) -> String {
-        let when = words.when(found.toStart ?? "", today: today)
+        let when = words.startWhen(found.toStart ?? "", today: today)
         return found.total > 0 ? "\(when) costs \(String(format: "%.1f", Double(found.total) / 100)) points more:"
                                : "\(when) costs no more."
     }

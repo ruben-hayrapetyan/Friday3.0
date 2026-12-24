@@ -7261,6 +7261,8 @@ export interface components {
             category_hint?: string | null;
             /** Chroma Color */
             chroma_color?: string | null;
+            /** Blocks Time */
+            blocks_time?: boolean | null;
             /** Left Out */
             left_out?: string | null;
             /**
@@ -13896,6 +13898,11 @@ export interface components {
              * @default false
              */
             keep_sleep?: boolean;
+            /**
+             * Plan Meals
+             * @default false
+             */
+            plan_meals?: boolean;
             /**
              * Things
              * @default 0

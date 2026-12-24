@@ -60,6 +60,15 @@ enum OtherWays {
         func failed(_ why: String) -> Finding { var f = self; if f.state == .planning { f.state = .failed(why) }; return f }
     }
 
+    /// The minute of the day the ways' little weeks start at: 8am, or the hour of the earliest work any of the ways has in
+    /// them, the same on every card so they compare, as the Mac's (web/src/plan/OtherWays.tsx stripFrom; 24 Dec, the audit:
+    /// work at 6am was drawn at 8, over what was there).
+    static func stripFrom(_ ways: [Way], today: String) -> Int {
+        let past = Words.adding(7, to: today) ?? today
+        let starts = ways.flatMap(\.blocks).map(\.start).filter { Words.calendarDay($0) >= today && $0 < past }
+        return min(480, starts.map { Words.hourMinute($0).0 * 60 }.min() ?? 480)
+    }
+
     /// "12s", "1m 05s".
     static func seconds(_ s: Double) -> String {
         let whole = max(0, Int(s))

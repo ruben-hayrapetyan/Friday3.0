@@ -13,6 +13,18 @@ enum Telling {
         var location: String?
     }
 
+    /// When an event starting at a local time in `zone` alerts, `before` minutes ahead, as the server says it: local, with
+    /// its offset ("2026-10-19T12:50:00-04:00").
+    static func at(_ start: String, before: Int, zone: String) -> String? {
+        guard let zone = TimeZone(identifier: zone) else { return nil }
+        let f = formatter
+        f.timeZone = zone
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        guard let begins = f.date(from: String(start.prefix(16))) else { return nil }
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx"
+        return f.string(from: begins.addingTimeInterval(TimeInterval(-before * 60)))
+    }
+
     struct Waiting: Codable, Equatable {
         var key: String  // what's kept as told: "decision:late", "suggestion:12"
         var title: String

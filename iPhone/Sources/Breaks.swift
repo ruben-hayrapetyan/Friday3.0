@@ -39,6 +39,31 @@ struct BreakBand: View {
     }
 }
 
+/// A break day in a list of days, first in it: what it has is its list's, opened from here (24 Dec, the audit: the lists
+/// said "Nothing planned." of a day with two things to do). Today's only in words while the Now bar is its way in, as over
+/// the day (Day.bandDays).
+struct BreakRow: View {
+    @EnvironmentObject var place: Place
+    let s: Snapshot
+    let day: String
+    let now: String
+
+    var body: some View {
+        if let v = s.breakOn(day) {
+            let bands = Day.bandDays(s, [day], Day.now(s, at: now), today: Words.calendarDay(now))
+            Group {
+                if bands.isEmpty {
+                    Text(Lists.breakLine(v)).foregroundStyle(.secondary)
+                } else {
+                    BreakBand(s: s, days: bands) { place.breakOpen = .init(id: $0) }
+                }
+            }
+            .listRowBackground(Look.leaf)
+            .listRowSeparator(.hidden)
+        }
+    }
+}
+
 /// A break day's list, as the Mac's break day (web/src/breaks/BreakDay.tsx): what to get done that day, by name, each
 /// ticked off or back at once, or its timer started; what you timed of it beside.
 struct BreakDaySheet: View {

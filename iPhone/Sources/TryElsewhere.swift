@@ -54,7 +54,7 @@ struct TryElsewhere: View {
                 HStack {
                     Text(line.0)
                     Spacer(minLength: 8)
-                    Text(line.1).monospacedDigit().foregroundStyle(line.1.hasPrefix("+") ? Look.mark : Look.accent)
+                    Text(line.1).monospacedDigit().foregroundStyle(line.1.hasPrefix("+") ? Look.ink : Look.accent)
                 }
                 .font(.footnote)
             }

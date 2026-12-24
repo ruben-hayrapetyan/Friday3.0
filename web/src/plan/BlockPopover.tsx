@@ -32,7 +32,7 @@ import { useShell } from "@/shell/ShellContext"
 import { ProjectName, StepOf, useProjectOf } from "@/projects/StepOf"
 import { projectOf, withoutStepProjects } from "@/lib/todo"
 import { useWhatIf, whatIf } from "@/whatif/store"
-import { CHOOSABLE, type Choice } from "./choice"
+import { asks, CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
 import { useSaid } from "./said"
@@ -157,6 +157,9 @@ export function BlockPopover() {
   const kind = b.key.startsWith("F") ? "fixed" : b.key.startsWith("D") ? "due" : past ? becameOf(b) : kindOf(b)
   const flexible = kind !== "fixed" && kind !== "due"
   const event = kind === "fixed" ? item : undefined
+  // nothing more to plan: open it again, or delete it (24 Dec, the audit: it was offered a pin, which Friday refused)
+  const finished = flexible && !past && item?.status === "done"
+  const planned = flexible && !past && !finished
   const dot = event ? eventPaint(event, light) : color(b.area ?? item?.area)
   const date = b.start.slice(0, 10)
   const whenText = kind === "due" ? `Due ${when(b.start, today)}` : cardTime(b)
@@ -190,8 +193,8 @@ export function BlockPopover() {
           </button>
         </div>
         {/* each with a key of its own: with the same one, a second event opened by the keyboard kept the first's choices on
-            top, which changed the first (24 Dec, the audit) */}
-        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={`choice${event.id}`} event={event} read={read} />}
+            top, which changed the first, and one that asks no more stayed drawn (24 Dec, the audit) */}
+        {event && event.event_kind !== "shove" && asks(event) && <EventChoice key={`choice${event.id}`} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -231,7 +234,7 @@ export function BlockPopover() {
             <BigButton icon="check" label="Done" note="Ticks it off" tight={!!other} onClick={run(() => (timedNow ? stop({ id: b.item_id, done: true }) : done({ id: b.item_id })))} />
           </div>
         )}
-        <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>
+        {!finished && <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>}
         {why && (
           <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 10%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-accent-300)" }}>
@@ -273,7 +276,7 @@ export function BlockPopover() {
               Edit
             </button>
           )}
-          {flexible && item && !past && (
+          {planned && item && (
             <button
               className="btn btn-ghost"
               onClick={run(() => tentative({ id: b.item_id, certainty: item.certainty === "tentative" ? "planned" : "tentative" }))}
@@ -283,7 +286,7 @@ export function BlockPopover() {
               {item.certainty === "tentative" ? "It will happen" : "Might not happen"}
             </button>
           )}
-          {flexible && !past && kind !== "locked" && (
+          {planned && kind !== "locked" && (
             <button
               className="btn btn-secondary"
               onClick={run(() => (kind === "preferred" ? unpin({ id: b.item_id }) : pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end })))}
@@ -292,13 +295,13 @@ export function BlockPopover() {
               {kind === "preferred" ? "Unpin" : "Pin here"}
             </button>
           )}
-          {kind === "locked" && (
+          {planned && kind === "locked" && (
             <button className="btn btn-secondary" onClick={run(() => pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end }))}>
               <Icon name="lock-simple-open" />
               Unlock
             </button>
           )}
-          {item?.series_id != null && !event && !asking && kind !== "gone" && (
+          {item?.series_id != null && !event && !finished && !asking && kind !== "gone" && (
             <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
               <Icon name="skip-forward" />
               Skip this one
@@ -336,7 +339,7 @@ export function BlockPopover() {
             </button>
           )}
         </div>
-        {flexible && !past && <Elsewhere block={b} onMoved={close} />}
+        {planned && <Elsewhere block={b} onMoved={close} />}
         {item?.series_id != null ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
