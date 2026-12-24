@@ -2700,6 +2700,11 @@ await test("glance: a break day says its list, as the Now bar does (20 Dec)") {
     })
     let g = Glance.of(s, at: at93947)
     check(g.kind == .breakDay && g.title == "Long weekend" && g.line == "1 thing to do today", "the day's list: \(g)")
+    // 24 Dec, the audit: past midnight the break was over, while the Mac's Now bar and the phone's own said it's on
+    let late = Glance.of(s, at: Words.date("2026-10-20T02:30", in: s.timezone)!)
+    check(late.kind == .breakDay && late.title == "Long weekend", "2:30am is still the evening's day: \(late)")
+    check(Glance.of(s, at: Words.date("2026-10-20T04:00", in: s.timezone)!).kind != .breakDay, "and over once your day starts")
+    check(Glance.of(s, at: Words.date("2026-10-19T02:00", in: s.timezone)!).kind != .breakDay, "nor on yet the night before")
 }
 
 await test("glance: it wears Friday's theme, not only the phone's (20 Dec, the user)") {

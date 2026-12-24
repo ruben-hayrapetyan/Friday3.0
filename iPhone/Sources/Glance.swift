@@ -101,7 +101,7 @@ struct Glance: Codable, Equatable {
                           atDate: Words.date(block.end, in: s.timezone),
                           then: upcoming(s, after: now, besides: []))  // the same task's next too, as the Mac's (24 Dec, the audit)
         }
-        if let day = s.breakDays?.first(where: { $0.date == Words.calendarDay(now) }), let v = day.vacation {
+        if let day = s.breakDays?.first(where: { $0.date == s.words.planningDay(now) }), let v = day.vacation {
             return Glance(kind: .breakDay, title: v.name, then: upcoming(s, after: now, besides: []), line: Lists.breakToday(day))
         }
         let ahead = upcoming(s, after: now, besides: [], count: 4)
