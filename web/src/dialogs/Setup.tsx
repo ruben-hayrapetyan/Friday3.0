@@ -19,7 +19,7 @@ import "@fontsource/pixelify-sans/600.css"
 import "@fontsource/pixelify-sans/700.css"
 import "./walkDigits"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -38,6 +38,7 @@ import { Accounts, ACCOUNTS, PRIVACY, inMacApp } from "@/settings/MacAccounts"
 export { byAccount, inMacApp } from "@/settings/MacAccounts"
 import { Count } from "./onboard/Visuals"
 import { forget, keep, resumed } from "./setupKept"
+import { Unsaved } from "./unsaved"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
 import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, KEPT, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
 import { clockFace, STOPS } from "./walk/stops"
@@ -496,7 +497,21 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
   const settled = (a: Answers) => step.leave?.(a) ?? a
+  // What the step's own boxes hold that isn't saved (dialogs/unsaved.ts), and that said, once it kept you here
+  const held = useRef(new Map<string, string>())
+  const [stay, setStay] = useState<string | null>(null)
+  const tell = useCallback((box: string, words: string | null) => {
+    if (words) held.current.set(box, words)
+    else held.current.delete(box)
+    setStay(null)
+  }, [])
+  const stays = () => {
+    const [words] = held.current.values()
+    setStay(words ?? null)
+    return !!words
+  }
   const finish = async (answers: Answers) => {
+    if (stays()) return
     setSaving(true)
     const out = await save(settled(answers))
     setSaving(false)
@@ -508,6 +523,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     onClose()
   }
   const to = (next: number) => {
+    if (stays()) return
     const i = Math.max(0, Math.min(ids.length - 1, next))
     setBack(i < n)
     setPos({ id: ids[i], n: i })
@@ -516,6 +532,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   /** Close, or Escape: a Setup gone through again asks about what you changed first (23 Dec, the audit: it was all
    * dropped without a word); the first time's Skip saves it, and one question has its own Cancel. */
   const leave = () => {
+    if (stays()) return
     if (only || !draft || !opened.current || sameAnswers(draft, opened.current)) return onClose()
     setLeaving(true)
   }
@@ -564,7 +581,14 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
             <Typed text={title} />
           </h1>
           {note && <p className="wk-note">{note}</p>}
-          {!leaving && step.control && <div className="wk-control">{step.control(draft, set, ctx)}</div>}
+          {!leaving && step.control && (
+            <Unsaved.Provider value={tell}>
+              <div className="wk-control" onInput={() => setStay(null)}>
+                {step.control(draft, set, ctx)}
+              </div>
+            </Unsaved.Provider>
+          )}
+          {stay && <p className="st-problem" role="alert">{stay}</p>}
           {!leaving && id === "reveal" && <Reveal a={draft} go={ctx.go} />}
           {leaving ? (
             <footer className="wk-foot">

@@ -29,6 +29,7 @@ import { mailboxesSay, MailIntegration, useMailAccounts } from "./MailIntegratio
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { useDialogKeys } from "@/dialogs/Dialogs"
+import { useUnsaved } from "@/dialogs/unsaved"
 
 export function Integrations() {
   return (
@@ -789,8 +790,8 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
   const [url, setUrl] = useState("")
   return (
     <div style={{ display: "flex", gap: 6 }}>
-      <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Calendar link" aria-label="Calendar link" style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }} />
-      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={() => once(async () => (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))} style={{ fontSize: 12 }}>
+      <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="Calendar link" aria-label="Calendar link" style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }} />
+      <button className="btn btn-secondary" disabled={!isFeedLink(url) || busy} onClick={submit} style={{ fontSize: 12 }}>
         Add feed
       </button>
     </div>
@@ -801,6 +802,9 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
 export function Upload() {
   const add = useCommand("document_add", { label: (o) => o.result.message ?? "Reading it" })
   const file = useRef<HTMLInputElement>(null)
+  useUnsaved(url.trim() ? "Add the calendar link first, or clear the box." : null)
+  // Return as the button (24 Dec, the audit: it did nothing here, and does in every other box that takes a link)
+  const submit = () => once(async () => isFeedLink(url) && (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))
   const send = async (picked: File) => {
     const isText = picked.type.startsWith("text/") || picked.type === "" || /\.html?$/i.test(picked.name)
     const content = isText ? await picked.text() : toBase64(new Uint8Array(await picked.arrayBuffer()))

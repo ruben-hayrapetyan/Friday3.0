@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
 import { Card } from "@/dialogs/SetupParts"
+import { useUnsaved } from "@/dialogs/unsaved"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
@@ -307,7 +308,10 @@ function OtherSetup({ llm, ai }: { llm: Llm; ai: AiState }) {
 
 function KeyField(props: { provider: Provider; label: string; has: boolean; optional?: boolean; from?: string; note?: string }) {
   const [key, setKey] = useState("")
-  const [editing, setEditing] = useState(!props.has)
+  // Replace pressed; with none saved the box is there anyway (24 Dec, the audit: it opened as it was drawn, before the
+  // server had said a key was saved, and asked for that one again)
+  const [editing, setEditing] = useState(false)
+  useUnsaved(key.trim() ? "Save the key first, or clear the box." : null)
   const saveKey = useCommand("ai_key_set", { label: (o) => o.result.message })
   const refresh = useRefresh()
   const submit = async () => {
