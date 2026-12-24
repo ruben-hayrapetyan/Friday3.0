@@ -276,6 +276,121 @@ def test_with_and_a_course_code_are_no_days_beside_a_time_either(text: str) -> N
     assert "rrule" not in quick(text)
 
 
+# A length in words.
+
+
+@pytest.mark.parametrize(
+    ("text", "title", "end"),
+    [
+        ("meeting tomorrow 3pm for 2 hours", "meeting", "17:00"),
+        ("meeting tomorrow at 3pm for 1 hour", "meeting", "16:00"),
+        ("meeting tomorrow at 3pm for an hour", "meeting", "16:00"),
+        ("meeting tomorrow 3pm 2 hours", "meeting", "17:00"),
+        ("meeting tomorrow 3pm 90 minutes", "meeting", "16:30"),
+        ("meeting tomorrow 3pm for half an hour", "meeting", "15:30"),
+        ("meeting tomorrow 3pm for two hours", "meeting", "17:00"),
+        ("meeting tomorrow 3pm for 1.5 hours", "meeting", "16:30"),
+        ("meeting tomorrow 3pm for 1 hour 30 min", "meeting", "16:30"),
+        ("meeting tomorrow 3pm for 1 hour and 30 minutes", "meeting", "16:30"),
+        ("meeting tomorrow 3pm for an hour and a half", "meeting", "16:30"),
+        ("meeting for 2 hours tomorrow 3pm", "meeting", "17:00"),
+        ("meeting for 30 minutes tomorrow 3pm", "meeting", "15:30"),
+        ("meeting tomorrow 3pm with Sam for 45 minutes", "meeting with Sam", "15:45"),
+        ("meeting tomorrow 3pm for 45m", "meeting", "15:45"),
+    ],
+)
+def test_an_events_length_in_words_is_its_length(text: str, title: str, end: str) -> None:
+    """ "Meeting 3pm for 2 hours" was 3 to 4, called "meeting for 2 hours"."""
+    result = read(text)
+    fields = result.fields
+    assert (fields["title"], fields["start_local"][11:], fields["end_local"][11:]) == (title, "15:00", end)
+    assert result.warnings == []
+
+
+@pytest.mark.parametrize(
+    ("text", "title", "units"),
+    [
+        ("study 2 hours", "study", 8),
+        ("study for 90 min", "study", 6),
+        ("study 90 minutes tomorrow", "study", 6),
+        ("read for an hour", "read", 4),
+        ("study for one hour due fri", "study", 4),
+        ("study 1 hour 15 min", "study", 5),
+        ("piano for half an hour every day", "piano", 2),
+        ("study math 2 hrs due fri", "study math", 8),
+        ("study 2-3 hours", "study", None),
+    ],
+)
+def test_a_to_dos_length_in_words_is_its_length(text: str, title: str, units: int | None) -> None:
+    fields = quick(text)
+    assert (fields["title"], fields.get("duration_units")) == (title, units)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "call back in 2 hours",
+        "arrive 30 minutes early",
+        "eat 2 hours before the race",
+        "take meds 30 min after dinner",
+        "study 2 hours a day",
+        "sleep at least 8 hours",
+        "plan the 2 hour exam",
+        "prep for 2 hour exam",
+        "write 5 minute speech",
+        "log 10 hours of volunteering",
+        "read about the last 2 hours",
+        "wait an hour",
+        "one hour photo",
+        "find a man of the hour",
+        "run a 5 min mile",
+        "run 5 m sprints",
+    ],
+)
+def test_hours_that_say_something_else_stay_in_the_title(text: str) -> None:
+    fields = quick(text)
+    assert (fields["title"], "duration_units" in fields, "start_local" in fields) == (text, False, False)
+
+
+# A length typed before its time.
+
+
+@pytest.mark.parametrize(
+    ("text", "end"),
+    [
+        ("2h meeting tomorrow 3pm", "17:00"),
+        ("meeting tomorrow 3pm ~2h", "17:00"),
+        ("90m meeting tomorrow 3pm", "16:30"),
+        ("meeting ~2h tomorrow 3pm-5pm", None),  # a range you typed is where it fits
+    ],
+)
+def test_a_length_longer_than_the_hour_assumed_is_the_events(text: str, end: str | None) -> None:
+    """ "2h meeting tomorrow 3pm" was a two-hour errand to fit between 3 and 4, so it was always late."""
+    result = read(text)
+    fields = result.fields
+    if end is None:
+        assert (fields["release_local"][11:], fields["due_local"][11:]) == ("15:00", "17:00")
+        return
+    assert (fields["start_local"], fields["end_local"]) == ("2026-12-25T15:00", f"2026-12-25T{end}")
+    assert fields["preset"] == "Event" and "duration_units" not in fields and result.warnings == []
+
+
+@pytest.mark.parametrize(
+    ("text", "last", "kind"),
+    [
+        ("groceries tomorrow 3pm ~2h /errand", "17:00", "Errand"),
+        ("dinner tomorrow 6pm ~90m", "19:30", "Routine"),
+        ("run tomorrow 7am ~30m", "08:00", "Errand"),  # fits in the hour: as before
+        ("run tomorrow 7am ~1h", "08:00", "Errand"),
+        ("clean tomorrow 3pm ~1h-2h", "17:00", "Errand"),
+    ],
+)
+def test_a_window_is_never_shorter_than_what_goes_in_it(text: str, last: str, kind: str) -> None:
+    fields = quick(text)
+    assert (fields["due_local"][11:], fields["preset"]) == (last, kind)
+    assert "duration_units" in fields or "min_units" in fields
+
+
 @pytest.mark.parametrize(
     ("text", "title", "rule", "start"),
     [

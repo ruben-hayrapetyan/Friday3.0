@@ -154,6 +154,17 @@ SEVERAL = ("and", "or", "to", "through")  # "the 1st and 15th"
 NOT_HOW_LONG = frozenset("in within after every last next past".split())
 # "the daily news", "my weekly report": which one it is, not how often to do it.
 WHICH = frozenset("the a an my our your his her their this that".split())
+# Around a length in words, these say it's something else: "at least 8 hours", "2 hours a day", "30 minutes early".
+NOT_ITS_LENGTH = (
+    NOT_HOW_LONG
+    | WHICH
+    | frozenset("least most than to over under about around first other another only more each per or at by".split())
+)
+NOT_A_LENGTH_AFTER = frozenset(
+    "of a per each before after early late ago later from away apart long more left ahead behind max limit".split()
+)
+# After "due" these are words of a title, not a day misspelt: "review due dates 3pm", "due diligence".
+DUE_AND = frozenset("date dates item items work diligence".split())
 
 
 @dataclass(frozen=True)
@@ -724,16 +735,9 @@ class Parser:
         length = timed_length = None
         if span := parse_time_range(self.words[i + used - 1]):
             length = span[1] - span[0]
-        elif i + used + 1 < len(self.words) and self.words[i + used] == "for":
-            length = parse_duration(self.words[i + used + 1])
-            if length is not None:
-                used += 2
-                timed_length = length
-        elif i + used < len(self.words) and BARE_LENGTH.match(self.words[i + used]):
-            length = parse_duration(self.words[i + used])
-            if length is not None:
-                used += 1
-                timed_length = length
+        elif said := self.length_after(i + used):
+            length = timed_length = said[0]
+            used += said[1]
         if self.timed:
             self.title_at += range(i, i + used)
             return used
@@ -849,14 +853,60 @@ class Parser:
         return self.mark(i, 1, "preset", known)
 
     def read_length_apart(self, i: int) -> int:
-        """`2-3 hours`, `for 30-45 min`: a length between two numbers, its unit a word away."""
+        """`2-3 hours`, `for 30-45 min`, `2 hours`, `for half an hour`: a length with its unit a word away."""
         j = i + (self.words[i] == "for")
+        if said := self.length_in_words(j, after_for=j > i):
+            self.for_so_long = self.for_so_long or j > i
+            return self.keep_length(i, said[0], None, j - i + said[1])
         unit = UNITS_AHEAD.get(self.words[j + 1], "") if j + 1 < len(self.words) else ""
         if unit not in ("h", "m") or not DASHED.match(self.words[j]):
             return 0
         if i > 0 and self.words[i - 1] in NOT_HOW_LONG:
             return 0
         return self.set_length(i, f"~{self.words[j]}{unit}", j + 2 - i)
+
+    def length_after(self, i: int) -> tuple[int, int] | None:
+        """How long an event is, said at words[i], straight after its time ("45m", "for 45m", "2 hours", "for 2
+        hours"), and the words used (24 Dec, the audit: "meeting 3pm for 2 hours" was an hour)."""
+        said_for = self.words[i : i + 1] == ["for"]
+        word = self.words[i + said_for] if i + said_for < len(self.words) else ""
+        length = parse_duration(word) if said_for or BARE_LENGTH.match(word) else None
+        if length is not None:
+            return length, 1 + said_for
+        said = self.length_in_words(i + said_for, after_for=said_for, after_time=not said_for)
+        return (said[0], said[1] + said_for) if said else None
+
+    def length_in_words(self, i: int, after_for: bool = False, after_time: bool = False) -> tuple[int, int] | None:
+        """The minutes words[i] on say, and the words used; None when they may say something else: "2 hours a day",
+        "30 minutes early", "the 2 hour exam". "An hour" is a length only after "for" or a time: "wait an hour"."""
+        about = after_for and self.words[i : i + 1] in (["about"], ["around"])
+        i += about
+        said = minutes_said(self.words, i)
+        if not said:
+            return None
+        after = self.words[i + said[1]] if i + said[1] < len(self.words) else ""
+        if after in NOT_A_LENGTH_AFTER:
+            return None
+        alone = not after_for and not after_time
+        if alone and (self.words[i] in ("a", "an", "one", "half") or (i and self.is_not_long(self.words[i - 1]))):
+            return None
+        # "prep for 2 hour exam", "a 5 minute speech": which one it is; "study 2 hour" and "study 1 hour fri" aren't
+        one = self.words[i + said[1] - 1] in ("min", "hr", "hour", "minute")
+        if one and not after_time and self.is_title_word(i + said[1]):
+            return None
+        return said[0], said[1] + about
+
+    def is_not_long(self, before: str) -> bool:
+        """Whether a word before "2 hours" makes it something else: "in 2 hours", "at least 2 hours", "3x 20 min"."""
+        return before in NOT_ITS_LENGTH or before[-1:].isdecimal() or bool(PER_WINDOW.match(before))
+
+    def is_title_word(self, i: int) -> bool:
+        """Whether words[i] is a plain word, not a day, a time, a repeat or another setting."""
+        word = self.words[i] if i < len(self.words) else ""
+        if not word or word in AFTER_A_DAY or word in REPEAT_WORDS or word in ("on", "maybe", "open", "split"):
+            return False
+        a_day = read_day(self.days, i, self.today) or days_said(self.words, i)[0]
+        return not a_day and time_start(word) is None and word[0] not in "#+!~@/("
 
     def read_length(self, i: int, bare: bool = False) -> int:
         return self.set_length(i, self.words[i] if not bare else "~" + self.words[i], 1)
@@ -872,6 +922,9 @@ class Parser:
         high = parse_duration(match[2]) if match[2] else None
         if low is None or (match[2] and (high is None or high < low)):
             return 0
+        return self.keep_length(i, low, high, used)
+
+    def keep_length(self, i: int, low: int, high: int | None, used: int) -> int:
         # The last length typed wins, so a fixed and an elastic length never both survive.
         self.fields.pop("length_min", None)
         self.fields.pop("elastic_min", None)
@@ -952,6 +1005,7 @@ class Parser:
         self.fields["title"] = " ".join(self.tokens[i].text for i in self.title_at)
         if not self.title_at:
             self.result.warnings.append("no title")
+        self.last_its_length()
         sized = "length_min" in self.fields or "elastic_min" in self.fields
         windowed = sized and self.range_as_window()
         if "preset" not in self.fields:
@@ -1052,6 +1106,25 @@ class Parser:
                 name, value = self.lone[i]
                 self.mark(i, 1, name, value)
 
+    def last_its_length(self) -> None:
+        """`2h meeting tomorrow 3pm`, `meeting 3pm with Sam for 30 minutes`: with no end typed, a length longer than the
+        hour assumed, or said with "for", is how long the event is (24 Dec, the audit: the first was two hours of work
+        to fit between 3 and 4). A shorter one fits in that hour (`run 7am ~30m`)."""
+        if NO_LENGTH not in self.result.warnings or "start_local" not in self.fields:
+            return
+        given, elastic = self.fields.get("length_min"), self.fields.get("elastic_min")
+        length = elastic[1] if elastic else given
+        if not length or (length <= DEFAULT_FIXED_LENGTH_MIN and not (given and self.for_so_long)):
+            return
+        try:
+            end = datetime.fromisoformat(self.fields["start_local"]) + timedelta(minutes=length)
+        except OverflowError:  # past the year 9999: as it was
+            return
+        self.fields["end_local"] = format_local(end)
+        if given:
+            self.result.warnings.remove(NO_LENGTH)
+            self.timed_length = self.fields.pop("length_min")
+
     def range_as_window(self) -> bool:
         """`lunch every day 11:30am-2pm 30-45m`: a range with its own length, or a flexible kind's range, is when it
         may happen, not a fixed sitting that long."""
@@ -1151,6 +1224,31 @@ class Parser:
     def series_start_date(self) -> datetime:
         release = self.fields.get("release_local")
         return local_midnight(self.first_day or (datetime.fromisoformat(release).date() if release else self.today))
+
+
+def minutes_said(words: list[str], i: int) -> tuple[int, int] | None:
+    """The minutes "2 hours", "90 min", "half an hour", "1 hour 30 min" or "an hour and a half" say at words[i], and the
+    words used. Not "5 m", which may be meters."""
+    words = [*words[i : i + 8], *[""] * 8]
+    if words[0] == "half":
+        at = 1 + (words[1] in ("a", "an"))
+        return (30, at + 1) if words[at] in ("hour", "hr") else None
+    if words[1:4] == ["and", "a", "half"]:  # "one and a half hours"
+        words, extra = [words[0], *words[4:]], 3
+    else:
+        extra = 0
+    first = read_ahead(words[:2])
+    if not first or first[1] not in "hm" or words[first[2] - 1] == "m" or not first[0]:
+        return None
+    minutes, used = (first[0] + (0.5 if extra else 0)) * (60 if first[1] == "h" else 1), first[2]
+    if first[1] == "h" and not extra:
+        at = used + (words[used] == "and")
+        more = read_ahead(words[at : at + 2]) if words[at][:1].isdecimal() else None
+        if words[used : used + 3] == ["and", "a", "half"]:
+            minutes, used = minutes + 30, used + 3
+        elif more and more[1] == "m" and words[at + more[2] - 1] != "m":
+            minutes, used = minutes + more[0], at + more[2]
+    return (round(minutes), used + extra) if 1 <= minutes < 60 * 1000 else None
 
 
 def comes_again(word: str, day: date) -> date | None:
