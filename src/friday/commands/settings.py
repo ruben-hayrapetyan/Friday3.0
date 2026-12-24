@@ -21,7 +21,7 @@ from friday.core.calendars import CategorySettings, compiled
 from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
-from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace, week_differs
+from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, period_on, switch_pace, week_differs
 from friday.core.settings import VIEW_ONLY, SleepDay, check_hhmm, to_json, validate_value
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
@@ -205,13 +205,15 @@ def pace(ctx: Ctx, inp: PaceInput) -> PaceOut:
     after = switch_pace(periods, start, dials, None if label == "Custom" else label, until, default, own_week)
     write_periods(ctx, after)
     loosen_next_replan(ctx, ctx.settings["pace"].switch_stability)
+    following = period_on(until + timedelta(days=1), after) if until else None  # one you chose before, for later days
+    then = following and (following.pace_name or "Custom")
     return PaceOut(
         label=label,
         dials=dials.model_dump(),
         start_date=start.isoformat(),
         end_date=until.isoformat() if until else None,
-        message=pace_message(label, until, default, None if start == ctx.today else start)
-        if label != default or inp.start is not None
+        message=pace_message(label, until, default, None if start == ctx.today else start, then)
+        if label != default or inp.start is not None or then
         else default_message(label, ctx.today, until, default, weekly),
     )
 
@@ -243,14 +245,17 @@ def start_date(ctx: Ctx, inp: PaceInput) -> date:
     return start
 
 
-def pace_message(label: str, until: date | None, default: str, start: date | None = None) -> str:
+def pace_message(
+    label: str, until: date | None, default: str, start: date | None = None, then: str | None = None
+) -> str:
+    """`then`: the pace of the days right after, when you've chosen one for them."""
     when = f"from {day_words(start)}" if start else "from today"
-    if label == default:
+    if label == default and not then:
         return f"{label} pace {when}."
     if until is None:
         return f"{label} pace {when} until you change it."
     first = day_words(start) if start else "today"
-    return f"{label} pace, {first} through {day_words(until)}. Then back to {default}."
+    return f"{label} pace, {first} through {day_words(until)}. Then {then or f'back to {default}'}."
 
 
 def write_periods(ctx: Ctx, after: list[PacePeriod]) -> None:
