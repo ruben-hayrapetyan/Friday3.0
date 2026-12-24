@@ -266,6 +266,16 @@ ONE_OF_SEVERAL = (
 )
 
 
+def close_to_its_own(m: re.Match[str]) -> str:
+    """ "Right before" an exam, a due, or an event the work is named for ("seminar readings right before the seminar"):
+    as late as it can go. "Gym right before class" isn't (24 Dec, the audit: a rule about tasks called both)."""
+    before = {singular(w) for w in m.string[: m.start()].split() if len(w) > 3}
+    its_own = any(singular(w) in before for w in m[1].split())
+    if its_own or re.search(rf"{EXAMS_ANY}|\b(?:due|deadlines?|due dates?)\b", m[1]):
+        return f"as close to the {m[1]} as possible"
+    return m[0]
+
+
 def listed_with_or(m: re.Match[str]) -> str:
     return m[1] + " or ".join([*m[2].split(", "), m[3]]) if "," in m[0] else m[0]
 
@@ -3612,7 +3622,7 @@ WIDER = (
     (r"\bright up (?:until|till)\b", "right up to"),
     (r"\b(?:right|just|immediately) before (?:they'?re|it'?s|its|theyre) due\b", "as late as possible"),
     (r"\b(?:right|just|immediately) before (?:them|it)\b", "as close to it as possible"),
-    (r"\b(?:right|just|immediately) before (?:the |my |a |an )?([a-z0-9 ]+?) ?$", r"as close to the \1 as possible"),
+    (r"\b(?:right|just|immediately) before (?:the |my |a |an )?([a-z0-9 ]+?) ?$", close_to_its_own),
     (r"^ ?save ([a-z0-9 ]+?) for right before (?:the |my )?([a-z0-9 ]+?) ?$", r" \1 as close to the \2 as possible "),
     (
         r"^ ?last[- ]?minute (studying|prep|review|cramming|reviewing) for (?:the |my )?([a-z0-9 ]+?)(?: works best"

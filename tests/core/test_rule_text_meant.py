@@ -795,3 +795,10 @@ def test_the_day_before_has_an_afternoon(text: str, want: str | None) -> None:
 def test_events_named_together_are_events_too(text: str) -> None:
     """Friday never moves your calendar's events: the rule was saved and did nothing."""
     assert read(text)[0] is None
+
+
+def test_right_before_a_class_is_not_close_to_a_due() -> None:
+    """ "Gym right before class" was a rule about tasks called both, which none is."""
+    assert read("gym right before class")[0] is None
+    assert said("seminar readings right before the seminar") == "Seminar readings as close to Seminar as possible"
+    assert said("study right before exams") is not None
