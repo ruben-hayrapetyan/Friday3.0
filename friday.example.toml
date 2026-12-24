@@ -1,5 +1,7 @@
 # Friday's config file (DESIGN §22.9). Copy to ~/.config/friday/friday.toml (or point FRIDAY_CONFIG at it).
 # Anything set here is applied within a minute of saving, logged as `config`, and read-only in the app.
+# A table changes only what it names: the rest of that setting stays as it is, and a line you take out of here leaves
+# its value as it was.
 # Any settings key works (see `friday settings`); these are the outside-world ones. Secrets go in secrets.toml (see
 # secrets.example.toml):
 #   [anthropic]

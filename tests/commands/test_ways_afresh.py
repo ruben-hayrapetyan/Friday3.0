@@ -157,3 +157,73 @@ def test_a_difference_too_small_to_be_more_than_rounding_isnt_said() -> None:
     assert difference({"chunk_cost": 1200}, {"chunk_cost": 1199}, rules) == "Much the same, arranged differently"
     assert difference({"chunk_cost": 1200}, {"chunk_cost": 1000}, rules) == "Fewer, longer sittings"
     assert difference({}, {"energy": 3}, rules) == "Arranged differently; but less work in your best hours"
+
+
+# 24 Dec, the audit: once part of today's plan was behind you, "another way" was your own plan over again ("Much the
+# same, arranged differently"): your plan still has what's past, and a way starts now.
+
+
+@pytest.fixture
+def light(tmp_path: Path) -> App:
+    """One sensible arrangement: Essay by 1pm, Reading by 8pm, class from 2 to 6."""
+    app = new_app(tmp_path)
+    app.do("add", title="Essay", preset="Assignment", due="2026-10-19T13:00", duration_min=180)
+    app.do("add", title="Reading", preset="Reading", due="2026-10-19T14:00", duration_min=60)
+    app.do("add", title="Class", when="fixed", start="2026-10-19T14:00", end="2026-10-19T23:00")
+    replan(app.conn, app.now_utc)
+    return app
+
+
+def arranged(blocks: list[dict]) -> set[tuple[str, str]]:
+    """What's worked on in each quarter hour from now on, however it's cut into blocks."""
+    return {(b["title"], minute) for b in blocks for minute in quarters(b["start"], b["end"])}
+
+
+def quarters(start: str, end: str) -> list[str]:
+    return [str(m) for m in range(utc(start), utc(end), 15)]
+
+
+@pytest.mark.parametrize("at", ["09:00", "10:00", "11:00", "11:05"])
+def test_your_own_plan_isnt_offered_as_another_way(light: App, at: str) -> None:
+    light.at(f"2026-10-19T{at}")
+    replan(light.conn, light.now_utc)
+    now = f"2026-10-19T{'11:15' if at == '11:05' else at}"
+    mine = arranged([b | {"start": max(b["start"], now)} for b in light.do("plan")["blocks"] if b["end"] > now])
+    for seed in (1, 2, 3):
+        way = light.do("other_way", seed=seed)["way"]
+        assert way is None or arranged(way["blocks"]) != mine, seed
+    assert all(arranged(w["blocks"]) != mine for w in light.do("other_ways")["ways"])
+
+
+# 24 Dec, the audit: a way with more work past your bedtime than your plan said only what it gained. The two prices kept
+# beside the late-night rule (planner/build.py sleep_first) were never compared, though their words were there.
+
+
+def late_way(app: App, yours: dict, theirs: dict, factor: float, learned: float = 1.0) -> str:
+    """How a way made with late nights `factor` times as dear is described beside your plan: the points of each, by
+    rule, as their reports have them."""
+    ctx = Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn, 1))
+    mine = {"rule_totals": yours, "weighed": {"late_night": learned}}
+    report = {"rule_totals": theirs, "weighed": {"late_night": factor * learned}}
+    return way_out(ctx, mine, {"late_night": factor}, 4, AssembledPlan(1, 1, [], {}, report)).summary
+
+
+BED, MIDNIGHT = "late_night:past_bed", "late_night:after_midnight"
+
+
+@pytest.mark.parametrize("learned", [1.0, 2.0])
+def test_a_way_says_when_it_works_past_your_bedtime_or_midnight(app: App, learned: float) -> None:
+    if learned != 1.0:  # nothing learned makes past bedtime cheaper, so it isn't taken out of those points
+        app.conn.execute(
+            "INSERT INTO learned_profile (version, created_utc, theta, proposals, wall_decisions, evidence, status) "
+            "VALUES (1, '2026-10-01T00:00Z', ?, '[]', '{}', '{}', 'active')",
+            [f'{{"late_night": {learned}}}'],
+        )
+    said = lambda *a: late_way(app, *a, learned=learned)  # noqa: E731
+    assert said({BED: 2500}, {BED: 3473}, 1.21) == "Arranged differently; but more work past your bedtime"
+    assert said({BED: 2500}, {BED: 1125}, 0.45) == "Much the same, arranged differently"  # the same work, less dear
+    assert said({BED: 2500}, {BED: 672}, 0.45) == "Less work past your bedtime"
+    assert said({MIDNIGHT: 65000}, {MIDNIGHT: 35067}, 1.0) == "Less work after midnight"
+    assert said({"finish_early": 900}, {"finish_early": 400, MIDNIGHT: 400}, 1.0) == (
+        "Work finished sooner before it's due; but more work after midnight"
+    )

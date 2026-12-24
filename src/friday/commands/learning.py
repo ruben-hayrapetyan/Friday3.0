@@ -179,12 +179,11 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
         # Dec, the audit: the weights too, back from every old answer at the next one)
         since = {"user_id": ctx.user_id, "key": f"learned_{module}_since"}
         ctx.db.upsert("kv", since, {"value": json.dumps(ctx.now_text)})
-    # The weights in use, not the newest profile's: that may be a suggestion still waiting for your yes, or one you
-    # turned down, and starting another module over isn't approving it (audit, 12 Nov).
-    active = profile(ctx.conn, ctx.user_id, "active")
-    # None learned yet is the weights as you set them (23 Nov: saved as null, every plan then failed reading it)
-    kept = None if "weights" in reset else (active or {}).get("theta")
-    theta = kept or dict.fromkeys(learnable(ctx.settings), 1.0)
+    if "weights" not in reset and last["version"]:
+        clear_in_place(ctx, reset)
+        return Changed(message=f"Reset {inp.module}")
+    # The weights as you set them (23 Nov: saved as null, every plan then failed reading it)
+    theta = dict.fromkeys(learnable(ctx.settings), 1.0)
     ctx.db.insert(
         "learned_profile",
         {
@@ -195,18 +194,32 @@ def learn_reset(ctx: Ctx, inp: ResetInput) -> Changed:
             "state": None if "state" in reset else json.dumps(last["state"]),
             "proposals": json.dumps(EMPTY_PROFILE["proposals"] if "proposals" in reset else last["proposals"]),
             "wall_decisions": json.dumps(last["wall_decisions"]),
-            "evidence": json.dumps(None if "weights" in reset else last["evidence"]),  # none read yet
+            "evidence": json.dumps(None),  # none read yet
             "status": "active",
         },
     )
     return Changed(message=f"Reset {inp.module}")
 
 
+def clear_in_place(ctx: Ctx, reset: set[str]) -> None:
+    """The state model or the proposals let go of where they are kept: on the newest profile, which later ones carry on
+    from, and on the one in use. The weights in use stay, and so does a suggestion still waiting for your yes (24 Dec,
+    the audit: a new profile was written for any reset, and the suggestion before it was never shown again)."""
+    empty: dict[str, str | None] = {}
+    if "state" in reset:
+        empty["state"] = None
+    if "proposals" in reset:
+        empty["proposals"] = json.dumps(EMPTY_PROFILE["proposals"])
+    kept = [profile(ctx.conn, ctx.user_id), profile(ctx.conn, ctx.user_id, "active")]
+    for version in {p["version"] for p in kept if p} if empty else ():
+        ctx.db.update("learned_profile", {"user_id": ctx.user_id, "version": version}, empty)
+
+
 @query("learning")
 def learning(ctx: Ctx, inp: Empty) -> LearningOut:
     """What Friday has learned: the multipliers in use, a suggestion waiting for you, the evidence and a digest."""
     active, last = profile(ctx.conn, ctx.user_id, "active"), profile(ctx.conn, ctx.user_id)
-    found, _ = answered(ctx.conn, ctx.user_id, ctx.settings["learn"].drag_weight)
+    found, *_ = answered(ctx.conn, ctx.user_id, ctx.settings["learn"].drag_weight)
     suggested = last if last and last["status"] == "suggested" else None
     changes = (suggested or {}).get("evidence", {}) or {}
     digest = [

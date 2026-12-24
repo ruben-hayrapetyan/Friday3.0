@@ -24,6 +24,7 @@ from friday.sync.google_auth import GMAIL_SCOPE, SECRETS_HELD, connected, write_
 
 @command("gmail_app_set", logged=False)  # the password is never logged, so there is nothing to undo with
 def gmail_app_set(ctx: Ctx, inp: GmailAppInput) -> Changed:
+    """Connect a Gmail mailbox with an app password, to read its mail for things to do."""
     address = inp.address.strip().lower()
     password = "".join(inp.password.split())
     if not password:

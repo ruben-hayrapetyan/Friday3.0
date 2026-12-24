@@ -7,6 +7,7 @@ the calendar, which asks for them (`with_hidden`), marked, for Show to switch on
 Black box: Mac calendars posted as the Mac app posts them, hidden through Setup's walk (`setup_save`) and shown again
 through Settings → Calendars (`settings_set`), each place read through its query."""
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import pytest
 from friday.commands.claude import context
 from friday.commands.explain import shaping
 from friday.commands.learning import fixed_on
+from friday.commands.rating import rate_upcoming
 from friday.commands.registry import Ctx
 from friday.commands.writer import Writer
 from friday.core.time import parse_local, to_utc
@@ -22,6 +24,7 @@ from friday.planner.snapshot import take_snapshot
 from friday.planner.store import load_settings
 from friday.planner.views import skip_actions
 from tests.commands.helpers import TZ, App, new_app
+from tests.ingest.test_rating import Answering
 from tests.sync.test_mac_calendars import calendar, mac_event, post
 
 HOME, CLUBS = calendar("home", "Home"), calendar("clubs", "Clubs")  # read straight in
@@ -221,6 +224,34 @@ def test_the_ai_the_day_comparison_and_why_a_block_starts_where_it_does_leave_it
     assert "Rocketry" not in said(ctx(app)) and "Gym" not in said(ctx(app)) and "Dentist" in said(ctx(app))
     assert {f["title"] for f in fixed_on(ctx(app), "2026-10-19")} == {"Dentist"}
     assert "Rocketry" not in (shaping(ctx(app), ten) or "")
+
+
+def test_the_ai_that_rates_what_you_could_skip_is_told_nothing_of_it(app: App) -> None:
+    """24 Dec, the audit: asked in words, the AI heard nothing of a calendar you hid; rating what you could skip, by
+    itself, it was sent every title on it, and more as examples of your categories and as what another event is like."""
+    social = {"name": "Social", "slug": "social", "color": "pink", "pattern": "poker"}
+    app.do("settings_set", key="categories", value={"categories": [social]})
+    said = [{"title": t, "level": "likely", "reason": "a plan", "category": "Social"} for t in
+            ("Dentist", "Gym", "Rocketry meeting", "Rocketry social", "Rocketry launch")]  # fmt: skip
+
+    def told(minutes_later: int) -> str:
+        ai = Answering(json.dumps({"events": said}))
+        rate_upcoming(app.conn, app.now_utc + minutes_later, client=ai)
+        return json.dumps(ai.asked)
+
+    assert "Rocketry meeting" in told(0)
+    app.do("add", title="Rocketry talk", when="fixed", start="2026-10-23T10:00", end="2026-10-23T11:00")
+    assert "Rocketry launch" in told(0)  # what it's like, and what Social has meant for you
+    hide(app)
+    late = mac_event("w", "clubs", "Rocketry workshop", "2026-10-24T10:00", "2026-10-24T12:00")
+    post(app, CALENDARS, [*EVENTS, late], minutes_later=2)
+    app.do("add", title="Rocketry dinner", when="fixed", start="2026-10-23T19:00", end="2026-10-23T21:00")
+    asked = told(0)
+    assert "Rocketry dinner" in asked and "Dentist" in asked  # one to rate, and what Social still means for you
+    for title in ("Rocketry workshop", "Rocketry meeting", "Rocketry social", "Rocketry launch", "Gym", "Clubs"):
+        assert title not in asked, title
+    show(app)
+    assert "Rocketry workshop" in told(0)  # shown again, it's rated like any other
 
 
 def test_the_walk_still_lists_it_with_its_events_to_show_it_again(app: App) -> None:

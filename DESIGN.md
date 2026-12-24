@@ -404,7 +404,7 @@ A **series** creates items. It stores:
 
 - Each occurrence is an ordinary `items` row with `series_id`, `occurrence_date` and `occurrence_n` (1 … per_window). These are UNIQUE together.
 - Fixed series give fixed items at the rule's local time.
-- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
+- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
 - A target typed with no window and no repeat ("MCAT practice /goal ~6h") is a weekly series, its length the target (M15).
 - No backfilling: occurrences whose due is before the series was created are not made.
 - A flexible window that opened before today and is still open comes in: a weekly problem set added on Wednesday,
@@ -1313,7 +1313,7 @@ The result is a ranked list of (action, late hours saved, side effects), shown a
 
 The full list is `SETTINGS_TYPES` in `core/settings.py`, with the outside world's keys from `core/integrations.py`. Beyond the table: `clock` (12-hour by default), `kind_order`, `short_term_first`, `school`, `mac_plan`, `sleep_tracking`, `meal_tracking`, `phone`, `updates`, `notes` (22.5), `categories`, `busy`, `pointless_late` and `fading_late` (12.6), `sittings`, `calendar_look`, `breaks`, `todo_view`, `exam_focus_each`, and `llm`, `claude`, `google`, `gcal`, `gmail`, `ingest`, `sources`, `webhooks` (22.9).
 
-**First run.** `fridayd init` and the app's first-run screen ask for timezone, sleep times and daily cap. Nothing personal is shipped as a default.
+**First run.** `fridayd init` and the app's first-run screen ask for timezone, sleep times and daily cap. Run on a Friday that has some of these, `fridayd init` sets only what's missing. Nothing personal is shipped as a default.
 
 ### 17.3 Export and import
 
@@ -1965,7 +1965,14 @@ due_pattern = "^(due|deadline)[: ]"
 
 - **How it applies.** At start, and within a minute of the file changing, fridayd validates the whole file
   (nothing applies if anything is wrong; the error shows as a red banner and in Settings) and writes each key it
-  sets through `settings_set` as actor `config`, so every change is logged and undoable like any other.
+  sets through `settings_set` as actor `config`, so every change is logged and undoable like any other. It is read
+  before Friday is set up too, and taken as read only once all of it is saved: a busy database is tried again the
+  next minute.
+- **A table changes what it names.** The rest of that setting stays as it is (24 Dec, the second audit: a `[time]`
+  table with only `day_start` took the timezone away), also inside a part with fields of its own (`[sleep.mon]`,
+  `[paces.Easy]`, `[breaks.pause]`); a list, and a mapping of your own names inside a part (`[pace.weekly]`), is
+  given whole. So a line taken out of the file leaves its value as it was, as deleting the file does. A `[time]`
+  table that names no timezone leaves the timezone yours: `fridayd init` and this Mac's moves still set it.
 - **The file wins for what it sets.** Keys the file sets show in the app as "set in friday.toml", read-only, so
   the app and the file never fight; keys it leaves out stay editable in the app. Sources listed in the file are
   matched by name and created, updated or disabled to match.

@@ -81,7 +81,7 @@ const INSTANT: Record<string, (client: QueryClient, input: never) => void> = {
 }
 
 // Settings the server saves in part, keeping what the change doesn't name (commands/settings.py settings_set).
-const SAVED_IN_PART = new Set(["event_kinds", "pace", "llm", "sleep"])
+const SAVED_IN_PART = new Set(["event_kinds", "pace", "llm", "sleep", "time"])
 
 /** A setting shows changed at once, so a second click builds on the first rather than on the settings from before
  * either (the audit, 12 Nov: two quick clicks each wrote the whole list back, and the first was lost); refused, it goes

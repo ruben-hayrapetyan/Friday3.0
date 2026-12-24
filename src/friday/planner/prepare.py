@@ -13,7 +13,7 @@ from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours
 from friday.planner.progress import recorded_minutes, remaining_minutes, slid_since
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
-from friday.planner.timed import timed_over, with_running
+from friday.planner.timed import is_sitting, recorded_spans, timed_over, uncovered, with_running
 
 
 def block_key(item_id: int, start_utc: int) -> str:
@@ -94,7 +94,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
             (item_id, parse_utc(r["start_utc"]), parse_utc(r["end_utc"]))
             for item_id, found in snapshot.progress.items()
             for r in found
-            if r["source"] == "timer" and r["start_utc"] and r["end_utc"]
+            if is_sitting(r)
         ),
         (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])),
         upto,
@@ -140,7 +140,9 @@ def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]
         for b in assumed_blocks(snapshot)
     ]
     for item_id, since in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])):
-        extra.append((item_id, max(0, snapshot.now_utc - since), True))  # alongside too: its time is being done
+        # alongside too: its time is being done; what of it is recorded already counts once, as when it stops
+        ran = uncovered(since, snapshot.now_utc, recorded_spans(snapshot.progress.get(item_id, ())))
+        extra.append((item_id, sum(hi - lo for lo, hi in ran), True))
     for item_id, minutes, todays in extra:
         total[item_id] = total.get(item_id, 0) + minutes
         if todays:

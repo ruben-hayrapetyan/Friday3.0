@@ -4,6 +4,7 @@ import dataclasses
 import json
 import math
 import re
+from collections.abc import Iterable
 from datetime import date
 from typing import Any
 
@@ -39,7 +40,7 @@ from friday.commands.fields import (
     update_item,
     with_alert,
 )
-from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by, rest_renamed
+from friday.commands.project_steps import DESCENDANTS, keep_rest, last_step_finished, project_reopened_by, rest_renamed
 from friday.commands.registry import Ctx, command
 from friday.commands.series import (
     TIME_KEYS,
@@ -82,7 +83,7 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     # the phone's words from when they were typed, never later than now (23 Dec, the audit: "tomorrow 3pm", typed with
     # the Mac shut, was the day after the Mac was opened)
     typed = min(ctx.now_utc, int(tapped_seconds(ctx, inp.at) // 60)) if inp.at else ctx.now_utc
-    given, warnings, repeat = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {})
+    given, warnings, repeat, kind_typed = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {}, False)
     if zone is not None:  # a calendar link's repeat, made in another time zone than yours (commands/feeds.py)
         repeat["zone"] = zone
     given = with_alert(all_day_is_free(given | given_fields(inp)))
@@ -92,7 +93,9 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it
     # was guessed as a loose to-do, an Errand (29 Nov, the user: "why do projects fall under errands and not like
     # assignments"). A time or a kind its words name (an event, lunch, quiz prep) is kept.
-    if given.get("parent_id") is not None and inp.preset is None and (kind := step_kind(ctx, int(given["parent_id"]))):
+    # So is one typed as such ("Pick up scissors /errand": 24 Dec, the audit, it was made an Assignment).
+    chosen = kind_typed or inp.preset is not None
+    if given.get("parent_id") is not None and not chosen and (kind := step_kind(ctx, int(given["parent_id"]))):
         # an Errand is what a loose to-do with no due falls back to; a dated one is a Task, as before (C97)
         undated = not given.get("due") and not given.get("start")
         loose = (None, kind_there("Errand", ctx.settings["presets"]))
@@ -212,9 +215,9 @@ def weekly_target(ctx: Ctx, given: dict[str, Any], repeat: dict[str, Any]) -> tu
     return given, repeat | {"every": "week"}
 
 
-def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
-    """Quick-add fields in API form, the parser's warnings, and the repeat and dependency parts; "tomorrow" and "3pm"
-    from when it was `typed` (UTC minutes)."""
+def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str], dict[str, Any], bool]:
+    """Quick-add fields in API form, the parser's warnings, the repeat and dependency parts, and whether its kind was
+    typed ("/errand") or guessed from its words; "tomorrow" and "3pm" from when it was `typed` (UTC minutes)."""
     now_local = to_local(typed, ctx.tz)
     result = parse(
         text,
@@ -236,7 +239,7 @@ def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str
             given[name] = value
     if "start" in given:
         given["when"] = "fixed"
-    return given, list(result.warnings), repeat
+    return given, list(result.warnings), repeat, any(s.kind == "preset" for s in result.spans)
 
 
 def find_item(ctx: Ctx, title: str) -> int | None:
@@ -501,6 +504,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     values |= of_yours(values, given)
     times = {k: v for k, v in values.items() if k in TIME_KEYS}
     values = without_times(values)
+    if item.when == "fixed" and None in times.values():
+        raise FieldError("start" if not times.get("start_utc", "kept") else "end", "say when it starts and ends")
     series = load_series(ctx, item.series_id)
     if times and item.occurrence_date and moves_day(ctx, item, times):
         return ItemResult(
@@ -514,6 +519,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
         from_date = own_day(ctx, series, date.fromisoformat(from_date)).isoformat()
     if times and item.occurrence_date:
         series = retimed(ctx, series, item, times)
+        if None in times.values():  # a due taken off: this one ends with its window too, as the later ones do
+            times |= {k: timing_on(ctx, series, item.occurrence_date).get(k) for k, v in times.items() if v is None}
     decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)
     if "duration_min" in given or any(getattr(decided, k) != getattr(item, k) for k in LENGTHS):
         values |= {k: getattr(decided, k) for k in LENGTHS}  # those made later as these (22 Dec)
@@ -547,16 +554,36 @@ def set_status(ctx: Ctx, item_id: int, status: str, completed: str | None = None
     return dataclasses.replace(item, status=status, completed_utc=completed)  # type: ignore[arg-type]
 
 
+def stop_timer_on(ctx: Ctx, item_id: int) -> None:
+    """Stop the timer on an item if there is one, its time kept; any other goes on."""
+    if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, item_id]).fetchone():
+        stop_timer(ctx, item_id=item_id)
+
+
+def drop_with(ctx: Ctx, item_ids: Iterable[int]) -> None:
+    """Drop what goes with something deleted or archived, each as it would go by itself: its timer stopped, and a
+    meeting taken off its calendar (24 Dec, the audit: it stayed on Google for good, its guests never told). A meeting
+    that's over stays there: it happened, and you deleted what it was part of, not it."""
+    for item_id in item_ids:
+        stop_timer_on(ctx, item_id)
+        dropped = set_status(ctx, item_id, "dropped")
+        if (dropped.end_utc or "") > ctx.now_text:
+            queue_event_write(ctx, dropped, "delete")
+
+
 @command("drop", affects_plan=True)
 def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
-    """Drop an item; a timer on it stops (its time kept), and any other goes on."""
-    if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]).fetchone():
-        stop_timer(ctx, item_id=inp.id)
+    """Drop an item and what goes with it (a project's steps, an exam's prep).
+
+    A timer on any of them stops, its time kept, and any other goes on."""
+    stop_timer_on(ctx, inp.id)
     prep = exam_prep(ctx, inp.id)
     dropped = set_status(ctx, inp.id, "dropped")
     queue_event_write(ctx, dropped, "delete")
-    for work in prep:  # an exam deleted, its prep with it (6 Dec), in this command: one Undo brings all of it back
-        set_status(ctx, work.id or 0, "dropped")
+    # In this command, so one Undo brings all of it back: an exam's prep (6 Dec), and the steps under a project, as
+    # deleting it on its page does (24 Dec, the audit: deleted from its details, they stayed in the plan, under nothing)
+    steps = [r["id"] for r in rows(ctx.conn, DESCENDANTS, [inp.id]) if r["status"] != "dropped"]
+    drop_with(ctx, [*steps, *(work.id or 0 for work in prep)])
     if dropped.parent_id is not None:
         keep_rest(ctx, dropped.parent_id)  # a step gone: what's left of the project's length is "More on" it
     from friday.commands.project_options import put_rules_away  # it imports this module, through archive

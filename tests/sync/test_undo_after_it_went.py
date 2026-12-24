@@ -300,3 +300,89 @@ def test_a_calendars_kind_goes_back_after_a_sync(app: App) -> None:
     after = next(s for s in app.table("sources") if s["name"] == "Work")
     assert json.loads(after["config"]).get("kind") is None
     assert after["last_sync_utc"] == source["last_sync_utc"]  # when it was read is Friday's, not yours to undo
+
+
+# A change made while the event was still to be made: the calendar got the event with it, so it's told of the undo (24
+# Dec, the audit: "Undid", Friday said 3pm, and Google kept 5pm for good).
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"start": "2026-10-21T21:00", "end": "2026-10-21T22:00"},
+        {"title": "Chess with Sam"},
+        {"location": "Room 2"},
+        {"alert_min": 30},
+    ],
+)
+def test_a_change_made_before_the_event_was_there_is_undone_there_too(app: App, changed: dict[str, Any]) -> None:
+    google, _ = dentist(app)
+    read(app, google, new_events_to=WORK)
+    app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00", alert_min=10)
+    chess = max(r["id"] for r in app.table("items"))
+    was = row(app, chess)
+    edited = change(app, "edit", id=chess, **changed)
+    send(app, google)
+    undone = change(app, "undo", command_id=edited)
+    app.at("2026-10-19T09:01")
+    send(app, google)
+    (made,) = (e for e in google.calendars_by_id[WORK] if e["id"] != "e1")
+    assert (made["summary"], made["start"]["dateTime"][:16]) == ("Chess", "2026-10-21T19:00")
+    assert not made.get("location") and made["reminders"]["overrides"][0]["minutes"] == 10
+    read(app, google, minutes_later=60, new_events_to=WORK)
+    assert row(app, chess) == was and app.do("inbox")["suggestions"] == []
+    app.do("undo", command_id=undone)  # and the undo undone
+    send(app, google)
+    read(app, google, minutes_later=120, new_events_to=WORK)
+    after = row(app, chess)
+    assert after != was and after["status"] == "todo"
+    (made,) = (e for e in google.calendars_by_id[WORK] if e["id"] != "e1")
+    assert made["summary"] == after["title"] and (made.get("location") or None) == after["location"]
+
+
+def test_and_one_made_before_a_deleted_event_was_back_there(app: App) -> None:
+    google, item = dentist(app)
+    dropped = change(app, "drop", id=item)
+    send(app, google)
+    app.do("undo", command_id=dropped)
+    edited = change(app, "edit", id=item, start="2026-10-22T14:00", end="2026-10-22T15:00")
+    send(app, google)
+    assert there(google, WORK) == [("Dentist", "2026-10-22T14:00")]
+    app.do("undo", command_id=edited)
+    send(app, google)
+    assert there(google, WORK) == [("Dentist", "2026-10-22T09:00")]
+
+
+def test_on_the_mac_too(app: App) -> None:
+    post(app, [GMAIL], [])
+    app.do("settings_set", key="gcal", value={"new_events_to": "gmail-cal"})
+    app.do("add", title="Salsa", when="fixed", start="2026-10-23T18:15", end="2026-10-23T19:15")
+    edited = change(app, "edit", id=events(app)["Salsa"]["id"], start="2026-10-23T20:15", end="2026-10-23T21:15")
+    (job,) = creates(app)
+    written(app, job, eid="s1", cid="gmail-cal", title="Salsa", start="2026-10-23T20:15", end="2026-10-23T21:15")
+    app.do("undo", command_id=edited)
+    (back,) = app.do("mac_writes")
+    assert (back["op"], back["start"]) == ("save", "2026-10-23T22:15:00Z")
+
+
+def test_undoing_a_calendars_own_change_you_accepted_sends_nothing(app: App) -> None:
+    """The calendar has it that way: it's asked about again, not written over there."""
+    google, _ = dentist(app)
+    app.do("settings_set", key="gcal", value={"read": ["Work", "Home"], "trusted": [], "new_events_to": WORK})
+    app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00")
+    chess = max(r["id"] for r in app.table("items"))
+    send(app, google)
+    for e in google.calendars_by_id[WORK]:
+        if e["summary"] == "Chess":
+            e["start"], e["end"] = ({"dateTime": f"2026-10-21T{h}:00:00-04:00"} for h in (21, 22))
+    sync(app.conn, app.now_utc + 30, google=google)
+    asked = app.do("inbox")["suggestions"]
+    if asked:
+        accepted = change(app, "suggestion_accept", id=asked[0]["id"])
+    else:
+        accepted = max(c["id"] for c in app.table("command_log") if c["actor"].startswith("sync:"))
+    assert row(app, chess)["start_utc"] == "2026-10-22T01:00Z"
+    app.do("undo", command_id=accepted)
+    assert [w for w in app.table("event_writes") if w["done_utc"] is None] == []
+    send(app, google)
+    assert ("Chess", "2026-10-21T21:00") in there(google, WORK)

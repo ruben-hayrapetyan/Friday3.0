@@ -169,6 +169,21 @@ def test_something_due_every_week_is_due_every_week(link: App) -> None:
         "10-23", "10-30", "11-06", "11-13", "11-20", "11-27", "12-04")}  # fmt: skip
 
 
+def test_a_repeat_that_ends_on_a_date_has_its_last_time(link: App) -> None:
+    """24 Dec, the audit: the usual way to write a whole-day repeat's end lost its last homework, and a class its last
+    lecture, though Repeating said "until Nov 13"."""
+    read(link, feed(
+        component("h", "Lab report due", "DTSTART;VALUE=DATE:20261023", "RRULE:FREQ=WEEKLY;UNTIL=20261113"),
+        component("l", "CS 2110 Lecture", f"DTSTART;{NY}:20261022T090000", f"DTEND;{NY}:20261022T100000",
+                  "RRULE:FREQ=WEEKLY;UNTIL=20261112"),
+        component("r", "Reading day", "DTSTART;VALUE=DATE:20261020", "RRULE:FREQ=WEEKLY;UNTIL=20261110"),
+    ))  # fmt: skip
+    accept_all(link)
+    assert {t[:10] for t in weeks_of(link, "Lab report")} == {f"2026-{d}" for d in ("10-23", "10-30", "11-06", "11-13")}
+    assert [t[:10] for t in times(link, "CS 2110")] == [f"2026-{d}" for d in ("10-22", "10-29", "11-05", "11-12")]
+    assert [t[:10] for t in times(link, "Reading day")] == [f"2026-{d}" for d in ("10-20", "10-27", "11-03", "11-10")]
+
+
 def weekly(uid: str, title: str, zone: str, start: str, days: str, *more: str) -> str:
     end = f"{start[:9]}{int(start[9:11]) + 1:02}{start[11:]}"
     return component(uid, title, f"DTSTART;TZID={zone}:{start}", f"DTEND;TZID={zone}:{end}",

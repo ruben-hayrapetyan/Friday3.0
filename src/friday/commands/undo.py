@@ -2,6 +2,7 @@
 of the change already is told to it too (23 Dec, the audit)."""
 
 import json
+import sqlite3
 from datetime import date
 from typing import Any
 
@@ -13,9 +14,10 @@ from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
 from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
 from friday.commands.writer import CantUndo, LaterCommands, StaleUndo
-from friday.core.db import one
+from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import parse_utc, to_local
+from friday.planner.hidden import CALENDAR_KINDS
 from friday.planner.store import event_links, load_item
 
 
@@ -43,12 +45,14 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
     except CantUndo as why:
         said = in_words(ctx, why) if isinstance(why, StaleUndo) else str(why)
         raise FieldError("command_id", f"That can't be undone any more: {said}") from why
+    except sqlite3.IntegrityError as why:
+        raise FieldError("command_id", f"That can't be undone any more: {what_is_gone(ctx, changes)}") from why
     if any(c["table"] == "sources" for c in changes):
         # what Friday reads: its events go or come back here, and each calendar keeps its own (23 Dec: undoing a switch
         # on deleted the events made here from the calendar too)
         read_as_undone(ctx, changes)
     else:
-        tell_calendars(ctx, changes, [c["after"] for c in sent])
+        tell_calendars(ctx, changes, [c["after"] for c in sent], made_with_it(ctx, logged, changes))
     tell_its_app(ctx, changes)
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
@@ -81,6 +85,11 @@ def in_words(ctx: Ctx, stale: StaleUndo) -> str:
     """What was changed since, and how: "Essay was edited since. Undo that first". The command line and an assistant
     undo by number, so they're told it."""
     row, by = stale.row, stale.by
+    if stale.table == "kv":  # what you said of an event, a pair of to-dos, a token: kept with no name of its own
+        if by is None:
+            return "the same thing was changed since"
+        how = f"undo C{by.id} ({by.command}) first" if by_number(ctx) else "Undo that first"
+        return f"the same thing was changed since{': ' if by_number(ctx) else '. '}{how}"
     of = ctx.db.fetch("items", {"id": row["item_id"]}) if row.get("item_id") else None
     if stale.table == "series":
         what = template_title(row)
@@ -92,10 +101,31 @@ def in_words(ctx: Ctx, stale: StaleUndo) -> str:
         return f"{what} changed since"
     how = HOW.get(by.command, "changed") if stale.table in ("items", "pins") else "changed"
     if by.actor.startswith("sync:"):
-        return f"{what} was changed in your calendar since"
-    if ctx.actor == "cli" or ctx.actor.startswith("mcp:"):
+        app = by.actor.removeprefix("sync:")
+        kinds = {r["kind"] for r in rows(ctx.conn, "SELECT kind FROM sources WHERE user_id = ? AND name = ?",
+                                         [ctx.user_id, app])}  # fmt: skip
+        if kinds <= {*CALENDAR_KINDS}:
+            return f"{what} was changed in your calendar since"
+        return f"{what} {how} in {app} since"  # a to-do app (24 Dec, the audit: "in your calendar", of a Todoist one)
+    if by_number(ctx):
         return f"{what} {how} since: undo C{by.id} ({by.command}) first"
     return f"{what} {how} since. Undo that first"
+
+
+def by_number(ctx: Ctx) -> bool:
+    """Whether they undo by number: the command line, and an assistant."""
+    return ctx.actor == "cli" or ctx.actor.startswith("mcp:")
+
+
+def what_is_gone(ctx: Ctx, changes: list[dict[str, Any]]) -> str:
+    """Why the database couldn't have it back: what it belongs to has gone since, or something else has its name (24
+    Dec, the audit: "FOREIGN KEY constraint failed", and to try again, which never helps)."""
+    back = {c["key"].get("id") for c in changes if c["table"] == "items"}
+    for row in [c["before"] for c in changes if c["op"] == "delete"]:
+        for of in {row.get("item_id"), row.get("parent_id")} - {None} - back:
+            if ctx.db.fetch("items", {"id": of}) is None:
+                return "the to-do it belongs to was removed since"
+    return "something it belongs to was removed, or made again, since"
 
 
 def was_sent(ctx: Ctx, change: dict[str, Any]) -> bool:
@@ -120,7 +150,23 @@ def on_a_calendar(ctx: Ctx, changes: list[dict[str, Any]]) -> set[int]:
     return set(event_links(ctx.conn, ctx.user_id)) - tied
 
 
-def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str, Any]]) -> None:
+def made_with_it(ctx: Ctx, logged: dict[str, Any], changes: list[dict[str, Any]]) -> list[int]:
+    """The events the undone change was made to while they waited to be made on their calendar: made there with it, so
+    it queued no write of its own to undo (24 Dec, the audit: Friday said 3pm again, and Google kept 5pm for good). A
+    change that came from the calendar, or that you accepted from it, is the calendar's: it's asked about again."""
+    if logged["actor"].startswith("sync:") or any(c["table"] == "suggestions" for c in changes):
+        return []
+    wrote = {c["after"]["item_id"] for c in changes if c["table"] == "event_writes" and c["op"] == "insert"}
+    changed = {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"}
+    made = (
+        "SELECT 1 FROM event_writes WHERE item_id = ? AND op = 'save' AND calendar_id IS NOT NULL "
+        "AND queued_utc <= ? AND done_utc >= ? LIMIT 1"
+    )
+    at = logged["at_utc"]
+    return [i for i in sorted(changed - wrote) if one(ctx.conn, made, [i, at, at]) is not None]
+
+
+def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str, Any]], made_with: list[int]) -> None:
     """The calendars' copies of the events just put back here, as they are again: one Friday made there deleted, one
     deleted there made again, one moved to another calendar back on its own, one made to repeat happening once, a
     repeat ended there going on to the end it had, and any other change sent as it is now."""
@@ -137,6 +183,10 @@ def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str,
                     and (c.get("after") or {}).get("status") == "dropped"}  # fmt: skip
     for item_id in sorted(deleted):
         put_back(ctx, item_id)
+    for item_id in made_with:
+        item = load_item(ctx.conn, item_id, ctx.user_id)
+        if item is not None and item.status == "todo":
+            queue_event_write(ctx, item, "save")
     for write in sent:
         item = load_item(ctx.conn, write["item_id"], ctx.user_id)
         if item is None or item.status != "todo" or item.when != "fixed" or write["item_id"] in deleted:

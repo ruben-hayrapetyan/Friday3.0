@@ -186,3 +186,69 @@ def test_a_deleted_projects_rule_goes_with_it_and_undo_brings_both_back(app: App
     assert early_words(app) == []
     app.do("undo", command_id=app.results[-2].command_id)
     assert early_words(app) == ["Finish Essay 1 day early"]
+
+
+# 24 Dec, the audit: picking 3 days early instead of 2 put the rule back to its first strength, and Rules never said the
+# strength it had: "Prefer" at any weight, each press of Strongly three times as heavy again.
+
+
+def early(app: App, project: int) -> dict:
+    return next(r for r in app.do("rules") if r["name"] == f"you:project:{project}:early")
+
+
+def weight(app: App, project: int) -> float:
+    return next(r["weight"] for r in app.do("settings")["rules"] if r["name"] == f"you:project:{project}:early")
+
+
+def test_its_days_changed_keep_the_strength_you_gave_the_rule_and_its_place(app: App) -> None:
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=2)
+    app.do("rule_add", text="no work after 9pm")
+    names = [r["name"] for r in app.do("settings")["rules"]]
+    first = weight(app, project)
+    app.do("rule_set", name=f"you:project:{project}:early", strength="Strongly")
+    app.do("project_set", id=project, early_days=3)
+    assert (weight(app, project), early(app, project)["strength"]) == (3 * first, "Strongly")
+    assert early(app, project)["sentence"] == "Finish Essay 3 days early"
+    assert app.do("project_options") == [{"id": project, "pacing": None, "early_days": 3.0}]
+    assert [r["name"] for r in app.do("settings")["rules"]] == names
+    app.do("project_set", id=project, early_days=0)  # taken away, and asked for anew: as it starts
+    app.do("project_set", id=project, early_days=1)
+    assert (weight(app, project), early(app, project)["strength"]) == (first, "Prefer")
+
+
+def test_days_picked_again_switch_a_rule_back_on(app: App) -> None:
+    """Switched off in Rules it shows as no aim on the project: picking days there asks for it again."""
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=2)
+    app.do("rule_set", name=f"you:project:{project}:early", enabled=False)
+    app.do("project_set", id=project, early_days=3)
+    assert app.do("project_options") == [{"id": project, "pacing": None, "early_days": 3.0}]
+
+
+def test_strongly_twice_is_strongly_and_prefer_takes_it_back(app: App) -> None:
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=2)
+    first, name = weight(app, project), f"you:project:{project}:early"
+    app.do("rule_set", name=name, strength="Strongly")
+    app.do("rule_set", name=name, strength="Strongly")
+    assert (weight(app, project), early(app, project)["strength"]) == (3 * first, "Strongly")
+    app.do("rule_set", name=name, strength="Prefer")
+    assert (weight(app, project), early(app, project)["strength"]) == (first, "Prefer")
+
+
+def test_a_new_name_leaves_the_plan_where_it_is(app: App) -> None:
+    """24 Dec, the audit: a project with an aim to finish early, renamed, had its rule reworded, and that told the next
+    replan to let go of today's plan as a changed rule does: work could move for a name."""
+    project, _ = essay(app)
+    app.do("project_set", id=project, early_days=2)
+    replan(app.conn, app.now_utc)
+    held = lambda: [k["value"] for k in app.table("kv") if k["key"] == "next_stability"]  # noqa: E731
+    assert held() == []
+    app.do("edit", id=project, title="History essay")
+    assert early(app, project)["sentence"] == "Finish History essay 2 days early"
+    assert held() == []
+    app.do("project_set", id=project, early_days=3)  # another aim does ask for another plan
+    assert held() == ["0.0"]
+    app.do("edit", id=project, title="Essay")  # and a name after it doesn't take that back
+    assert held() == ["0.0"]

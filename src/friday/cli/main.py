@@ -116,7 +116,7 @@ def value_of(name: str, field: FieldInfo, given: Any) -> Any:
 
 
 def is_id(name: str) -> bool:
-    return name in ("id", "ids", "after", "before") or name.endswith(("_id", "_ids"))
+    return name in ("id", "ids", "after", "before", "replaces") or name.endswith(("_id", "_ids"))
 
 
 def takes_json(annotation: Any) -> bool:

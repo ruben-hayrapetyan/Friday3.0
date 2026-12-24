@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from friday.core.items import FieldError
-from tests.commands.helpers import new_app
+from tests.commands.helpers import App, new_app
 
 
 def test_an_event_you_have_can_be_made_to_repeat_and_stays_the_first_time(tmp_path: Path) -> None:
@@ -63,3 +63,46 @@ def test_no_tag_picked_for_a_repeating_event_is_kept_and_one_left_alone_goes_und
         "MATH 1910 Lecture": None,
         "MATH 1910 Discussion": "MATH 1910",
     }
+
+
+def lecture_read(app: App, source: int, day: str) -> int:
+    """One more week of a class that repeats, as a reading of its calendar suggests it; gives its suggestion."""
+    raw = app.conn.execute(
+        "INSERT INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, content, status) "
+        "VALUES (1, ?, ?, '2026-10-19T12:00Z', ?, '{}', 'extracted')",
+        [source, f"a_{day}", day],
+    ).lastrowid
+    read = {"title": "MATH 1910 Lecture", "preset": "Class", "start": f"{day}T12:20", "end": f"{day}T13:10"}
+    return int(app.conn.execute(
+        "INSERT INTO suggestions (user_id, raw_input_id, batch, command, input, quotes, created_utc) "
+        "VALUES (1, ?, 'repeat:a', 'add', ?, '{}', '2026-10-19T12:00Z')",
+        [raw, json.dumps(read)],
+    ).lastrowid or 0)  # fmt: skip
+
+
+@pytest.mark.parametrize("picked", ["as it came in", "later, in Settings"])
+def test_no_tag_lasts_for_the_weeks_that_come_in_later(tmp_path: Path, picked: str) -> None:
+    """24 Dec, the audit: each new week of a class with "No tag" picked came in under its course's tag again."""
+    app = new_app(tmp_path)
+    app.do("area_add", name="MATH 1910")
+    source = int(app.conn.execute(
+        "INSERT INTO sources (user_id, kind, name) VALUES (1, 'gcal', 'School')").lastrowid or 0)  # fmt: skip
+    lecture_read(app, source, "2026-10-20")
+    at_first = {"area": ""} if picked == "as it came in" else {}
+    app.do("repeats_import", repeats=[{"batch": "repeat:a", **at_first}])
+    if picked != "as it came in":
+        app.do("series_edit", id=1, area=None)
+    app.do("suggestion_accept", id=lecture_read(app, source, "2026-10-27"))
+    assert [i["area_id"] for i in app.table("items")] == [None, None]
+
+
+def test_a_repeat_nobody_picked_a_tag_for_still_takes_its_courses(tmp_path: Path) -> None:
+    """Its tag was made only after the class was read: the next weeks go under it, as nobody said otherwise."""
+    app = new_app(tmp_path)
+    source = int(app.conn.execute(
+        "INSERT INTO sources (user_id, kind, name) VALUES (1, 'gcal', 'School')").lastrowid or 0)  # fmt: skip
+    lecture_read(app, source, "2026-10-20")
+    app.do("repeats_import", repeats=[{"batch": "repeat:a"}])
+    app.do("area_add", name="MATH 1910")
+    app.do("suggestion_accept", id=lecture_read(app, source, "2026-10-27"))
+    assert [i["area_id"] for i in app.table("items")] == [None, app.table("areas")[-1]["id"]]

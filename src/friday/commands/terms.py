@@ -33,7 +33,7 @@ def terms_now(ctx: Ctx, inp: Empty) -> TermsOut:
     )
 
 
-@command("terms_accept")
+@command("terms_accept", logged=False)  # nothing Undo takes back: the record that you agreed stays (24 Dec)
 def terms_accept(ctx: Ctx, inp: TermsAcceptInput) -> Changed:
     """Accept Friday's terms, the version you read."""
     now = terms.current()

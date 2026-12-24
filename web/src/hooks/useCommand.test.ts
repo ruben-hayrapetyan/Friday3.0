@@ -643,6 +643,14 @@ describe("a setting changed", () => {
     expect(client.getQueryData<typeof was>(["settings"])?.pace).toEqual(was.pace)
   })
 
+  it("the week's first day changed alone keeps the timezone, as Friday does (24 Dec, the audit)", async () => {
+    const { client, toast } = setup()
+    client.setQueryData(["settings"], { time: { timezone: "America/New_York", day_start: "04:00", week_start: "mon" } })
+    answer(200, { command_id: 4, result: { message: "Saved time" } })
+    await runCommand(client, toast, "settings_set", { key: "time", value: { week_start: "sun" } })
+    expect(client.getQueryData(["settings"])).toEqual({ time: { timezone: "America/New_York", day_start: "04:00", week_start: "sun" } })
+  })
+
   it("another AI is shown without the last one's address, as Friday keeps it (23 Dec, the audit)", async () => {
     const { client, toast } = setup()
     client.setQueryData(["settings"], { llm: { provider: "compatible", base_url: "https://openrouter.ai/api/v1", daily_calls: 50 } })
