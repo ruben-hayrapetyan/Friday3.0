@@ -42,6 +42,14 @@ def test_rent_on_the_first_falls_on_the_first(app: App) -> None:
     assert all(i["occurrence_date"].endswith("-01") for i in made) and made
 
 
+@pytest.mark.parametrize("text", ["rent on the 1st of every month", "rent every month on the 1st", "rent every 1st"])
+def test_and_is_due_that_day_as_said_once_it_is(app: App, text: str) -> None:
+    """24 Dec, the audit: each was due a whole month later, so Friday could plan the rent for the 27th."""
+    app.do("add", text=text)
+    first = app.table("items")[0]
+    assert (local(first["release_utc"]), local(first["due_utc"])) == ("Fri 01-01 04:00", "Sat 01-02 04:00")
+
+
 def test_mon_to_fri_with_a_time_is_those_five_days(app: App) -> None:
     app.do("add", text="gym mon-fri 7am")
     starts = [local(i["start_utc"]) for i in app.table("items")]
