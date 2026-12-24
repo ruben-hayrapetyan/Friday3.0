@@ -1309,8 +1309,14 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
     return caps
 
 
+# The big move costs as much as forty small ones, so how often it's tried depends on what it's for: most of all while a
+# late start is repaired, where it does the most; hardly while a plan settles round work already given its space.
+WHILE_MENDING, WHILE_SETTLING = 1.0, 0.05
+
+
 def scheduler_config(settings: Mapping[str, Any], threads: int | None = None) -> SchedulerConfig:
-    """The engine settings as the scheduler takes them. Plans depend on `engine.chains`, never on `threads`."""
+    """The engine settings as the scheduler takes them. Plans depend on `engine.chains`, never on `threads`. The exact
+    solver isn't asked (change 6): what it found depended on the clock, so on the computer."""
     engine = settings["engine"]
     chains = engine.chains or CHAINS
     sampler = SamplerConfig(
@@ -1324,8 +1330,16 @@ def scheduler_config(settings: Mapping[str, Any], threads: int | None = None) ->
         tabu_after_steps=engine.tabu_after_steps,
         move_weights=dict(engine.move_weights),
     )
+    weights = sampler.move_weights
+
+    def big_move(weight: float) -> dict[str, float] | None:
+        return weights | {"remake": weight} if weights.get("remake") else None  # taken out in your settings: out
+
     return SchedulerConfig(
         sampler=sampler,
+        repair_weights=big_move(WHILE_MENDING),
+        settling_weights=big_move(WHILE_SETTLING),
+        use_fallback=False,
         step_budgets=tuple(StepBudget(b.max_items, b.cold, b.warm) for b in engine.step_budgets),
         warm_t0=engine.warm_t0,
         repair_steps=engine.repair_steps,

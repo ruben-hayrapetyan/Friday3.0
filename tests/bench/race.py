@@ -1,12 +1,13 @@
 """Ways of searching, side by side on the open weeks (yardstick.py), to tune the planner by. Never the hidden ones.
 
-    PYTHONPATH=src:. uv run python -m tests.bench.race --workers 3 today '{}' new '{"remake":0.2,"fallback":false}'
+    PYTHONPATH=src:. uv run python -m tests.bench.race --workers 3 before '{"before":true}' now '{}'
 
-A way is a name and what it changes: remake (its weight), mend (its weight while a start is repaired), sit (its
-weight while a plan settles round one-sitting work), steps (a chain's, or by how many to-dos the week has: [[most,
-cold, warm], ...]), chains, starts, fallback, repair (steps), without (steps of the scheduler left out, by name). Each
-week is planned in a process of its own on one thread, so the seconds are what one core takes. `--dragged`: planned
-again after one block of the plan was dragged a day later, as when you do it on the calendar.
+A way is a name and what it changes from the planner as it ships (`before`: as it was before change 6): remake (its
+weight), mend (its weight while a start is repaired), sit (its weight while a plan settles round one-sitting work),
+steps (a chain's, or by how many to-dos the week has: [[most, cold, warm], ...]), chains, starts, fallback, repair
+(steps), without (steps of the scheduler left out, by name). Each week is planned in a process of its own on one
+thread, so the seconds are what one core takes. `--dragged`: planned again after one block of the plan was dragged a
+day later, as when you do it on the calendar.
 """
 
 import argparse
@@ -29,21 +30,32 @@ from friday.engine.scheduler import SchedulerConfig, StepBudget, prepare_start, 
 from friday.planner.build import Pin, scheduler_config
 from tests.bench.yardstick import MADE, OPEN, Values, values_of, verdict, weeks
 
+# The planner before change 6, as it was on the user's Mac on 24 Dec: written out, so it stays that one.
+BEFORE = {"chains": 11, "starts": 3, "repair": 400_000, "remake": 0.0, "mend": 0.0, "sit": 0.0, "fallback": True,
+          "steps": [[20, 300_000, 150_000], [60, 800_000, 300_000], [150, 2_000_000, 600_000]]}  # fmt: skip
+
 
 def way(change: Mapping[str, Any]) -> SchedulerConfig:
     base = scheduler_config(DEFAULTS, 1)
-    sampler = replace(base.sampler, chains=change.get("chains", 11), seed=change.get("seed", base.sampler.seed),
-                      move_weights=base.sampler.move_weights | {"remake": change.get("remake", 0.0)})  # fmt: skip
+    if change.get("before"):
+        change = BEFORE | {k: v for k, v in change.items() if k != "before"}
+
+    def weights(key: str, given: dict[str, float]) -> dict[str, float]:
+        return given | {"remake": change[key]} if key in change else given
+
+    sampler = replace(base.sampler, chains=change.get("chains", base.sampler.chains),
+                      seed=change.get("seed", base.sampler.seed),
+                      move_weights=weights("remake", base.sampler.move_weights))  # fmt: skip
     budgets = base.step_budgets
     if isinstance(steps := change.get("steps"), int):
         budgets = (StepBudget(10**6, steps, steps),)
     elif steps:  # by how many to-dos the week has: [[most, cold, warm], …]
         budgets = tuple(StepBudget(*given) for given in steps)
-    mending = base.sampler.move_weights | {"remake": change["mend"]} if "mend" in change else None
-    settling = base.sampler.move_weights | {"remake": change["sit"]} if "sit" in change else None
-    return replace(base, repair_weights=mending, settling_weights=settling, sampler=sampler, step_budgets=budgets,
-                   starts=change.get("starts", base.starts), repair_steps=change.get("repair", base.repair_steps),
-                   use_fallback=change.get("fallback", True), fallback_workers=change.get("workers", 4))  # fmt: skip
+    return replace(base, repair_weights=weights("mend", base.mending), settling_weights=weights("sit", base.settling),
+                   sampler=sampler, step_budgets=budgets, starts=change.get("starts", base.starts),
+                   repair_steps=change.get("repair", base.repair_steps),
+                   use_fallback=change.get("fallback", base.use_fallback),
+                   fallback_workers=change.get("workers", 4))  # fmt: skip
 
 
 # What each step of the scheduler that can be left out hands back when it does nothing.

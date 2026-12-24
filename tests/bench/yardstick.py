@@ -145,7 +145,8 @@ def patient(threads: int) -> SchedulerConfig:
     sampler = replace(config.sampler, chains=11, move_weights=config.sampler.move_weights | {"remake": 0.0})
     tries = ((20, 300_000), (60, 800_000), (150, 2_000_000))
     budgets = tuple(StepBudget(most, 4 * cold, 2 * cold) for most, cold in tries)
-    return replace(config, sampler=sampler, repair_weights=None, starts=3, repair_steps=400_000, step_budgets=budgets,
+    return replace(config, sampler=sampler, repair_weights=None, settling_weights=None, starts=3,
+                   repair_steps=400_000, step_budgets=budgets,
                    use_fallback=True, fallback_threshold=60, fallback_s=60.0, fallback_overload_s=60.0,
                    fallback_workers=threads)  # fmt: skip
 

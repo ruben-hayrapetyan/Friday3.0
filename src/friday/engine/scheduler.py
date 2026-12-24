@@ -44,7 +44,7 @@ class SchedulerConfig:
     sampler: SamplerConfig
     step_budgets: tuple[StepBudget, ...]
     warm_t0: float = 0.01
-    repair_steps: int = 400_000
+    repair_steps: int = 50_000
     fallback_threshold: int = 60
     fallback_s: float = 5.0
     fallback_overload_s: float = 15.0
@@ -54,7 +54,7 @@ class SchedulerConfig:
     use_fallback: bool = True
     # A plan made afresh starts from this many repaired starts, the chains shared among them, and keeps the best (C91):
     # on a packed week the start decided how many meals were cut and what went unplanned, the chain count barely did.
-    starts: int = 3
+    starts: int = 4
     # The moves' weights while a late start is repaired, where they differ from the search's.
     repair_weights: dict[str, float] | None = None
     # and while the rest of a plan settles round one-sitting work given a space (`sittings_placed`).

@@ -243,7 +243,7 @@ def quick_late(inp: BuildInput, with_fallback: bool) -> tuple[int, dict[int, flo
     problem = build_problem(inp)
     start = prepare_start(problem)
     config = scheduler_config(inp.settings)
-    owner = repair(start.c, start.owner, config.repair_steps, config.sampler.seed, config.sampler.move_weights)
+    owner = repair(start.c, start.owner, config.repair_steps, config.sampler.seed, config.mending)
     if with_fallback and could_be_less_late(start.c, owner):
         owner, _ = deadline_fallback(start.c, owner, config, np.zeros(1, dtype=np.int64), "what_if", warm=True)
     plan = start.c.plan_from_owner(owner)

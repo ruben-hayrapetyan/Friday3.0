@@ -31,7 +31,7 @@ STRICT_WELLBEING_SHARE = 0.35  # the research's split for strictly tiered anneal
 LEXPOLISH_SEARCH_SHARE = 0.6
 # Searches side by side for a plan, best kept: the same on every computer, so its cores decide how long a plan takes and
 # never what it is (change 6; it was the cores less one).
-CHAINS = 4
+CHAINS = 8
 
 
 @dataclass(frozen=True)
