@@ -21,6 +21,7 @@ CHANCE = 0.5  # how far apart two of the same are: twice in three times within Ã
 # two of the same differ. `LIKELY`: how far from 1 those tend to be before anything is timed.
 SPREADS, CHANCES, LIKELY = (0.7, 1.0, 1.4, 2.0), (0.5, 0.7, 1.0, 1.4, 2.0), 0.4
 TWO_IN_THREE = 0.97  # standard deviations each way
+SHARE_OFF = 0.1  # how far off "half done" tends to be
 LATEST = 200  # of what you timed: enough, and quick
 
 
@@ -77,3 +78,28 @@ def learned(alike: np.ndarray, off: np.ndarray) -> tuple[float, float]:
             likely -= float(white @ white) / 2 + float(np.log(np.diag(low)).sum())
         best = max(best, (likely, spread, chance))
     return best[1], best[2]
+
+
+def still_to_do(guess: Range, worked: float, share: float | None) -> Range:
+    """What's left of work timed for `worked` minutes, `share` of it done as you say (None: you haven't). The time so
+    far over its share is one more thing known of the whole, the surer the more is done; and however long it was
+    guessed to take, it takes longer than it has already, so past the guess something is still left."""
+    if share is not None and share >= 1:
+        return Range(0.0, 0.0, 0.0)
+    middle, each_way = math.log(guess.middle), math.log(guess.high / guess.low) / 2
+    if share and worked > 0:
+        share = max(share, 0.01)
+        said = TWO_IN_THREE * math.hypot(SHARE_OFF / share, CHANCE * (1 - share))  # that share, and the rest's pace
+        trust = each_way**2 / (each_way**2 + said**2)
+        middle, each_way = middle + trust * (math.log(worked / share) - middle), each_way * math.sqrt(1 - trust)
+    # Log-logistic: its middle and its range as guessed, and the longer it has run past them, the longer it may yet.
+    scale = each_way / math.log(5)
+    past = (math.log(worked) - middle) / scale if worked > 0 else -math.inf
+    log_left = -(max(past, 0.0) + math.log1p(math.exp(-abs(past))))  # the log of the chance it takes longer than now
+
+    def left(chance: float) -> float:
+        """What's left at most, with this much chance."""
+        longer = log_left + math.log(1 - chance)
+        return max(math.exp(middle + scale * (math.log1p(-math.exp(longer)) - longer)) - worked, 0.0)
+
+    return Range(left(1 / 2), left(1 / 6), left(5 / 6))

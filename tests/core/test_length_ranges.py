@@ -8,7 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from friday.estimate.durations import shared_words
-from friday.estimate.lengths import Range, Work, predict
+from friday.estimate.lengths import Range, Work, predict, still_to_do
 
 
 def work(words: str = "problem set", kind: str = "Assignment", course: str | None = "CHEM", start: float = 120,
@@ -97,3 +97,48 @@ def test_it_is_always_a_range_a_person_could_spend_whatever_was_timed(timed: lis
     assert 0 < found.low < found.middle < found.high < 60 * 24 * 60
     again = guess(work(), past[::-1])  # the order they were timed in says nothing
     assert again.middle == pytest.approx(found.middle, rel=1e-6)
+
+
+# --- halfway through -------------------------------------------------------------------------------------------------
+
+FOUR = Range(240, 160, 360)
+
+
+def test_halfway_what_you_timed_moves_what_is_left() -> None:
+    slow, quick = still_to_do(FOUR, 180, 0.5), still_to_do(FOUR, 90, 0.5)
+    assert 120 < slow.middle < 180 and 90 < quick.middle < 120  # toward as long again as it took so far
+
+
+def test_nearly_done_is_a_little_left() -> None:
+    assert still_to_do(FOUR, 230, 0.95).middle < 30
+
+
+def test_without_a_share_it_is_what_is_left_of_the_guess_and_past_it_never_nothing() -> None:
+    left = [still_to_do(FOUR, worked, None).middle for worked in (0, 60, 120, 240, 480, 960)]
+    assert left[:3] == sorted(left[:3], reverse=True)
+    assert min(left) > 45 and left[-1] > left[-2]  # well over: work that ran this long tends to run on
+
+
+def test_before_a_minute_is_timed_all_of_the_guess_is_left() -> None:
+    left = still_to_do(FOUR, 0, None)
+    assert (left.low, left.middle, left.high) == pytest.approx((160, 240, 360))
+
+
+def test_a_little_done_says_little() -> None:
+    """ "5% done" after two hours isn't taken for forty hours of work."""
+    assert still_to_do(FOUR, 120, 0.05).middle < 300
+
+
+def test_the_further_along_the_surer() -> None:
+    widths = [width(still_to_do(FOUR, 240 * s, s)) + math.log(1 - s) for s in (0.25, 0.5, 0.75)]
+    assert widths == sorted(widths, reverse=True)
+
+
+@given(st.floats(1, 6000), st.floats(1.05, 6), st.floats(0, 20_000), st.none() | st.floats(0, 1))
+def test_what_is_left_is_always_a_range_from_nothing_up(
+    middle: float, off: float, worked: float, share: float | None
+) -> None:
+    left = still_to_do(Range(middle, middle / off, middle * off), worked, share)
+    assert 0 <= left.low <= left.middle <= left.high < math.inf
+    if share == 1:
+        assert left.high == 0
