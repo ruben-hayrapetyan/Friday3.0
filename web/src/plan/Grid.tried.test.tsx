@@ -43,6 +43,32 @@ function trying(command: string, input: Record<string, unknown>, created: number
   })
 }
 
+describe("an event drawn before Friday has it", () => {
+  it("isn't opened, edited or dragged until it's Friday's", () => {
+    const { box, state, click, edit } = open(gym(-1766570000000))
+    click()
+    edit()
+    expect(state()).toEqual([null, null])
+    expect(box.style.touchAction).toBe("") // nothing takes hold of it
+    expect(box.querySelectorAll("[style*='ns-resize']").length).toBe(0)
+  })
+  it("Friday's own opens its card, and its pane with two clicks", () => {
+    const { box, state, click, edit } = open(gym(7))
+    expect(box.style.touchAction).toBe("none")
+    click()
+    expect(state()).toEqual([7, null])
+    edit()
+    expect(state()).toEqual([null, 7])
+  })
+  it("one tried in What if is changed at once, before its answer too", () => {
+    trying("add", { title: "Gym", when: "fixed", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, [])
+    const { box, state, click } = open(gym(placeholder(0)), [placeholder(0)])
+    expect(box.style.touchAction).toBe("none")
+    click()
+    expect(state()).toEqual([null, placeholder(0)])
+  })
+})
+
 describe("time kept free with Shove while trying", () => {
   it("opens its card, not an event's drawer", () => {
     trying("shove", { range: "14:00-15:00 +0d" }, [501])

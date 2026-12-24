@@ -208,11 +208,13 @@ export function rememberTogether(ids: number[]): void {
  * their way. `run` gives the ids of those that went through. */
 export async function asOne(run: () => Promise<number[]>): Promise<number[]> {
   const mine = change(true)
+  const tried = whatIf.get().changes.length // in What if, those it tries are one there too
   let ids: number[] | null = null
   try {
     ids = await run()
     return ids
   } finally {
+    whatIf.together(tried)
     mine.answered(ids?.length ? ids : null)
   }
 }
