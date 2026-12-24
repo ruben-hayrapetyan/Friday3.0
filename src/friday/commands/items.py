@@ -112,6 +112,8 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     if inp.every:  # the picker's repeat over one typed in the text ("Run every tue" with Every day chosen)
         repeat["every"] = inp.every
         repeat.pop("rrule", None)
+    if (inp.every or inp.due) and (given.get("due") or not given.get("release")):
+        repeat.pop("dtstart_local", None)  # the first day of the words' own repeat or due, not of the one picked
     given, repeat = weekly_target(ctx, given, repeat)
     if inp.per_window:
         repeat["per_window"] = inp.per_window

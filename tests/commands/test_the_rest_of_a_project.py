@@ -73,3 +73,25 @@ def test_the_rest_you_deleted_isnt_made_again(app: App) -> None:
     app.do("drop", id=outline)
     app.do("reopen", id=outline)
     assert more(app) == {}
+
+
+def test_a_steps_kind_deleted_leaves_the_steps_adding_up_to_the_project(app: App) -> None:
+    """24 Dec, the audit: a 30-minute chore became a 60-minute errand and the rest stayed, so ten and a half hours were
+    planned of a ten-hour project."""
+    project, _ = thesis(app)
+    app.do("add", title="Tidy desk", parent_id=project, preset="Chore")
+    app.do("add", title="Sweep", parent_id=project, preset="Chore")
+    before = more(app)
+    app.do("kind_remove", name="Chore", move_to="Errand")
+    after = more(app)
+    assert after["Tidy desk"] > before["Tidy desk"]  # the new kind's length
+    assert sum(before.values()) == sum(after.values()) == 480
+
+
+def test_the_rests_own_kind_deleted_too(app: App) -> None:
+    project, _ = thesis(app)
+    app.do("add", title="Tidy desk", parent_id=project, preset="Chore")
+    rest = next(i["id"] for i in app.table("items") if i["title"] == "More on Thesis")
+    app.do("edit", id=rest, preset="Chore")
+    app.do("kind_remove", name="Chore", move_to="Errand")
+    assert sum(more(app).values()) == 480

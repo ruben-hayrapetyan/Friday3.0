@@ -8,7 +8,18 @@ has no kind for; a reading here must say what was meant (every labeled corpus in
 
 import re
 
-from friday.core.rule_text import DAYS, PACE_WORDS, SOME_OF_IT, Reading, days_of, titles_in
+from friday.core.rule_text import (
+    DAYS,
+    FREE_FOR_WORK,
+    MY_TIME,
+    PACE_WORDS,
+    SOME_OF_IT,
+    SURE,
+    Reading,
+    days_of,
+    first_after,
+    titles_in,
+)
 
 MEALS = r"\b(?:breakfast|brunch|lunch|dinner|supper|meals?|meal times?|eating|eat|food)\b"
 MEAL_NAMES = ("breakfast", "lunch", "dinner")
@@ -146,6 +157,12 @@ PACES = {**PACE_WORDS, "grind": "Push", "grinding": "Push", "push": "Push", "bea
 PACE_SAID = "|".join(sorted((re.escape(w) for w in PACES), key=len, reverse=True))
 
 
+# "More math on fridays": how much of one thing, no rule Friday has (24 Dec, the audit: a push for all work).
+MORE_OF_ONE_THING = (
+    r"\b(?:less|more|fewer) (?!(?:work|on|than|intense|relaxed|chill|busy)\b)[a-z]|\b(?:more|less) than usual\b"
+)
+
+
 def read_pace(t: str) -> Reading | None:
     """How hard each named day goes, however it's said: "fridays: easy. saturdays: push. sundays: normal", "go light on
     the days i have choir, which is tues and thurs", "on saturdays i can grind, on sundays go easy, rest of the week
@@ -160,6 +177,8 @@ def read_pace(t: str) -> Reading | None:
     found: dict[str, str] = {}
     pending_pace, pending_days = None, None
     rest_of_week = None
+    if re.search(MORE_OF_ONE_THING, t):
+        return None
     t = re.sub(rf"({DAY}|weekends?|weekdays?)\s+(?:and|&)\s+(?=(?:{DAY}|weekends?|weekdays?)\b)", r"\1/", t)
     for clause in re.split(r"\s*(?:[,;.]|\band\b|\bbut\b|\bthen\b)\s*", t.replace(":", " ")):
         if not clause.strip():
@@ -319,7 +338,7 @@ def days_said(t: str) -> tuple[tuple[str, ...] | None, str]:
     for m in re.finditer(EXCEPT, t):
         excepted |= set(days_of(next(g for g in m.groups() if g)) or ())
     t = re.sub(EXCEPT, " ", t)
-    named = [m[0] for m in re.finditer(DAYS_SAID, t)]
+    named = [m[0] for m in re.finditer(rf"\b{DAYS_SAID}\b", t)]  # "friends" and "month" name none (24 Dec, the audit)
     days = set(days_of(" ".join(named)) or ()) if named else set(DAYS) if excepted else set()
     t = re.sub(rf"\b(?:on |every |each )?(?:the )?{DAYS_SAID}\b", " ", t)
     found = tuple(d for d in DAYS if d in days - excepted)
@@ -347,12 +366,22 @@ def clock_of(said: str, rel: str | None) -> str | None:
 
 def subject_left(words: str) -> str | None:
     """What the rule is about: the words left once its frame, times, days and parts are gone; "work" when none."""
-    from friday.core.rule_text import JUNK_SUBJECT, subject_of
+    from friday.core.rule_text import JUNK_SUBJECT, names_events, subject_of
 
     words = re.sub(
         r"\b(?:i )?(?:only )?(?:can't |cannot )?(?:start|study|do|work on|write|read) (?:for )?(?=[a-z])", " ", words
     )
-    left = [w for w in re.findall(r"[a-z0-9']+", words) if w not in FRAME]
+    said = re.findall(r"[a-z0-9']+", words)
+    left = [w for w in said if w not in FRAME]
+    kept = [i for i, w in enumerate(said) if w not in FRAME and w not in ("for", "of")]
+    joins = [i for i in range(kept[0], kept[-1]) if said[i] in ("and", "or", "nor")] if kept else []
+    if joins:  # "math and chem": two names, never one ("math chem") nor one of them (24 Dec, the audit)
+        if len(kept) > 5 or any(j - 1 not in kept or j + 1 not in kept for j in joins):
+            return None
+        names = "".join(" or " if i in joins else f"{w} " for i, w in enumerate(said) if i in joins or i in kept)
+        each = [subject_left(n) for n in names.split(" or ")]
+        subject = None if None in each else subject_of(" or ".join(n for n in each if n))
+        return None if not subject or re.search(JUNK_SUBJECT, subject) else subject
     while left and left[0] in ("for", "of", "work"):
         left = left[1:] if len(left) > 1 or left[0] != "work" else left
         if left == ["work"]:
@@ -366,7 +395,16 @@ def subject_left(words: str) -> str | None:
         return subject
     if len(left) > 3 or any(w in NOT_SUBJECT or w.isdecimal() for w in left):
         return None
-    return None if re.search(JUNK_SUBJECT, subject) else subject
+    return None if re.search(JUNK_SUBJECT, subject) or names_events(subject) else subject
+
+
+# Off work from then ("fridays off after 3pm") or time of your own ("me time after 9pm"): no work then (24 Dec, the
+# audit: each became the only time for work). "Cut off", "clock off", "I get off at 5" say when something ends.
+ENDS_OFF = r"\b(?:cut|shut|clock|log|sign|switch|turn|knock|head|get|got)(?:s|ting|ing|ging|ching)?[ -]off\b"
+
+
+def time_off(rule: str) -> bool:
+    return re.search(rf"\boff\b|{MY_TIME}", re.sub(ENDS_OFF, " ", rule)) is not None
 
 
 def read_window(t: str) -> Reading | None:
@@ -381,7 +419,8 @@ def read_window(t: str) -> Reading | None:
         r"|\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|m|mins?|minutes?)\b|\bhalf an hour\b|\bmy [a-z ]+ days\b"
         r"|\bonly (?:do )?(?:easy|light|hard|deep|mindless|brainless|focus(?:ed)?)\b"
         rf"|\b(?:are|is) (?:on )?{DAYS_SAID}\b|\bfor (?:the|my) [a-z]+ ?$"
-        r"|\b(?:before|after) (?:the |my |a |each |every |class|practice|work\b|lab|gym|lecture|school)",
+        r"|\b(?:before|after) (?:the |my |a |each |every |class|practice|work\b|lab|gym|lecture|school)"
+        r"|\b(?:morning|afternoon) before\b",
         t,
     ):
         return None
@@ -397,7 +436,7 @@ def read_window(t: str) -> Reading | None:
     topic = " ".join(x for x in topics if not re.search(rf"{TIME}|\d", x))
     rule = re.sub(r"(?<!\d):(?!\d)", " ", rule)
     plain = " ".join(p for p in pieces if not re.search(NARRATION, p))
-    negated = bool(re.search(NO, f"{rule} {plain}")) and not re.search(r"\bnot outside\b", rule)
+    negated = bool(re.search(NO, f"{rule} {plain}")) and not re.search(r"\bnot outside\b", rule) or time_off(rule)
     span = re.search(
         rf"(?:between |from )?({TIME}|{BARE})\s*(?:-|to|until|till|thru|through|and)\s*({TIME}|{BARE})"
         rf"|start(?:s|ing)? (?:at )?({TIME}|{BARE})\b.*\bend(?:s|ing)? (?:at )?({TIME}|{BARE})"
@@ -407,8 +446,8 @@ def read_window(t: str) -> Reading | None:
     times = re.findall(TIME, rule) + [m[1] for m in re.finditer(rf"\b{TIME_CUE} ({BARE})\b(?!\s*(?:am|pm))", rule)]
     if span:
         a, b = [g for g in span.groups() if g][:2]
-        until = clock_of(b, "before")
         at = clock_of(a, None)
+        until = end_of(at, a, b)
         if at and until and not re.search(r"am|pm|noon|midnight", a) and re.search(r"pm", b) and at < "12:00":
             at = f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) + 12 < int(until[:2]) else at
         rel = "not_between" if negated else "between"
@@ -441,6 +480,12 @@ def read_window(t: str) -> Reading | None:
     return Reading("window", subject, rel=reading.rel, at=reading.at, until=reading.until, days=reading.days)
 
 
+def end_of(at: str | None, start: str, end: str) -> str | None:
+    """When a span ends: the first time its bare hour comes round after a start said in full ("10pm to 6" is 6am; 24
+    Dec, the audit), else the evening's."""
+    return (at and re.search(SURE, start) and first_after(at, end)) or clock_of(end, "before")
+
+
 def direction(rule: str, negated: bool) -> str | None:
     """Whether work goes before the time or after it."""
     if re.search(r"\b(?:until|till|til)\b", rule):
@@ -457,7 +502,7 @@ def direction(rule: str, negated: bool) -> str | None:
 
 DAYS_OFF = (
     r"\b(?:no|never|not|don't|avoid|off|no[- ]go|no[- ]school|(?:school|work|study|homework)[- ]free|day of rest"
-    r"|rest days?|(?:are|is) (?:mine|for me|for family|family days?)|family day|no school)\b"
+    r"|rest days?|(?:are|is) (?:mine|for me|for family|family days?)|family day|no school|me time)\b"
 )
 DAYS_ON = (
     r"\b(?:only|go(?:es)? on|gets? done on|happens? on|nowhere else|fine for (?:work|school|studying)|study days"
@@ -526,6 +571,8 @@ def read_cap(t: str) -> Reading | None:
         return None
     if re.search(r",? and (?:only|never|no|not)\b", t):
         return None  # "max 2 hours of orgo a day, and only on weekdays": two rules
+    if re.search(r"\b(?:before|during) (?!i\b)", t):
+        return None  # "at most 3 hours of reading a day before exams": not every day (24 Dec, the audit)
     amount = re.search(r"\b(\d+(?:\.\d+)?) ?(h|hrs?|hours?|m|mins?|minutes?)\b", t)
     if not amount or len(re.findall(r"\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|m|mins?|minutes?)\b", t)) > 1:
         return None
@@ -578,6 +625,12 @@ def read_early(t: str) -> Reading | None:
 
 
 FREE_SAID = r"\b(?:free|open|clear|empty|wide open|block(?:ed)? (?:out|off))\b"
+# One Friday, some Fridays or part of one: not every Friday, all of it (24 Dec, the audit: "keep next friday free" and
+# "keep half of saturday free" each cleared the whole day, every week).
+NOT_ALL_OF_THEM = (
+    r"\b(?:next|this|last|other|alternate|first|second|third|month|monthly|half|part|most|some|either|one)\b"
+    r"|\ba (?:weekend|week) ?day\b"
+)
 LIGHTER_SAID = r"\b(?:lighter|less packed|less busy|stacked|ease off|go easier|easier on me)\b"
 
 
@@ -591,7 +644,7 @@ def read_free(t: str) -> Reading | None:
         t,
     ):
         return None
-    if re.search(SOME_OF_IT, t):
+    if re.search(SOME_OF_IT, t) or re.search(NOT_ALL_OF_THEM, t) or re.search(FREE_FOR_WORK, t):
         return None
     t = re.sub(r"\bevnings?\b", "evenings", t)
     for pattern, put in CLOCK_SAID:
@@ -602,9 +655,11 @@ def read_free(t: str) -> Reading | None:
     span = re.search(rf"({TIME}|{BARE})\s*(?:-|to|until)\s*({TIME}|{BARE})", rest)
     if re.search(r"\bfor (?:the|my) [a-z]+\b", rest) and not recurring:
         return None  # "block out 4-6 on friday for the dentist": once, an event
+    if not span and re.search(MEALS, t):
+        return None  # "keep friday lunch free": lunch's time, not the day's
     if span:
-        until = clock_of(span[2], "before")
         at = clock_of(span[1], None)
+        until = end_of(at, span[1], span[2])
         if at and until and at < "12:00" and int(at[:2]) + 12 < int(until[:2] or 0) + 12 and "pm" in span[2]:
             at = f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) + 12 <= int(until[:2]) else at
         window = (at, until) if at and until else None

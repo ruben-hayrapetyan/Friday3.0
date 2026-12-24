@@ -49,6 +49,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError, amount_units, validate, with_defaults
 from friday.core.recurrence import (
     counted_on,
+    day_due_on,
     days_shifted,
     describe,
     ending_before,
@@ -209,6 +210,8 @@ def times_of(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> dict[s
         # Friday's day of it, not the calendar's (12 Nov: due at midnight, its copies began at 4am the day it was due,
         # four hours after it was due)
         due = planning_date(parse_utc(values["due_utc"]), zone, ctx.day_start) if values.get("due_utc") else ctx.today
+        if due > ctx.today:  # "pset due sunday", repeating every Friday: each Friday's is due that Sunday
+            due = day_due_on(rule, due)
         dtstart = repeat.get("dtstart_local") or format_local(local_midnight(due) + timedelta(minutes=ctx.day_start))
         rule = skips_at(rule, parse_local(dtstart).time())  # given at its due's time, and its days begin here
     offsets = {k: repeat.get(k) for k in ("release_offset_min", "due_offset_min")}

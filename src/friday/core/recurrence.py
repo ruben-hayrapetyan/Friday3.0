@@ -15,6 +15,11 @@ EVERY_N_WEEKS = re.compile(r"^(\d+)w$")
 UNITS = {"day": "DAILY", "week": "WEEKLY", "month": "MONTHLY", "year": "YEARLY"}
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "last": -1}
 FULL_DAYS = {name.lower() for name in calendar.day_name}
+# Days as a class timetable writes them (`timetable`): Tuesday is T or Tu, Thursday Th or R.
+DAY_LETTERS = {"m": 0, "t": 1, "tu": 1, "w": 2, "th": 3, "r": 3, "f": 4}
+SCHOOL_WEEK = "MO,TU,WE,TH,FR"
+RUN_TOGETHER = {"mwf": "MO,WE,FR", "tth": "TU,TH", "tuth": "TU,TH", "mtwthf": SCHOOL_WEEK, "mtwrf": SCHOOL_WEEK}
+BESIDE_A_TIME = {"mw": "MO,WE", "tr": "TU,TH", "m-f": SCHOOL_WEEK, "m-th": "MO,TU,WE,TH"}
 
 
 def read_repeat(words: list[str], i: int, today: date) -> tuple[str, int] | None:
@@ -131,7 +136,33 @@ def days_said(words: list[str], i: int) -> tuple[list[str], int, bool]:
         plural = plural or one != said
         days += [d for d in found.split(",") if d not in days]
         used += 1 + joined
+    if not days:
+        days, used, _ = timetable(words, i)
     return days, used, plural
+
+
+def timetable(words: list[str], i: int) -> tuple[list[str], int, bool]:
+    """Days as a class timetable writes them from words[i] on ("MWF", "T/Th", "Tu Th", "tue/thu"): as RRULE days, how
+    many words, and whether they can be nothing else. "MW", "TR" and "sat/sun" are those days only beside a time or
+    after "every" (24 Dec, the audit: "class mwf 10am" was one event, that morning, called "class mwf")."""
+    word = words[i] if i < len(words) else ""
+    if found := RUN_TOGETHER.get(word) or BESIDE_A_TIME.get(word):
+        return found.split(","), 1, word in RUN_TOGETHER
+    parts, used, names = word.split("/"), 1, WEEKDAY_NAMES
+    if len(parts) < 2 or parts[0] not in WEEKDAY_NAMES:
+        names = DAY_LETTERS
+        if word.count("-") > 1:
+            parts = word.split("-")  # "m-w-f"
+        elif len(parts) < 2:  # "T Th"; not "dinner w f…", where the w is "with"
+            used = next((n for n, w in enumerate(words[i:]) if w not in DAY_LETTERS), len(words) - i)
+            parts = [] if word == "w" else words[i : i + used]
+    numbers = [names.get(p, -1) for p in parts]
+    # each once, letters in the week's order; "T/F" is true or false
+    in_order = names is WEEKDAY_NAMES or numbers == sorted(numbers)
+    if len(numbers) < 2 or -1 in numbers or len(set(numbers)) < len(numbers) or not in_order or parts == ["t", "f"]:
+        return [], 0, False
+    sure = names is DAY_LETTERS and (len(numbers) > 2 or parts[-1] == "th")
+    return [RRULE_DAYS[n] for n in numbers], used, sure
 
 
 def byday(word: str) -> str | None:
@@ -302,6 +333,27 @@ def next_occurrence(rule: str, dtstart: datetime, after: datetime) -> datetime |
     while found is not None and found in skips:
         found = rrulestr(repeat, dtstart=dtstart).after(found)
     return found
+
+
+def rule_days(rule: str, first: date, last: date) -> list[date]:
+    """The days a rule names from `first` to `last`, every week's or month's, whenever it began and ends."""
+    kept = {k: v for k, v in rule_parts(rule).items() if k not in ("INTERVAL", "COUNT", "UNTIL", "EXDATE")}
+    named = ";".join(f"{k}={v}" for k, v in kept.items())
+    start = datetime.combine(first, time())
+    return [t.date() for t in occurrences(named, start, start, datetime.combine(last + timedelta(days=1), time()))]
+
+
+def names_days(rule: str) -> bool:
+    """Whether a rule says its days ("every friday", "on the 1st") rather than only how often ("every month")."""
+    return not {"BYDAY", "BYMONTHDAY"}.isdisjoint(rule_parts(rule))
+
+
+def day_due_on(rule: str, due: date) -> date:
+    """The day of a repeat whose time comes due on `due`: the last of the rule's days by then, so "pset every friday
+    due sunday" is each Friday's, due two days on (24 Dec, the audit: counted from the Monday it was typed, it was due
+    every Thursday). The due's own day when the rule names none: "rent every month due the 1st"."""
+    days = rule_days(rule, due - timedelta(days=400), due) if names_days(rule) else []
+    return days[-1] if days else due
 
 
 def counted_on(new_rule: str, old_rule: str, dtstart: datetime, day: date) -> str:

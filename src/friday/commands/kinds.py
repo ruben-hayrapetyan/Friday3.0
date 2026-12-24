@@ -8,6 +8,7 @@ from typing import Any
 from friday.api.commands import Changed, KindAddInput, KindRemoveInput
 from friday.commands.fields import update_item
 from friday.commands.items import of_kind
+from friday.commands.project_steps import keep_rest
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
 from friday.core.db import one, rows
@@ -75,7 +76,8 @@ def has_to_dos(ctx: Ctx, name: str) -> bool:
 def move_items(ctx: Ctx, name: str, move_to: str) -> int:
     """Its items, series and suggestions waiting in the inbox; returns how many items. An open to-do takes the new
     kind's ways as it does when you change its kind yourself (`of_kind`); one that's done stays as it was, and so do
-    a repeat's times, which follow the repeat's own settings."""
+    a repeat's times, which follow the repeat's own settings. A project's "More on" step then gives or takes what its
+    steps' lengths changed by, as when you change one's kind (24 Dec, the audit: they came to more than the project)."""
     found = rows(ctx.conn, "SELECT * FROM items WHERE user_id = ? AND preset = ?", [ctx.user_id, name])
     for r in found:
         if r["status"] == "todo" and r["when_kind"] != "fixed" and r["series_id"] is None:
@@ -83,6 +85,8 @@ def move_items(ctx: Ctx, name: str, move_to: str) -> int:
             update_item(ctx, item, dataclasses.replace(of_kind(ctx, item, move_to, {}), preset=move_to))
         else:
             ctx.db.update("items", {"id": r["id"]}, {"preset": move_to})
+    for project in sorted({r["parent_id"] for r in found if r["parent_id"] is not None}):
+        keep_rest(ctx, project)
     for s in rows(ctx.conn, "SELECT id, template FROM series WHERE user_id = ?", [ctx.user_id]):
         template = json.loads(s["template"])
         if template.get("preset") == name:
