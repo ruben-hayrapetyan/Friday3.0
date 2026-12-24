@@ -131,6 +131,7 @@ THINGS = frozenset(
     "poems books songs laps reps sets sips cups drafts sessions students friends guests classes copies pieces "
     "options ideas topics readings tasks things steps emails calls".split()
 )
+COUNTED_ALONE = COUNTED - {"lecture", "lectures"}  # "ch 8 jan 3"; "guest lecture 8 jan" is on the 8th
 DESCRIBED = frozenset("more new other extra short long small big full practice different".split())
 # What stands beside the 5th of a month, and not beside the 1st floor or the 3rd edition.
 BEFORE_A_DAY = frozenset("on due by from until till".split())
@@ -461,7 +462,10 @@ class Parser:
         self.no_day = True
 
     def is_count(self, i: int) -> bool:
-        """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems", "pages 10-20"), not a day."""
+        """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems", "pages 10-20"), not a day; or
+        the one after what it counts, before a month ("ch 8 jan 3")."""
+        if self.words[i].isdecimal() and i > 0 and self.words[i - 1].rstrip(".") in COUNTED_ALONE:
+            return i + 1 < len(self.words) and self.words[i + 1] in MONTH_NAMES
         if DASHED.match(self.words[i]) and i > 0 and self.words[i - 1].rstrip(".") in COUNTED:
             return True
         if not PAIR.match(self.words[i]):

@@ -45,6 +45,12 @@ NUMBERED_DAY = re.compile(
     rf"(?:(?P<month>{A_MONTH}) (?:the )?(?P<day>\d{{1,2}})(?:st|nd|rd|th)?"
     rf"|(?:the )?(?P<nth>{NTH})(?: (?:of )?(?P<of>{A_MONTH})| of (?:the |this |next )?month)?)(?P<year> 20\d\d)?(?!\S)"
 )
+# "8 jan", "8 jan 2028" (24 Dec, the audit: "exam 8 jan 3pm" was today at 3pm); "ch 8 jan 3" is the 3rd
+DAY_THEN_MONTH = re.compile(
+    rf"(?P<nth>\d{{1,2}}) (?P<of>{A_MONTH})(?P<year> 20\d\d)?(?!\S)(?! (?:the )?\d{{1,2}}(?:st|nd|rd|th)?(?!\S))"
+)
+ALSO_WORDS = ("may", "march")  # "8 may come to dinner": a day only where something says so
+SAYS_A_DAY = frozenset("on due by from until till".split())
 
 # Days named somewhere in a sentence (names_the_day)
 _MONTH = rf"\b({'|'.join(sorted(MONTH_NAMES, key=len, reverse=True))})\b\.?"
@@ -245,14 +251,15 @@ def read_numbered(words: list[str], i: int, today: date, weekday: int | None = N
     if weekday is not None and (dashed or ISO_DATE.match(words[i]) or SLASH_DATE.match(words[i])):
         day = parse_date_word(words[i], today)
         return (day if day and day.weekday() == weekday else None), 1
-    match = NUMBERED_DAY.match(" ".join(words[i : i + 6]))
+    ahead = " ".join(words[i : i + 6])
+    match = NUMBERED_DAY.match(ahead) or (day_first(words, i, weekday) and DAY_THEN_MONTH.match(ahead))
     if not match:
         return None
-    said, name = match[0], match["month"] or match["of"]
+    said, name = match[0], match.groupdict().get("month") or match["of"]
     year = int(match["year"] or 0) if name else 0
     if match["year"] and abs(year - today.year) > 10:  # "the 5th 2000 words"
         said, year = said.removesuffix(match["year"]), 0
-    used, number = said.count(" ") + 1, int(re.sub(r"\D", "", match["day"] or match["nth"]))
+    used, number = said.count(" ") + 1, int(re.sub(r"\D", "", match.groupdict().get("day") or match["nth"]))
     after = words[i + used : i + used + 2]
     if number > 31 and after and after[0] != "at" and time_start(after[0]) is None:
         return None  # "march 50 miles": a count
@@ -262,6 +269,20 @@ def read_numbered(words: list[str], i: int, today: date, weekday: int | None = N
     if said.endswith("next month"):
         today = next_numbered(today + timedelta(days=1), 1) or today
     return next_numbered(today, number, MONTH_NAMES[name] if name else None, weekday), used
+
+
+def day_first(words: list[str], i: int, weekday: int | None) -> bool:
+    """Whether a plain number before a month is its day: 1 to 31, and before "may" or "march" only beside what says a
+    day (its weekday, "on", a time) or at the end of the line."""
+    if not words[i].isdecimal() or not 1 <= int(words[i]) <= 31 or i + 1 >= len(words):
+        return False
+    if words[i + 1] not in ALSO_WORDS or weekday is not None or (i > 0 and words[i - 1] in SAYS_A_DAY):
+        return True
+    after = words[i + 2 : i + 4]
+    if after and re.fullmatch(r"20\d\d|at", after[0]):
+        after = after[1:]
+    timed = time_start(words[i - 1]) is not None if i else False
+    return timed or not after or time_start(after[0]) is not None or after[0][:1] in ("#", "+", "~", "!", "/", "@")
 
 
 def written_as_a_date(word: str) -> bool:
