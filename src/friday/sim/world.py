@@ -95,7 +95,7 @@ class World:
         self.dirty = False
         self.last_replan = -(10**9)
         self.working: Working | None = None
-        self.waiting: tuple[int, int, int, str | None] | None = None  # item, start at, planned minutes, area
+        self.waiting: tuple[int, int, int] | None = None  # item, start at, planned minutes
         self.idle_until = 0
         self.handled: set[tuple[int, str]] = set()  # blocks (item, start) the student has reacted to
         self.lived: set[tuple[int, str]] = set()  # untimed blocks the student lived
@@ -169,10 +169,10 @@ class World:
                 self.finish(self.working)
             return
         if self.waiting:
-            item_id, start_at, planned, area = self.waiting
+            item_id, start_at, planned = self.waiting
             if self.now >= start_at:
                 self.waiting = None
-                self.begin(item_id, planned, area)
+                self.begin(item_id, planned)
             return
         if self.now < self.idle_until:
             return
@@ -196,21 +196,22 @@ class World:
             return
         if now["swaps"] and self.user.swaps():
             swap = now["swaps"][int(self.user.rng.integers(len(now["swaps"])))]
-            self.begin(swap["item_id"], min(left, swap["minutes"]), None)
+            self.begin(swap["item_id"], min(left, swap["minutes"]))
             return
         delay = self.user.delay()  # a late start shifts the work; it doesn't cancel it (skips do that)
         if delay:
-            self.waiting = (block["item_id"], self.now + delay, left, block.get("area"))
+            self.waiting = (block["item_id"], self.now + delay, left)
         else:
-            self.begin(block["item_id"], left, block.get("area"))
+            self.begin(block["item_id"], left)
 
-    def begin(self, item_id: int, planned: int, area: str | None) -> None:
+    def begin(self, item_id: int, planned: int) -> None:
         detail = self.do("item", id=item_id)
         if not detail or detail["item"]["status"] != "todo" or self.do("start", id=item_id) is None:
             return
         remaining = detail["item"]["remaining_min"] or planned
         if item_id not in self.true_left:
-            self.true_left[item_id] = self.user.work_minutes(remaining, area)
+            # its own course's true pace, planned or taken as a swap (24 Dec, the audit: a swap took the planned time)
+            self.true_left[item_id] = self.user.work_minutes(remaining, detail["item"]["area"])
         # Work the planned stretch; past Friday's estimate, keep going up to an hour if the item isn't finished.
         session = min(self.true_left[item_id], planned if self.true_left[item_id] <= remaining else planned + 60)
         self.working = Working(item_id, self.now + max(15, session), max(15, session))
@@ -218,8 +219,10 @@ class World:
     def finish(self, working: Working) -> None:
         self.do("stop")
         self.working = None
-        self.metrics.lived_minutes += working.minutes
-        self.true_left[working.item_id] -= working.minutes
+        # stopped by bedtime, only what was worked till then (24 Dec, the audit: two hours begun at 11:15pm were done)
+        worked = max(0, working.minutes - max(0, working.until - self.now))
+        self.metrics.lived_minutes += worked
+        self.true_left[working.item_id] -= worked
         detail = self.do("item", id=working.item_id)
         if detail is None:
             return
