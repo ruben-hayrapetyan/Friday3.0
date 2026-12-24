@@ -3,9 +3,9 @@
     PYTHONPATH=src:. uv run python -m tests.bench.race --workers 3 today '{}' new '{"remake":0.2,"fallback":false}'
 
 A way is a name and what it changes: remake (its weight), mend (its weight while a start is repaired), steps (a
-chain), chains, starts, fallback, repair (steps). Each week is planned in a process of its own on one thread, so the
-seconds are what one core takes. `--dragged`: planned again after one block of the plan was dragged a day later, as when
-you do it on the calendar.
+chain), chains, starts, fallback, repair (steps), without (steps of the scheduler left out, by name). Each week is
+planned in a process of its own on one thread, so the seconds are what one core takes. `--dragged`: planned again after
+one block of the plan was dragged a day later, as when you do it on the calendar.
 """
 
 import argparse
@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from friday.core.settings import DEFAULTS
+from friday.engine import scheduler
 from friday.engine.compile import compile_problem
 from friday.engine.least import least_lateness
 from friday.engine.problem import Problem
@@ -37,6 +38,16 @@ def way(change: Mapping[str, Any]) -> SchedulerConfig:
     return replace(base, repair_weights=mending, sampler=sampler, step_budgets=budgets,
                    starts=change.get("starts", base.starts), repair_steps=change.get("repair", base.repair_steps),
                    use_fallback=change.get("fallback", True), fallback_workers=change.get("workers", 4))  # fmt: skip
+
+
+# What each step of the scheduler that can be left out hands back when it does nothing.
+IDLE: dict[str, Callable[..., Any]] = {
+    "sittings_placed": lambda c, owner, *rest: owner,
+    "dated_first": lambda c, owner, *rest: owner,
+    "closed_gaps": lambda c, owner, *rest: owner,
+    "meals_first": lambda *given: None,
+    "due_order": lambda *given: None,
+}
 
 
 def dragged(name: str) -> Callable[[], Problem]:
@@ -70,8 +81,13 @@ def run(job: tuple[str, dict[str, dict[str, Any]], bool]) -> tuple[str, dict[str
     out = {}
     for label, change in ways.items():
         p = problem()  # afresh: planning may turn a lock into a wish
+        left_out = {step: getattr(scheduler, step) for step in change.get("without", ())}
+        for step in left_out:
+            setattr(scheduler, step, IDLE[step])
         config, began = way(change), time.process_time()
         result = schedule(p, config, warm=drag)
+        for step, was in left_out.items():
+            setattr(scheduler, step, was)
         out[label] = values_of(result), time.process_time() - began, dict(result.seconds)
     began = time.process_time()
     out["floor"] = (least_lateness(compile_problem(problem())), 0, 0), time.process_time() - began, {}
