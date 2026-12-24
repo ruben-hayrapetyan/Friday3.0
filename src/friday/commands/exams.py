@@ -98,6 +98,13 @@ def prep_of(ctx: Ctx, exam: Item) -> list[Item]:
     return [work[i] for i in linked_prep(events, work, waits).get(exam.id or 0, [])]
 
 
+def before_its_exam(ctx: Ctx, item: Item) -> bool:
+    """Whether what an item prepares for, an exam or a quiz, hasn't begun yet."""
+    events, work, waits = gathered(ctx)
+    prep = linked_prep(events, work, waits)
+    return any(item.id in prep[e.id or 0] for e in events if e.start_utc and parse_utc(e.start_utc) > ctx.now_utc)
+
+
 def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]]]:
     """The events ahead, the work done or to do, and what each waits on."""
     now = format_utc(ctx.now_utc)

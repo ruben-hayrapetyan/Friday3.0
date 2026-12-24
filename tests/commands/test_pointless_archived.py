@@ -45,6 +45,36 @@ def test_the_notes_exam_prep_is_archived_once_its_exam_is_over_and_the_inbox_say
     assert archive_pointless(app.conn, app.now_utc) == 0  # once
 
 
+# 24 Dec, the audit: prep due the evening before was archived that evening, twelve hours before the exam, and the note
+# said "Its exam is over".
+@pytest.mark.parametrize("linked", [True, False])
+def test_prep_due_the_evening_before_is_not_said_to_be_past_its_exam(app: App, linked: bool) -> None:
+    exam = app.do("add", title="CHEM 2090 Prelim 3", preset="Exam", start="2026-10-20T09:00", end="2026-10-20T10:30")
+    prep = app.do("add", title="CHEM 2090 study", preset="Exam prep", due="2026-10-19T21:00", duration_min=120,
+                  **({"before": [exam["item"]["id"]]} if linked else {}))["item"]["id"]  # fmt: skip
+    app.at("2026-10-19T21:01")
+    assert archive_pointless(app.conn, app.now_utc) == 1
+    assert noted(app) == [("CHEM 2090 study", "Its due passed, and it's pointless after")]
+    assert status(app, prep) == "dropped"
+
+
+def test_prep_due_the_evening_before_seen_after_its_exam_is_past_it(app: App) -> None:
+    exam = app.do("add", title="CHEM 2090 Prelim 3", preset="Exam", start="2026-10-20T09:00", end="2026-10-20T10:30")
+    app.do("add", title="CHEM 2090 study", preset="Exam prep", due="2026-10-19T21:00", duration_min=120,
+           before=[exam["item"]["id"]])  # fmt: skip
+    app.at("2026-10-20T12:00")  # Friday was shut meanwhile
+    assert archive_pointless(app.conn, app.now_utc) == 1
+    assert noted(app) == [("CHEM 2090 study", "Its exam is over")]
+
+
+def test_an_exam_of_another_course_ahead_changes_nothing(app: App) -> None:
+    app.do("add", title="MATH 1920 Final", preset="Exam", start="2026-10-21T09:00", end="2026-10-21T11:00")
+    exam_with_prep(app)
+    app.at("2026-10-19T21:00")
+    archive_pointless(app.conn, app.now_utc)
+    assert noted(app) == [("brain dump study", "Its exam is over")]
+
+
 def test_a_projects_step_marked_pointless_after_its_due_is_archived_and_the_rest_stays(app: App) -> None:
     project = app.do("add", title="LING Final Essay", preset="Project", due="2026-12-14T17:00", duration_min=600)
     pid = project["item"]["id"]
