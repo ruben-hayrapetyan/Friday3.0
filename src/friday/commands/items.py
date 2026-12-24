@@ -83,7 +83,7 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     # the phone's words from when they were typed, never later than now (23 Dec, the audit: "tomorrow 3pm", typed with
     # the Mac shut, was the day after the Mac was opened)
     typed = min(ctx.now_utc, int(tapped_seconds(ctx, inp.at) // 60)) if inp.at else ctx.now_utc
-    given, warnings, repeat = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {})
+    given, warnings, repeat, kind_typed = from_text(ctx, inp.text, typed) if inp.text else ({}, [], {}, False)
     if zone is not None:  # a calendar link's repeat, made in another time zone than yours (commands/feeds.py)
         repeat["zone"] = zone
     given = with_alert(all_day_is_free(given | given_fields(inp)))
@@ -93,7 +93,9 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     # a step whose words name no kind is its project's kind of step, as a template's steps are: typed into a Project it
     # was guessed as a loose to-do, an Errand (29 Nov, the user: "why do projects fall under errands and not like
     # assignments"). A time or a kind its words name (an event, lunch, quiz prep) is kept.
-    if given.get("parent_id") is not None and inp.preset is None and (kind := step_kind(ctx, int(given["parent_id"]))):
+    # So is one typed as such ("Pick up scissors /errand": 24 Dec, the audit, it was made an Assignment).
+    chosen = kind_typed or inp.preset is not None
+    if given.get("parent_id") is not None and not chosen and (kind := step_kind(ctx, int(given["parent_id"]))):
         # an Errand is what a loose to-do with no due falls back to; a dated one is a Task, as before (C97)
         undated = not given.get("due") and not given.get("start")
         loose = (None, kind_there("Errand", ctx.settings["presets"]))
@@ -213,9 +215,9 @@ def weekly_target(ctx: Ctx, given: dict[str, Any], repeat: dict[str, Any]) -> tu
     return given, repeat | {"every": "week"}
 
 
-def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
-    """Quick-add fields in API form, the parser's warnings, and the repeat and dependency parts; "tomorrow" and "3pm"
-    from when it was `typed` (UTC minutes)."""
+def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str], dict[str, Any], bool]:
+    """Quick-add fields in API form, the parser's warnings, the repeat and dependency parts, and whether its kind was
+    typed ("/errand") or guessed from its words; "tomorrow" and "3pm" from when it was `typed` (UTC minutes)."""
     now_local = to_local(typed, ctx.tz)
     result = parse(
         text,
@@ -237,7 +239,7 @@ def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str
             given[name] = value
     if "start" in given:
         given["when"] = "fixed"
-    return given, list(result.warnings), repeat
+    return given, list(result.warnings), repeat, any(s.kind == "preset" for s in result.spans)
 
 
 def find_item(ctx: Ctx, title: str) -> int | None:
