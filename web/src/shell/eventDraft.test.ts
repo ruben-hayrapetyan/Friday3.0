@@ -76,6 +76,14 @@ describe("its end typed", () => {
     expect(end("2026-11-06T17:00", "2026-11-07T18:00", "16:00")).toBe("2026-11-07T16:00")
   })
 
+  // 24 Dec, the audit: one through Saturday (kept as ending Sunday at 12am), ended at 11pm, ended on Sunday
+  it("one that ends at midnight ends on its last day, and goes to midnight and back without losing one", () => {
+    expect(end("2026-11-06T17:00", "2026-11-08T00:00", "23:00")).toBe("2026-11-07T23:00")
+    expect(end("2026-11-06T17:00", "2026-11-07T23:00", "00:00")).toBe("2026-11-08T00:00") // its last day's end
+    expect(end("2026-11-06T17:00", "2026-11-08T00:00", "00:00")).toBe("2026-11-08T00:00")
+    expect(end("2026-11-06T17:00", "2026-11-08T14:00", "00:00")).toBe("2026-11-09T00:00")
+  })
+
   it("is the next such time after the start for a shorter one, past midnight or back from it", () => {
     expect(end("2026-11-06T17:00", "2026-11-06T18:00", "19:30")).toBe("2026-11-06T19:30")
     expect(end("2026-11-06T23:00", "2026-11-06T23:30", "01:00")).toBe("2026-11-07T01:00")

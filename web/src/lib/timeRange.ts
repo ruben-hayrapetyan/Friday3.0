@@ -4,7 +4,7 @@
 // a time is read as typed: "3" is 03:00, as anyone used to that clock means it.
 
 import { clockSetting } from "./clock"
-import { clockTime, fromMin, type Span, toMin } from "./time"
+import { addDays, clockTime, fromMin, type Span, toMin } from "./time"
 
 /** The text a time starts out as: "9:30am–10:30am", or "09:30–10:30" on the 24-hour clock. */
 export function rangeText(span: Span): string {
@@ -51,6 +51,11 @@ function resolve(t: Typed, near: number): number {
   return Math.abs(pm - near) < Math.abs(am - near) ? pm : am
 }
 
+/** The last day something ending then is on: its date, or the day before for an end at midnight. */
+export function lastDayOf(end: string): string {
+  return end.endsWith("T00:00") ? addDays(end.slice(0, 10), -1) : end.slice(0, 10)
+}
+
 const SPLIT = /\s*(?:–|—|-|\bto\b|\buntil\b|\btill\b|\bthru\b|\bthrough\b)\s*/i
 
 /** The span typed, on the day `was` starts; null when it can't be read. */
@@ -75,13 +80,13 @@ export function readTimeRange(text: string, was: Span): Span | null {
   }
   // One that runs a day or longer keeps the days it's on: its end stays on the day the old end was (midnight, at that
   // day's end). The first such time after the start took them off (23 Dec, the audit: a conference Friday 9am to
-  // Sunday 5pm, retyped, ended Friday at 5).
+  // Sunday 5pm, retyped, ended Friday at 5). One that ends at midnight is on the day before it (24 Dec, the audit:
+  // "9am-11pm" over one through Saturday ended it on Sunday at 11pm).
   if (length >= 1440) {
-    const lastDay = toMin(was.end.slice(0, 10)) - midnight
-    const endWas = toMin(was.end) - midnight - lastDay
+    const lastDay = toMin(lastDayOf(was.end)) - midnight
     const from = resolve(first, startWas)
-    const at = resolve(second, endWas)
-    const to = lastDay + (at === 0 && endWas > 0 ? 1440 : at)
+    const at = resolve(second, toMin(was.end) - midnight - lastDay)
+    const to = lastDay + (at === 0 ? 1440 : at)
     return to > from ? { start: fromMin(midnight + from), end: fromMin(midnight + to) } : null
   }
   const loose = (t: Typed) => t.half === null && t.minute < 720

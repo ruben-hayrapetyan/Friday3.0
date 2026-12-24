@@ -3,6 +3,7 @@
 import type { Item } from "@/api/client"
 import { clock, weekday } from "@/lib/format"
 import { addDays, fromMin, toMin } from "@/lib/time"
+import { lastDayOf } from "@/lib/timeRange"
 import { movedRule } from "./repeats"
 import type { EventDraft } from "./ShellContext"
 
@@ -99,10 +100,13 @@ export function restaged(input: Record<string, unknown>, draft: EventDraft): Rec
 }
 
 /** Its end at another time of day: for an event of a day or more, on the day it ends now; for a shorter one, the next
- * such time after its start (23 Dec, the audit: a trip to Sunday at 2pm, ended at 3pm, ended on Saturday). */
+ * such time after its start (23 Dec, the audit: a trip to Sunday at 2pm, ended at 3pm, ended on Saturday). One that
+ * ends at midnight is on the day before it, and midnight typed is its last day's end (24 Dec, the audit: a trip through
+ * Saturday, ended at 11pm, ended on Sunday). */
 export function withEnd(draft: EventDraft, time: string): { end: string } {
   const long = toMin(draft.end) - toMin(draft.start) >= 24 * 60
-  const end = `${(long ? draft.end : draft.start).slice(0, 10)}T${time}`
+  const day = long ? lastDayOf(draft.end) : draft.start.slice(0, 10)
+  const end = `${long && time === "00:00" ? addDays(day, 1) : day}T${time}`
   return { end: toMin(end) > toMin(draft.start) ? end : fromMin(toMin(end) + 24 * 60) }
 }
 
