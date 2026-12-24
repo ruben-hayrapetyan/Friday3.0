@@ -53,7 +53,7 @@ CLASSLIKE = re.compile(
     r"\b([a-z]{2,5} ?\d{4}|lecture|lec|discussion|disc|recitation|section|seminar|lab|class)\b", re.IGNORECASE
 )
 
-TOKEN = re.compile(r'(?:after|before):"[^"]*"|\S+')
+TOKEN = re.compile(r'(?:after|before):"[^"]*"[,.;!]*|\S+')
 LENGTH = re.compile(r"^~([0-9.hm]+)(?:-([0-9.hm]+))?$")
 BARE_LENGTH = re.compile(r"^\d+(\.\d+)?h(\d+m)?$|^\d+m$")  # `30m`, `2h`, `1.5h`, `1h30m`: a length without `~`
 BARE_ELASTIC = re.compile(r"^\d+(\.\d+)?[hm]?-\d+(\.\d+)?[hm]$")  # `30-45m`, `1-2h`: never `3-4pm`, a time
@@ -540,8 +540,8 @@ class Parser:
 
     def read_due(self, i: int) -> int:
         at = i
-        while self.words[i] == "due" and self.words[at + 1 : at + 2] in (["on"], ["at"], ["by"]):
-            at += 1  # "due on friday", "due by 5pm"
+        while self.words[i] == "due" and self.words[at + 1 : at + 2] in (["on"], ["at"], ["by"], ["back"]):
+            at += 1  # "due on friday", "due by 5pm", "books due back 5pm"
         if self.words[at + 1 : at + 2] == ["in"]:
             # "due in 2 hours": that long from now, as the due picker reads it; only after "due" or "by", since
             # "finish essay in 2 hours" may be how long it takes. Days and weeks are dates (read_date).
@@ -577,6 +577,8 @@ class Parser:
         time = at + 2 + every
         time += self.words[time : time + 1] in (["at"], ["by"])
         if self.words[i] != "due" or time >= len(self.words) or time_start(self.words[time]) is None:
+            return 0
+        if self.words[at + 1] in DUE_AND:
             return 0
         self.no_day = True
         if not every and not self.several.get(at + 1) and not read_day(self.days, at + 1, self.today):
@@ -834,7 +836,7 @@ class Parser:
         return self.span(i, used, "repeat", rule)
 
     def read_area(self, i: int) -> int:
-        typed = self.tokens[i].text[1:]
+        typed = self.tokens[i].text[1:].rstrip(",.;!")  # "#bio," is the tag bio (24 Dec, the audit: it made "bio,")
         known = next((a for a in self.areas if "".join(plain_words(a)) == "".join(plain_words(typed))), None)
         if known is None and not named(typed):
             return 0  # "lab #3" is the third lab, not a tag called "3" (the audit, 23 Dec)
@@ -935,7 +937,7 @@ class Parser:
         return self.span(i, used, "length", [low, high])
 
     def read_dependency(self, i: int) -> int:
-        kind, _, target = self.tokens[i].text.partition(":")
+        kind, _, target = self.tokens[i].text.rstrip(",.;!").partition(":")
         target = target.strip('"')
         if not target:
             return 0

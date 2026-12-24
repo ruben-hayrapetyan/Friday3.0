@@ -391,6 +391,28 @@ def test_a_window_is_never_shorter_than_what_goes_in_it(text: str, last: str, ki
     assert "duration_units" in fields or "min_units" in fields
 
 
+# Small words.
+
+
+def test_due_back_is_a_due() -> None:
+    """It said "back" isn't a day Friday knows, and saved no due."""
+    assert due("library books due back 5pm") == ("library books", "2026-12-24T17:00")
+    assert due("library books due back fri 5pm") == ("library books", "2026-12-25T17:00")
+    assert due("library books due back on fri") == ("library books", "2026-12-25T23:59")
+
+
+@pytest.mark.parametrize("word", ["dates", "date", "items", "work", "diligence"])
+def test_a_plain_word_after_due_is_no_misspelt_day(word: str) -> None:
+    result = read(f"review due {word} 3pm")
+    assert result.fields["title"] == f"review due {word}" and result.fields["start_local"] == "2026-12-24T15:00"
+    assert not any("isn't a day" in w for w in result.warnings)
+
+
+def test_a_misspelt_day_after_due_is_still_said() -> None:
+    result = read("essay due firday 5pm")
+    assert "start_local" not in result.fields and any("isn't a day" in w for w in result.warnings)
+
+
 @pytest.mark.parametrize(
     ("text", "title", "rule", "start"),
     [
@@ -410,3 +432,17 @@ def test_a_repeats_end_typed_first_is_its_end(text: str, title: str, rule: str, 
 
 def test_until_with_no_repeat_reads_as_before() -> None:
     assert due("extend library loan until jan 29") == ("extend library loan until", "2027-01-29T23:59")
+
+
+@pytest.mark.parametrize("end", [",", ".", ";", "!"])
+def test_a_comma_after_a_tag_is_not_in_its_name(end: str) -> None:
+    """ "Read #chem, due fri" made a tag called "chem,"."""
+    result = read(f"read #chem{end} due fri")
+    assert result.fields["area"] == "chem" and result.warnings == ["new area chem"]
+    assert quick(f"read #biology{end} due fri")["area"] == "Biology"
+
+
+def test_nor_after_what_it_waits_for() -> None:
+    assert quick("essay after:T5, due fri")["after"] == [5]
+    assert quick('essay after:"the lab, part 1", due fri')["after"] == ["the lab, part 1"]
+    assert quick("essay after:outline. due fri")["after"] == ["outline"]
