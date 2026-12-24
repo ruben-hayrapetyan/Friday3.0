@@ -219,6 +219,7 @@ describe("Insights → This week", () => {
     expect(await screen.findByText("Easy is picked because the week felt rough: a lighter week to recover. Pick another to change it. Deadlines still hold.")).toBeTruthy()
     expect(screen.getByText(/pace Easy$/)).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Great" }))
+    expect((await waitForSent("week_note")).body).toMatchObject({ feel: "Great" }) // or the note's wait below finds this one
     expect(await screen.findByText(/pace Push$/)).toBeTruthy()
     expect(within(pace()).getByText(/^Push is picked because the week felt great\./)).toBeTruthy()
     expect(within(pace()).queryByText("suggested")).toBeNull()
