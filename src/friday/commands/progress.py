@@ -33,8 +33,10 @@ from friday.commands.timer import (
     MAX_AT_ONCE,
     all_running,
     begun_seconds,
+    count_so_far,
     done_said,
     drop_assumed,
+    record_work,
     running,
     start_said,
     started_text,
@@ -62,7 +64,7 @@ from friday.learn.order import KEPT
 from friday.planner.prepare import block_key
 from friday.planner.progress import minutes_by_item, slid_since
 from friday.planner.store import current_plan, kv_get
-from friday.planner.timed import background_ids, sittings_between, timed_over
+from friday.planner.timed import IS_SITTING, OTHER, background_ids, sittings_between, timed_over, uncovered
 
 SHORT_START = re.compile(r"^([A-Za-z]{3})(\d{1,2}:\d{2})$")
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -77,11 +79,15 @@ def amount_minutes(item: Item) -> int:
 
 @command("progress", affects_plan=True)
 def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
-    """Set progress as a share of the amount ("about half done")."""
+    """Set progress as a share of the amount ("about half done").
+
+    It's the total as of now: what's being timed of it so far is in that number, and its timer goes on from here."""
     if not 0 <= inp.share <= 1:
         raise FieldError("share", "must be between 0 and 1")
     item = require_item(ctx, inp.id)
-    write_progress(ctx, inp.id, round(inp.share * amount_minutes(item)), "slider")
+    minutes = round(inp.share * amount_minutes(item))
+    count_so_far(ctx, inp.id)
+    write_progress(ctx, inp.id, minutes, "slider")
     return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
@@ -201,8 +207,8 @@ def started_at(ctx: Ctx, inp: StartedAtInput) -> TimerOut:
     """Say when you really started what's being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user:
     "can you also add changing the start time during the work session"): earlier, when you began before pressing
     Start; later, when you pressed it before you began. It times on from then, and the sitting it records when it
-    stops counts from then. Never later than now, nor more than a day back, nor over its own last timed sitting (that
-    time would count twice)."""
+    stops counts from then. Never later than now, nor more than a day back, nor over its own last sitting, timed or
+    logged (that time would count twice)."""
     timer = running(ctx, inp.id)
     if timer is None:
         raise FieldError("id", "nothing is being timed" if inp.id is None else f"T{inp.id} isn't being timed")
@@ -213,13 +219,14 @@ def started_at(ctx: Ctx, inp: StartedAtInput) -> TimerOut:
         raise FieldError("at", "must be within the last day")
     last = one(
         ctx.conn,
-        "SELECT max(end_utc) AS last FROM progress WHERE user_id = ? AND item_id = ? AND source = 'timer' "
-        "AND end_utc IS NOT NULL",
+        f"SELECT source, end_utc FROM progress WHERE user_id = ? AND item_id = ? AND {IS_SITTING} "
+        "ORDER BY end_utc DESC LIMIT 1",
         [ctx.user_id, timer["item_id"]],
     )
-    if last is not None and last["last"] and parse_utc(last["last"]) > at:
-        ended = clock_time(ctx.local(last["last"]) or "")
-        raise FieldError("at", f"must be after its last timed sitting ended, at {ended}")
+    if last is not None and parse_utc(last["end_utc"]) > at:
+        ended = clock_time(ctx.local(last["end_utc"]) or "")
+        what = "its last timed sitting" if last["source"] == "timer" else "the time you logged on it"
+        raise FieldError("at", f"must be after {what} ended, at {ended}")
     ctx.db.update("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]}, {"start_utc": format_utc(at)})
     title = require_item(ctx, timer["item_id"]).title
     since = clock_time(ctx.local(format_utc(at)) or "")
@@ -236,10 +243,15 @@ def timed_in(ctx: Ctx, inp: SittingInput) -> list[dict[str, Any]]:
 
 def timer_records(ctx: Ctx, item_id: int, start: int, end: int) -> list[dict[str, Any]]:
     """The timer's records of an item with any time between two moments, in order."""
+    return [r for r in recorded_sittings(ctx, item_id, start, end) if r["source"] == "timer"]
+
+
+def recorded_sittings(ctx: Ctx, item_id: int, start: int, end: int) -> list[dict[str, Any]]:
+    """An item's sittings, timed or logged, with any time between two moments, in order."""
     return rows(
         ctx.conn,
-        "SELECT * FROM progress WHERE user_id = ? AND item_id = ? AND source = 'timer' AND start_utc IS NOT NULL "
-        "AND end_utc IS NOT NULL AND start_utc < ? AND end_utc > ? ORDER BY start_utc",
+        f"SELECT * FROM progress WHERE user_id = ? AND item_id = ? AND {IS_SITTING} AND start_utc < ? "
+        "AND end_utc > ? ORDER BY start_utc",
         [ctx.user_id, item_id, format_utc(end), format_utc(start)],
     )
 
@@ -255,8 +267,8 @@ def sitting_edit(ctx: Ctx, inp: SittingEditInput) -> ItemResult:
     if end > ctx.now_utc:
         raise FieldError("new_end", "must not be later than now")
     # Drawn over another sitting of the same task ("I never really stopped"), the two are one: the time they share was
-    # counted twice (23 Dec, the audit).
-    over = [r for r in timer_records(ctx, inp.id, start, end) if r not in timed]
+    # counted twice (23 Dec, the audit). Hours you logged too (24 Dec).
+    over = [r for r in recorded_sittings(ctx, inp.id, start, end) if r not in timed]
     start = min([start, *(parse_utc(r["start_utc"]) for r in over)])
     end = max([end, *(parse_utc(r["end_utc"]) for r in over)])
     retime(ctx, inp.id, timed + over, start, end)
@@ -281,7 +293,7 @@ def retime(ctx: Ctx, item_id: int, found: list[dict[str, Any]], start: int, end:
             if r["id"] != kept:
                 ctx.db.delete("progress", {"id": r["id"]})
         if kept is not None:
-            times = {"start_utc": format_utc(lo), "end_utc": format_utc(hi), "minutes": hi - lo}
+            times = {"start_utc": format_utc(lo), "end_utc": format_utc(hi), "minutes": hi - lo, "source": "timer"}
             ctx.db.update("progress", {"id": kept}, times)
     drop_assumed(ctx, start, end)
 
@@ -299,7 +311,8 @@ def sitting_delete(ctx: Ctx, inp: SittingInput) -> Changed:
 @command("log", affects_plan=True)
 def log(ctx: Ctx, inp: LogInput) -> ItemResult:
     """Record past work on an item, or something that happened (made a fixed item). It must have ended by now: work
-    logged ahead would count as done before it was (C68's open list, 9 Nov)."""
+    logged ahead would count as done before it was (C68's open list, 9 Nov). Logged over a block of it, it's what
+    happened there, as a timed sitting is (24 Dec, the audit)."""
     start, end = ctx.span(inp.start, inp.end)
     if end <= start:
         raise FieldError("end", "must be after the start")
@@ -307,7 +320,8 @@ def log(ctx: Ctx, inp: LogInput) -> ItemResult:
         raise FieldError("end", "must not be later than now: log work once it's done")
     if inp.id is not None:
         item = require_item(ctx, inp.id)
-        write_progress(ctx, inp.id, end - start, "retro", start, end)
+        if not record_work(ctx, inp.id, start, end, "retro"):
+            raise FieldError("start", f"you already recorded that time on {item.title}")
         return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
     if not inp.title:
         raise FieldError("title", "give an item id, or a title for something that happened")
@@ -347,11 +361,12 @@ def day_bounds(ctx: Ctx, day: date) -> tuple[int, int]:
     return to_utc(begins, ctx.tz), to_utc(begins + timedelta(days=1), ctx.tz)
 
 
-def day_blocks(ctx: Ctx, day: date) -> list[dict[str, Any]]:
+def day_blocks(ctx: Ctx, day: date, answering: bool = False) -> list[dict[str, Any]]:
     """The current plan's blocks of that planning day that have started, except those the timer accounts for: one a
     sitting of the same item overlaps, finished or still running, which the sitting replaces (§8 rule 1), and one
     mostly under other things you timed, which didn't happen (5 Nov: "CS A4 Complete" was asked about while its
-    timer ran)."""
+    timer ran). Hours you logged are sittings too. `answering`: the latter too, for an answer you give of one, which
+    says what happened (24 Dec: "I did it" on such a block was refused as no block)."""
     plan = current_plan(ctx.conn, ctx.user_id)
     if plan is None or on_break(day, load_breaks(ctx.conn, ctx.user_id, ctx.settings["breaks"])):
         return []  # a break day is a list, not times: its blocks are never asked about or assumed done
@@ -365,7 +380,8 @@ def day_blocks(ctx: Ctx, day: date) -> list[dict[str, Any]]:
     sittings = sittings_between(ctx.conn, ctx.user_id, lo, hi, ctx.now_utc)
     background = background_ids(ctx.conn, ctx.user_id)
     blocks = [r | {"start": parse_utc(r["start_utc"]), "end": min(parse_utc(r["end_utc"]), ctx.now_utc)} for r in found]
-    return [b for b in blocks if timed_over(b["item_id"], b["start"], b["end"], sittings, background) is None]
+    over = (None, OTHER) if answering else (None,)
+    return [b for b in blocks if timed_over(b["item_id"], b["start"], b["end"], sittings, background) in over]
 
 
 @command("review_submit", affects_plan=True)
@@ -373,7 +389,7 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
     """Settle a day: each block done, partial or not done, plus anything that happened (§8 rule 4)."""
     day = date.fromisoformat(inp.date) if inp.date else ctx.today
     settled = {(b["item_id"], b["start"]) for b in day_blocks(ctx, day) if reviewed_minutes(ctx, b) is not None}
-    for entry in inp.entries:
+    for entry in sorted(inp.entries, key=lambda e: e.block_key is None):  # the blocks, then what else happened
         if entry.block_key is not None:
             block = find_day_block(ctx, day, entry.block_key)
             write_review(ctx, block, entry.status, entry.share)
@@ -386,7 +402,7 @@ def review_submit(ctx: Ctx, inp: ReviewSubmitInput) -> Changed:
                 raise FieldError("end", "must be after the start")
             if e > ctx.now_utc:
                 raise FieldError("end", "must not be later than now: log work once it's done")
-            write_progress(ctx, entry.item_id, e - s, "review", s, e)
+            record_work(ctx, entry.item_id, s, e, "review")
     assume = ctx.settings["planner"].assume_unreviewed == "done"
     drop_assumed(ctx, *day_bounds(ctx, day), all_of_it=not assume)
     if assume:
@@ -528,7 +544,8 @@ def review_task(ctx: Ctx, inp: ReviewTaskInput) -> Changed:
 
 def find_day_block(ctx: Ctx, day: date, key: str) -> dict[str, Any]:
     item_id, start = parse_block_key(ctx, key)
-    block = next((b for b in day_blocks(ctx, day) if b["item_id"] == item_id and b["start"] == start), None)
+    found = day_blocks(ctx, day, answering=True)
+    block = next((b for b in found if b["item_id"] == item_id and b["start"] == start), None)
     if block is None:
         raise FieldError("block_key", f"no block {key} on {day}")
     return block
@@ -574,16 +591,46 @@ def settle(ctx: Ctx, inp: SettleInput) -> Changed:
     day = planning_date(start, ctx.tz, ctx.day_start)
     if day > ctx.today:
         raise FieldError("block_key", "that block hasn't happened yet")
+    until = parse_utc(ctx.utc(inp.until, "until")) if inp.until else None
+    unlog(ctx, item_id, start, until or planned_end(ctx, item_id, start))
     block = find_day_block(ctx, day, inp.block_key)
     write_review(ctx, block, inp.status, inp.share)
-    if inp.until:  # the calendar joins a block's pieces (each replan cuts one): the rest of the span goes with it
-        until = parse_utc(ctx.utc(inp.until, "until"))
-        for piece in day_blocks(ctx, day):
+    if until:  # the calendar joins a block's pieces (each replan cuts one): the rest of the span goes with it
+        for piece in day_blocks(ctx, day, answering=True):
             if piece["item_id"] == item_id and start < piece["start"] < until:
                 write_review(ctx, piece, inp.status, inp.share)
     return Changed(
         message={"done": "Marked done", "partial": "Marked partly done", "not_done": "Marked not done"}[inp.status]
     )
+
+
+def planned_end(ctx: Ctx, item_id: int, start: int) -> int:
+    """When the current plan's block of an item that began at `start` ends; `start` when it has none."""
+    plan = current_plan(ctx.conn, ctx.user_id)
+    found = one(
+        ctx.conn,
+        "SELECT end_utc FROM blocks WHERE plan_id = ? AND item_id = ? AND start_utc = ?",
+        [plan["id"] if plan else None, item_id, format_utc(start)],
+    )
+    return parse_utc(found["end_utc"]) if found else start
+
+
+def unlog(ctx: Ctx, item_id: int, start: int, end: int) -> None:
+    """The hours you logged of an item between two moments taken back, as a new answer for its block there says what
+    happened: "Didn't do it? Plan it again" on a block logged by mistake. Cut where they stand, for the slider's sake
+    (`retime`); what you logged before and after stays."""
+    for r in recorded_sittings(ctx, item_id, start, end):
+        if r["source"] == "timer":
+            continue
+        kept = uncovered(parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), [(start, end)])
+        parts = [{"start_utc": format_utc(lo), "end_utc": format_utc(hi), "minutes": hi - lo} for lo, hi in kept]
+        if not parts:
+            ctx.db.delete("progress", {"id": r["id"]})
+        for n, part in enumerate(parts):
+            if n == 0:
+                ctx.db.update("progress", {"id": r["id"]}, part)
+            else:
+                ctx.db.insert("progress", {k: v for k, v in (r | part).items() if k not in ("id", "user_id")})
 
 
 def skip_missed_routines(ctx: Ctx, before: int) -> None:

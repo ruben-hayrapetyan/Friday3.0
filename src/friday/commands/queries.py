@@ -438,7 +438,8 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
     """What became of each block that has ended: the item finished, or this block marked done (or, while unmarked
     blocks count as done, left unmarked) is done; a timer sitting of the item over it, timed; marked not done, or
     left unmarked while unmarked blocks are planned again, or mostly under other things you timed, missed; the item
-    deleted or skipped, gone."""
+    deleted or skipped, gone. Hours you logged over it make it done: a timed block isn't drawn, as its sitting is in
+    its place, and logged hours have none (24 Dec)."""
     blocks = split_at_now(ctx, blocks)
     past = [b for b in blocks if b.end <= (ctx.local(ctx.now_text) or "")]
     if not past:
@@ -455,6 +456,7 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
     )
     counts = ctx.settings["planner"].assume_unreviewed == "done"
     sittings = sittings_between(ctx.conn, ctx.user_id, lo, ctx.now_utc, ctx.now_utc)
+    on_timer = sittings_between(ctx.conn, ctx.user_id, lo, ctx.now_utc, ctx.now_utc, only_timed=True)
     background = background_ids(ctx.conn, ctx.user_id)
     states = {}
     for b in past:
@@ -467,9 +469,9 @@ def past_states(ctx: Ctx, blocks: list[BlockOut]) -> list[BlockOut]:
         timed = timed_over(b.item_id, start, end, sittings, background)
         if status.get(b.item_id) in ("dropped", "skipped"):
             states[b.key] = "gone"
-        elif timed == OWN:
+        elif timed_over(b.item_id, start, end, on_timer, background) == OWN:
             states[b.key] = "timed"  # finished or not, the sitting is what happened there
-        elif status.get(b.item_id) == "done":
+        elif status.get(b.item_id) == "done" or timed == OWN:
             states[b.key] = "done"
         elif reviewed := [r for r in over if r["source"] == "review"]:
             states[b.key] = "done" if reviewed[-1]["minutes"] > 0 else "missed"
