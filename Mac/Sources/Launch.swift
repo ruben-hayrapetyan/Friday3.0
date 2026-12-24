@@ -185,6 +185,7 @@ struct LaunchView: View {
         switch state {
         case .looking: return "Finding Friday…"
         case .starting: return "Starting Friday…"
+        case .goingBack(let version): return "This version didn't start. Bringing back Friday \(version)…"
         default: return "Opening your week…"
         }
     }

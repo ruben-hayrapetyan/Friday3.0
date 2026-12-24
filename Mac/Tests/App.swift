@@ -595,7 +595,7 @@ func saveTests() {
             gone.waitUntilExit()
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen)
+            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen, updates: root.appendingPathComponent("updates"))
             process.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
             process.standardError = FileHandle.nullDevice
             try? process.run()

@@ -116,6 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum Friday {
+    static func main() {
+        if Tryout.asked { exit(Tryout.run()) }  // an update, tried before it goes in: no window (Tryout.swift)
+        FridayShell.main()
+    }
+}
+
 struct FridayShell: App {
     static let windowID = "friday"
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var app

@@ -74,7 +74,7 @@ enum AddLink {
         while tried < tries {
             switch await state() {
             case .failed: return "\(notAdded) Friday's server isn't running"
-            case .looking, .starting: break
+            case .looking, .starting, .goingBack: break
             case .ready:
                 let answer = await post(key), said = answer?.said as? [String: Any]
                 if answer?.status == 200, said?["result"] != nil { return nil }

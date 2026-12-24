@@ -1,12 +1,14 @@
-"""Your data as it was before an update of Friday for Linux (24 Dec, the user's answer). An update that doesn't start is
-put back by Linux/start.sh, but the data had been changed for it by then, and the version before ran on that. So a copy
-is kept from just before a new version first starts, and brought back with the version before; what was done in between
-is lost, which Settings → Updates says (commands/updates.py).
+"""Your data as it was before an update (24 Dec, the user's answer, on Linux; 25 Dec, on a Mac). An update that doesn't
+start is put back, by Linux/start.sh or by the Mac app (Mac/Sources/Comeback.swift), but the data had been changed for
+it by then, and the version before ran on that. So a copy is kept from just before a new version first starts, and
+brought back with the version before; what was done in between is lost, which Settings → Updates says
+(commands/updates.py).
 
-start.sh runs this with the Python of the version before, the one that would run again, while no Friday does:
+Either runs this with the Python of the version before, the one that would run again, while no Friday does:
 
     python -m friday.core.data_copy copy VERSION    before VERSION's first start
     python -m friday.core.data_copy back VERSION    after its second that didn't come up
+    python -m friday.core.data_copy drop VERSION    once it has (the Mac app; on Linux the server does)
 
 In the data folder:
     before-update/   until the new version has come up: `friday.db` and the files beside it as they were, `note` (which
@@ -196,6 +198,9 @@ def main(what: str, version: str) -> int:
     try:
         if what == "copy":
             copy(data, version)
+            return 0
+        if what == "drop":
+            drop(data)
             return 0
         if not back(data, version):
             print(f"friday: there's no copy of your data from before {version}: it stays as it is", file=sys.stderr)

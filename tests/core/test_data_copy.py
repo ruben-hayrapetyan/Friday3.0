@@ -279,6 +279,14 @@ def test_once_the_new_version_has_come_up_the_copy_goes_and_nothing_comes_back(d
     assert titles(data) == ["Essay", "Changed"]
 
 
+def test_the_mac_app_drops_it_as_it_copies_it(data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """25 Dec: on Linux the server drops it; on a Mac the app does, by this version's own Python."""
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(data))
+    assert data_copy.main("copy", "0.9.4.1") == 0 and "before-update" in there(data)
+    assert data_copy.main("drop", "0.9.4.1") == 0 and "before-update" not in there(data)
+    assert data_copy.main("back", "0.9.4.1") == 1 and titles(data) == ["Essay"]
+
+
 def test_what_an_update_put_back_had_left_stays_two_weeks_and_its_note_on(data: Path) -> None:
     """Settings goes by the note for as long as it says the update was put back."""
     data_copy.copy(data, "0.9.4.1")
