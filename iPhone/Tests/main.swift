@@ -4409,6 +4409,13 @@ await test("an event that ends before it starts says why it can't be saved (24 D
     check(whole.wrongTimes == nil, "one day: right")
 }
 
+await test("a day's all-day events fold past three (24 Dec, the audit)") {
+    // a dozen of them left the hours no room
+    check(Day.allDayRow(3, open: false) == (3, 0) && Day.allDayRow(1, open: false) == (1, 0), "up to three: all")
+    check(Day.allDayRow(4, open: false) == (3, 1) && Day.allDayRow(12, open: false) == (3, 9), "\(Day.allDayRow(12, open: false))")
+    check(Day.allDayRow(12, open: true) == (12, 0), "opened: all")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!

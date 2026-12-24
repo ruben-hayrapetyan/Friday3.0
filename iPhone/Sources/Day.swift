@@ -247,6 +247,10 @@ enum Day {
         return day > chosenOn && day < today ? nil : day
     }
 
+    /// How many of a day's all-day events its row shows, and how many more: three, as the Mac's (WholeDays.tsx), till you
+    /// open the rest (24 Dec, the audit: a dozen left the day's hours no room).
+    static func allDayRow(_ count: Int, open: Bool) -> (shown: Int, more: Int) { open || count <= 3 ? (count, 0) : (3, count - 3) }
+
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
         var start: Int

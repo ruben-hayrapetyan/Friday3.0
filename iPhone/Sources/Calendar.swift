@@ -1237,43 +1237,65 @@ struct DueMarks: View {
 }
 
 /// All-day events over the day's hours, each opened by a tap (23 Dec, the audit: they were words alone, so one couldn't
-/// be changed or deleted on the phone); with two days shown, one on only one of them says which.
+/// be changed or deleted on the phone); with two days shown, one on only one of them says which. Past three, the rest are a
+/// tap away (Day.allDayRow).
 struct AllDayRow: View {
     let s: Snapshot
     let days: [String]
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    @State private var open = false
 
     var body: some View {
         let events = s.allDay(days, showing: showing).compactMap(Snapshot.block(of:))
+        let (shown, more) = Day.allDayRow(events.count, open: open)
         if !events.isEmpty {
             HStack(alignment: .top, spacing: 6) {
                 Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
                     .inGutter()
-                VStack(spacing: 3) {
-                    ForEach(events) { event in
-                        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
-                        Button { opened = event } label: {
-                            HStack(spacing: 0) {
-                                Rectangle().fill(paint).frame(width: 3)
-                                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(minHeight: 22)  // more with a larger text size
-                            .fixedSize(horizontal: false, vertical: true)
-                            .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(Pressable())
-                        .opacity(event.isSending ? 0.7 : 1)
-                        .accessibilityLabel("all-day, \(title)")
-                        .accessibilityIdentifier("allday")
+                VStack(alignment: .leading, spacing: 3) {
+                    if open {  // as tall as they are, to a point: past it they scroll, and the day's hours keep their room
+                        ScrollView { rows(events[...]) }.scrollBounceBehavior(.basedOnSize)
+                            .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        rows(events.prefix(shown))
+                    }
+                    if Day.allDayRow(events.count, open: false).more > 0 {
+                        Button(open ? "Show less" : "+\(more) more") { open.toggle() }
+                            .font(.caption.weight(.semibold)).tint(Look.accent)
+                            .accessibilityIdentifier("allday.more")
                     }
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
+            .onChange(of: days) { open = false }
         }
+    }
+
+    private func rows(_ events: ArraySlice<Snapshot.Block>) -> some View {
+        VStack(spacing: 3) { ForEach(events) { row($0) } }
+    }
+
+    private func row(_ event: Snapshot.Block) -> some View {
+        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
+        let off = event.held == "off"  // not going, or a break pauses it: struck through, as the Mac's (24 Dec, the audit)
+        return Button { opened = event } label: {
+            HStack(spacing: 0) {
+                Rectangle().fill(off ? Color.secondary : paint).frame(width: 3)
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
+                    .strikethrough(off).foregroundStyle(off ? Color.secondary : Look.ink)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 22)  // more with a larger text size
+            .fixedSize(horizontal: false, vertical: true)
+            .background(off ? .clear : paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+        .opacity(event.isSending ? 0.7 : 1)
+        .accessibilityLabel("all-day, \(off ? "Not going: " : "")\(title)")
+        .accessibilityIdentifier("allday")
     }
 }
 
