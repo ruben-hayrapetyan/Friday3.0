@@ -171,6 +171,48 @@ class TestInside:
         assert held(fixed | {"title": "Mira's Birthday", "start": "2028-02-02T00:00"}) is None
         assert held({"title": "Dentist", "due": "2026-10-23T10:00"}) is None  # a task is never held
 
+    def salsa(self, app: App) -> list[int]:
+        """Salsa each Friday at 6, its coming times."""
+        app.do("add", title="Salsa", when="fixed", start="2026-10-23T18:00", end="2026-10-23T19:00", every="fri")
+        return [i["id"] for i in app.table("items") if i["title"] == "Salsa"]
+
+    def asked(self, app: App, start: str, title: str = "Salsa", **more: Any) -> str | None:
+        """What a proposed event is refused for."""
+        held = Held(Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn, 1)))
+        given = {"title": title, "when": "fixed", "start": start, "end": f"{start[:11]}23:00"} | more
+        out = proposals({"actions": [{"sentence": "", "command": "add", "input": given}]}, ("add",), held=held)
+        return out.actions[0].error
+
+    @pytest.mark.parametrize("gone", ["skip", "drop"])
+    def test_one_time_of_a_repeat_you_took_out_can_be_added_back(self, app: App, gone: str) -> None:
+        """24 Dec, the audit: "add Salsa back this Friday" was refused, "You already have Salsa then, repeating", with
+        nothing on the calendar then."""
+        this_friday, *_ = self.salsa(app)
+        assert self.asked(app, "2026-10-23T18:00") == "You already have Salsa then"
+        app.do(gone, id=this_friday)
+        assert self.asked(app, "2026-10-23T18:00") is None
+        assert self.asked(app, "2026-10-30T18:00") is not None  # the others are there
+        assert self.asked(app, "2027-03-05T18:00") == "You already have Salsa then, repeating"  # past the ones made
+
+    def test_one_time_moved_is_where_it_is_now(self, app: App) -> None:
+        _, next_friday, *_ = self.salsa(app)
+        app.do("edit", id=next_friday, start="2026-10-31T10:00", end="2026-10-31T11:00")
+        assert self.asked(app, "2026-10-30T18:00") is None
+        assert self.asked(app, "2026-10-31T10:00") == "You already have Salsa then"
+
+    def test_the_repeat_itself_asked_for_from_a_time_you_took_out_is_still_known(self, app: App) -> None:
+        """Added, it would double every other week."""
+        this_friday, *_ = self.salsa(app)
+        app.do("skip", id=this_friday)
+        assert self.asked(app, "2026-10-23T18:00", every="fri") == "You already have Salsa then, repeating"
+
+    def test_another_repeat_at_that_time_is_no_exception(self, app: App) -> None:
+        """What you took out of one series says nothing of another of the same name."""
+        this_friday, *_ = self.salsa(app)
+        app.do("add", title="Salsa", when="fixed", start="2026-10-23T18:00", end="2026-10-23T20:00", every="fri")
+        app.do("skip", id=this_friday)
+        assert self.asked(app, "2026-10-23T18:00") is not None
+
     def test_the_prompt_says_how_an_all_day_event_is_made(self) -> None:
         assert 'next day\'s "T00:00"' in SYSTEM and "Leave out what the context already has" in SYSTEM
 
