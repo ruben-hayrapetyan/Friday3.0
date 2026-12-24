@@ -180,9 +180,10 @@ def test_friday_estimates_a_length_from_similar_finished_items(app: App) -> None
         )
         app.do("done", id=item_id)
     estimated = app.do("add", text="PS9 #cs")["item"]
-    assert estimated["duration_min"] == 210 and estimated["estimate"]["method"] == "similar"
+    # what the three took, about 200, and a little of an Assignment's usual 2h (24 Dec, change 7)
+    assert estimated["duration_min"] == 195 and estimated["estimate"]["method"] == "similar"
     stored = app.table("items")[-1]
-    assert (stored["duration_source"], stored["friday_estimate_units"]) == ("estimate", 14)
+    assert (stored["duration_source"], stored["friday_estimate_units"]) == ("estimate", 13)
 
 
 def test_a_weekly_goal_repeats_with_a_target_in_each_weeks_window(app: App) -> None:
