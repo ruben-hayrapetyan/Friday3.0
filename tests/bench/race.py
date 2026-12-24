@@ -2,8 +2,9 @@
 
     PYTHONPATH=src:. uv run python -m tests.bench.race --workers 3 today '{}' new '{"remake":0.2,"fallback":false}'
 
-A way is a name and what it changes: remake (its weight), steps (a chain), chains, starts, fallback, repair (steps).
-Each week is planned in a process of its own on one thread, so the seconds are what one core takes.
+A way is a name and what it changes: remake (its weight), mend (its weight while a start is repaired), steps (a
+chain), chains, starts, fallback, repair (steps). Each week is planned in a process of its own on one thread, so the
+seconds are what one core takes.
 """
 
 import argparse
@@ -29,8 +30,9 @@ def way(change: Mapping[str, Any]) -> SchedulerConfig:
     sampler = replace(base.sampler, chains=change.get("chains", 11), seed=change.get("seed", base.sampler.seed),
                       move_weights=base.sampler.move_weights | {"remake": change.get("remake", 0.0)})  # fmt: skip
     budgets = (StepBudget(10**6, change["steps"], change["steps"]),) if "steps" in change else base.step_budgets
-    return replace(base, sampler=sampler, step_budgets=budgets, starts=change.get("starts", base.starts),
-                   repair_steps=change.get("repair", base.repair_steps),
+    mending = base.sampler.move_weights | {"remake": change["mend"]} if "mend" in change else None
+    return replace(base, repair_weights=mending, sampler=sampler, step_budgets=budgets,
+                   starts=change.get("starts", base.starts), repair_steps=change.get("repair", base.repair_steps),
                    use_fallback=change.get("fallback", True), fallback_workers=change.get("workers", 4))  # fmt: skip
 
 

@@ -18,7 +18,7 @@ from friday.engine.evaluate import evaluate
 from friday.engine.executor import provisional_plan
 from friday.engine.problem import Problem
 from friday.engine.repair import deadline_value, repair
-from friday.engine.scheduler import deadline_fallback
+from friday.engine.scheduler import could_be_less_late, deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
 from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
 from friday.planner.build import held as slots_of
@@ -244,7 +244,7 @@ def quick_late(inp: BuildInput, with_fallback: bool) -> tuple[int, dict[int, flo
     start = prepare_start(problem)
     config = scheduler_config(inp.settings)
     owner = repair(start.c, start.owner, config.repair_steps, config.sampler.seed, config.sampler.move_weights)
-    if with_fallback and deadline_value(start.c, owner) > 0:
+    if with_fallback and could_be_less_late(start.c, owner):
         owner, _ = deadline_fallback(start.c, owner, config, np.zeros(1, dtype=np.int64), "what_if", warm=True)
     plan = start.c.plan_from_owner(owner)
     return deadline_value(start.c, owner), late_hours(problem, plan, evaluate(problem, plan).over_units)

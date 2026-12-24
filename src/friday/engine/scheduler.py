@@ -55,6 +55,12 @@ class SchedulerConfig:
     # A plan made afresh starts from this many repaired starts, the chains shared among them, and keeps the best (C91):
     # on a packed week the start decided how many meals were cut and what went unplanned, the chain count barely did.
     starts: int = 3
+    # The moves' weights while a late start is repaired, where they differ from the search's.
+    repair_weights: dict[str, float] | None = None
+
+    @property
+    def mending(self) -> dict[str, float]:
+        return self.repair_weights or self.sampler.move_weights
 
 
 @dataclass
@@ -108,6 +114,8 @@ def schedule(
     start = prepare_start(problem, current_owner(problem) if warm else None)
     c, owner = start.c, start.owner
     trace = {"construct": deadline_value(c, owner)}
+    if trace["construct"]:
+        trace["least"] = c.least  # before the starts, which share it
     seconds["construct"], clock = time.perf_counter() - clock, time.perf_counter()
     # Cold: several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the
     # plan you have is the one start.
@@ -137,7 +145,7 @@ def schedule(
     steps = step_budget(config, len(problem.items), warm)
     small = len(problem.items) <= config.fallback_threshold
     fallback = "none"
-    if small and deadline_value(c, owner) > 0:
+    if small and could_be_less_late(c, owner):
         owner, fallback = deadline_fallback(c, owner, config, cancel, "first", warm, overloaded)
         trace["fallback"] = deadline_value(c, owner)
         owners[first] = owner
@@ -147,7 +155,7 @@ def schedule(
     owner = outcomes[0].owner
     trace["anneal"] = deadline_value(c, owner)
     seconds["anneal"] = time.perf_counter() - clock
-    if not small and deadline_value(c, owner) > 0:
+    if not small and could_be_less_late(c, owner):
         clock = time.perf_counter()
         candidate, fallback = deadline_fallback(c, owner, config, cancel, "after", warm, overloaded)
         trace["fallback"] = deadline_value(c, candidate)
@@ -166,6 +174,12 @@ def schedule(
     result.deadlines_after = trace | {"final": result.stage_values["deadlines"]}
     seconds["total"] = time.perf_counter() - began
     return result
+
+
+def could_be_less_late(c: Compiled, owner: np.ndarray) -> bool:
+    """Some work is late, and more so than it need be as far as is known (Compiled.least)."""
+    late = deadline_value(c, owner)
+    return late > 0 and late > c.least
 
 
 def due_order(c: Compiled, owner: np.ndarray, config: SchedulerConfig, cancel: np.ndarray) -> np.ndarray | None:
@@ -189,7 +203,7 @@ def due_order(c: Compiled, owner: np.ndarray, config: SchedulerConfig, cancel: n
         if base[s] >= 0 and c.keys[base[s]] in moving and not M.locked[base[s], s]:
             base[s] = -1
     other = construct(c, base, only=moving, order=fewest_late_order(c))
-    other = repair(c, other, config.repair_steps, config.sampler.seed, config.sampler.move_weights, cancel)
+    other = repair(c, other, config.repair_steps, config.sampler.seed, config.mending, cancel)
     if not valid(c, other) or deadline_value(c, other) >= deadline_value(c, owner):
         return None
     return other
@@ -261,7 +275,7 @@ def meals_first(
             base[s] = -1
     other = construct(c, base, only=moved, order=fewest_late_order(c))
     seed = config.sampler.seed if seed is None else seed  # each start its own (C92): one seed's repair dropped meals
-    other = repair(c, other, config.repair_steps, seed, config.sampler.move_weights, cancel, MEALS_KEPT)
+    other = repair(c, other, config.repair_steps, seed, config.mending, cancel, MEALS_KEPT)
     if not valid(c, other) or stage_values(c, other) >= stage_values(c, owner):
         return None
     return other
@@ -497,18 +511,18 @@ def started(
 ) -> tuple[np.ndarray, dict[str, int]]:
     """One start from the built plan, repaired with `seed`: late work placed again by due (warm), meals first when work
     is late, and personal's overload start when that ends less late; with the deadlines value after each step."""
-    owner = repair(c, built.copy(), config.repair_steps, seed, config.sampler.move_weights, cancel)
+    owner = repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
     trace = {"repair": deadline_value(c, owner)}
-    if warm and trace["repair"] > 0 and (reordered := due_order(c, owner, config, cancel)) is not None:
+    if warm and could_be_less_late(c, owner) and (reordered := due_order(c, owner, config, cancel)) is not None:
         owner = reordered
         trace["due_order"] = deadline_value(c, owner)
     if (fed := meals_first(c, owner, config, cancel, seed)) is not None:
         owner = fed
         trace["meals_first"] = deadline_value(c, owner)
-    if not warm and trace["repair"] > 0:
+    if not warm and trace["repair"] and trace["repair"] > c.least:
         # personal's overload start: as many tasks on time as can be, kept only if it ends less late.
         other = construct(c, order=fewest_late_order(c))
-        other = repair(c, other, config.repair_steps, seed, config.sampler.move_weights, cancel)
+        other = repair(c, other, config.repair_steps, seed, config.mending, cancel)
         if valid(c, other) and deadline_value(c, other) < trace["repair"]:
             owner = other
             trace["fewest_late"] = deadline_value(c, owner)

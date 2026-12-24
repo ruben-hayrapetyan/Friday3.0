@@ -8,6 +8,7 @@ any(group). The kernel keeps every value up to date as slots change owner.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
@@ -102,6 +103,14 @@ class Compiled:
     m: Model
     keys: tuple[str, ...]
     rule_names: tuple[str, ...]
+
+    @cached_property
+    def least(self) -> int:
+        """The least lateness any plan could have (least.py): at it, nothing is left to search for. Worked out once,
+        when first asked for: a week with nothing late never needs it."""
+        from friday.engine import least  # it reads this module's Model
+
+        return least.least_lateness(self)
 
     def owner_from_plan(self, plan: Plan) -> np.ndarray:
         owner = np.full(self.m.S, -1, dtype=np.int16)

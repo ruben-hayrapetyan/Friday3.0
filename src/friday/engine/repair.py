@@ -36,11 +36,9 @@ def repair(
     move_weights: dict[str, float],
     cancel: np.ndarray | None = None,
     weights: np.ndarray = DEADLINES_ONLY,
-    least: int = 0,
 ) -> np.ndarray:
-    """`least`: the least lateness any plan could have (engine/least.py), where the search may end."""
     late = deadline_value(c, owner)
-    if late <= least:
+    if late == 0 or late <= c.least:  # nothing could be less late, whatever's searched
         return owner
     st = new_state(c.m)
     init_state(c.m, st, owner)
@@ -68,7 +66,7 @@ def repair(
         stats,
         best_info,
         cancel,
-        float(least) if weights is DEADLINES_ONLY else TO_THE_END,
+        float(c.least) if weights is DEADLINES_ONLY else TO_THE_END,
     )
     if np.isfinite(best_info[0]) and deadline_value(c, best) < late:
         return best

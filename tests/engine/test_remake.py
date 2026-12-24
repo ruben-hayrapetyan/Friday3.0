@@ -7,11 +7,14 @@ import numpy as np
 import pytest
 
 from friday.core.settings import DEFAULT_MOVE_WEIGHTS, DEFAULTS, validate_value
+from friday.engine import least, scheduler
 from friday.engine.checker import check
-from friday.engine.compile import compile_problem
+from friday.engine.compile import Compiled, compile_problem
+from friday.engine.construct import construct
 from friday.engine.kernel import REMAKE, init_state, new_state, protected_items, seed_rng, undo
 from friday.engine.least import least_lateness
 from friday.engine.moves import touched_items
+from friday.engine.problem import Problem
 from friday.engine.remake import OUT, propose
 from friday.engine.repair import deadline_value, repair
 from friday.engine.sampler import anneal
@@ -123,14 +126,48 @@ def test_weights_saved_before_the_big_move_go_on_standing() -> None:
 
 def test_a_search_for_less_lateness_ends_at_the_least_there_could_be() -> None:
     c, owner = grading_week()
-    least = least_lateness(c)
-    assert least == 0 < deadline_value(c, owner)
+    assert c.least == least_lateness(c) == 0 < deadline_value(c, owner)
     repair(c, owner, 10, 1, DEFAULT_MOVE_WEIGHTS)  # compiled, before it's timed
     began = time.perf_counter()
     found = repair(c, owner, 200_000_000, 1, DEFAULT_MOVE_WEIGHTS)  # minutes of tries, were they all used
-    assert deadline_value(c, found) == least and time.perf_counter() - began < 20
-    # a plan already at it is handed back as it is, even with work late that no plan could have on time
-    assert repair(c, owner, 200_000_000, 1, DEFAULT_MOVE_WEIGHTS, least=deadline_value(c, owner)) is owner
+    assert deadline_value(c, found) == 0 and time.perf_counter() - began < 20
+
+
+def too_much_by_noon() -> Problem:
+    """Six hours due at noon, on a day that starts at 8: two of them late whatever the plan."""
+    return problem([item("assignment", n, duration_units=8, due_utc=at(0, "12:00"), min_chunk_units=1, firmness="hard")
+                    for n in (1, 2, 3)], LATE, now=at(0, "08:00"), slots=32)  # fmt: skip
+
+
+def test_work_no_plan_could_have_on_time_is_not_searched_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    from friday.engine import repair as repairs
+
+    c = compile_problem(too_much_by_noon())
+    owner = construct(c)
+    assert deadline_value(c, owner) == c.least > 0
+    monkeypatch.setattr(repairs, "run_chain", lambda *a: pytest.fail("searched, with nothing to be found"))
+    assert repair(c, owner, 1000, 1, DEFAULT_MOVE_WEIGHTS) is owner
+
+
+@pytest.mark.parametrize("warm", [False, True])
+def test_the_exact_solver_is_not_asked_when_nothing_could_be_less_late(warm: bool, monkeypatch) -> None:  # noqa: ANN001
+    asked = []
+    monkeypatch.setattr(scheduler, "deadline_fallback", lambda c, owner, *a: (asked.append(1), (owner, "none"))[1])
+    result = scheduler.schedule(too_much_by_noon(), fast(), warm=warm)
+    assert result.stage_values["deadlines"] > 0 and not asked and result.fallback == "none"
+
+
+def test_the_exact_solver_is_still_asked_when_something_might_be(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+    monkeypatch.setattr(scheduler, "deadline_fallback", lambda c, owner, *a: (asked.append(1), (owner, "none"))[1])
+    monkeypatch.setattr(Compiled, "least", 0)  # as if the floor were lower than any plan
+    assert scheduler.schedule(too_much_by_noon(), fast()).stage_values["deadlines"] > 0 and asked
+
+
+def test_a_week_with_nothing_late_never_works_out_the_least(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(least, "least_lateness", lambda c: pytest.fail("worked out for nothing"))
+    easy = problem([item("assignment", 1, duration_units=2, due_utc=at(0, "17:00"))], LATE, slots=16)
+    assert scheduler.schedule(easy, fast()).stage_values["deadlines"] == 0
 
 
 # Black box
