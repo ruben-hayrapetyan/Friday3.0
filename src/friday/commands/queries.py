@@ -873,8 +873,15 @@ def log_list(ctx: Ctx, inp: LogListInput) -> list[LogEntry]:
         paths = ("input, '$.item_id'", "input, '$.depends_on_id'", "result, '$.item.id'")
         named = " OR ".join(f"json_extract({path}) = ?" for path in paths)
         its_id = f"(command IN ({', '.join('?' * len(NAMES_AN_ITEM))}) AND json_extract(input, '$.id') = ?)"
-        sql = f"{sql} AND ({its_id} OR {named})"
-        params = [*params, *sorted(NAMES_AN_ITEM), inp.item_id, *[inp.item_id] * len(paths)]
+        # Taken back, an item's number goes to the next one made: what came before is the one's that had it (24 Dec,
+        # the audit: Essay's History had "Call the dentist" added and edited in it)
+        had_it = (
+            "SELECT max(l.undone_by) FROM command_log l, json_each(l.undo) c WHERE l.user_id = ? "
+            "AND l.undone_by IS NOT NULL AND json_extract(c.value, '$.table') = 'items' "
+            "AND json_extract(c.value, '$.op') = 'insert' AND json_extract(c.value, '$.key.id') = ?"
+        )
+        sql = f"{sql} AND ({its_id} OR {named}) AND id > coalesce(({had_it}), 0)"
+        params = [*params, *sorted(NAMES_AN_ITEM), inp.item_id, *[inp.item_id] * len(paths), ctx.user_id, inp.item_id]
     found = rows(ctx.conn, sql + " ORDER BY id DESC LIMIT ?", [*params, inp.limit])
     return [
         LogEntry(
