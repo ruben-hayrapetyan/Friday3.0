@@ -63,5 +63,5 @@ def test_a_start_better_than_the_plan_you_have_is_searched_from_alone(monkeypatc
 
     monkeypatch.setattr(scheduler, "anneal", anneal)
     result = scheduler.schedule(evening(), fast(), warm=True)
-    assert seen == [1] and "kept" not in result.deadlines_after
+    assert set(seen) == {1} and "kept" not in result.deadlines_after  # the first round, and those from what it found
     assert result.plan == plan(item_1=(0, 1, 2, 3), item_2=(4, 5))  # the reading moved up to meet the problem set
