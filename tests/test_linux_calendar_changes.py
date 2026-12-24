@@ -329,7 +329,9 @@ class Friday:
     def ask(self, _verb: str) -> list[dict[str, Any]]:
         return list(self.jobs)
 
-    def tell(self, _verb: str, body: dict[str, Any]) -> None:
+    def tell(self, verb: str, body: dict[str, Any]) -> None:
+        if verb == "mac_write_start":  # asked before each change (24 Dec): it's the answer after it that gets lost
+            return
         if self.deaf:
             raise OSError("reset")
         self.heard.append(body)
