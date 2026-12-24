@@ -108,6 +108,18 @@ def test_a_copy_cant_be_both_kept_and_removed(app: App) -> None:
         app.do("duplicates_merge", groups=[{"keep": first, "drop": [first, second]}])
 
 
+@pytest.mark.parametrize("gone", ["keep", "drop"])
+def test_a_copy_thats_gone_is_said_and_nothing_is_merged(app: App, gone: str) -> None:
+    """24 Dec, the simulated crowd: merging into one that isn't there broke in the database."""
+    first, second, third = (add(app, "Psych WA7 draft") for _ in range(3))
+    app.do("log", id=second, start="2026-10-19T08:00", end="2026-10-19T08:30")
+    group = {"keep": 987654, "drop": [second]} if gone == "keep" else {"keep": first, "drop": [987654]}
+    before = app.table("items"), app.table("progress")
+    with pytest.raises(FieldError, match="isn't there any more"):
+        app.do("duplicates_merge", groups=[{"keep": first, "drop": [third]}, group])
+    assert (app.table("items"), app.table("progress")) == before
+
+
 def test_a_removed_copys_ties_move_to_the_kept_one_once_and_its_pins_go(app: App) -> None:
     kept, copy = add(app, "Essay draft"), add(app, "essay  draft")
     outline, reading, final, review = add(app, "Outline"), add(app, "Reading"), add(app, "Final"), add(app, "Review")
