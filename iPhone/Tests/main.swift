@@ -4007,5 +4007,55 @@ await test("a change iCloud lost for now isn't overtaken by the next (24 Dec, th
     check(made.failing.count == 1 && made.commands.count == 2, "once more, never over and over")
 }
 
+await test("another Mac's plan shown with changes still waiting for the first: said (24 Dec, the audit)") {
+    // a new Mac set up from the old one: what was added meanwhile went from the phone without a word
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    Clock.hold(Words.date("2026-10-19T09:02", in: ny))
+    await phone.add("Milk")
+    await phone.add("Bread")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T12:00" }, mac: "mac-2")
+    await phone.refresh()
+    check(phone.said?.ok == false && phone.said?.message == Phone.waitingWords(2), "said: \(String(describing: phone.said))")
+    check(Phone.waitingWords(2) == "This is another Mac's plan now. Your last 2 changes wait for the Mac they were made on.", Phone.waitingWords(2))
+    check(Phone.waitingWords(1) == "This is another Mac's plan now. Your last change waits for the Mac it was made on.", Phone.waitingWords(1))
+    phone.dismiss(phone.said)
+    await phone.refresh()
+    zone.macSaves(changed { $0["made"] = "2026-10-19T12:05" }, mac: "mac-2")
+    await phone.refresh()
+    check(phone.said == nil, "once")
+    // the new Mac, set up from the old one, makes them (Mac/Sources/PhoneLink.swift): answered first, nothing waits
+    let moved = MemoryZone()
+    moved.macSaves(fixture)
+    let kept = Phone(store: moved)
+    await kept.refresh()
+    await kept.add("Milk")
+    moved.macAnswers(moved.commands[0], ok: true, message: "Added Milk", id: 4)
+    moved.macSaves(changed { $0["made"] = "2026-10-19T12:00" }, mac: "mac-2")
+    await kept.refresh()
+    check(kept.said == nil || kept.said?.ok == true, "made: no word of waiting: \(String(describing: kept.said))")
+}
+
+await test("a late answer from the Mac before offers no Undo on the one that shows (24 Dec, the audit)") {
+    // command numbers are each Mac's own: the Undo went to the second Mac with the first one's
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    Clock.hold(Words.date("2026-10-19T09:02", in: ny))
+    await phone.done(5)
+    let sent = zone.commands[0]
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:30" }, mac: "mac-2")
+    await phone.refresh()
+    phone.dismiss(phone.said)
+    zone.macAnswers(sent, ok: true, message: "Marked done", id: 9)
+    await phone.refresh()
+    check(phone.said?.message == "Marked done" && phone.said?.undo == nil, "said, without Undo: \(String(describing: phone.said))")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

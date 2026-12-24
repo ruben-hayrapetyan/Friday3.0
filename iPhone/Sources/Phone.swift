@@ -760,7 +760,8 @@ final class Phone: ObservableObject {
         if ok, let says = sent[index].says {  // as the Mac's page words it, never its log's "2026-11-12T18:15" (12 Dec)
             message = says
         }
-        let undoable = ok && sent[index].name != "undo"
+        // an Undo is its Mac's own number: none on another's plan (24 Dec, the audit: it went to the Mac that shows)
+        let undoable = ok && sent[index].name != "undo" && ours(sent[index])
         say(Said(message: message, ok: ok, undo: undoable ? result.fields["command_id"].flatMap { Int($0) } : nil))
         if ok {
             sent[index].answered = true
@@ -823,7 +824,11 @@ final class Phone: ObservableObject {
         // another Mac's older one, by the moment it was made (13 Dec, the review: compared as the Mac's local times,
         // a snapshot made after the Mac's clock went back (flying west, autumn's change) was taken for an older one)
         if let current = snapshot?.moment, let then = read.moment, then < current + after { return }
-        if let mac, mac != record.fields["mac"] { saying.removeAll { $0.undo != nil } }  // an Undo is that Mac's own number
+        if let mac, mac != record.fields["mac"] {
+            saying.removeAll { $0.undo != nil }  // an Undo is that Mac's own number
+            let waiting = sent.filter { ours($0) && !$0.answered }.count
+            if waiting > 0 { say(Said(message: Phone.waitingWords(waiting), ok: false, undo: nil)) }
+        }
         snapshot = read
         snapshotFields = record.fields
         sent.removeAll { ours($0) && $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
