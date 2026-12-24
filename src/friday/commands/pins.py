@@ -29,7 +29,11 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
     if inp.from_start and inp.from_end:
         moved_from = parse_utc(ctx.utc(inp.from_start, "from_start")), parse_utc(ctx.utc(inp.from_end, "from_end"))
         replaced.append(moved_from)
-        if ctx.actor == PHONE and inp.end is not None:
+        # one edge dragged is a new length; both, the block moved, and its length is the item's own (24 Dec, the audit:
+        # "Move there" on a block under way, given only what was left of it, took the time already behind it off the
+        # to-do's length)
+        one_edge = (start == moved_from[0]) != (end == moved_from[1])
+        if ctx.actor == PHONE and inp.end is not None and one_edge:
             lengthen(ctx, item, (end - start) - (moved_from[1] - moved_from[0]))
     for old in rows(ctx.conn, "SELECT * FROM pins WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]):
         lo, hi = parse_utc(old["start_utc"]), parse_utc(old["end_utc"])
