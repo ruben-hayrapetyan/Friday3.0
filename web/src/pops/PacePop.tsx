@@ -1,12 +1,13 @@
 // Pace (v22): how hard Friday pushes for a while. Pick a saved pace and how long; a full solve previews what changes
 // before you apply it. Deadlines hold whatever you pick. Below, the days that go easier or harder every week.
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces } from "@/hooks/queries"
 import { usePreview } from "@/hooks/usePreview"
+import { useOpenedFocus } from "@/hooks/useOpenedFocus"
 import { useStillOpen } from "@/hooks/useStillOpen"
 import { lines, summary } from "@/lib/changes"
 import { WeekPaces } from "@/rules/WeekPaces"
@@ -33,13 +34,15 @@ export function PacePop() {
   const [duration, setDuration] = useState(1)
   const apply = useCommand("pace", { label: (o) => o.result.message })
   const stillOpen = useStillOpen()
+  const box = useRef<HTMLDivElement>(null)
+  useOpenedFocus(box, paces ? "pace" : null, "panel")
   const input = name ? { name, ...DURATIONS[duration][1] } : null
   const preview = usePreview("pace", input)
   if (!paces) return null
   const shown = name ?? paces.now_label
   const changes = preview.changes
   return (
-    <div className="fr-float fr-scroll-column" style={{ position: "absolute", right: 12, top: 56, width: "min(360px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div ref={box} tabIndex={-1} role="group" aria-label="Pace" className="fr-float fr-scroll-column" style={{ outline: "none", position: "absolute", right: 12, top: 56, width: "min(360px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <div>
         <div className="fr-h" style={{ fontSize: 22 }}>
           Pace

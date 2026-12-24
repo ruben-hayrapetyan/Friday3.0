@@ -14,6 +14,7 @@ import { Icon, Menu } from "@/components/fr/controls"
 import { sittingOf, useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { placeEvent } from "@/hooks/useDrop"
+import { useOpenedFocus } from "@/hooks/useOpenedFocus"
 import { useStillOpen } from "@/hooks/useStillOpen"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
@@ -85,6 +86,7 @@ export function BlockPopover() {
   }, [pathname, select])
   const { color, light } = useLook()
   const card = useRef<HTMLElement>(null)
+  useOpenedFocus(card, b?.key ?? null, "button")
   const { data: detail, dataUpdatedAt: read } = useItem(b?.item_id ?? null)
   // a step with no due of its own is due when its project is, with its project's deadline (the planner's view of it)
   const project = useProjectOf(detail?.item)?.project
@@ -167,7 +169,8 @@ export function BlockPopover() {
   const startNote = timing?.item_id ? "Pauses what's running" : worked ? `${dur(worked)} done${item?.remaining_min ? ` · ${dur(item.remaining_min)} left` : ""}` : "Times this sitting"
   return (
     <>
-      <aside ref={card} className="fr-float fr-block-card" style={{ position: "absolute", right: 24, top: 72, width: 340, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 96px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
+      {/* named, but not a dialog: the arrows go on moving its block (hooks/useKeys.ts busy) */}
+      <aside ref={card} role="group" aria-label={b.title} className="fr-float fr-block-card" style={{ position: "absolute", right: 24, top: 72, width: 340, maxWidth: "calc(100% - 48px)", maxHeight: "calc(100% - 96px)", overflowY: "auto", zIndex: 10, padding: 16, display: "flex", flexDirection: "column", gap: 14 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
           <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
             <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
