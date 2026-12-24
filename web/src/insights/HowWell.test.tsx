@@ -17,7 +17,7 @@ it("Friday's row and yours", () => {
     ["Friday", "1.7 times", "67%"],
     ["You, when you typed one", "1.45 times", "No range"],
   ])
-  expect(box.textContent).toContain("66 to-dos you timed, each guessed only from the ones before it.")
+  expect(box.textContent).toContain("66 to-dos you timed, not counting meals and habits, each guessed only from what you’d timed before it.")
   expect(box.textContent).toContain("You typed a length for 20 of them.")
 })
 
@@ -31,9 +31,12 @@ it("no row of yours with too few typed", () => {
   expect(rows()).toHaveLength(2)
 })
 
-it("before there's enough: how many more", () => {
-  expect(said({ timed: 12, judged: 0, friday_off: null, inside: null }).textContent).toBe("Time 18 more to-dos and this says how close Friday’s lengths come.")
-  cleanup()
-  expect(said({ timed: 29, judged: 0, friday_off: null, inside: null }).textContent).toBe("Time 1 more to-do and this says how close Friday’s lengths come.")
+// 25 Dec, looked at in a browser: "From the 72 finished things you timed", and just under it "Time 14 more to-dos" of 30
+it("before there's enough: how many it has, of what, and how many more", () => {
+  const early = (timed: number) => (cleanup(), said({ timed, judged: 0, friday_off: null, inside: null }).textContent)
+  expect(early(16)).toBe("You’ve timed 16 to-dos, not counting meals and habits. Time 14 more and this says how close Friday’s lengths come.")
+  expect(early(1)).toBe("You’ve timed 1 to-do, not counting meals and habits. Time 29 more and this says how close Friday’s lengths come.")
+  expect(early(29)).toBe("You’ve timed 29 to-dos, not counting meals and habits. Time 1 more and this says how close Friday’s lengths come.")
+  expect(early(0)).toBe("Time 30 to-dos and this says how close Friday’s lengths come. Meals and habits don’t count.")
   expect(screen.queryByRole("table")).toBeNull()
 })

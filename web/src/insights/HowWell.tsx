@@ -1,6 +1,7 @@
 // How well Friday's lengths do (24 Dec, change 7: UI/lengths, 7), on your own finished work, each to-do guessed only from
 // what was timed before it (commands/insights.py lengths_judged), beside the lengths you typed. Under 30 timed it could
-// be luck, so it says how many more it takes.
+// be luck, so it says how many more it takes. Both say what doesn't count: above it, the lengths are learned from meals
+// and habits too, and "72 things you timed" beside "14 more" of 30 read as a mistake (25 Dec).
 
 import type { Schemas } from "@/api/client"
 
@@ -12,7 +13,9 @@ export function HowWell({ lengths }: { lengths: Schemas["LengthsJudged"] }) {
   if (friday_off == null || inside == null)
     return (
       <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>
-        Time {Math.max(1, need - timed)} more to-do{need - timed > 1 ? "s" : ""} and this says how close Friday’s lengths come.
+        {timed
+          ? `You’ve timed ${things(timed)}, not counting meals and habits. Time ${Math.max(1, need - timed)} more and this says how close Friday’s lengths come.`
+          : `Time ${need} to-dos and this says how close Friday’s lengths come. Meals and habits don’t count.`}
       </span>
     )
   const cell = { textAlign: "left", padding: "7px 16px 7px 0", verticalAlign: "top" } as const
@@ -49,7 +52,7 @@ export function HowWell({ lengths }: { lengths: Schemas["LengthsJudged"] }) {
         </tbody>
       </table>
       <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-        {things(judged)} you timed, each guessed only from the ones before it. The range is meant to hold two out of three.
+        {things(judged)} you timed, not counting meals and habits, each guessed only from what you’d timed before it. The range is meant to hold two out of three.
         {you_off == null ? "" : ` You typed a length for ${typed} of them.`}
       </span>
     </>
