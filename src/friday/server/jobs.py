@@ -327,6 +327,7 @@ def sync_sources(
     made = sync(conn, now_utc, user_id, folder=backups.parent, **SAMPLE_APIS)
     if made:
         log.info("sync: %d suggestions", made)
+    made += decide_again(conn, now_utc, user_id)  # a link's assignments whose descriptions say another size now
     away = [(c, mac, False) for c, mac in gone_calendars(conn, user_id)]  # gone from its account: no longer read
     back = [(c, mac, True) for c, mac in returned_calendars(conn, user_id)]  # and back in it: read again
     for calendar, mac, on in [*away, *back]:  # said in the history

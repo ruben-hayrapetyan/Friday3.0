@@ -482,6 +482,18 @@ def test_a_chapters_other_work_isnt_reading_it(title: str) -> None:
     assert counted(title) == {}
 
 
+@pytest.mark.parametrize(("text", "holds"), [
+    ("Do problems 1–8 &amp; 12", {"problems": 9}),  # an entity, and no tag
+    ("Answer if x <y and y> z.\n\nRead pp. 10–19\nTurn in 4 problems", {"problems": 4, "pages": 10}),
+    ('<section title="problems 1-30">Do problems 1–3</section>', {"problems": 3}),
+    ('Do problems 1–3<br><img alt="problems 1-30" src="x">', {"problems": 3}),
+    ("a page of <script>problems 1-30</script> nothing", {}),
+])  # fmt: skip
+def test_plain_text_is_read_as_well_as_a_page(text: str, holds: dict[str, float]) -> None:
+    """A calendar link's description is plain text from one school and a web page's part from another."""
+    assert work_in(text) == holds
+
+
 def test_some_chapters_reading_is_all_of_them() -> None:
     assert counted("Chapters 4-6 reading") == {"chapters": 3}
 

@@ -7,6 +7,7 @@ as a wrong size is worse than none.
 The instructions themselves are never kept, logged or sent: only what `work_in` answers leaves here."""
 
 import re
+from html import unescape
 
 from friday.core.html_text import html_text
 from friday.estimate.mentions import (
@@ -25,6 +26,8 @@ from friday.estimate.mentions import (
 )
 
 MOST_HTML, MOST_TEXT = 1_000_000, 60_000  # characters of it read: more is a book pasted in
+
+A_PAGE = re.compile(r"</[a-z][a-z0-9]*\s*>|<(?:p|li|br|hr|img)\b[^<>]{0,2000}>", re.IGNORECASE)  # not plain text
 
 # ---- the words around a mention ----
 WAIVED = (
@@ -100,10 +103,14 @@ CHOSEN = words(r"\b(?:choose|pick|select|any)\b")
 IN_ALL = words(r"\b(?:total|in all|altogether)\b")
 
 
-def work_in(html: str, title: str = "") -> dict[str, float]:
-    """How much an assignment's instructions, a web page's part as Canvas has them, say there is to do: {"problems": 9,
-    "pages": 14}; {} where they don't say. Struck-out text is no longer asked for."""
-    return work_said(html_text(html[:MOST_HTML], struck_out=False)[:MOST_TEXT], title)
+def work_in(instructions: str, title: str = "", quiz: bool = False) -> dict[str, float]:
+    """How much an assignment's instructions, a web page's part as Canvas has them or plain text, say there is to do:
+    {"problems": 9, "pages": 14}; {} where they don't say. Struck-out text is no longer asked for, and a quiz's
+    questions are answered there and then, in its own time, not worked on before it."""
+    text = instructions[:MOST_HTML]
+    text = html_text(text, struck_out=False) if A_PAGE.search(text) else unescape(text)
+    found = work_said(text[:MOST_TEXT], title)
+    return {unit: n for unit, n in found.items() if not (quiz and unit in ("problems", "proofs"))}
 
 
 def work_said(text: str, title: str = "", own: bool = False) -> dict[str, float]:

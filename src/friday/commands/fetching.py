@@ -482,7 +482,12 @@ def read_feed(
             found = [f for f in found if not f.external_id.startswith("event-assignment-")]
         return found
 
-    return take(conn, source, read, settings, now_utc, user_id, None, client)
+    made = take(conn, source, read, settings, now_utc, user_id, None, client)
+    # Kept by a Friday from before 24 Dec with its description, an assignment's instructions: gone from the link, it
+    # isn't written again without it (commands/suggesting.py store)
+    conn.execute("UPDATE raw_inputs SET content = '' WHERE source_id = ? AND status = 'ignored' AND "
+                 "(content LIKE '%DESCRIPTION%' OR content LIKE '%X-ALT-DESC%')", [source["id"]])  # fmt: skip
+    return made
 
 
 # The AI answered: what kept an upload or a mailbox's messages waiting is over. (One that can't be reached has

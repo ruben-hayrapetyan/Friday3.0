@@ -15,7 +15,6 @@ from typing import Any
 
 from friday.commands import sizes
 from friday.core.db import rows
-from friday.core.time import format_utc
 from friday.integrations.base import ConnectorError
 from friday.integrations.canvas import MOST_ASKED, Canvas, Instructions
 from friday.integrations.sync import connector_for, still_on
@@ -75,8 +74,7 @@ def counted(conn: sqlite3.Connection, r: dict[str, Any], said: Instructions | No
         opens = minute_of(said.opens) if said else None
         sizes.ask_later(conn, [r], opens if opens and opens > now_utc else now_utc + DAY)
         return False
-    size = sizes.size_in(said.html, r["title"], quiz=r["external_id"].startswith("quiz:"))
-    return sizes.keep_size(conn, r["id"], size, of=r["changed"], again=format_utc(now_utc + HOUR))
+    return sizes.count_read(conn, r, said.html, now_utc + HOUR)
 
 
 def minute_of(moment: str) -> int | None:

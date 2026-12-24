@@ -44,6 +44,8 @@ def friday_guess(
     past: list[dict[str, Any]] = []
     if learns_lengths(ctx.conn, ctx.settings, ctx.user_id):
         past = timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)[0][::-1]
+    if preset == "Exam prep":  # an exam's own words are about sitting it, not preparing for it
+        there = None
     size = size_of(title, notes) or size_from(there or {})
     return guess_length(read_as(ctx, title, area), area, preset, usual, past, ctx.settings["estimate"], size)
 

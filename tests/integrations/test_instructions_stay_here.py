@@ -111,7 +111,7 @@ def test_an_error_while_theyre_read_doesnt_say_them(
     """What went wrong is logged by its name alone: an error's words, and what it was about, may quote the text."""
     from friday.commands import sizes
 
-    def broken(html: str, title: str) -> dict[str, float]:
+    def broken(html: str, title: str, quiz: bool) -> dict[str, float]:
         raise ValueError(f"can't count {html}")
 
     caplog.set_level(logging.DEBUG)

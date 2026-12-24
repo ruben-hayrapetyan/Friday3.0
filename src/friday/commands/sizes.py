@@ -33,13 +33,6 @@ class Counted:
     told: list[int] | None = None  # the to-dos given a length from this size: an Undo of it stands
 
 
-def size_in(instructions: str, title: str, quiz: bool = False) -> dict[str, float]:
-    """The size instructions say, the one thing kept of them. A quiz's questions are answered there and then, in its
-    own time, not worked on before it."""
-    size = work_in(instructions, title)
-    return {unit: n for unit, n in size.items() if not (quiz and unit in ("problems", "proofs"))}
-
-
 # ---- kept on what the source brought ----
 
 
@@ -92,6 +85,13 @@ def to_read(conn: sqlite3.Connection, source_id: int, now_utc: int) -> list[dict
     return out
 
 
+def count_read(conn: sqlite3.Connection, r: dict[str, Any], instructions: str, again_utc: int) -> bool:
+    """One's instructions as Canvas has them (`r`, of `to_read`), counted and let go of; whether they say another size
+    than before."""
+    size = work_in(instructions, r["title"], quiz=r["external_id"].startswith("quiz:"))
+    return keep_size(conn, r["id"], size, of=r["changed"], again=format_utc(again_utc))
+
+
 def ask_later(conn: sqlite3.Connection, found: Iterable[dict[str, Any]], at_utc: int) -> None:
     for r in found:
         change(conn, r["id"], again=format_utc(at_utc))
@@ -129,6 +129,7 @@ def decide_again(conn: sqlite3.Connection, now_utc: int, user_id: int) -> int:
         conn,
         f"SELECT r.id AS raw_id, r.counted, src.name, i.id, i.title, i.notes, i.estimate_detail {BROUGHT} "
         "AND i.user_id = ? AND i.status = 'todo' AND i.when_kind <> 'fixed' AND i.amount = 'fixed' "
+        "AND i.preset IS NOT 'Exam prep' "
         "AND i.duration_source IN ('estimate', 'preset') AND i.duration_units = i.friday_estimate_units ORDER BY s.id",
         [user_id],
     )

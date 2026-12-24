@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from friday.commands import changed_there, copies, duplicates, feeds
+from friday.commands import changed_there, copies, duplicates, feeds, sizes
 from friday.commands.inbox import record_spend, spend, with_end
 from friday.commands.lastread import input_moment, keep_times, last_read, now_has, same_event, times_kept
 from friday.commands.registry import run
@@ -20,7 +20,7 @@ from friday.core.plain import kept, plain
 from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_local, parse_utc, planning_date, to_utc
 from friday.ingest import llm, sort
-from friday.ingest.ics import Found, Proposed, content_hash
+from friday.ingest.ics import Found, Proposed, content_hash, told
 
 log = logging.getLogger("friday.sync")
 
@@ -363,18 +363,25 @@ def same_kind(made: list[dict[str, Any]], fields: dict[str, Any]) -> dict[str, A
 
 
 def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user_id: int) -> int | None:
-    """Keep a raw input; returns its id when it is new or changed, None when it was seen as it is. One kept but not yet
-    read (Friday quit in the middle, or its write failed) is still to read, and keeps when it came (23 Dec, the audit:
-    quit during a new calendar's first reading, the rest of its events never came in)."""
+    """Keep a raw input, and the size a link's description says (24 Dec, change 7); returns its id when it is new or
+    changed, None when it was seen as it is. One kept but not yet read (Friday quit in the middle, or its write failed)
+    is still to read, and keeps when it came (23 Dec, the audit: quit during a new calendar's first reading, the rest of
+    its events never came in)."""
     seen = one(
         conn,
-        "SELECT id, content_hash, content, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+        "SELECT id, content_hash, content, counted, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
         [source_id, f.external_id],
     )
+    if seen and f.size is not None and f.size != (sizes.kept(seen["counted"]).size or {}):
+        sizes.keep_size(conn, seen["id"], f.size)
     if seen and seen["content_hash"] == f.content_hash and seen["status"] != "ignored":
+        if f.size is not None and told(seen["content"]) > told(f.text):  # kept before 24 Dec, with its description
+            conn.execute("UPDATE raw_inputs SET content = ? WHERE id = ?", [f.text, seen["id"]])
         return int(seen["id"]) if seen["status"] == "new" else None
     if seen and seen["status"] == "extracted" and only_restamped(conn, seen, f):
-        conn.execute("UPDATE raw_inputs SET content_hash = ? WHERE id = ?", [f.content_hash, seen["id"]])
+        conn.execute(
+            "UPDATE raw_inputs SET content = ?, content_hash = ? WHERE id = ?", [f.text, f.content_hash, seen["id"]]
+        )
         return None
     # written another way; one whose hash was emptied is to be read again though it says the same
     if seen and seen["status"] == "extracted" and seen["content_hash"] and same_event(seen["content"], f.text):
@@ -395,7 +402,10 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         [user_id, source_id, f.external_id, format_utc(now_utc), f.content_hash, f.title, f.text],
     )
-    return int(cursor.lastrowid or 0)
+    raw_id = int(cursor.lastrowid or 0)
+    if f.size:
+        sizes.keep_size(conn, raw_id, f.size)
+    return raw_id
 
 
 def only_restamped(conn: sqlite3.Connection, seen: dict[str, Any], f: Found) -> bool:
