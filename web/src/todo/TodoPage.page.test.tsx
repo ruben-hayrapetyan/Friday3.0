@@ -113,6 +113,44 @@ describe("a to-do deleted while it's open", () => {
   })
 })
 
+describe("a finished to-do", () => {
+  const late = (more: Partial<Item> = {}) => todo(1, "Lab report", { status: "done", due: "2026-12-20T17:00", firmness: "hard", done_min: 60, remaining_min: 0, ...more } as Partial<Item>)
+  const shown = { todo_view: { show_done: true } }
+  /** The page with Show done on, which reads the longer list over the open ones (they're lent to it, so read again). */
+  const withDone = (items: Item[], settings: Record<string, unknown> = {}) => page(items, {}, { ...shown, ...settings }).client.setDefaultOptions({ queries: { retry: false, staleTime: 0 } })
+  // struck through and "done", and beside it, in red, "3d over", more every day, though finished on time
+  it.each([["Compact"], ["Detailed"]])("has its due as a plain date, never overdue (%s rows)", async (todoRows) => {
+    withDone([late()], { look: { todoRows } })
+    await rows(1)
+    await waitFor(() => expect(row(1).textContent).toMatch(/Sun, Dec 20/))
+    expect(row(1).textContent).not.toMatch(/over|in \d/)
+    expect(row(1).innerHTML).not.toContain("--fr-due")
+    expect(row(1).innerHTML).not.toContain("--fr-warn")
+  })
+
+  it("nor is one due tomorrow counted down, while the same work still open is", async () => {
+    withDone([late({ due: "2026-12-24T09:00" }), todo(2, "Essay", { due: "2026-12-24T09:00" })])
+    await rows(2)
+    await waitFor(() => expect(row(2).textContent).toMatch(/in 18h/))
+    expect(row(1).textContent).toMatch(/due Thu 9am/)
+  })
+
+  it("a step done, by its project's due", async () => {
+    withDone([late({ due: null, parent_id: 9 }), todo(2, "Draft", { parent_id: 9 }), todo(9, "Report", { preset: "Project", due: "2026-12-20T17:00" })])
+    await waitFor(() => expect(row(1)).toBeTruthy())
+    await waitFor(() => expect(row(2).textContent).toMatch(/2d 22h over/)) // the one still open is late
+    expect(row(1).textContent).toMatch(/due Sun, Dec 20/)
+  })
+
+  // "Nothing planned yet." of work that's done, as if it were still to come
+  it("says nothing of a plan to come", async () => {
+    details(late())
+    await screen.findByRole("button", { name: /Open again/ })
+    expect(screen.queryByText(/Nothing planned|Friday will find time/)).toBeNull()
+    expect(screen.queryByText("Planned sessions")).toBeNull()
+  })
+})
+
 // Two dragged to another section are one change: ⌘Z while the second was on its way took back only that one
 it("⌘Z in the middle of a drag of several takes back all of them", async () => {
   const waiting: (() => void)[] = []
@@ -199,4 +237,10 @@ describe("a line sent", () => {
     await answer({ title: "ch 4", due_local: "2026-12-25T23:59" })
     await waitFor(() => expect(added()).toEqual([{ text: "ch 4 due fri", area: "Psych" }]))
   })
+})
+
+it("a to-do still to do keeps its own words", async () => {
+  details(todo(1, "Milk"))
+  const aside = (await screen.findByText("Planned sessions")).closest("aside") as HTMLElement
+  expect(within(aside).getByText("Nothing planned yet.")).toBeTruthy()
 })

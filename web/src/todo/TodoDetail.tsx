@@ -352,6 +352,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </>
         )}
       </div>
+      {/* done, there's none to come: only what became of those it had (24 Dec, the audit: "Nothing planned yet.") */}
+      {(!isDone || sessions.length > 0) && (
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <span className="fr-h" style={{ fontSize: 16 }}>
@@ -388,10 +390,11 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             </span>
           </button>
         ))}
-        {!ahead.length && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
+        {!ahead.length && !isDone && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
         {/* exam prep your rule cut with every exam's, in the plan's words (30 Nov: planner/even_cut.py) */}
         {detail.cut && <span className="fr-kicker" data-cut style={{ textWrap: "pretty" }}>{detail.cut}.</span>}
       </div>
+      )}
       {why && (
         <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 8%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>
           <span style={{ fontSize: 12, color: "var(--color-accent-300)" }}>Why these times</span>

@@ -477,11 +477,11 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         </span>
         <span className="fr-hover" onClick={inline("due")} style={{ ...cell, minWidth: 104 }} title={item.due ? "Due. Click to change" : "Click to set a due date"}>
           {item.due ? (
-            <DueLabel due={item.due} prefix="due " routine={item.preset === "Routine"} />
+            <DueLabel due={item.due} prefix="due " routine={item.preset === "Routine"} done={isDone} />
           ) : inherited ? (
             // a step with none of its own is due with its project, not blank (27 Nov, a user's notes: Final Draft)
             <span title="With its project" style={{ opacity: 0.7 }}>
-              <DueLabel due={inherited} prefix="due " />
+              <DueLabel due={inherited} prefix="due " done={isDone} />
             </span>
           ) : (
             <span className="fr-todo-more">+ due</span>
@@ -640,7 +640,7 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
         ) : (
           <span style={{ color: "var(--color-neutral-300)" }}>{next ? plannedWhen(next.start, today) : isDone ? "Done" : "not planned"}</span>
         )}
-        <span style={{ color: soon ? "var(--fr-due)" : "var(--color-neutral-500)" }}>{item.due ? <DueLabel due={item.due} routine={item.preset === "Routine"} /> : inherited ? <><DueLabel due={inherited} />, with its project</> : "No due date"}</span>
+        <span style={{ color: soon ? "var(--fr-due)" : "var(--color-neutral-500)" }}>{item.due ? <DueLabel due={item.due} routine={item.preset === "Routine"} done={isDone} /> : inherited ? <><DueLabel due={inherited} done={isDone} />, with its project</> : "No due date"}</span>
         {late && !isDone && <LateTag hours={late.hours} />}
         {slip && !late && !isDone && <SlipTag slip={slip} />}
       </div>
