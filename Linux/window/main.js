@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
 import { addLinked, hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
@@ -489,6 +489,29 @@ ipcMain.handle("friday:here", async (event) =>
   fromFriday(event) ? { keys: await keysHere(), asks: wayland, tray: await trayHere(), login: loginOpens() } : null,
 )
 
+// ---- the backup's download
+
+/** You choose where, starting in Downloads. Broken off (the disk full, its drive taken out, Friday stopped), that's said
+ * and no part of it stays (24 Dec, the audit: nothing was said; the Mac app does, Mac/Sources/Downloads.swift). To
+ * Electron one that could still go on is "updated", not "done". */
+function saving(item) {
+  item.setSaveDialogOptions({ defaultPath: join(app.getPath("downloads"), item.getFilename()) })
+  const notSaved = () =>
+    dialog.showMessageBox({
+      type: "warning",
+      message: "The backup wasn't saved",
+      detail: "The disk may be full, or the place you chose may be gone. Check that, then press Download again. If it keeps happening, the details are in Settings → Advanced → Diagnose.",
+    })
+  let broken = false
+  item.on("updated", (_e, state) => {
+    if (state !== "interrupted" || broken) return
+    broken = true
+    item.cancel()
+    void notSaved()
+  })
+  item.once("done", (_e, state) => state === "interrupted" && void notSaved())
+}
+
 // ---- the window's menu (Alt shows it), with the Mac app's keys
 
 function menus() {
@@ -527,9 +550,7 @@ app.whenReady().then(async () => {
   const MAY = new Set(["clipboard-sanitized-write", "fullscreen"])
   session.defaultSession.setPermissionRequestHandler((_page, what, answer) => answer(MAY.has(what)))
   session.defaultSession.setPermissionCheckHandler((_page, what) => MAY.has(what))
-  session.defaultSession.on("will-download", (_e, item) =>
-    item.setSaveDialogOptions({ defaultPath: join(app.getPath("downloads"), item.getFilename()) }), // you choose where, starting in Downloads
-  )
+  session.defaultSession.on("will-download", (_e, item) => saving(item))
   menus()
   openAtLoginOnce()
   await follow(process.argv)

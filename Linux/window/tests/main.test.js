@@ -122,3 +122,39 @@ test("switched off in the desktop's own startup settings, Settings says so", asy
   for (const off of ["X-GNOME-Autostart-enabled=false", "X-GNOME-Autostart-enabled = false", "X-MATE-Autostart-enabled=false", "Hidden=true", "Hidden = true"]) assert.equal(await says(off), false, off)
   for (const on of ["X-GNOME-Autostart-enabled=true", "Hidden=false", "X-GNOME-Autostart-Delay=5"]) assert.equal(await says(on), true, on)
 })
+
+// ---- the backup's download
+
+/** A download as Electron tells of one. */
+function coming() {
+  const item = Object.assign(new EventEmitter(), { setSaveDialogOptions: (asked) => (item.asked = asked), getFilename: () => "friday-backup.db", canceled: 0 })
+  item.cancel = () => (item.canceled++, item.emit("done", {}, "cancelled"))
+  return item
+}
+
+test("a backup that couldn't be saved is said, once, and no part of it stays", async (t) => {
+  // 24 Dec, the audit: with the disk full or the drive taken out nothing was said, on the Mac it is since 23 Dec
+  const w = await opened(t, { args: ["--hidden"] })
+  await until("the menu", () => w.menu().length)
+  const broken = coming()
+  w.download(broken)
+  assert.equal(broken.asked.defaultPath, "/home/ana/downloads/friday-backup.db")
+  broken.emit("updated", {}, "progressing")
+  assert.equal(w.did.dialogs.length, 0)
+  broken.emit("updated", {}, "interrupted") // it could go on, so it isn't "done": a full disk, a drive gone
+  broken.emit("updated", {}, "interrupted")
+  assert.equal(w.did.dialogs.length, 1)
+  assert.equal(w.did.dialogs[0].message, "The backup wasn't saved")
+  assert.match(w.did.dialogs[0].detail, /disk.*Download again/)
+  assert.equal(broken.canceled, 1)
+  const refused = coming()
+  w.download(refused)
+  refused.emit("done", {}, "interrupted")
+  assert.equal(w.did.dialogs.length, 2)
+  for (const fine of ["completed", "cancelled"]) {
+    const item = coming()
+    w.download(item)
+    item.emit("done", {}, fine)
+  }
+  assert.equal(w.did.dialogs.length, 2, "one that came whole, or that you stopped, needs no word")
+})
