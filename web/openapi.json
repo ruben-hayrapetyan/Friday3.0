@@ -23870,6 +23870,17 @@
       ],
       "title": "Series Id"
      },
+     "occurrence_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Occurrence Date"
+     },
      "done_min": {
       "type": "integer",
       "title": "Done Min"

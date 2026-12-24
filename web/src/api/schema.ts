@@ -7279,6 +7279,8 @@ export interface components {
             status: string;
             /** Series Id */
             series_id: number | null;
+            /** Occurrence Date */
+            occurrence_date?: string | null;
             /** Done Min */
             done_min: number;
             /** Remaining Min */

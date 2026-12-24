@@ -448,6 +448,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         event_kind=item.event_kind,
         status=item.status,
         series_id=item.series_id,
+        occurrence_date=item.occurrence_date,
         done_min=done_minutes,
         remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
         estimate=item.estimate_detail,
