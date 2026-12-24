@@ -165,3 +165,30 @@ describe("a card's little week", () => {
     expect(top + height).toBeCloseTo(100)
   })
 })
+
+// 24 Dec, the audit: two cards of 141 px on a phone, their buttons over each other; and the bar over a previewed way, at
+// most half the window, cut the end off what's different about it, which is what it costs. The layout is the browser's:
+// what lets it fit is held here.
+describe("in a narrow window", () => {
+  it("the cards go one under another once they're too narrow for their buttons, which wrap", async () => {
+    await open()
+    const cards = button("Preview").closest(".fr-well")?.parentElement as HTMLElement
+    const least = /^repeat\(auto-fit, minmax\(min\((\d+)px, 100%\), 1fr\)\)$/.exec(cards.style.gridTemplateColumns)?.[1]
+    expect(Number(least)).toBeGreaterThanOrEqual(92 + 8 + 100 + 2 * 14) // the two buttons, their gap and the card's padding
+    expect(2 * Number(least) + 12).toBeLessThanOrEqual(900 - 2 * 24) // and side by side in the window's full width
+    expect((button("Preview").parentElement as HTMLElement).style.flexWrap).toBe("wrap")
+  })
+  it("the bar over a preview says all of how it differs, and holds all its buttons", async () => {
+    const summary = "Spreads the essay over more days; but busier weekday evenings and less work in your best hours"
+    await open([{ ...FIRST, summary }, SECOND])
+    fireEvent.click(button("Preview"))
+    const words = screen.getByText(summary)
+    expect([words.style.whiteSpace, words.style.textOverflow, words.style.overflow]).toEqual(["", "", ""])
+    const bar = words.closest("[role=status]") as HTMLElement
+    // centered by its margins, not from the middle on, which leaves it half the window
+    expect([bar.style.left, bar.style.right, bar.style.transform]).toEqual(["0px", "0px", ""])
+    expect(bar.style.maxWidth).toBe("calc(100% - 24px)")
+    expect(bar.style.flexWrap).toBe("wrap")
+    for (const name of ["Pick this", "Back to the options"]) expect(within(bar).getByRole("button", { name }).style.whiteSpace).toBe("nowrap")
+  })
+})

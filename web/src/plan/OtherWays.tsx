@@ -74,7 +74,9 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
             <Icon name="x" />
           </button>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${f?.wanted ?? 2}, minmax(0,1fr))`, gap: 12 }}>
+        {/* side by side while each has room for its buttons, else one under another (24 Dec, the audit: on a phone they lay
+            over each other) */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 12 }}>
           {(f ? slots(f, now) : [{ line: "Planning way 1… 0s", share: null }, { line: "Next", share: null }]).map((slot, i) =>
             slot.way ? (
               <WayCard
@@ -157,7 +159,7 @@ function WayCard({ way, n, from, onPreview, onPick }: { way: Way; n: number; fro
         {late.length ? <span className="fr-tag due">{late.length} late</span> : <span className="fr-tag">nothing late</span>}
       </div>
       <WeekStrip blocks={way.blocks} from={from} />
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         <button className="btn btn-secondary" onClick={onPreview}>
           <Icon name="eye" />
           Preview
@@ -221,13 +223,15 @@ export function WayBanner() {
   if (!way) return null
   const back = () => setWay(null)
   return (
-    <div className="fr-float" role="status" style={{ position: "absolute", top: 66, left: "50%", transform: "translateX(-50%)", zIndex: 8, display: "flex", gap: 10, alignItems: "center", padding: "8px 12px" }}>
+    // centered by its margins, so it may be as wide as the window: from the middle on it had half of it, and cut the end
+    // off how the way differs, which is what it costs (24 Dec, the audit)
+    <div className="fr-float" role="status" style={{ position: "absolute", top: 66, left: 0, right: 0, marginInline: "auto", width: "fit-content", maxWidth: "calc(100% - 24px)", zIndex: 8, display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "8px 12px" }}>
       <span className="fr-eyebrow">Previewing</span>
-      <span style={{ maxWidth: 420, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{way.summary}</span>
-      <button className="btn btn-primary" onClick={() => pick(way)}>
+      <span style={{ maxWidth: 420, minWidth: 0 }}>{way.summary}</span>
+      <button className="btn btn-primary" onClick={() => pick(way)} style={{ whiteSpace: "nowrap" }}>
         Pick this
       </button>
-      <button className="btn btn-secondary" onClick={() => (back(), setDialog("ways"))}>
+      <button className="btn btn-secondary" onClick={() => (back(), setDialog("ways"))} style={{ whiteSpace: "nowrap" }}>
         Back to the options
       </button>
       <button className="btn btn-icon btn-ghost" onClick={back} aria-label="Stop previewing" style={{ width: 26, height: 26 }}>
