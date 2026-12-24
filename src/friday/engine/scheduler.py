@@ -57,10 +57,16 @@ class SchedulerConfig:
     starts: int = 3
     # The moves' weights while a late start is repaired, where they differ from the search's.
     repair_weights: dict[str, float] | None = None
+    # and while the rest of a plan settles round one-sitting work given a space (`sittings_placed`).
+    settling_weights: dict[str, float] | None = None
 
     @property
     def mending(self) -> dict[str, float]:
         return self.repair_weights or self.sampler.move_weights
+
+    @property
+    def settling(self) -> dict[str, float]:
+        return self.settling_weights or self.sampler.move_weights
 
 
 @dataclass
@@ -327,7 +333,7 @@ def sittings_placed(
         if not starts:
             continue
         best = sorted(range(len(starts)), key=lambda n: stage_values(c, starts[n]))[: config.sampler.chains]
-        sampler = replace(config.sampler, chains=len(best))
+        sampler = replace(config.sampler, chains=len(best), move_weights=config.settling)
         settled = anneal(c, [starts[n] for n in best], [guards[n] for n in best], sampler, steps, True, config.warm_t0,
                          cancel)[0].owner  # fmt: skip
         fruitless += 1

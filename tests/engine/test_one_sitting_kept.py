@@ -209,3 +209,25 @@ def test_each_one_that_gets_in_earns_more_tries(monkeypatch: pytest.MonkeyPatch)
             *errands)  # fmt: skip
     after = placed(c, owners(c, item_2=range(24)))
     assert [len(held(c, after, f"item:{10 + k}")) for k in range(5)] == [4] * 5
+
+
+@pytest.mark.parametrize("its_own", [True, False])
+def test_the_rest_settles_with_weights_of_its_own_where_given(monkeypatch: pytest.MonkeyPatch, its_own: bool) -> None:
+    """The big move costs forty small ones and gains nothing here: the space is already cleared (24 Dec)."""
+    from dataclasses import replace
+
+    from friday.engine import scheduler
+
+    seen: list[dict[str, float]] = []
+
+    def watched(c: Compiled, starts: list, guards: list, sampler, *rest: object):  # noqa: ANN001, ANN202
+        seen.append(sampler.move_weights)
+        return anneal(c, starts, guards, sampler, *rest)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(scheduler, "anneal", watched)
+    c, config = day(grading(), reading()), fast(chains=4)
+    settling = config.sampler.move_weights | {"remake": 0.0}
+    sittings_placed(
+        c, owners(c, item_2=SPLIT), replace(config, settling_weights=settling if its_own else None), 200, NOW
+    )
+    assert seen and all(w == (settling if its_own else config.sampler.move_weights) for w in seen)

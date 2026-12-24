@@ -2,11 +2,11 @@
 
     PYTHONPATH=src:. uv run python -m tests.bench.race --workers 3 today '{}' new '{"remake":0.2,"fallback":false}'
 
-A way is a name and what it changes: remake (its weight), mend (its weight while a start is repaired), steps (a
-chain's, or by how many to-dos the week has: [[most, cold, warm], ...]), chains, starts, fallback, repair (steps),
-without (steps of the scheduler left out, by name). Each week is planned in a process of its own on one thread, so the
-seconds are what one core takes. `--dragged`: planned again after one block of the plan was dragged a day later, as when
-you do it on the calendar.
+A way is a name and what it changes: remake (its weight), mend (its weight while a start is repaired), sit (its
+weight while a plan settles round one-sitting work), steps (a chain's, or by how many to-dos the week has: [[most,
+cold, warm], ...]), chains, starts, fallback, repair (steps), without (steps of the scheduler left out, by name). Each
+week is planned in a process of its own on one thread, so the seconds are what one core takes. `--dragged`: planned
+again after one block of the plan was dragged a day later, as when you do it on the calendar.
 """
 
 import argparse
@@ -40,7 +40,8 @@ def way(change: Mapping[str, Any]) -> SchedulerConfig:
     elif steps:  # by how many to-dos the week has: [[most, cold, warm], …]
         budgets = tuple(StepBudget(*given) for given in steps)
     mending = base.sampler.move_weights | {"remake": change["mend"]} if "mend" in change else None
-    return replace(base, repair_weights=mending, sampler=sampler, step_budgets=budgets,
+    settling = base.sampler.move_weights | {"remake": change["sit"]} if "sit" in change else None
+    return replace(base, repair_weights=mending, settling_weights=settling, sampler=sampler, step_budgets=budgets,
                    starts=change.get("starts", base.starts), repair_steps=change.get("repair", base.repair_steps),
                    use_fallback=change.get("fallback", True), fallback_workers=change.get("workers", 4))  # fmt: skip
 
