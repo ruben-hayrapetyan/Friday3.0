@@ -2784,7 +2784,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts */
+        /** Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). */
         post: operations["update_install"];
         delete?: never;
         options?: never;
@@ -8231,6 +8231,11 @@ export interface components {
              * @default false
              */
             gone?: boolean;
+            /**
+             * Later
+             * @default false
+             */
+            later?: boolean;
             /** Notes */
             notes?: string | null;
             event?: components["schemas"]["MacEvent"] | null;
