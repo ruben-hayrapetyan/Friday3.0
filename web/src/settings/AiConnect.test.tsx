@@ -100,3 +100,36 @@ it("a check's answer goes once the key is another", async () => {
   await screen.findByText(/A key is saved/)
   expect(screen.queryByText(/That key was refused/)).toBeNull()
 })
+
+// 24 Dec, the user's answer: Google's agy has what it's asked on its command line, where other programs see it, so it's
+// never given mail. The card says so where it says what Friday reads with, and what to choose.
+describe("Gemini through Google's agy command", () => {
+  const why = "Google's agy command isn't given your mail, because other programs on this computer could see its text: ask Gemini through “An API key”, or choose another AI, in Settings → Integrations → AI"
+  const gemini = (over: Record<string, unknown>) =>
+    onePage("2026-12-24", <AiConnect />, {
+      settings: { llm: { ...LLM, provider: "gemini", via: "command" } },
+      status: { demo: false, config_keys: [] },
+      inbox: { suggestions: [], sources: [], llm: { provider: "gemini", name: "Gemini", ready: true, key: false, cli: true, command: "agy", via: "command", why: null, mail: why, ...over } },
+      areas: [],
+    })
+
+  it("says your mail isn't read with it, why, and what to choose there", async () => {
+    gemini({})
+    const said = await screen.findByText(/^Friday reads with Gemini\./)
+    expect(said.textContent).toBe("Friday reads with Gemini. Google's agy command isn't given your mail, because other programs on this computer could see its text: ask Gemini through “An API key”, or choose another AI.")
+    expect(screen.getByRole("radio", { name: "An API key" })).toBeTruthy() // what it says to choose, by the name it has
+    expect(screen.getByText(/^Uses the agy command/).textContent).toContain("no key needed, except for your mail")
+  })
+  it("says only what it reads with once the key behind it reads the mail", async () => {
+    gemini({ key: true, mail: null })
+    expect((await screen.findByText(/^Friday reads with Gemini\./)).textContent).toBe("Friday reads with Gemini.")
+  })
+  it("the older gemini command reads everything: nothing of mail is said", async () => {
+    gemini({ command: "gemini", mail: null })
+    expect((await screen.findByText(/^Uses the gemini command/)).textContent).toMatch(/no key needed\.$/)
+  })
+  it("with neither, agy is offered for everything but mail", async () => {
+    gemini({ command: null, cli: false, ready: false, mail: null, why: "No Gemini API key" })
+    expect(await screen.findByText(/install Google’s agy command.*then only your mail needs a key/)).toBeTruthy()
+  })
+})

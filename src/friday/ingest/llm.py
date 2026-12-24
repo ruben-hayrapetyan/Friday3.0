@@ -7,6 +7,7 @@
   "check whether friday only works with claude or whether it is compatible with OpenAI, or any other agent").
 - Gemini: Google's command when it's installed, signed in with your Google account: Antigravity's `agy`, where
   Google moved a Google account's own use in 2026, or the older `gemini` command (`GeminiCliClient`); else its key.
+  A mail is never handed to `agy` (`on_show`): only the key behind it reads one.
 
 29 Oct: "friday should use the cli whenever it can to not use the API... pasting in the api key seems pointless for
 some things". A provider with a command uses it first, its key only behind it (`Routed`). Grok, Meta's Muse, another
@@ -132,10 +133,12 @@ def named_cli(chosen: str) -> Path | None:
     return named if chosen not in ("", "none") and named.exists() and os.access(named, os.X_OK) else None
 
 
-def client(settings: Any = None) -> Any | None:
+def client(settings: Any = None, mail: bool = False) -> Any | None:
     """The AI `settings` (`llm`) choose; None when it can't be asked yet (`missing` says why). Claude, OpenAI and
     Gemini: their command when installed (the API behind it when there's a key), else the API. The others speak
-    OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this Mac."""
+    OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this Mac. For a
+    `mail`, never Google's `agy` (24 Dec, the user's answer: "don't offer it for mail"; `on_show` says why): only the
+    key behind it."""
     provider = getattr(settings, "provider", "claude")
     if provider == "local":
         model = getattr(settings, "model", "")
@@ -150,7 +153,7 @@ def client(settings: Any = None) -> Any | None:
         if not (info.needs_key and not key) and address and getattr(settings, "model", ""):
             api = OpenAIClient(address, key, "openai" if provider == "openai" else "compatible")
         path = command_for(provider)
-        if path is None or by_key(settings):
+        if path is None or by_key(settings) or (mail and on_show(settings)):
             return api
         return Routed(CodexClient(path) if provider == "openai" else GeminiCliClient(path), api)
     key = api_key()
@@ -166,14 +169,36 @@ def by_key(settings: Any) -> bool:
     return getattr(settings, "via", "command") == "key"
 
 
+def is_agy(path: Path) -> bool:
+    """Whether a command of Google's is `agy`, which takes what it's asked on its command line; `gemini` has a stdin."""
+    return path.name.startswith("agy")
+
+
+def on_show(settings: Any) -> bool:
+    """Whether what the AI is asked can be seen on this computer: any program here can list `agy`'s command line,
+    whoever's account it runs in; every other command has it on its stdin."""
+    path = None if by_key(settings) else command_for(getattr(settings, "provider", "claude"))
+    return path is not None and is_agy(path)
+
+
+def no_mail(settings: Any) -> str | None:
+    """Why the AI you chose reads everything but mail, in words to act on; None when it isn't so."""
+    if not on_show(settings) or client(settings, mail=True) is not None:
+        return None
+    return (
+        "Google's agy command isn't given your mail, because other programs on this computer could see its text: "
+        "ask Gemini through “An API key”, or choose another AI, in Settings → Integrations → AI"
+    )
+
+
 def address_of(settings: Any) -> str | None:
     """Where a provider's chat API is: the address you gave, else its own."""
     provider = getattr(settings, "provider", "claude")
     return getattr(settings, "base_url", None) or PROVIDERS[provider].address
 
 
-def missing(settings: Any = None) -> str:
-    """Why there's no AI to ask, in words to act on."""
+def missing(settings: Any = None, mail: bool = False) -> str:
+    """Why there's no AI to ask, in words to act on; for a `mail`, without `agy`, which isn't given one."""
     provider = getattr(settings, "provider", "claude")
     where = "in Settings → Integrations → AI"
     if provider == "local":
@@ -199,7 +224,7 @@ def missing(settings: Any = None) -> str:
         tool = {"openai": ", or install the codex command and sign in with ChatGPT",
                 "gemini": ", or install Google's agy command and sign in"}.get(provider, "")  # fmt: skip
         if not api_key(provider):
-            return f"No {name} API key: add one {where}{tool}"
+            return f"No {name} API key: add one {where}{'' if mail and provider == 'gemini' else tool}"
         return f"Choose a {name} model {where}"
     return (
         "No AI: install Claude Code (the claude command), add an Anthropic API key, or choose another AI in"
@@ -217,7 +242,7 @@ def describe(settings: Any = None) -> dict[str, Any]:
     return {"provider": provider, "name": NAMES[provider], "key": has_key, "cli": path is not None,
             "command": path.name if path else None, "via": "key" if by_key(settings) else "command", "ready": ready,
             "base_url": getattr(settings, "base_url", None), "note": PROVIDERS[provider].note or None,
-            "why": None if ready else missing(settings)}  # fmt: skip
+            "why": None if ready else missing(settings), "mail": no_mail(settings)}  # fmt: skip
 
 
 def models_of(settings: Any, transport: Any = None) -> list[str]:
@@ -654,7 +679,7 @@ class GeminiCliClient:
             raise no_text(who, cant) if has_pdf(messages) else CantBeHanded(cant)
         schema = (output_config or {}).get("format", {}).get("schema")
         text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
-        agy = self.path.name.startswith("agy")
+        agy = is_agy(self.path)
         args = [str(self.path), "--output-format", "json"]
         if explicit(model):
             args += ["--model", str(explicit(model))]

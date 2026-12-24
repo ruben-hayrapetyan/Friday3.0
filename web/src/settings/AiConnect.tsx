@@ -32,6 +32,7 @@ export interface AiState {
   command: string | null // its command ("claude", "codex", "agy", "gemini"), when installed on this Mac
   via: "command" | "key" // asked through the command or the API key: your choice when both could (C95)
   why: string | null
+  mail?: string | null // why it reads everything but your mail (Google's agy, 24 Dec), and what to choose
   note: string | null
   base_url: string | null
   model?: string
@@ -49,6 +50,7 @@ export function useAi(): AiState {
     command: llm?.command ?? null,
     via: llm?.via === "key" ? "key" : "command",
     why: llm?.why ?? null,
+    mail: llm?.mail ?? null,
     note: llm?.note ?? null,
     base_url: llm?.base_url ?? null,
     model: llm?.model,
@@ -58,7 +60,7 @@ export function useAi(): AiState {
 export const CHOICES: { id: Provider; title: string; note: string; keyFrom?: string }[] = [
   { id: "claude", title: "Claude", note: "Anthropic's. Through Claude Code on this Mac (no key needed) or an API key: your choice.", keyFrom: "console.anthropic.com" },
   { id: "openai", title: "OpenAI", note: "GPT. Through the codex command (signed in with ChatGPT) or an API key: your choice.", keyFrom: "platform.openai.com" },
-  { id: "gemini", title: "Gemini", note: "Google's. Through Google's agy or gemini command (signed in with Google) or an API key: your choice.", keyFrom: "aistudio.google.com" },
+  { id: "gemini", title: "Gemini", note: "Google's. Through Google's agy (your mail aside) or gemini command (signed in with Google) or an API key: your choice.", keyFrom: "aistudio.google.com" },
   { id: "grok", title: "Grok", note: "xAI's, with an API key.", keyFrom: "console.x.ai" },
   { id: "muse", title: "Muse", note: "Meta's, in preview, with an API key from Meta." },
   { id: "compatible", title: "Another service", note: "Anything that speaks OpenAI's API: OpenRouter, Groq, Together, LM Studio…" },
@@ -203,10 +205,12 @@ const full = (name: string) => {
 }
 
 function Status({ ai }: { ai: AiState }) {
+  const here = (why?: string | null) => why?.replace(/,? (in|to) Settings → Integrations → AI\.?$/, "") // you're there
+  const all = ai.ready && !ai.mail
   return (
-    <span style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 12, color: ai.ready ? "var(--color-accent-300)" : "var(--fr-warn)" }}>
-      <Icon name={ai.ready ? "check-circle" : "warning-circle"} size={13} style={{ flex: "none", position: "relative", top: 2 }} />
-      {ai.ready ? `Friday reads with ${ai.name === "AI" ? "it" : ai.name}.` : ai.why?.replace(/ (in|to) Settings → Integrations → AI\.?$/, "")}
+    <span style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 12, color: all ? "var(--color-accent-300)" : "var(--fr-warn)" }}>
+      <Icon name={all ? "check-circle" : "warning-circle"} size={13} style={{ flex: "none", position: "relative", top: 2 }} />
+      {ai.ready ? `Friday reads with ${ai.name === "AI" ? "it" : ai.name}.${ai.mail ? ` ${here(ai.mail)}.` : ""}` : here(ai.why)}
     </span>
   )
 }
@@ -270,7 +274,7 @@ function Via({ ai }: { ai: AiState }) {
 const SIGNED_IN: Record<string, string> = { codex: "signed in with ChatGPT", agy: "signed in with your Google account", gemini: "signed in with your Google account" }
 const TO_INSTALL: Partial<Record<Provider, string>> = {
   openai: "Or install OpenAI’s codex command and sign in with ChatGPT: then no key is needed.",
-  gemini: "Or install Google’s agy command and sign in with your Google account: then no key is needed.",
+  gemini: "Or install Google’s agy command and sign in with your Google account: then only your mail needs a key.",
 }
 
 function ServiceSetup({ llm, ai, keyFrom, onKey }: { llm: Llm; ai: AiState; keyFrom?: string; onKey: () => void }) {
@@ -283,7 +287,7 @@ function ServiceSetup({ llm, ai, keyFrom, onKey }: { llm: Llm; ai: AiState; keyF
       <>
         <Via ai={ai} />
         <span style={{ fontSize: 13 }}>
-          Uses the {ai.command} command on this Mac{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed.
+          Uses the {ai.command} command on this Mac{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed{ai.command === "agy" ? ", except for your mail" : ""}.
         </span>
         <KeyField provider={llm.provider} label={label} has={ai.key} onKey={onKey} optional from={keyFrom} note="For photos and scanned PDFs (a syllabus scan), which the command can’t be handed." />
       </>
