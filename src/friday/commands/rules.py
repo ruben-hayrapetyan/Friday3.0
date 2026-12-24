@@ -48,6 +48,7 @@ from friday.core.rule_text import (
 from friday.core.settings import ALL_OF_IT, EXAM_FOCUS_NAME, REFERENCE_RULES, all_of_it, in_quarters, minutes_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
+from friday.engine.rules import build_rules
 from friday.engine.rules.prices import has_words
 from friday.planner.contradictions import Conflict, against, contradictions, twins
 from friday.planner.even_cut import RULE_TYPE, rule_said
@@ -129,7 +130,27 @@ EFFECT = {
     "ahead": "Friday plans work into that time first and leaves it free only when everything fits without it; each "
     "week the plan says go or skip",
     "late_work": "Already built in and always on: when work would be late, Friday plans past your pace and your "
-    "preferences, Easy days too. Only your sleep, your daily limit and rules set to Always hold",
+    "preferences, Easy days too. Your sleep, your daily limit (Settings → Schedule), the meals you never skip and "
+    "hours set to Always still hold",
+    "even_cut": "When exam prep doesn't all fit before the exams, Friday cuts each exam's prep by the same share",
+}
+# How firmly a rule holds, after what it does. 24 Dec, the user's answer: "At most 2 h a day" at Always said it "never
+# bends", and the plan went past it when work would be late. Only hours ruled out altogether never bend; what the engine
+# prices gives way to a deadline at any strength, and a preference to your sleep and full days too.
+NEVER_BENDS = ". It never bends."
+# One you skip for work frees its night too (planner/solve.py)
+NIGHT_KEPT = ". It never bends before an event you go to."
+GIVES_WAY = {
+    "wellbeing": "still gives way when work would be late.",
+    "preferences": "still gives way when work would be late, or a day too full or too late.",
+}
+BENDS_FOR_LATE = {"night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"}
+# Kinds with no strength to pick, and those that hold the same at any
+NO_STRENGTH = {"pace", "deadlines", "exam_focus", "optional", "ahead", "around", "meals_kept", "meals_learned"}
+SAME_AT_ANY = {
+    "late_cutoff": ".",  # what it does says it
+    "even_cut": ".",
+    "spacing": ". When that would make one late, it's planned closer.",  # planner/spacing.py
 }
 
 
@@ -191,6 +212,25 @@ SAID_ELSEWHERE = ("pace", "deadlines", "spacing")
 NOT_AN_EDIT = "that's said elsewhere (your week, a repeat, or built in): add it as a new rule"
 
 
+def holds(ctx: Ctx, reading: Reading) -> dict[str, str]:
+    """What each strength does with a rule, to follow its effect: read from the rule it makes, so the words are what the
+    plan does. Empty for a kind with no strength to pick."""
+    if reading.kind in NO_STRENGTH:
+        return {}
+    if (same := SAME_AT_ANY.get(reading.kind)) is not None:
+        return dict.fromkeys(("Prefer", "Strongly", "Always"), same)
+    bends = ", unless work would be late." if reading.kind in BENDS_FOR_LATE else ", unless it has to."
+    raw = made(ctx, reading, "Always", "preview")
+    [rule] = build_rules([raw])
+    if raw["params"].get("price") == "forbid":
+        always = NIGHT_KEPT if reading.kind == "night_before" else NEVER_BENDS
+    elif raw["params"].get("inside") == "forbid":  # as close to its due as it can be, but for the buffer kept clear
+        always = f". The buffer never bends. Always holds it hardest, but the rest {GIVES_WAY[rule.stage]}"
+    else:
+        always = f". Always holds it hardest, but it {GIVES_WAY[rule.stage]}"
+    return {"Prefer": bends, "Strongly": bends, "Always": always}
+
+
 def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> RuleReadOut:
     """What one rule would be and do, and the rules it would contradict."""
     lacks = (wrong_with(reading) or ("", ""))[1]
@@ -233,6 +273,7 @@ def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> Ru
         strength=strength,
         sentence=clock_times(new["reason"]),
         effect=effect,
+        holds=holds(ctx, reading),
         conflicts=conflicts,
         starts_over=old is not None and not same_kind(old.model_dump(), mine.get(old.name), new, reading),
         replaces="” and “".join(dict.fromkeys(said[r.name] for r in ([old] if old is not None else []) + focus)),

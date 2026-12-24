@@ -738,6 +738,9 @@ class RuleReadOut(Model):
     strength: str
     sentence: str
     effect: str
+    # How firmly it holds at each strength, to follow `effect` as it stands (". It never bends."); empty for a kind with
+    # no strength to pick
+    holds: dict[str, str] = {}
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
     also: list["RuleReadOut"] = []  # the sentence's other rules, when it says several stretches of the day (8 Nov)
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
