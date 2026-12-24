@@ -35,7 +35,7 @@ describe("the header (black box)", () => {
 })
 
 describe("replanning (3 Nov)", () => {
-  const dot = between(page, "function Replanning", "\n}\n")
+  const dot = between(readFileSync(join(__dirname, "..", "components", "fr", "Replanning.tsx"), "utf8"), "function Replanning", "\n}\n")
   it("says the word beside the dot unless the window is narrow", () => {
     expect(dot).toMatch(/tight \? <span className="sr-only">Replanning…<\/span> : <span[^>]*>Replanning…<\/span>/)
   })

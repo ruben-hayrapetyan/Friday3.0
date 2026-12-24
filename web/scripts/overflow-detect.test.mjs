@@ -33,6 +33,10 @@ const repeating = (right, cap = "") => `<div style="width:378px;font:12px monosp
   <span style="width:28px;height:28px;background:#eee"></span></div></div>`
 const SQUEEZED = "a control squeezed past its words"
 const OVER = "words drawn over other words"
+const HEAD = "a page's button past the side of its head"
+// To-do's head (25 Dec): its lists, `beside` them, then View options, in a window `width` px wide
+const head = (width, lists, beside = "") => `<div style="width:${width}px"><div class="fr-page-head" style="display:flex;gap:8px;overflow-x:auto;white-space:nowrap;font:12px sans-serif">
+  <span class="fr-seg" style="flex:none;width:${lists}px"><button>Short term</button><button style="margin-left:${lists - 160}px">Due</button></span>${beside}<button style="flex:none;width:36px">⋯</button></div></div>`
 const lines = (lineHeight) => `<p style="width:120px;font:12px sans-serif;line-height:${lineHeight};margin:0">Words that wrap over three lines here, at this spacing</p>`
 const menu = (width, label = "Rocketry") => `<button style="display:inline-flex;width:${width}px;border:1px solid #888;padding:2px 6px;font:12px monospace"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${label}</span></button>`
 const cases = [
@@ -72,6 +76,9 @@ const cases = [
   ["a card with a background over the page's words covers them", `<div style="position:relative;font:12px sans-serif"><span>Next Wed 11 Nov</span><span style="position:absolute;left:20px;top:2px;background:#fff">From Clubs</span></div>`, false, OVER],
   ["words under a see-through box are crossed all the same", `<div style="position:relative;font:12px sans-serif"><span>Next Wed 11 Nov</span><span style="position:absolute;left:20px;top:2px;border:1px solid #888">From Clubs</span></div>`, true, OVER],
   ["a block scrolled out of the hours isn't under the header above them", `<div style="font:12px sans-serif"><div style="height:20px">This week</div><div style="height:100px;overflow:auto"><div style="height:300px;margin-top:-30px"></div></div></div><script>document.currentScript.previousElementSibling.lastElementChild.innerHTML = '<div style="height:60px"></div><div>MATH 1910 WebWork 9</div><div style="height:400px"></div>'; document.currentScript.previousElementSibling.lastElementChild.scrollTop = 70</script>`, false, OVER],
+  ["a page's button pushed out of its head by what's beside it is found", head(390, 300, `<span style="flex:none;width:80px">Replanning</span>`), true, HEAD],
+  ["one that fits isn't", head(390, 300), false, HEAD],
+  ["tabs that scroll sideways are fine: the next one shows at the edge (Insights)", head(390, 500).replace(/<button style="flex:none.*?<\/button>/, ""), false, HEAD],
   ["words scrolled under others in a list are still apart", `<div style="height:30px;overflow:auto;font:12px sans-serif"><p style="margin:0">One</p><p style="margin:0">Two</p><p style="margin:0">Three</p></div>`, false, OVER],
 ]
 
