@@ -4760,7 +4760,8 @@ export interface components {
         };
         /**
          * ArchivedOut
-         * @description Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks.
+         * @description Work archived when its due passed, pointless after it, or an exam's prep when the exam began
+         *     (commands/pointless.py): in the Inbox for two weeks.
          */
         ArchivedOut: {
             /** Id */
@@ -8394,6 +8395,8 @@ export interface components {
             usual_min: number;
             /** New Min */
             new_min: number;
+            /** Days */
+            days?: string | null;
         };
         /** MealDayOut */
         MealDayOut: {
@@ -8580,6 +8583,8 @@ export interface components {
             usual_start?: string | null;
             /** Usual Min */
             usual_min?: number | null;
+            /** Days */
+            days?: string | null;
         };
         /** MealPlanResult */
         MealPlanResult: {
@@ -8704,6 +8709,8 @@ export interface components {
             new_start: string;
             /** New End */
             new_end: string;
+            /** Days */
+            days?: string | null;
         };
         /** MealUseLengthResult */
         MealUseLengthResult: {
@@ -11123,6 +11130,10 @@ export interface components {
             said: string;
             /** One */
             one: string;
+            /** Whole */
+            whole?: number | null;
+            /** Whole Said */
+            whole_said?: string | null;
         };
         /** RuleOut */
         RuleOut: {
@@ -11192,6 +11203,13 @@ export interface components {
             sentence: string;
             /** Effect */
             effect: string;
+            /**
+             * Holds
+             * @default {}
+             */
+            holds?: {
+                [key: string]: string;
+            };
             /**
              * Conflicts
              * @default []
