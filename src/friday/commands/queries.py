@@ -392,7 +392,8 @@ def optional_marked(ctx: Ctx, fixed: list[ItemOut], blocks: list[BlockOut]) -> l
         if f.id in going:
             out.append(f.model_copy(update={"optional": True, "going": True}))
             continue
-        takes = [b.title for b in work if b.start < f.end and b.end > f.start]
+        # one you skip or work through gives way to nothing: you've said (24 Dec, the audit: the phone still asked)
+        takes = [b.title for b in work if b.start < f.end and b.end > f.start] if not f.left_out else []
         out.append(f.model_copy(update={"optional": True, "gives_way_to": ", ".join(dict.fromkeys(takes)) or None}))
     return out
 

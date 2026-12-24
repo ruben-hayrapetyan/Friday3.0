@@ -5,11 +5,15 @@ from pathlib import Path
 
 import pytest
 
+from friday.api.types import BlockOut, ItemOut
+from friday.commands.queries import optional_marked
+from friday.commands.registry import Ctx
+from friday.commands.writer import Writer
 from friday.core.items import FieldError
 from friday.core.time import parse_utc
 from friday.planner.service import replan
 from friday.planner.snapshot import EVENTS_GOING
-from friday.planner.store import kv_get
+from friday.planner.store import kv_get, load_settings
 from tests.commands.helpers import App, new_app
 
 
@@ -174,3 +178,28 @@ def test_an_app_that_still_sends_both_ends_the_same(app: App) -> None:
     app.do("event_choice", id=event, choice="skip")
     app.do("event_keep", id=event, going=False)
     assert kept(app) == []
+
+
+# 24 Dec, the audit: a skipped optional event was still said to give way to the work in its time, so the phone went on
+# asking "Skip?" of it after you'd answered, and the Mac did again once its plan was read.
+
+
+def in_its_time(app: App, event: int, choice: str | None) -> tuple:
+    """The plan's event as marked with an essay planned in its time, after a choice."""
+    if choice:
+        app.do("event_choice", id=event, choice=choice)
+    essay = BlockOut(
+        key="T9@2026-10-20T18:00", item_id=9, title="Essay", start="2026-10-20T18:00", end="2026-10-20T19:00"
+    )
+    ctx = Ctx(app.conn, Writer(app.conn, 1), app.now_utc, "you", 1, load_settings(app.conn, 1))
+    (marked,) = optional_marked(ctx, [ItemOut.model_validate(facts(app, event))], [essay])
+    return marked.optional, marked.left_out, marked.gives_way_to
+
+
+def test_an_optional_event_youve_answered_for_no_longer_gives_way(app: App) -> None:
+    event = gym(app)
+    assert in_its_time(app, event, None) == (True, None, "Essay")
+    assert in_its_time(app, event, "skip") == (True, "skipped", None)
+    assert in_its_time(app, event, "through") == (True, "through", None)
+    assert in_its_time(app, event, "going") == (True, None, None)
+
