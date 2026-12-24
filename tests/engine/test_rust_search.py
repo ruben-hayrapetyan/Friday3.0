@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from friday.core.settings import DEFAULT_MOVE_WEIGHTS
-from friday.engine import chain, kernel
+from friday.engine import chain, kernel, least
 from friday.engine.chain import TO_THE_END
 from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import prepare_start
@@ -209,3 +209,22 @@ def test_friday_makes_the_same_plan_with_either(seed: int, monkeypatch: pytest.M
     )
     mine = schedule(p, config)
     assert mine.plan == theirs.plan and mine.evaluation.rule_totals == theirs.evaluation.rule_totals
+
+
+def test_the_least_lateness_there_could_be_is_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given out quarter hour by quarter hour (least.py), in weeks with days full to their most and work late anyway."""
+    by_numba, late, full = least.cheapest, 0, 0
+
+    def by_both(*given: np.ndarray) -> int:
+        nonlocal late, full
+        copies = [a.copy() for a in given]
+        cost = by_numba(*given)
+        assert rust.cheapest(*copies) == cost
+        assert same(copies[5:7], list(given[5:7])), "who holds each quarter hour, and how full each day is"
+        late, full = late + (cost > 0), full + (cost > 0 and (given[6] >= given[3]).any())
+        return cost
+
+    monkeypatch.setattr(least, "cheapest", by_both)
+    for seed in range(80):
+        least.least_lateness(compile_problem(made_up_week(seed)))
+    assert late > 15 and full > 10, "weeks with nothing late, or no full day, compare little"
