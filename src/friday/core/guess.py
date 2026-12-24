@@ -46,8 +46,11 @@ WORDS = (  # the first that matches wins
     ("Reading", re.compile(r"\b(?:read|readings?|chapters?)\b|\bch\.", re.IGNORECASE)),
 )
 # Something to buy or fetch is an errand, whatever it's called: "buy paper", "pick up lab results" (the audit, 23 Dec).
+# "Get through chapter 5" and "get feedback on essay" fetch nothing (24 Dec, the audit: they lost the kind they name).
 FETCHED = re.compile(
-    r"^\s*(buy|order|grab|pick up|get(?!.*\b(done|finished|started|graded|back to)\b))\b", re.IGNORECASE
+    r"^\s*(buy|order|grab|pick up|get(?! (through|ahead|into|going|help|caught up)\b)"
+    r"(?!.*\b(done|finished|started|graded|back to|feedback)\b))\b",
+    re.IGNORECASE,
 )
 
 
