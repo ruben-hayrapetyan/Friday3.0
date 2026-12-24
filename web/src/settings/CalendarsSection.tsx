@@ -291,6 +291,10 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
   }
   // One category folded into another, its events and words going with it (3 Nov: `category_merge` had no button)
   const merge = useCommand("category_merge", { label: (o) => o.result.message ?? "Merged" })
+  const fold = (name: string, into: string) => {
+    setDraft(null) // nothing in it is unsaved, and it still holds the merged one, to be saved again (24 Dec, the audit)
+    void merge({ name, into })
+  }
   const ai = useAi().name
   const changed = JSON.stringify(draft) !== JSON.stringify(value)
   const set = (i: number, change: Partial<Category>) => setDraft({ ...draft, categories: draft.categories.map((c, j) => (j === i ? { ...c, ...change } : c)) })
@@ -325,7 +329,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
             <PigmentMenu value={c.color} onPick={(id) => id && set(i, { color: id })} />
             <span style={{ display: "flex", alignItems: "center" }}>
               {!changed && mergeTargets(value, c.name).length > 0 && (
-                <Menu label={`Merge ${c.name} into`} value="" onPick={(into) => into && merge({ name: c.name, into })} options={[{ value: "", label: "Merge into…" }, ...mergeTargets(value, c.name).map((n) => ({ value: n, label: n }))]} />
+                <Menu label={`Merge ${c.name} into`} value="" onPick={(into) => into && fold(c.name, into)} options={[{ value: "", label: "Merge into…" }, ...mergeTargets(value, c.name).map((n) => ({ value: n, label: n }))]} />
               )}
               <button className="btn btn-icon btn-ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Earlier" style={{ width: 26, height: 26 }}>
                 <Icon name="arrow-up" size={13} />
