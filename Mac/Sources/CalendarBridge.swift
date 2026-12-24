@@ -29,6 +29,12 @@ final class CalendarBridge {
     static let noAccount = "None of this Mac's calendar accounts let Friday add a calendar: in System Settings, switch "
         + "Calendars on for iCloud. Friday tries again by itself."
 
+    /// The plan's calendar is in an account that's gone from this Mac for now.
+    nonisolated static func away(_ account: String?) -> String {
+        "Your “Friday” calendar is in \(account.map { "\($0), which" } ?? "an account that") isn't on this Mac for now. "
+            + "Friday waits for it. To have a new one elsewhere, switch this off and on."
+    }
+
     /// Whether this Mac's calendars go to Friday: as you set it in Friday's settings, else yes in your Friday and no in
     /// Friday Test (23 Nov: Friday Test is a demo to show people, "i don't like how it automatically connects to my
     /// calendar"; it can still be switched on there).
@@ -103,17 +109,18 @@ final class CalendarBridge {
                 if wanted, self.access.refused { await self.tell(Self.denied, known: said["problem"]) }
                 return
             }
+            let name = said["name"] as? String ?? "Friday"
             guard wanted else {
-                PlanCalendar.remove(in: self.store)
+                PlanCalendar.remove(in: self.store, name: name)
                 self.lastPlan = nil
                 return
             }
             guard let plan = said["plan"] as? Int, plan != self.lastPlan || said["problem"] is String else { return }
-            let name = said["name"] as? String ?? "Friday"
             switch PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: self.store) {
             case .held:
                 self.lastPlan = plan
                 await self.tell(nil, known: said["problem"])
+            case .away(let account): await self.tell(Self.away(account), known: said["problem"])
             case .noPlace: await self.tell(Self.noAccount, known: said["problem"])
             case .failed: break  // tried again in a minute
             }

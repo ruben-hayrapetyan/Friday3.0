@@ -290,6 +290,56 @@ func planCalendarTests() {
         check((try? PlanCalendar.first(of: [String]()) { _ in }) == .some(nil), "no account at all")
     }
 
+    test("a block on the plan's calendar says which it is, and whose plan (24 Dec)") {
+        let event = madeUp(EKEventStore(), "Essay", Date(), Date().addingTimeInterval(3600))
+        for key in ["T4@2026-10-23T14:00:00Z", "break:3"] {
+            event.url = URL(string: PlanCalendar.link(key, mac: "mac-1a2b3c4d"))
+            let read = PlanCalendar.block(event.url?.absoluteString)
+            check(read?.key == key && read?.mac == "mac-1a2b3c4d", "\(String(describing: read))")
+            check(MacPayload.event(event) == nil, "and is never read back as your time")
+        }
+        let before = PlanCalendar.block("friday-block:T4@2026-10-23T14:00:00Z")
+        check(before?.key == "T4@2026-10-23T14:00:00Z" && before?.mac == nil, "one from before they said")
+        check(PlanCalendar.block("https://example.com/mac-1a2b3c4d") == nil && PlanCalendar.block(nil) == nil, "any other link")
+        // which is how a calendar of its own is known, whatever its id is now: one taken for it is removed with the switch
+        let mine = PlanCalendar.link("a", mac: "mac-1"), other = PlanCalendar.link("a", mac: "mac-2")
+        check(PlanCalendar.ours([mine, mine], mac: "mac-1") && PlanCalendar.ours([mine, "friday-block:old"], mac: "mac-1"), "its own")
+        check(!PlanCalendar.ours([other], mac: "mac-1"), "another Mac's, in the same iCloud")
+        check(!PlanCalendar.ours([mine, nil], mac: "mac-1") && !PlanCalendar.ours([mine, "https://example.com"], mac: "mac-1"),
+              "your own calendar called Friday, a block dragged to it: yours")
+        check(!PlanCalendar.ours(["friday-block:old"], mac: "mac-1") && !PlanCalendar.ours([], mac: "mac-1"), "nobody's it can tell")
+        let start = Date(timeIntervalSince1970: 1_792_764_000), end = Date(timeIntervalSince1970: 1_792_767_600)
+        let wanted = [PlanCalendar.Wanted(key: "a", title: "Essay", start: start, end: end)]
+        let have = { (mine: Bool) in [PlanCalendar.Have(key: "a", title: "Essay", start: start, end: end, id: "1", mine: mine)] }
+        check(PlanCalendar.changes(have: have(false), wanted: wanted).change.count == 1, "it's made to say whose it is")
+        check(PlanCalendar.changes(have: have(true), wanted: wanted).change.isEmpty, "once")
+    }
+
+    test("the plan waits for its calendar's account, and knows its calendar when it's back (24 Dec)") {
+        // iCloud signed out for a while: a second "Friday" was made elsewhere, and the iPhone's kept the old plan for good
+        let away = { (id: String?, name: String?, places: [Place]) in PlanCalendar.away(id: id, name: name, places: places) }
+        let empty = Place(id: "i2", title: "iCloud", kind: .calDAV, isDefault: false, holds: false)
+        let again = Place(id: "i2", title: "iCloud", kind: .calDAV, isDefault: false)
+        check(!away("i", "iCloud", [icloud, local]), "there")
+        check(away("i", "iCloud", [google, local]) && away("i", nil, [google, local]), "signed out")
+        check(away("i", "iCloud", [empty, local]), "signed in again, its calendars still to come")
+        check(!away("i", "iCloud", [again, local]), "back under another id: by its name")
+        check(!away("l", "On My Mac", [Place(id: "l", title: "On My Mac", kind: .local, isDefault: true, holds: false)]),
+              "you deleted it from this Mac itself: not away")
+        check(!away(nil, nil, []), "never made")
+
+        let home = PlanCalendar.home(known:mine:away:)
+        check(home("a", [], false) == .keep("a") && home("a", ["b"], true) == .keep("a"), "known by its id")
+        check(home(nil, [], true) == .wait, "its account away: none made elsewhere")
+        check(home(nil, ["b"], false) == .keep("b"), "back under another id: the same one, by its blocks")
+        check(home(nil, ["b"], true) == .keep("b"), "there after all")
+        check(home(nil, [], false) == .make, "none yet, or you deleted it: made")
+        check(CalendarBridge.away("iCloud").hasPrefix("Your “Friday” calendar is in iCloud, which isn't on this Mac for now."),
+              CalendarBridge.away("iCloud"))
+        check(CalendarBridge.away(nil).hasPrefix("Your “Friday” calendar is in an account that isn't on this Mac for now."), CalendarBridge.away(nil))
+        check(CalendarBridge.away("iCloud").count < 300, "short enough for the server to take")
+    }
+
     test("the plan's calendar is forgotten only once it's gone (23 Dec)") {
         let forgets = PlanCalendar.forgets(found:removed:accountThere:)
         check(forgets(true, true, true), "removed")
