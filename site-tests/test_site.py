@@ -527,7 +527,7 @@ def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
         "now": "the date and time", "weekday": "the date and time", "today": "the date and time", "tags": "your tags",
         "kinds": "your kinds of work", "tasks": "80 of your open to-dos (title, due date and kind)",
         "events": "your events from yesterday to two weeks ahead (title, times and place)",
-        "repeating": "everything that repeats", "notes": "your notes about you",
+        "repeating": "everything that repeats", "notes": "Your notes about you",
     }  # fmt: skip
     assert set(re.findall(r'"(\w+)": ', asked)) == set(sent)
     assert "LIMIT 80" in (code / "commands" / "claude.py").read_text()
