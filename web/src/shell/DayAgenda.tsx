@@ -10,7 +10,7 @@ import { useClock } from "@/hooks/useClock"
 import { useCalendar } from "@/hooks/queries"
 import { clock, weekday } from "@/lib/format"
 import { eventPaint } from "@/lib/pigments"
-import { addDays, fromMin, toMin } from "@/lib/time"
+import { addDays, fromMin, planningDay, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { draftOf } from "./eventDraft"
 import { useShell } from "./ShellContext"
@@ -35,7 +35,7 @@ export function DayAgenda() {
   // Today is the calendar's date, turning at midnight (15 Nov), as the calendar's columns are
   const today = fromMin(now).slice(0, 10)
   const day = agendaDay ?? today
-  const calendar = useCalendar(day, 1).data
+  const calendar = useCalendar(addDays(day, -1), 2).data // the day before too: its night is on this one
   const plan = useShownPlan(`${day}T00:00`, `${addDays(day, 1)}T00:00`, { quiet: true }).data
   const entries = agendaOf(day, plan, calendar)
   const nowAt = day === today ? nowAfter(entries, now) : -1
@@ -95,18 +95,19 @@ export function nowAfter(entries: Entry[], now: number): number {
 /** The day's events, planned work and deadlines, by the clock; all-day events first, then what began a day before. */
 export function agendaOf(day: string, plan: Schemas["PlanOut"] | undefined, calendar: Schemas["CalendarOut"] | undefined): Entry[] {
   const out: Entry[] = []
-  // A break day has a list, not times (breaks/): its paused events and planned work aren't the day's; what you timed is
-  const onBreak = !!calendar?.days?.find((d) => d.date === day)?.vacation
+  // A break day has a list, not times (breaks/): its paused events and planned work aren't the day's; what you timed is.
+  // Work is its planning day's (plan/drawn.ts): at 12:15am it's still the day before's.
+  const breaks = new Set((calendar?.days ?? []).filter((d) => d.vacation).map((d) => d.date))
   for (const f of plan?.fixed ?? []) {
     // not one you said you're not going to: the calendar draws it faint behind, to change your mind there; here it
     // read as on your day (20 Nov, you: "the sidebar of 'today' shows deleted events even when they don't show up in
     // the main calendar")
-    if (!f.start || !f.end || f.event_kind === "shove" || f.left_out === "skipped" || (onBreak && f.left_out === "paused")) continue
+    if (!f.start || !f.end || f.event_kind === "shove" || f.left_out === "skipped" || (breaks.has(day) && f.left_out === "paused")) continue
     const times = { start: f.start, end: f.end }
     if (!isOnDay(times, day)) continue
     out.push({ key: `F${f.id}`, ...times, time: timeOnDay(times, day), title: f.title, sort: allOfDay(times, day) ? "allday" : "event", area: f.area, block: fixedBlock(f as Item & { start: string; end: string }), event: f })
   }
-  const work = [...(plan?.blocks ?? []).filter((b) => b.state !== "timed" && b.state !== "gone" && !onBreak), ...(plan?.sessions ?? [])]
+  const work = [...(plan?.blocks ?? []).filter((b) => b.state !== "timed" && b.state !== "gone" && !breaks.has(planningDay(b.start))), ...(plan?.sessions ?? [])]
   for (const b of work) {
     if (isOnDay(b, day)) out.push({ key: b.key, start: b.start, end: b.end, time: timeOnDay(b, day), title: b.title, sort: "work", area: b.area, block: b, missed: b.state === "missed" })
   }

@@ -210,7 +210,7 @@ function useShellKeys() {
 
 /** The Mac app's menus and hotkeys. The calendar's actions bring you to the calendar first. */
 function useHostActions() {
-  const { today, place, setPlace, setPop, setDialog, setDrawer, drawer, setEvent, askClaude, setTour, pop, dialog, event } = useShell()
+  const { today, place, setPlace, setPop, setDialog, setDrawer, drawer, setEvent, askClaude, setTour, pop, dialog, event, layout } = useShell()
   // A menu's shortcut or a hotkey again closes what it opened, when Friday was already in front (shell/toggles.ts).
   const again = (opener: Opener) => closes(opener, { dialog, pop, newEvent: event?.id === null }, wasInFront())
   const navigate = useNavigate()
@@ -220,7 +220,7 @@ function useHostActions() {
   const toPlan = () => location.pathname !== "/" && navigate("/")
   useHost((request) => {
     if (dialog === "setup" && request.action !== "setup") return // setup first: nothing takes its place (the audit, 31 Oct)
-    const moved = placeAfter(request, place, today)
+    const moved = placeAfter(request, place, today, layout.weekFits)
     if (moved) return (toPlan(), setPlace(moved))
     switch (request.action) {
       case "newEvent":

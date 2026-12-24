@@ -18,7 +18,8 @@ import { DueCount, dueBlock } from "./DueCount"
 import { monthOfWeek, monthStart, near, useMonthScroll, useSettled, weekStart } from "./monthScroll"
 import { useDrawn } from "./drawn"
 import { isOff } from "./layers"
-import { asBlock, OFF } from "./Pieces"
+import { OFF, TRIED, type TriedLook } from "./Pieces"
+import { useTried } from "./tried"
 import { allOfDay, isOnDay, timeOnDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
 import type { Block, Item, Schemas } from "@/api/client"
@@ -86,23 +87,25 @@ interface Shown {
 /** A month's weeks with what's on them, read for the six weeks its page holds. */
 const Filled = memo(function Filled({ month, offset, ...rest }: Shown & { month: string; offset: number }) {
   const from = weekStart(month, offset)
-  const calendar = useCalendar(from, 42).data
+  const calendar = useCalendar(from, 42).data // the most it answers at once (api/commands.py CalendarInput)
+  const eve = useCalendar(addDays(from, -1), 1).data // the day before too: its night is on the first (plan/drawn.ts)
   const plan = useShownPlan(`${from}T00:00`, `${addDays(from, 42)}T00:00`).data
-  return <Weeks {...rest} calendar={calendar} plan={plan} />
+  return <Weeks {...rest} calendar={calendar} eve={eve} plan={plan} />
 })
 
-const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown & { calendar?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
+const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: Shown & { calendar?: Schemas["CalendarOut"]; eve?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
   const { select } = useShell()
+  const { lookOf, openEvent } = useTried(plan) // What if's changes, as in the week
   const today = useDate() // the calendar's date, turning at midnight (15 Nov)
   const { skinOf, light } = useLook()
   const { drag } = useDragging()
   const span = useSpan() // days dragged across, to make a break (breaks/daySpan)
   const caps = new Map(calendar?.days.map((d) => [d.date, d.cap_hours]))
-  const breaks = new Map((calendar?.days ?? []).filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
+  const breaks = new Map([...(eve?.days ?? []), ...(calendar?.days ?? [])].filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
   const month = shown.slice(0, 7)
   const drawn = useDrawn(plan, breaks)
   const workLook = (b: Block) => {
-    const s = skinOf(b.state === "done" ? "done" : b.pinned === "locked" ? "locked" : "planned", b.area, undefined, b.preset)
+    const s = skinOf(b.state === "done" ? "done" : b.pinned === "locked" ? "locked" : "planned", b.area, { bare: b.state === "missed" }, b.preset)
     // not done, and planned again: an outline, as in the week
     return b.state !== "missed" ? s : { ...s, bg: "transparent", bd: `1px dashed color-mix(in srgb, ${s.stripe} 55%, transparent)`, fg: "var(--color-neutral-500)", sub: "var(--color-neutral-500)", stripe: "transparent" }
   }
@@ -120,14 +123,15 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
             const hrs = plan?.day_hours[date] ?? 0
             const cap = caps.get(date) ?? 8
             const away = breaks.get(date) // a break day: its list, not times (breaks/)
+            const work = (b: Block, tried?: TriedLook) => ({ key: b.key, start: b.start, time: clock(b.start), whole: false, off: false, title: b.title, s: workLook(b), tried, open: null })
             const items = [
-              ...[...drawn.blocks, ...drawn.sessions, ...drawn.meals.map((m) => m.block)].filter((b) => b.start.startsWith(date)).map((b) => ({ key: b.key, start: b.start, time: clock(b.start), whole: false, off: false, title: b.title, s: workLook(b), event: null })),
+              ...[...[...drawn.blocks, ...drawn.sessions].map((b) => work(b, lookOf(b.item_id))), ...drawn.meals.map((m) => work(m.block))].filter((w) => w.start.startsWith(date)),
               // a whole-day event, or a trip, on every day it covers: one that takes the day first and without a time
               // (3 Nov stress test: "12am Study abroad")
               ...(plan?.fixed ?? []).filter((f) => isOnDay(f, date) && keptOnBreakDay(!!away, { event: true, left_out: f.left_out })).map((f) => {
                 const span = { start: f.start as string, end: f.end ?? (f.start as string) }
                 const whole = allOfDay(span, date)
-                return { key: `F${f.id}`, start: span.start.startsWith(date) ? span.start : `${date}T00:00`, time: timeOnDay(span, date), whole, off: isOff(f), title: f.title, s: eventLook(f), event: asBlock({ ...f, ...span }) }
+                return { key: `F${f.id}`, start: span.start.startsWith(date) ? span.start : `${date}T00:00`, time: timeOnDay(span, date), whole, off: isOff(f), title: f.title, s: eventLook(f), tried: lookOf(f.id), open: () => openEvent({ ...f, ...span }) }
               }),
             ].sort((a, b) => Number(b.whole) - Number(a.whole) || a.start.localeCompare(b.start))
             const dues = (calendar?.dues ?? []).filter((d) => d.due.startsWith(date))
@@ -187,9 +191,9 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown
                   <div
                     key={it.key}
                     data-month-item=""
-                    data-block-key={it.event ? it.key : undefined}
-                    {...(it.event ? pressable(() => select(it.event)) : {})}
-                    style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, padding: "2px 6px 2px 8px", borderRadius: 4, background: it.s.bg, border: it.s.bd, color: it.s.fg, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden" }}
+                    data-block-key={it.open ? it.key : undefined}
+                    {...(it.open ? pressable(it.open) : {})}
+                    style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, padding: "2px 6px 2px 8px", borderRadius: 4, background: it.s.bg, border: it.s.bd, color: it.s.fg, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", ...(it.tried ? TRIED[it.tried] : {}) }}
                   >
                     <span style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: it.s.stripe }} />
                     {!it.whole && (

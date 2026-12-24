@@ -234,7 +234,7 @@ function LoadLegend() {
 function Load() {
   const weeks = useLoad(8).data ?? []
   const late = useStatus().data?.late_items?.length ?? 0
-  const [lighten, setLighten] = useState(false)
+  const [lighten, setLighten] = useState<(typeof weeks)[number] | null>(null) // the week pressed, until it's closed (as the calendar's day: plan/PlanPage.tsx)
   const top = Math.max(1, ...weeks.map((w) => Math.max(w.hours, w.capacity)))
   const over = weeks.find((w) => w.hours > w.capacity + 0.5)
   // What could move out of it, asked as the banner shows (the dialog's own question, so it opens already answered).
@@ -284,13 +284,13 @@ function Load() {
             {stuck && " All of it is due that week or fixed in place: none of it can wait."}
           </span>
           {!stuck && (
-            <button className="btn btn-secondary" onClick={() => setLighten(true)}>
+            <button className="btn btn-secondary" onClick={() => setLighten(over)}>
               Lighten that week
             </button>
           )}
         </div>
       )}
-      {over && lighten && <LightenDialog start={over.start} days={7} label={weekLabel(over.start, weekday)} planned={over.hours} usual={over.capacity} late={late} onClose={() => setLighten(false)} />}
+      {lighten && <LightenDialog start={lighten.start} days={7} label={weekLabel(lighten.start, weekday)} planned={lighten.hours} usual={lighten.capacity} late={late} onClose={() => setLighten(null)} />}
     </>
   )
 }

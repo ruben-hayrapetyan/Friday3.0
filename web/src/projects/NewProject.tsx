@@ -6,6 +6,7 @@ import { useToast } from "@/components/Toasts"
 import { Chip, H, Icon } from "@/components/fr/controls"
 import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useCommand } from "@/hooks/useCommand"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { addDays } from "@/lib/time"
 import { menuOpenIn } from "@/projects-v2/Rows"
@@ -43,6 +44,7 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
   const add = useCommand("add", { label: () => "Project made" })
   // Once: a second click while the first is on its way made the project twice (audit, 12 Nov).
   const sending = useRef(false)
+  const stillOpen = useStillOpen()
   const [busy, setBusy] = useState(false)
   // A due typed and not entered is the due all the same (23 Dec, the audit: the project was made due in a week, and
   // nothing said the date typed wasn't used). Pressed while it's still being read, it's made once it has been.
@@ -65,7 +67,7 @@ export function NewProject({ onClose }: { onClose: (id?: number) => void }) {
       const out = template
         ? await apply({ template, title, hours: minutes / 60, due: by, area })
         : await add({ title, preset: "Project", due: by, area, duration_min: minutes })
-      if (out) onClose(out.result.item?.id)
+      if (out && stillOpen()) onClose(out.result.item?.id)
     } finally {
       sending.current = false
       setBusy(false)

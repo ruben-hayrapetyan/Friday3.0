@@ -16,13 +16,23 @@ export interface Skin {
   shadow: string
 }
 
+/** A block on the calendar as it is now: going on, selected, or drawn on the bare page rather than on a fill (a missed
+ * one's outline, the stripes of one that runs by itself). */
+export interface Marks {
+  isCur?: boolean
+  sel?: boolean
+  bare?: boolean
+}
+
 const FLAT_KINDS: Kind[] = ["fixed", "routine", "shove", "ghost", "tentative", "done"]
 
-export function skin(kind: Kind, col: string, look: Look, light: boolean, x: { isCur?: boolean; sel?: boolean } = {}): Skin {
+export function skin(kind: Kind, col: string, look: Look, light: boolean, x: Marks = {}): Skin {
   const mix = (p: number) => `color-mix(in srgb, ${col} ${p}%, var(--color-bg))`
   const s = base(kind, col, mix)
   if (kind === "locked") s.bd = `1px solid ${col}`
-  if (!FLAT_KINDS.includes(kind) && look.blocks === "Solid") {
+  // Solid's words are for its fill, and it has no stripe: without the fill they were the page's own color on the page
+  // (24 Dec, the audit), so a bare block is painted as with soft ones.
+  if (!FLAT_KINDS.includes(kind) && look.blocks === "Solid" && !x.bare) {
     Object.assign(s, solid(col, light), { stripe: "transparent" })
   }
   if (light) {
@@ -41,10 +51,10 @@ export function skin(kind: Kind, col: string, look: Look, light: boolean, x: { i
 
 const READS = 4.5 // to 1, as every word (UI-PRINCIPLES 4; readable.test.ts holds every paint to it)
 
-/** A block filled with its paint, its title and time both in whichever of paper and ink reads on it; on paper a paint
+/** A box filled with its paint, its title and time both in whichever of paper and ink reads on it; on paper a paint
  * neither reads on (Verdigris, Payne's Gray) is a little deeper (23 Dec, the audit: near-white on every paint was
  * 2.6:1 on meals' Ochre). The dark page's paints are all light enough for its own dark. */
-function solid(col: string, light: boolean): Pick<Skin, "bg" | "fg" | "sub"> {
+export function solid(col: string, light: boolean): Pick<Skin, "bg" | "fg" | "sub"> {
   const words = (bg: string, ink: string) => ({ bg, fg: ink, sub: ink })
   const [, paper, ink] = PAPER.light
   if (!light || !col.startsWith("#") || contrast(paper, col) >= READS) return words(col, "var(--fr-ink)")

@@ -1,19 +1,21 @@
 // The week's whole-day events (birthdays, holidays, a break), under the day headers: one bar per event across the days
-// it covers, painted as the grid's events are (its pigment as a spine, an 11% wash), and opened by a click.
+// it covers, painted as the grid's events are (its pigment as a spine, an 11% wash), and opened by a click. In What if
+// one deleted, changed or being tried looks and acts as in the hours (plan/tried.ts).
 
 import { useState } from "react"
 import type { Item } from "@/api/client"
 import { eventPaint, wash } from "@/lib/pigments"
-import { useShell } from "@/shell/ShellContext"
 import { useLook } from "@/theme/LookProvider"
+import type { TrialPlan } from "@/whatif/store"
 import { isOff } from "./layers"
-import { asBlock, OFF } from "./Pieces"
+import { OFF, TRIED } from "./Pieces"
+import { useTried } from "./tried"
 import { bars, folded, MAX_ROWS } from "./wholeDay"
 
 type Event = Item & { start: string; end: string }
 
-export function WholeDays({ events, dates }: { events: Event[]; dates: string[] }) {
-  const { select } = useShell()
+export function WholeDays({ events, dates, plan }: { events: Event[]; dates: string[]; plan?: TrialPlan }) {
+  const { lookOf, openEvent } = useTried(plan)
   const { light } = useLook()
   const [open, setOpen] = useState(false)
   const placed = bars(events, dates)
@@ -29,12 +31,13 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
     <div style={{ display: "grid", gridTemplateColumns: `repeat(${dates.length}, minmax(0,1fr))`, gap: "3px 0", padding: "0 0 8px" }}>
       {shown.map(({ event, from, to, row, clippedStart, clippedEnd }) => {
         const paint = eventPaint(event, light)
-        const off = isOff(event) // not going: crossed out, as in the hours below (23 Dec, the audit: it looked as before)
+        const tried = lookOf(event.id)
+        const off = isOff(event) || tried === "gone" // not going: crossed out, as in the hours below (23 Dec, the audit: it looked as before)
         return (
           <button
             key={event.id}
             className="fr-plain fr-whole-day"
-            onClick={() => select(asBlock(event))}
+            onClick={() => openEvent(event)}
             title={event.title}
             style={{
               gridColumn: `${from + 1} / ${to + 2}`,
@@ -47,6 +50,7 @@ export function WholeDays({ events, dates }: { events: Event[]; dates: string[] 
               borderLeft: off ? OFF.bd : clippedStart ? "none" : `3px solid ${paint}`,
               color: off ? OFF.fg : undefined,
               textDecoration: off ? "line-through" : undefined,
+              ...(tried === "gone" ? { opacity: TRIED.gone.opacity } : tried ? TRIED[tried] : {}),
               borderRadius: `${clippedStart ? 0 : 4}px ${clippedEnd ? 0 : 4}px ${clippedEnd ? 0 : 4}px ${clippedStart ? 0 : 4}px`,
             }}
           >

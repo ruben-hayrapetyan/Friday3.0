@@ -3,7 +3,7 @@
 
 import { useAi } from "@/settings/AiConnect"
 import { useShownPlan } from "@/plan/shown"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router"
 import type { Block } from "@/api/client"
@@ -22,7 +22,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useToast } from "@/components/Toasts"
 import { runCommand } from "@/hooks/useCommand"
 import { inOrder, moveBlock, moveGroup } from "@/hooks/useDrop"
-import { shiftMonth, switchView } from "@/shell/host"
+import { shiftMonth, shownView, switchView } from "@/shell/host"
 import { useShell, type View } from "@/shell/ShellContext"
 import { DayAside } from "./DayAside"
 import { Grid } from "./Grid"
@@ -52,7 +52,7 @@ const VIEWS = [
 export function PlanPage() {
   const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver } = useShell()
   const today = useDate() // the calendar's pages center on its date, which turns at midnight (15 Nov)
-  const view: View = place.view === 7 && !layout.weekFits ? 1 : place.view // a week too narrow to read shows its day
+  const view = shownView(place.view, layout.weekFits)
   const first = place.first
   // A week or three days are centered on the day picked, or today (lib/time.ts); `first` holds that center.
   const center = first ?? today
@@ -113,14 +113,15 @@ function useNudge(): (by: number) => void {
     const start = fromMin(toMin(selected.start) + by)
     const end = fromMin(toMin(selected.end) + by)
     const key = selected.key
+    const moved = { ...selected, key: `T${selected.item_id}@${start}`, start, end }
     const kind = selected.pinned === "locked" ? "locked" : "preferred"
     const drawn = pending.collect(() => moveBlock(client, key, start, end, kind)) // at once, though sent after the moves before it
     inOrder(async () => {
       const out = await runCommand(client, toast, "pin", { id: selected.item_id, start, end, kind, from_start: selected.start, from_end: selected.end }, { label: () => `Moved ${by < 0 ? "earlier" : "later"}` })
       if (out) pending.settle(drawn, (out as { generation?: number | null }).generation ?? 0)
-      else (pending.drop(drawn), select(null)) // it snapped back: the card would show a time it isn't at
+      else (pending.drop(drawn), select((now) => (now?.key === moved.key ? null : now))) // it snapped back: the card would show a time it isn't at; another one opened since stays
     })
-    select({ ...selected, key: `T${selected.item_id}@${start}`, start, end })
+    select(moved)
   }
 }
 
@@ -416,8 +417,10 @@ function Attention({ first, days }: { first: string; days: number }) {
   // its "See options" opened what gives when work is late, which said everything fits). Only today and later: a day gone
   // can't be lightened, and it hid the one coming that could (23 Dec, the audit).
   const over = calendar?.days.map((d) => ({ date: d.date, planned: plan?.day_hours[d.date] ?? 0, usual: d.cap_hours })).find((d) => d.date >= today && d.planned - d.usual > 0.05)
-  const [lighten, setLighten] = useState(false)
-  if (over) notes.push({ tone: "mark", icon: "warning", text: overSentence(FULL_DAY[weekday(over.date)], over.planned, over.usual, late.length), action: { label: "Lighten that day", run: () => setLighten(true) } })
+  // the day pressed, as it was then, until it's closed: what the plan says of it meanwhile neither takes the window nor
+  // moves it to another day (24 Dec, the audit)
+  const [lighten, setLighten] = useState<typeof over>(undefined)
+  if (over) notes.push({ tone: "mark", icon: "warning", text: overSentence(FULL_DAY[weekday(over.date)], over.planned, over.usual, late.length), action: { label: "Lighten that day", run: () => setLighten(over) } })
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -434,10 +437,18 @@ function Attention({ first, days }: { first: string; days: number }) {
   const shift = pillAt ? Math.min(0, window.innerWidth - 12 - (pillAt.left + Math.min(380, window.innerWidth - 24))) : 0
   const urgent = notes.filter((n) => n.tone !== "plain")
   const lead = urgent[0] ?? notes[0]
-  if (!lead) return solving ? <Replanning tight={layout.tight} /> : null
+  // Beside the pill and over the page: a dialog fills the box it's in, and in this pill's it was crushed to the pill's
+  // height (23 Dec). With nothing left that needs you the pill goes, and the window stays.
+  const withDialog = (pill: ReactNode) => (
+    <>
+      {pill}
+      {lighten && createPortal(<LightenDialog start={lighten.date} days={1} label={FULL_DAY[weekday(lighten.date)]} planned={lighten.planned} usual={lighten.usual} late={late.length} onClose={() => setLighten(undefined)} />, document.body)}
+    </>
+  )
+  if (!lead) return withDialog(solving ? <Replanning tight={layout.tight} /> : null)
   const color = lead.tone === "now" ? "var(--fr-due)" : lead.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-300)"
   const bg = lead.tone === "now" ? "color-mix(in srgb, var(--fr-now) 14%, transparent)" : lead.tone === "mark" ? "color-mix(in srgb, var(--fr-mark) 16%, transparent)" : "color-mix(in srgb, var(--color-text) 6%, transparent)"
-  return (
+  return withDialog(
     // In a phone's width it's an icon and a count: it keeps them whole, and the title gives way (16 Nov: squeezed to 6px,
     // the pill sat under Show). Wider, its words give way to "Replanning…" beside it: .fr-pill doesn't shrink, and the
     // word was drawn over Day and 3 days (20 Nov, the user's screenshot, What if on)
@@ -450,8 +461,6 @@ function Attention({ first, days }: { first: string; days: number }) {
         {solving && layout.tight && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
       </button>
       {solving && (layout.tight ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
-      {/* over the page: a dialog fills the box it's in, and in this pill's it was crushed to the pill's height (23 Dec) */}
-      {over && lighten && createPortal(<LightenDialog start={over.date} days={1} label={FULL_DAY[weekday(over.date)]} planned={over.planned} usual={over.usual} late={late.length} onClose={() => setLighten(false)} />, document.body)}
       {open && (
         <div className="fr-float" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (
@@ -478,7 +487,7 @@ function Attention({ first, days }: { first: string; days: number }) {
           ))}
         </div>
       )}
-    </span>
+    </span>,
   )
 }
 

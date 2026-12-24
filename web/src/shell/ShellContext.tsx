@@ -52,7 +52,7 @@ interface Shell {
   shoveAsk: ShoveAsk | null // the question Shove opens on, when it was closed before Friday asked it
   setShoveAsk: (ask: ShoveAsk | null) => void
   selected: Block | null
-  select: (block: Block | null) => void
+  select: Dispatch<SetStateAction<Block | null>>
   drawer: boolean // the to-do list is showing: an event open takes its place
   setDrawer: (open: boolean) => void
   dialog: Dialog
