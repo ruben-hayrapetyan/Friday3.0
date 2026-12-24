@@ -22,7 +22,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useToast } from "@/components/Toasts"
 import { runCommand } from "@/hooks/useCommand"
 import { inOrder, moveBlock, moveGroup } from "@/hooks/useDrop"
-import { shiftMonth, switchView } from "@/shell/host"
+import { shiftMonth, shownView, switchView } from "@/shell/host"
 import { useShell, type View } from "@/shell/ShellContext"
 import { DayAside } from "./DayAside"
 import { Grid } from "./Grid"
@@ -51,7 +51,7 @@ const VIEWS = [
 export function PlanPage() {
   const { drawer, event, drawerWidth, place, setPlace, layout, drawerOver } = useShell()
   const today = useDate() // the calendar's pages center on its date, which turns at midnight (15 Nov)
-  const view: View = place.view === 7 && !layout.weekFits ? 1 : place.view // a week too narrow to read shows its day
+  const view = shownView(place.view, layout.weekFits)
   const first = place.first
   // A week or three days are centered on the day picked, or today (lib/time.ts); `first` holds that center.
   const center = first ?? today
