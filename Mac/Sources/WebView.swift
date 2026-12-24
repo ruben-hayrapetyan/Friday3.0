@@ -80,12 +80,15 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
         panel.nameFieldStringValue = suggestedFilename
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.begin { answer in
-            guard answer == .OK, let chosen = panel.url, let folder = Downloads.folder(for: chosen) else {
-                return completionHandler(nil)
+            guard answer == .OK, let chosen = panel.url else { return completionHandler(nil) }  // you canceled
+            do {
+                let coming = try Downloads.folder(for: chosen).appendingPathComponent(chosen.lastPathComponent)
+                self.saving[ObjectIdentifier(download)] = (coming, chosen)
+                completionHandler(coming)
+            } catch {
+                completionHandler(nil)
+                self.say(error.localizedDescription)
             }
-            let coming = folder.appendingPathComponent(chosen.lastPathComponent)
-            self.saving[ObjectIdentifier(download)] = (coming, chosen)
-            completionHandler(coming)
         }
     }
 

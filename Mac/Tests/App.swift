@@ -468,7 +468,7 @@ func saveTests() {
 
         let folder = scratch(), chosen = folder.appendingPathComponent("friday.db")
         try? "yesterday's".write(to: chosen, atomically: true, encoding: .utf8)
-        guard let beside = Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
+        guard let beside = try? Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
         check(beside.path != folder.path, "written apart from it while it comes: \(beside.path)")
         try? Downloads.keep(beside.appendingPathComponent("never came"), at: chosen)
         check((try? String(contentsOf: chosen, encoding: .utf8)) == "yesterday's", "broken off: yesterday's is still there")
@@ -484,4 +484,16 @@ func saveTests() {
         Downloads.clear(again)
         check(!FileManager.default.fileExists(atPath: beside.path), "nothing left beside it")
     }
+
+    test("a backup that has nowhere to come to says so; only Cancel says nothing (24 Dec)") {
+        // the disk refused Friday's folder there: the panel closed, no file came, and nothing was said
+        do {
+            _ = try Downloads.folder(for: URL(fileURLWithPath: "/Volumes/not a disk \(UUID().uuidString)/friday.db"))
+            check(false, "no such disk: refused")
+        } catch { check(!error.localizedDescription.isEmpty, "why, in macOS's words") }
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        let answer = page.components(separatedBy: "panel.begin { answer in").dropFirst().first?.components(separatedBy: "func downloadDidFinish").first ?? ""
+        check(answer.contains("try Downloads.folder(for: chosen)") && answer.contains("self.say(error.localizedDescription)"), answer)
+    }
+
 }
