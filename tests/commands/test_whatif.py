@@ -290,7 +290,9 @@ def test_what_you_change_beside_the_words_keeps_the_repeat(app: App) -> None:
     # as the page sends it (web/src/shell/eventDraft.ts `restaged`): the words, and what you changed, which wins
     words = {"text": "yoga every wed 10am", "when": "fixed"}
     renamed = tried(app, ("add", {**words, "title": "Hot yoga"}))
-    assert wednesdays(renamed, "Hot yoga") == [("2026-10-21T10:00", "2026-10-21T11:00")]
+    weeks = wednesdays(renamed, "Hot yoga")  # every one of them, however far off (test_whatif_far.py)
+    assert weeks[:2] == [("2026-10-21T10:00", "2026-10-21T11:00"), ("2026-10-28T10:00", "2026-10-28T11:00")]
+    assert len(weeks) == len(renamed["changes"][0]["created"])
     assert renamed["changes"][0]["every"] == "rrule:FREQ=WEEKLY;BYDAY=WE" and len(renamed["changes"][0]["created"]) > 1
     later = {"start": "2026-10-21T11:00", "end": "2026-10-21T12:30"}
     (made,) = tried(app, ("add", {**words, **later}))["changes"]

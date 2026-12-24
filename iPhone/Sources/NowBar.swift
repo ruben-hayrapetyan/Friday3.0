@@ -24,6 +24,9 @@ struct NowBar: View {
                 one(state, now: now, today: today, ran: timed.first?.ranMin)
             }
         }
+        // iOS keeps the bar's height as text grows: past this size its two lines were cut through (24 Dec). What it
+        // opens has the same words at any size.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// A break day with nothing timed (the Mac's BreakTap): its name, what's left on today's list, and the list.
