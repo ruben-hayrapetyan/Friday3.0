@@ -467,8 +467,10 @@ def due_by_locks(inp: BuildInput, items: Mapping[str, EngineItem], now: int) -> 
     due by its lock, and what that waits on in turn by the latest it can start (23 Dec, the audit: only the waits you
     set by hand counted, and one link back, so a project's steps were planned after the one you locked). When there's
     no room for that, the plan says so (assemble.py lock_waits). Not for the waits Friday adds of its own accord:
-    locking those was your choice (WAITS_ADDED). What waits on a locked one, the engine starts after it anyway."""
-    locks = {k: spans[0][0] for k in items if (spans := locked_spans(inp, id_of(k), now))}
+    locking those was your choice (WAITS_ADDED). Nor by a class that holds a to-do: no lock of yours, and it had five
+    hours of the step before planned from 8pm to 1am the night before the class (24 Dec, the user's answer). What waits
+    on a locked one, the engine starts after it anyway."""
+    locks = {k: spans[0][0] for k in items if (spans := locked_spans(inp, id_of(k), now, held=False))}
     order, _ = topological(Waits({k: tuple(d.key for d in it.depends_on) for k, it in items.items()}), sorted(items))
     start_by: dict[str, int] = {}  # by when each must have begun
     for key in reversed(order):  # what waits before what it waits for
@@ -666,9 +668,14 @@ def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mappin
     return release, exam_due(item, due, fixed, now)
 
 
-def locked_spans(inp: BuildInput, item_id: int, now: int) -> list[tuple[int, int]]:
-    """An item's locks still ahead, in order of start: its times fixed by you."""
-    mine = (p for p in inp.pins if p.item_id == item_id and p.kind == "locked" and p.end_utc > now)
+def locked_spans(inp: BuildInput, item_id: int, now: int, held: bool = True) -> list[tuple[int, int]]:
+    """An item's locks still ahead, in order of start: its times fixed by you, and those an event holds for it unless
+    not `held`."""
+    mine = (
+        p
+        for p in inp.pins
+        if p.item_id == item_id and p.kind == "locked" and p.end_utc > now and (held or not p.want_min)
+    )
     return sorted((p.start_utc, p.end_utc) for p in mine)
 
 
