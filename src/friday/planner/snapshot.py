@@ -35,7 +35,7 @@ from friday.learn.sleep import NAP_USUAL_MIN, Mark, Night, evening_of, learn, ni
 from friday.learn.state import loadings
 from friday.planner.build import Spacing, night_times
 from friday.planner.cushion import cushion, cushioned
-from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
+from friday.planner.hidden import event_calendars, hidden_of, moving_to, with_their_repeats, written_to
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
 from friday.planner.progress import progress_rows, recorded_minutes
 from friday.planner.store import (
@@ -357,7 +357,10 @@ def night_now(nights: dict[date, Night], now_utc: int, settings: dict[str, Any],
 def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_id: int) -> tuple[Item, ...]:
     """Todo items, plus fixed items from a day ago to past the allocator's horizon (with a week to spare)."""
     days = settings["time"].allocator_weeks * 7 + 7
-    calendars = {item_id: link.calendar for item_id, link in event_links(conn, user_id).items()}
+    # where each is, as its card says: on its way to another calendar, there already (24 Dec, the audit: a class moved
+    # to a calendar that takes your time was planned over)
+    calendars = written_to(conn, user_id) | {k: link.calendar for k, link in event_links(conn, user_id).items()}
+    calendars |= moving_to(conn, user_id)
     areas, memo = area_names(conn, user_id), {}
     found = rows(
         conn,

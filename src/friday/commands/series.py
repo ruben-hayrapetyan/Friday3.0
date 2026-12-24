@@ -1077,7 +1077,7 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
 def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     """Everything that repeats: what, how often, when next, and where it came from."""
     areas = area_names(ctx.conn, ctx.user_id)
-    unnamed = hidden_series(ctx.conn, ctx.hidden)  # a hidden calendar's repeats aren't listed (planner/hidden.py)
+    unnamed = hidden_series(ctx.conn, ctx.hidden, ctx.now_utc)  # a hidden calendar's aren't listed
     out = []
     for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? ORDER BY id", [ctx.user_id]):
         if row["id"] in unnamed:

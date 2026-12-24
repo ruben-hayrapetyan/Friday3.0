@@ -20,6 +20,7 @@ from typing import Any
 
 from friday.core.calendars import hidden_calendars
 from friday.core.db import rows
+from friday.core.time import format_utc
 from friday.planner.store import kv_get
 
 CALENDAR_KINDS = ("gcal", "mac", "ics")  # the sources that are calendars: Google's, the Mac's and calendar links
@@ -158,11 +159,12 @@ def hidden_of(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) 
     )
     # hidden only when every calendar it's on is (27 Nov, a user's notes: Thanksgiving, on two holiday calendars, kept
     # by the first, and gone when that one was hidden though the other was shown)
-    others = also_on(conn, user_id)
-    events = {
-        k: name for k, name in event_calendars(conn, user_id).items() if name in names and others.get(k, set()) <= names
-    }
-    return Hidden(names, sources, with_their_repeats(conn, events), hidden_suggestions(conn, user_id, sources, events))
+    others, on = also_on(conn, user_id), event_calendars(conn, user_id)
+    events = {k: name for k, name in on.items() if name in names and others.get(k, set()) <= names}
+    # a repeat's other times are the calendar's too, but for those on one of their own (24 Dec, the audit: moved from a
+    # hidden calendar to one you see, "from this one on", every time stayed hidden, as the first was still there)
+    every = {k: name for k, name in with_their_repeats(conn, events).items() if k in events or k not in on}
+    return Hidden(names, sources, every, hidden_suggestions(conn, user_id, sources, events))
 
 
 def with_their_repeats(conn: sqlite3.Connection, events: dict[int, str]) -> dict[int, str]:
@@ -185,9 +187,15 @@ def series_of(conn: sqlite3.Connection, events: dict[int, str]) -> dict[int, str
     return {r["series_id"]: events[r["id"]] for r in found}
 
 
-def hidden_series(conn: sqlite3.Connection, hidden: Hidden) -> frozenset[int]:
-    """The repeats a hidden calendar's events belong to (an imported repeating event), by series id."""
-    return frozenset(series_of(conn, hidden.events))
+def hidden_series(conn: sqlite3.Connection, hidden: Hidden, now_utc: int) -> frozenset[int]:
+    """The repeats a hidden calendar's events belong to (an imported repeating event), by series id: those with no time
+    still to come that you see."""
+    series = series_of(conn, hidden.events)
+    if not series:
+        return frozenset()
+    ahead = rows(conn, f"SELECT id, series_id FROM items WHERE when_kind = 'fixed' AND status = 'todo' AND end_utc > ? "
+                       f"AND series_id IN ({marks(series)})", [format_utc(now_utc), *sorted(series)])  # fmt: skip
+    return frozenset(series) - {r["series_id"] for r in ahead if r["id"] not in hidden.events}
 
 
 def marks(ids: Any) -> str:

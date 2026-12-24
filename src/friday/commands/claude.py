@@ -346,7 +346,7 @@ def context(ctx: Ctx) -> str:
     ]
     until = format_utc(ctx.now_utc + int(timedelta(days=14).total_seconds() // 60))
     away = ctx.hidden  # a calendar you hid isn't the AI's to name either (planner/hidden.py)
-    unnamed = hidden_series(ctx.conn, away)
+    unnamed = hidden_series(ctx.conn, away, ctx.now_utc)
     events = [
         {"id": r["id"], "title": r["title"], "start": ctx.local(r["start_utc"]), "end": ctx.local(r["end_utc"])}
         | ({"location": r["location"]} if r["location"] else {})
