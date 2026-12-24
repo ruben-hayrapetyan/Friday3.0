@@ -3,6 +3,7 @@ as the user approved it drawn: "How long is Lab 6? Anywhere from 2 to 7 hours. A
 What the plan found is in its report (planner/range_matters.py). Asked once for each to-do, one at a time; left alone,
 or "Not sure", the most likely length stays planned."""
 
+import json
 from typing import Any
 
 from friday.api.commands import EditInput
@@ -12,6 +13,7 @@ from friday.core.dates import moment_words
 from friday.core.items import Item
 from friday.core.time import UNIT_MIN, parse_utc, to_local
 from friday.planner.build import spare_of
+from friday.planner.cushion import PICKED
 from friday.planner.progress import minutes_by_item
 from friday.planner.store import load_item
 
@@ -62,4 +64,7 @@ def answer(ctx: Ctx, item: Item, option: str) -> str:
     if option == UNSURE:
         return f"Planned at {spoken((item.duration_units or 0) * UNIT_MIN / 60)}, as early as it fits"
     edit(ctx, EditInput(id=item.id or 0, duration_min=int(option)))
+    # yours, and planned as picked: the margin for how your own guesses run isn't added to a length of Friday's
+    detail = (item.estimate_detail or {}) | {PICKED: -(-int(option) // UNIT_MIN)}
+    ctx.db.update("items", {"id": item.id}, {"estimate_detail": json.dumps(detail)})
     return f"{item.title} is {spoken(int(option) / 60)} now, yours"

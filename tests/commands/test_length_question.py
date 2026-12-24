@@ -10,6 +10,7 @@ import pytest
 from friday.core.items import FieldError
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
+from tests.commands.test_combined_edges import planned_minutes, timed
 
 
 @pytest.fixture
@@ -116,3 +117,48 @@ def test_what_the_other_answers_are_isnt_accepted(app: App) -> None:
     lab(app)
     with pytest.raises(FieldError):
         answer(app, asked(app)[0], "900")
+
+
+# 25 Dec, looked at in a browser: "About 4h 15m", the longest Friday gave, was planned as 6h: "you run about 1.4× on
+# Assignment". That margin is for lengths you guess; Friday's range is already from what your work took
+
+
+def planned(app: App, item_id: int) -> int:
+    replan(app.conn, app.now_utc)
+    return planned_minutes(app, item_id)
+
+
+def runs_over(app: App) -> dict[str, Any]:
+    """Assignments take you a third longer than you say, and one of them has to be asked about."""
+    timed(app, 6, 60, 80, area="", preset="Assignment")
+    busy(app, "10:00", "14:30")
+    return lab(app, "Welding: 8 problems")
+
+
+def test_a_length_picked_from_fridays_range_is_planned_as_picked(app: App) -> None:
+    made = runs_over(app)
+    (question,) = asked(app)
+    most = question["options"][-2]["id"]
+    answer(app, question, most)
+    item = app.do("item", id=made["id"])["item"]
+    assert (item["duration_min"], item["length_by"], item["cushion"]) == (int(most), "you", 1.0)
+    app.do("edit", id=made["id"], title="Welding, 8 problems", due="2026-10-23T17:00")  # still the one you picked
+    assert app.do("item", id=made["id"])["item"]["cushion"] == 1.0
+    assert planned(app, made["id"]) == int(most)
+
+
+def test_a_length_you_type_after_it_has_your_margin_again(app: App) -> None:
+    made = runs_over(app)
+    (question,) = asked(app)
+    answer(app, question, question["options"][-2]["id"])
+    app.do("edit", id=made["id"], duration_min=60, due="2026-10-23T17:00")
+    assert app.do("item", id=made["id"])["item"]["cushion"] == pytest.approx(1.33, abs=0.01)
+    assert planned(app, made["id"]) == 90  # 80, in quarter hours
+
+
+def test_not_sure_leaves_it_fridays_with_no_margin(app: App) -> None:
+    made = runs_over(app)
+    (question,) = asked(app)
+    answer(app, question, "unsure")
+    item = app.do("item", id=made["id"])["item"]
+    assert (item["length_by"], item["cushion"]) == ("friday", 1.0)

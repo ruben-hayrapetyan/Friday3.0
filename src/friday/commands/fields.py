@@ -20,7 +20,7 @@ from friday.core.presets import kind_called
 from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
-from friday.planner.cushion import cushion
+from friday.planner.cushion import cushion, your_guess
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import NOTHING, Done, left_after, stand
 from friday.planner.snapshot import going_ids, with_steps
@@ -173,8 +173,8 @@ def pointless_late(item: Item, settings: dict[str, Any]) -> bool:
 
 
 def item_cushion(ctx: Ctx, item: Item, area: str | None) -> float:
-    """The learned cushion on your estimate, when you gave one."""
-    if item.when == "fixed" or item.duration_source != "you":
+    """The learned cushion on your estimate, when it's a guess of yours."""
+    if not your_guess(item):
         return 1.0
     memo = ctx.memo.setdefault("cushions", {})
     return round(cushion(ctx.conn, area, item.preset, ctx.now_utc, ctx.settings, ctx.user_id, memo), 2)
