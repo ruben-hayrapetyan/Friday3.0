@@ -16,7 +16,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.ref }}
+  # one group for each pull request, and for each push to main: GitHub drops what waits in a group when another comes
+  group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # each push to main says whether it was good
 jobs:
   python:

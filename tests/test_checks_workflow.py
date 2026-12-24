@@ -117,3 +117,6 @@ def test_the_checks_run_on_what_is_pushed_to_main_too() -> None:
     assert re.search(r"^  push:\n    branches: \[main\]$", begins, re.M), begins
     assert re.search(r"^  pull_request:$", begins, re.M), begins
     assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in text
+    # 24 Dec, the second audit: main's pushes shared one group, and GitHub drops the one waiting in a group when
+    # another comes: each push is a group of its own, each pull request one
+    assert "group: checks-${{ github.event.pull_request.number || github.sha }}" in text
