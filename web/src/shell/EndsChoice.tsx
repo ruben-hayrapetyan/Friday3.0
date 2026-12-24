@@ -46,8 +46,10 @@ export function EndsChoice(props: { end: End; today: string; left?: number | nul
   const breaks = useVacations().data?.vacations ?? []
   const notBefore = first?.slice(0, 10) ?? today
   // The month's end and your next break, as long as it still happens before them (23 Dec, the audit: "Before your next
-  // break" for one starting after that break ended it before its first day).
-  const from = (first ?? next)?.slice(0, 10) ?? today
+  // break" for one starting after that break ended it before its first day), and never one that's over: a saved one's
+  // next time can be a day gone by (24 Dec, the audit: it offered the break you're back from, ending it in the past).
+  const start = (first ?? next)?.slice(0, 10) ?? today
+  const from = start > today ? start : today
   const nextBreak = breaks.filter((b) => b.start > from).sort((a, b) => a.start.localeCompare(b.start))[0]
   const month = monthEnd(today)
   const options = [
