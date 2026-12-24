@@ -127,6 +127,55 @@ def test_so_does_a_due_that_repeats() -> None:
     assert (fields["title"], fields["rrule"]) == ("form 1/9", "FREQ=WEEKLY;BYDAY=FR")
 
 
+# Tonight is the evening.
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        ("movie tonight 8:00", "2026-12-24T20:00", "2026-12-24T21:00"),
+        ("movie tonight at 7:30", "2026-12-24T19:30", "2026-12-24T20:30"),
+        ("movie at 7:30 tonight", "2026-12-24T19:30", "2026-12-24T20:30"),
+        ("movie tonight@8:00", "2026-12-24T20:00", "2026-12-24T21:00"),
+        ("movie tonight 7:30-9:00", "2026-12-24T19:30", "2026-12-24T21:00"),
+        ("movie tonight from 7:30 to 9:00", "2026-12-24T19:30", "2026-12-24T21:00"),
+        ("movie 8-9:30 tonight", "2026-12-24T20:00", "2026-12-24T21:30"),
+        ("movie tonight 11:15", "2026-12-24T23:15", "2026-12-25T00:15"),
+        ("party tonight 12:30", "2026-12-25T00:30", "2026-12-25T01:30"),
+        ("party tonight 1:30", "2026-12-25T01:30", "2026-12-25T02:30"),
+        ("movie tonight with Sam 8:00", "2026-12-24T20:00", "2026-12-24T21:00"),
+        # said, or evening already
+        ("movie tonight 6:30", "2026-12-24T18:30", "2026-12-24T19:30"),
+        ("movie tonight 8:00pm", "2026-12-24T20:00", "2026-12-24T21:00"),
+        ("party tonight 01:00", "2026-12-25T01:00", "2026-12-25T02:00"),
+        ("movie tonight 20:00", "2026-12-24T20:00", "2026-12-24T21:00"),
+        ("movie today 8:00", "2026-12-24T08:00", "2026-12-24T09:00"),
+        ("movie tomorrow 8:00", "2026-12-25T08:00", "2026-12-25T09:00"),
+    ],
+)
+def test_tonight_with_no_am_or_pm_is_the_evening(text: str, start: str, end: str) -> None:
+    """ "Movie tonight 8:00" was at 8 that morning, over before it was added."""
+    got = event(text)
+    assert (got[0] in ("movie", "party", "movie with Sam"), *got[1:]) == (True, start, end)
+
+
+@pytest.mark.parametrize(
+    ("text", "at"),
+    [
+        ("essay due tonight at 8:30", "2026-12-24T20:30"),
+        ("essay due 8:30 tonight", "2026-12-24T20:30"),
+        ("essay due tonight by 8:30", "2026-12-24T20:30"),
+        ("essay due tonight 12:30", "2026-12-25T00:30"),
+        ("essay due tonight 11:59", "2026-12-24T23:59"),
+        ("essay due tonight", "2026-12-24T23:59"),
+        ("essay due tonight 6:30", "2026-12-24T18:30"),
+        ("essay due tomorrow 8:30", "2026-12-25T08:30"),
+    ],
+)
+def test_a_due_tonight_too(text: str, at: str) -> None:
+    assert due(text) == ("essay", at)
+
+
 # Days from one to another, after "on" or "due".
 
 

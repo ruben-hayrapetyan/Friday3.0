@@ -68,7 +68,8 @@ REPEAT_WORDS = {
     "annually": "FREQ=YEARLY",
 }
 DINNER = re.compile(r"\b(dinner|supper)s?\b", re.IGNORECASE)
-MORNING_OR_NOT = re.compile(r"^([7-9]|1[01]):(\d{2})(?![\dap])")  # 7:30, 7:30-9:00: no am or pm, and no 07:30
+# 7, 7:30, 7:30-9:00: no am or pm, and no 07:30
+MORNING_OR_NOT = re.compile(r"^([1-9]|1[0-2])(:\d{2})?(-\d{1,2}(:\d{2})?)?$")
 # Meals are routines, and their time range is when they may happen, not a fixed sitting.
 MEAL = re.compile(r"\b(breakfast|brunch|lunch|dinner|supper|meal)s?\b", re.IGNORECASE)
 # A meal with someone, or out, is a plan at a time, not your meal routine: "dinner with Sam thu 6-9pm".
@@ -634,6 +635,8 @@ class Parser:
         as the due picker reads it (the audit, 23 Dec), and "due fri 5pm" said at 2am Saturday is next Friday's, not
         Saturday's (28 Nov, a pipeline test run that night)."""
         minute = END_OF_DAY if self.due_minute is None else self.due_minute
+        if self.due_word == "tonight" and self.is_evening(minute):
+            minute = (minute + 12 * 60) % 1440
         if self.due_day is None:
             due = on_clock(self.clock_day(minute), minute)
             return due + timedelta(days=1) if due < self.now else due
@@ -943,7 +946,7 @@ class Parser:
         if self.last_day and "rrule" in self.fields and not {"UNTIL", "COUNT"} & set(rule_parts(self.fields["rrule"])):
             self.fields["rrule"] = with_end(self.fields["rrule"], self.last_day)
         self.settle_lone_words()
-        self.dinner_in_the_evening()
+        self.in_the_evening()
         self.next_time_it_comes()
         self.result.spans.sort(key=lambda s: s.start)
         self.fields["title"] = " ".join(self.tokens[i].text for i in self.title_at)
@@ -1002,17 +1005,25 @@ class Parser:
             self.title_at += [i for i, t in enumerate(self.tokens) if span.start <= t.start < span.end]
         self.title_at.sort()
 
-    def dinner_in_the_evening(self) -> None:
-        """Dinner at 7:30, with no am or pm, is the evening's, as 6:15 is anything's (the audit, 23 Dec)."""
-        start = self.fields.get("start_local")
-        if start is None or not DINNER.search(" ".join(self.tokens[i].text for i in self.title_at)):
+    def in_the_evening(self) -> None:
+        """Dinner at 7:30, with no am or pm, is the evening's, as 6:15 is anything's (the audit, 23 Dec). So is anything
+        tonight (24 Dec, the audit: "movie tonight 8:00" was at 8 that morning, over as it was added)."""
+        if "start_local" not in self.fields:
             return
-        for i, word in enumerate(self.words):
-            typed = MORNING_OR_NOT.match(word)
-            if typed and f"{int(typed[1]):02d}:{typed[2]}" == start[11:] and self.typed_bare(i, word):
-                for side in ("start_local", "end_local"):
-                    self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + timedelta(hours=12))
-                return
+        start = datetime.fromisoformat(self.fields["start_local"])
+        minute = start.hour * 60 + start.minute
+        dinner = DINNER.search(" ".join(self.tokens[i].text for i in self.title_at)) and minute < 12 * 60
+        if (dinner or self.event_word == "tonight") and self.is_evening(minute):
+            for side in ("start_local", "end_local"):
+                self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + timedelta(hours=12))
+
+    def is_evening(self, minute: int) -> bool:
+        """Whether this minute was typed with no am or pm, and is 12 hours later in the evening: 8:00 is 8pm, and 12:30
+        and 1:30 are after midnight. From 4:00 to 6:59 it was read as the evening's already."""
+        if not 7 * 60 <= minute < 16 * 60:
+            return False
+        typed = [(i, word.rpartition("@")[2]) for i, word in enumerate(self.words)]
+        return any(MORNING_OR_NOT.match(w) and time_start(w) == minute and self.typed_bare(i, w) for i, w in typed)
 
     def next_time_it_comes(self) -> None:
         """A weekday whose time is over today is next week's ("call mom wed 2pm", said that Wednesday at 3), and a
