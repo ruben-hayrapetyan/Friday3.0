@@ -268,6 +268,44 @@ def test_a_package_goes_in_once(computer: Computer, package: str, here: str, put
     assert said == (["open inbox"] if goes_in else ["friday-window --page=inbox inbox"])
 
 
+def in_package(computer: Computer, version: str) -> dict[str, str]:
+    opt = computer.home / "opt"
+    opt.mkdir(exist_ok=True)
+    (opt / "VERSION").write_text(f"{version}\n")
+    computer.script(opt / "open", "")
+    return {"FRIDAY_PACKAGE": str(opt)}
+
+
+LEFT = {  # the package's version, the one here as Friday was opened with it installed, the package's put in before
+    "the install line's own version": ("0.9.3.1", "0.9.3.1", None),
+    "one Friday had updated itself past": ("0.9.4.1", "0.9.5.1", "0.9.3.1"),
+    "from before it was written down": ("0.9.3.1", "0.9.4.1", None),
+}
+
+
+@pytest.mark.parametrize(("package", "here", "put_in"), LEFT.values(), ids=LEFT)
+def test_a_package_that_wasnt_needed_doesnt_come_back_either(
+    computer: Computer, package: str, here: str, put_in: str | None
+) -> None:
+    """24 Dec, the audit: only a package that was put in was written down, so one there and not needed put the test
+    version back over everyone's, once, for someone who had left the test users."""
+    env, current = in_package(computer, package), computer.root / "current/VERSION"
+    if put_in:
+        (computer.root / "package-version").write_text(f"{put_in}\n")
+    current.write_text(f"{here}\n")
+    assert computer.open(**env) == ["friday-window"]
+    current.write_text("0.8.4.0\n")  # left the test users
+    assert computer.open(**env) == ["friday-window"]
+    env = in_package(computer, "0.9.9.1")
+    assert computer.open("inbox", **env) == ["open inbox"], "a newer one you install since is one you want"
+
+
+def test_a_friday_that_isnt_from_a_package_says_nothing_of_one(computer: Computer) -> None:
+    (computer.root / "current/VERSION").write_text("0.9.3.1\n")
+    assert computer.open(FRIDAY_PACKAGE=str(computer.home / "none")) == ["friday-window"]
+    assert not (computer.root / "package-version").exists() and computer.last.stderr == ""
+
+
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:
     """Moved from 8765 when it started: another person's Friday or another program had it (22 Dec, the review)."""
     computer.script(computer.bin / "systemctl", f'touch "{computer.up}"; echo 8767 > "{computer.root}/port"')

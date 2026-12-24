@@ -43,6 +43,9 @@ if ! whole || wanted; then
   if $OURS && [ -d "$ROOT" ]; then : > "$ROOT/from-package"; fi
   rm -r "$WORK"
   trap - EXIT
+elif newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)" \
+  && ! newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION")"; then
+  cat "$HERE/VERSION" > "$ROOT/package-version"  # not needed, and seen all the same (friday-open says why)
 fi
 exec 9>&-
 export FRIDAY_FROM_PACKAGE=1

@@ -386,6 +386,22 @@ def test_a_version_installed_over_another_that_doesnt_come_up_is_put_back(tmp_pa
     assert ran(root) == ["0.7.8", "0.7.8", "0.7.7"] and (root / "failed").read_text().strip() == "0.7.8"
 
 
+def test_a_package_opened_and_not_needed_isnt_put_in_later(tmp_path: Path) -> None:
+    """24 Dec, the audit: installed beside a Friday no older than it, the package was put in once its person had left
+    the test users for everyone's version, whose number is lower. One you install after that still is."""
+    opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    line = tmp_path / "making" / "friday-0.9.3.1" / "setup.sh"  # the install line put it in
+    subprocess.run([line, "--no-open"], env=person(tmp_path), check=True, timeout=60, capture_output=True)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    (root / "current" / "VERSION").write_text("0.8.4.0\n")
+    said = subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60, capture_output=True, text=True)
+    assert "Getting Friday ready" not in said.stderr
+    assert (root / "current" / "VERSION").read_text().strip() == "0.8.4.0"
+    package(tmp_path, "0.9.4.1", files=5)
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    assert (root / "current" / "VERSION").read_text().strip() == "0.9.4.1"
+
+
 def test_a_package_that_didnt_come_up_isnt_put_in_again_at_each_opening(tmp_path: Path) -> None:
     opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
     subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
