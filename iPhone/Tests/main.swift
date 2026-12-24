@@ -4341,6 +4341,51 @@ await test("a break that leaves sleep out says so on the sleep card (24 Dec, the
     check(on(true).sleepQuiet(at: "2026-10-19T14:00").hasSuffix("again this evening."), "a break that keeps your sleep: asked")
 }
 
+await test("Meals asks by the phone's clock once the Mac sleeps (24 Dec, the audit)") {
+    // the Mac's last word at 7pm was dinner: at 8am the card still asked "Dinner?", and Skip skipped that evening's
+    typealias Meals = Snapshot.Meals
+    var s = snapshotOf(changed { $0["made"] = "2026-10-19T19:00"; $0["timer"] = NSNull() })
+    s.meals = Meals(on: true, days: [], next: "dinner")
+    let at = { (time: String) in s.mealTap(at: time) }
+    check(at("2026-10-19T19:05") == "dinner", "its word, while its plan is new")
+    check(at("2026-10-19T19:30") == "dinner" && at("2026-10-19T20:59") == "dinner", "dinner's time, that evening")
+    check(at("2026-10-19T21:00") == nil && at("2026-10-20T03:00") == nil && at("2026-10-20T05:59") == nil, "past it: nothing")
+    check(at("2026-10-20T08:00") == "breakfast", "the next morning: \(at("2026-10-20T08:00") ?? "nil")")
+    check(at("2026-10-20T10:30") == nil && at("2026-10-20T11:00") == "lunch" && at("2026-10-20T14:29") == "lunch", "lunch")
+    check(at("2026-10-20T14:30") == nil && at("2026-10-20T17:00") == "dinner", "between: nothing")
+    s.meals?.days = [Meals.MealDay(date: "2026-10-20", meals: [.init(id: 1, kind: "breakfast", date: "2026-10-20", start: "2026-10-20T07:30", end: "2026-10-20T07:50")])]
+    check(s.mealTap(at: "2026-10-20T08:00") == nil, "eaten already")
+    let skipped = Phone.apply(.mealSkipped(kind: "lunch", day: "2026-10-20"), to: s, local: -1)
+    check(skipped.mealTap(at: "2026-10-20T12:00") == nil && skipped.mealTap(at: "2026-10-20T18:00") == "dinner", "skipped: that one alone")
+    let eating = Phone.apply(.mealStarted(kind: "lunch", at: "2026-10-20T12:00"), to: s, local: -1)
+    check(eating.mealTap(at: "2026-10-20T12:20") == nil, "eating")
+    s.meals?.on = false
+    check(s.mealTap(at: "2026-10-20T18:00") == nil, "not tracked")
+}
+
+await test("Meals once the Mac sleeps: your own mealtimes, and a break that doesn't plan meals (24 Dec, the audit)") {
+    typealias Meals = Snapshot.Meals
+    let routine = { (id: Int, day: String, status: String) -> Snapshot.Todo in
+        var t = Snapshot.Todo(id: id, title: "Dinner", preset: "Routine", due: "\(day)T22:00")
+        (t.release, t.seriesId, t.status) = ("\(day)T19:30", 40, status)
+        return t
+    }
+    var s = snapshotOf(changed { $0["made"] = "2026-10-19T16:00"; $0["timer"] = NSNull() })
+    s.meals = Meals(on: true, days: [], next: nil, routines: ["dinner": 41])
+    s.todos += [routine(41, "2026-10-19", "todo"), routine(42, "2026-10-20", "todo")]
+    check(s.mealTap(at: "2026-10-19T18:00") == nil, "before your dinner's time: \(s.mealTap(at: "2026-10-19T18:00") ?? "nil")")
+    check(s.mealTap(at: "2026-10-19T21:30") == "dinner", "in it, past the usual hours")
+    check(s.mealTap(at: "2026-10-20T18:00") == nil && s.mealTap(at: "2026-10-20T20:00") == "dinner", "the next day's")
+    let done = Phone.apply(.done(itemId: 41, at: "2026-10-19T19:40"), to: s, local: -1)
+    check(done.mealTap(at: "2026-10-19T20:00") == nil, "ticked off: had")
+    // on a break: only one that plans meals has them
+    var away = onBreak(["2026-10-19"])
+    away.meals = Meals(on: true, days: [], next: nil)
+    check(away.mealTap(at: "2026-10-19T18:00") == nil && away.mealTap(at: "2026-10-20T18:00") == "dinner", "a break without meals")
+    away.days = away.days?.map { d in var d = d; d.vacation?.planMeals = true; return d }
+    check(away.mealTap(at: "2026-10-19T18:00") == "dinner", "one that plans them")
+}
+
 await test("Hide overdue leaves a repeat's coming time (24 Dec, the audit)") {
     // last week's problem set still open hid this week's with it: only one time of a repeat is listed, the overdue one
     let hw = { (id: Int, due: String) -> [String: Any] in

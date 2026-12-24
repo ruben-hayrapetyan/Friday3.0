@@ -219,6 +219,36 @@ extension Snapshot {
         sleep?.nights?.contains { $0.date == evening && $0.bed != nil } ?? false
     }
 
+    /// The meal it's time for: the Mac's own while its plan is new. Once that's old it's worked out here, by the Mac's rules
+    /// (src/friday/commands/eating.py offer): the meal whose time it is, unless you've had or skipped it, are eating, or are
+    /// on a break that doesn't plan meals (24 Dec, the audit: the last one it offered, dinner at 7pm, was still asked at 8am,
+    /// and Skip then skipped that evening's).
+    func mealTap(at now: String) -> String? {
+        guard let meals, meals.on, meals.eating == nil else { return nil }
+        guard isOld(at: now) else { return meals.next }
+        let day = words.planningDay(now)
+        if let away = breakOn(day), away.planMeals != true { return nil }
+        let had = Set(mealsToday(at: now).map(\.kind))
+        return ["breakfast", "lunch", "dinner"].first { !had.contains($0) && isMealtime($0, on: day, at: now) }
+    }
+
+    /// Whether it's a meal's time: its routine's that day, while that's still to do; with none, the usual hours (eating.py
+    /// in_window, WINDOWS).
+    private func isMealtime(_ kind: String, on day: String, at now: String) -> Bool {
+        let all = todos + (doneToday ?? []), id = meals?.routines?[kind]
+        let series = all.first { $0.id == id }?.seriesId
+        let todays = all.first { t in  // that day's own, of a routine that repeats
+            (t.id == id || (series != nil && t.seriesId == series)) && t.release.map(words.planningDay) == day
+        }
+        if let todays {
+            guard todays.isOpen, let from = todays.release, let to = todays.due else { return false }
+            return from <= now && now <= to
+        }
+        let hours = ["breakfast": ("06:00", "10:30"), "lunch": ("11:00", "14:30"), "dinner": ("17:00", "21:00")]
+        guard let (from, to) = hours[kind] else { return false }
+        return from <= now.suffix(5) && now.suffix(5) < to
+    }
+
     /// When planned work is, on a break day: on that day's list, no time, as the Mac says it (web/src/breaks/words.ts
     /// plannedWords): "today's list", "Thu's list", "Fri, Nov 6's list"; none on any other day.
     func listWords(on start: String, today: String) -> String? {
