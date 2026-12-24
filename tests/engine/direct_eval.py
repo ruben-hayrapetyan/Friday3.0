@@ -269,6 +269,8 @@ def measure_rule_cost(p: Problem, rule: Rule, items: list[EngineItem], X: dict[s
             target = it.target * share * amount
             value = it.progress + placed[it.key]
             hinges += [("below", f * target, slope, "units", weight, value) for f, slope in rule.p.curve]
+            left = max(0, math.ceil(target - 1e-9) - it.progress)
+            hinges.append(("above", left, rule.p.beyond, "units", 1.0, placed[it.key]))
     elif kind == "elastic_shortfall":
         for it in items:
             hinges += [("below", it.min, rule.p.steep, "units", 1.0, placed[it.key]),

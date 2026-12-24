@@ -25,14 +25,14 @@ from friday.commands.fields import area_id, kind_to_make
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import load_series, series_add, series_delete, series_out, series_resume, series_stop
 from friday.core.db import rows
-from friday.core.items import FieldError
-from friday.core.pace import budget_factor, dials_on, priority_weight
+from friday.core.items import FieldError, most_of
+from friday.core.pace import budget_factor, priority_weight
 from friday.core.recurrence import rule_parts
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
 from friday.planner.ongoing import ONGOING, asked_minutes, ongoing_options
-from friday.planner.prepare import progress_minutes
+from friday.planner.prepare import progress_minutes, scales_on
 from friday.planner.progress import minutes_by_item
-from friday.planner.snapshot import pace_periods, read_snapshot
+from friday.planner.snapshot import read_snapshot
 from friday.planner.store import area_names, current_plan
 
 PAST_WEEKS = 6
@@ -43,11 +43,15 @@ def save_options(ctx: Ctx, options: dict[str, dict]) -> None:
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": ONGOING}, {"value": json.dumps(options)})
 
 
+def first_day(ctx: Ctx) -> date:
+    """Your week's first day, of the week under way."""
+    return ctx.today - timedelta(days=(ctx.today.weekday() - ctx.settings["time"].grid_spec().week_start) % 7)
+
+
 @command("ongoing_add", affects_plan=True)
 def ongoing_add(ctx: Ctx, inp: OngoingAddInput) -> SeriesOut:
     """Start an ongoing project with hours a week, from this week (the rest of this week counts pro rata)."""
-    week_start = ctx.settings["time"].grid_spec().week_start
-    first = ctx.today - timedelta(days=(ctx.today.weekday() - week_start) % 7)
+    first = first_day(ctx)
     made = series_add(
         ctx,
         SeriesAddInput(
@@ -112,7 +116,7 @@ def ongoing_set(ctx: Ctx, inp: OngoingSetInput) -> SeriesOut:
         change["area_id"] = area_id(ctx, inp.area.strip()) if inp.area.strip() else None
     if inp.hours_per_week is not None:
         units = max(1, round(inp.hours_per_week * 60 / UNIT_MIN))
-        change |= {"target_units": units, "cap_units": math.ceil(1.5 * units)}
+        change |= {"target_units": units, "cap_units": most_of(units)}
     if inp.carry is not None:
         change["neglect_carry"] = inp.carry
     if inp.rhythm_days is not None:
@@ -225,13 +229,9 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
     carried, so_far = read.carried, progress_minutes(read)[0]
     planned = planned_minutes(ctx)
     areas = area_names(ctx.conn, ctx.user_id)
-    growth = dials_on(
-        ctx.today,
-        list(pace_periods(ctx.conn, ctx.user_id)),
-        ctx.settings["paces"],
-        ctx.settings["pace"].default,
-        ctx.settings["pace"].weekly,
-    ).growth
+    # this week's hours at the pace of each of its days, as the plan asks for them (`measures.pace_of`; 24 Dec, the
+    # audit: it was the pace of the day you looked)
+    growth = [scales_on(read, first_day(ctx) + timedelta(days=d)).target_amount for d in range(7)]
     out = []
     for s in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? ORDER BY id", [ctx.user_id]):
         mine = options.get(str(s["id"])) or (dict(NEW_OPTIONS) if s["id"] in made_elsewhere else None)
@@ -277,7 +277,7 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
                 touched=touched_days(ctx, s["id"]),
                 rhythm_days=mine.get("rhythm_days"),
                 priority=priority,
-                aim_min=round(hours * 60 * budget_factor(growth, priority_weight(priority))),
+                aim_min=round(hours * 60 * sum(budget_factor(g, priority_weight(priority)) for g in growth) / 7),
                 paused_until=mine.get("paused_until"),
                 as_before=s["id"] in made_elsewhere,
             )

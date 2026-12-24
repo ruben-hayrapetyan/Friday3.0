@@ -6,7 +6,7 @@ from typing import Any
 
 from friday.core import vacations as breaks
 from friday.core.items import Item
-from friday.core.pace import dials_on, scales
+from friday.core.pace import DayScales, dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
@@ -197,22 +197,30 @@ def away_hold(snapshot: Snapshot) -> tuple[str, int, int] | None:
     return (title, at, max(at + UNIT_MIN, until + (-until) % UNIT_MIN))
 
 
-def day_scales(snapshot: Snapshot) -> list:
+def scales_on(snapshot: Snapshot, day: date) -> DayScales:
     settings = snapshot.settings
+    periods, pace = list(snapshot.pace_periods), settings["pace"]
+    return scales(dials_on(day, periods, settings["paces"], pace.default, pace.weekly))
+
+
+def day_scales(snapshot: Snapshot) -> list[DayScales]:
+    first, days = today(snapshot), snapshot.settings["time"].allocator_weeks * 7 + 1
+    return [scales_on(snapshot, first + timedelta(days=d)) for d in range(days)]
+
+
+def scales_gone(snapshot: Snapshot) -> list[DayScales]:
+    """The paces of the days before today, back to where the earliest open goal's time began: what a week asks for goes
+    by all its days (`measures.pace_of`)."""
     first = today(snapshot)
-    days = settings["time"].allocator_weeks * 7 + 1
-    return [
-        scales(
-            dials_on(
-                first + timedelta(days=d),
-                list(snapshot.pace_periods),
-                settings["paces"],
-                settings["pace"].default,
-                settings["pace"].weekly,
-            )
-        )
-        for d in range(days)
+    began = [
+        day_of(snapshot, parse_utc(i.release_utc))
+        for i in snapshot.items
+        if i.amount == "target" and i.status == "todo" and i.release_utc
     ]
+    back = (first - min([*began, first])).days
+    return [scales_on(snapshot, first - timedelta(days=d)) for d in range(back, 0, -1)]
+
+
 def by_themselves(snapshot: Snapshot) -> set[int]:
     """What runs by itself (laundry), those marked done today too."""
     return {i.id for i in (*snapshot.items, *snapshot.finished) if i.background and i.id is not None}
@@ -337,6 +345,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         step_waits=snapshot.step_waits,
         current=current,
         day_scales=day_scales(snapshot),
+        scales_gone=scales_gone(snapshot),
         minimize_changes_scale=stability,
         hold=timer_hold(snapshot),
         away=away_hold(snapshot),

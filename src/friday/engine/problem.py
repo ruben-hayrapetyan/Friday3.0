@@ -67,6 +67,7 @@ class EngineItem:
     progress_by_week: dict[int, int] = field(default_factory=dict)
     release_utc: int | None = None  # None = now
     began_utc: int | None = None  # target: when the day you made it began; its time counts from there if that's later
+    paces: tuple[float, ...] = ()  # target: what each day of its time, those gone by too, asks at its pace (pace_of)
     due_utc: int | None = None  # what the plan aims for: its due, or a lock on what waits for it when that's sooner
     own_due_utc: int | None = None  # its due when a lock moved `due_utc` (None: it has none), read as `own_due`
     due_by_lock: bool = False  # whether one did (planner/build.py due_by_locks)

@@ -20,7 +20,7 @@ from friday.core.pace import DayScales, budget_factor
 from friday.core.time import Grid
 from friday.engine.problem import EngineItem
 from friday.engine.rules import Rule, matching_weekdays
-from friday.engine.rules.measures import Reserve, pacing_fraction, window_share
+from friday.engine.rules.measures import Reserve, pace_of, pacing_fraction, window_share
 from friday.engine.waits import Waits, topological
 
 POINTS_PER_UNIT = 25  # the engine's 100 points per hour, over four 15-minute units
@@ -182,16 +182,13 @@ def claims(inp: AllocatorInput) -> tuple[list[int], list[int]]:
 
 
 def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) -> dict[int, float]:
-    """What's left of a goal's target, over the days from `first` up to `last` evenly, more on a day whose pace asks
-    for more."""
-    asked = item.target * window_share(item, inp.now_utc, item.due_utc or inp.now_utc)
-    by_day = {
-        d: asked / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
-        for d in range(first, last)
-    }
-    whole = sum(by_day.values())
-    left = max(0.0, whole - item.progress) / whole if whole > 0 else 0.0
-    return {d: units * left for d, units in by_day.items()}
+    """What's left of what a goal's time asks for, as the plan counts it (`pace_of`), over the days from `first` up to
+    `last`: more on a day whose pace asks for more, and evenly when none of those left asks for any."""
+    due = item.due_utc or inp.now_utc
+    left = max(0.0, item.target * window_share(item, inp.now_utc, due) * pace_of(item, due) - item.progress)
+    asks = {d: budget_factor(inp.days[d].scales.target_amount, item.priority) for d in range(first, last)}
+    whole = sum(asks.values())
+    return {d: left * (ask / whole if whole > 0 else 1 / len(asks)) for d, ask in asks.items()}
 
 
 def room_for_fixed(inp: AllocatorInput) -> list[int]:

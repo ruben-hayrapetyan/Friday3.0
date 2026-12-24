@@ -11,7 +11,7 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 from friday.core.guess import EXAM, course_code, same_course, subject_of, subjects
-from friday.core.items import Firmness, Item
+from friday.core.items import Firmness, Item, most_of
 from friday.core.pace import DayScales, budget_factor
 from friday.core.settings import (
     SleepDay,
@@ -37,8 +37,9 @@ from friday.core.time import (
 )
 from friday.core.vacations import is_meal
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
-from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, prune
+from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, locked_runs, prune
 from friday.engine.rules import RULE_TYPES, build_rules
+from friday.engine.rules.measures import still_wanted, time_began
 from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
@@ -154,6 +155,7 @@ class BuildInput:
     step_waits: Mapping[int, Sequence[int]] = field(default_factory=dict)  # steps that wait for those you picked
     current: Mapping[int, Sequence[tuple[int, int]]] = field(default_factory=dict)  # item id → (start, end) blocks
     day_scales: Sequence[DayScales] | None = None
+    scales_gone: Sequence[DayScales] = ()  # of the days before today, the latest last: a goal's week has them too
     debt_hours: Mapping[date, float] = field(default_factory=dict)
     multipliers: Mapping[str, float] = field(default_factory=dict)
     minimize_changes_scale: float = 1.0
@@ -220,6 +222,8 @@ def build_problem(inp: BuildInput) -> Problem:
             # its own work planned beside a pinned piece keeps the breathing room from it too: they're two things
             item.kept_clear = frozenset(beside(grid, pinned, gap))
         planned = frozenset(s for lo, hi in inp.current.get(id_of(key), ()) for s in held(grid, lo, hi))
+        if item.amount == "target":
+            planned = still_kept(problem, item, planned)
         # A preferred pin counts as already planned there, so `minimize_changes` holds it (×10) even when the plan
         # had the item elsewhere: a block dragged to a new time moves there unless that costs more.
         item.current = planned | item.preferred
@@ -943,11 +947,14 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
     elif item.amount == "target":
         carried = inp.carried_units.get(item.id, 0)  # an ongoing project's short last week (planner/ongoing.py)
         engine_item.target = (item.target_units or 0) + carried
-        engine_item.cap = (item.cap_units or math.ceil(1.5 * (item.target_units or 0))) + carried
+        engine_item.cap = (item.cap_units or most_of(item.target_units or 0)) + carried
         if item.series_id is not None:
             engine_item.priority = inp.priorities.get(item.series_id, 1.0)
-        if item.cap_units in (None, math.ceil(1.5 * (item.target_units or 0))):  # no most of your own
-            engine_item.cap = max(engine_item.cap, math.ceil(engine_item.target * most_asked(engine_item, inp)))
+        engine_item.paces = paces_of(engine_item, inp)
+        if item.cap_units in (None, most_of(item.target_units or 0)):  # no most of your own
+            # as much as the day that asks for the most (23 Dec, the audit: on a Push the card said 8 hours of a 4-hour
+            # goal, and its room stayed at 6), of all its week: it stays when that day is over
+            engine_item.cap = max(engine_item.cap, math.ceil(engine_item.target * max(engine_item.paces, default=1.0)))
         if item.daily_ceiling_units:  # an ongoing project's rhythm: at most so much a day
             engine_item.day_most = item.daily_ceiling_units
             engine_item.progress_today = inp.progress_today_units.get(item.id, 0)
@@ -960,14 +967,37 @@ def with_amount(engine_item: EngineItem, item: Item, inp: BuildInput) -> EngineI
     return engine_item
 
 
-def most_asked(goal: EngineItem, inp: BuildInput) -> float:
-    """The most a day's pace asks of a goal, times its target, over the days of its week: its room is at least that (23
-    Dec, the audit: on a Push the card said 8 hours of a 4-hour goal, and its room stayed at 6)."""
-    today = day_began(inp.now_utc, inp) or inp.now_utc
-    scales = list(inp.day_scales or [])
-    first = max(0, ((goal.release_utc or today) - today) // 1440)
-    last = len(scales) if goal.due_utc is None else max(first + 1, math.ceil((goal.due_utc - today) / 1440))
-    return max((budget_factor(day.target_amount, goal.priority) for day in scales[first:last]), default=1.0)
+def paces_of(goal: EngineItem, inp: BuildInput) -> tuple[float, ...]:
+    """What each day of a goal's time asks of it at that day's pace and its priority (`EngineItem.paces`): from the day
+    it began for you to its due, or the plan's days with no due."""
+    time = inp.settings["time"]
+    day_of = lambda t: planning_date(t, time.timezone, minutes_of(time.day_start))  # noqa: E731
+    now = inp.now_utc + -inp.now_utc % UNIT_MIN  # as the grid's first day
+    gone = len(inp.scales_gone)
+    first = gone if goal.due_utc is None else max(0, gone + (day_of(time_began(goal, now)) - day_of(now)).days)
+    days = time.horizon_days if goal.due_utc is None else (day_of(goal.due_utc - 1) - day_of(now)).days + 1
+    last = max(first + 1, gone + days)
+    return tuple(
+        budget_factor(day.target_amount, goal.priority)
+        for day in [*inp.scales_gone, *(inp.day_scales or ())][first:last]
+    )
+
+
+def still_kept(problem: Problem, goal: EngineItem, planned: frozenset[int]) -> frozenset[int]:
+    """The sessions the plan before had of a goal, as far as it still wants them, beside those you put there: the first
+    ones (24 Dec, the audit: with a goal lowered from 10 hours to 5, or met by Tuesday, every session stayed all week:
+    letting go of one was charged for, and nothing said the goal didn't want it)."""
+    units = problem.grid.units
+    yours = goal.locked | goal.preferred
+    left = still_wanted(problem, goal) - sum(int(units[s]) for s in yours)
+    kept: set[int] = set()
+    for run in locked_runs(planned - yours):
+        take = holding(problem.grid, run, max(0, left))
+        got = sum(int(units[s]) for s in take)
+        if got >= min(goal.min_chunk, sum(int(units[s]) for s in run)):  # not a piece too short to be one
+            kept.update(take)
+            left -= got
+    return frozenset(kept | (planned & yours))
 
 
 def dependency_specs(
