@@ -8,7 +8,7 @@ import WebKit
 final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     static let shared = Page()
     let view: WKWebView
-    private var loaded = false
+    private var loaded: URL?  // the address it was loaded from
     private var early = EarlyActions()
     private var saving: [ObjectIdentifier: (coming: URL, chosen: URL)] = [:]  // downloads under way
     /// The app has drawn itself: the start's ring can close (`LaunchView`).
@@ -27,9 +27,11 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
         view.uiDelegate = self
     }
 
+    /// The page, loaded once; and again from Friday's new address when another program took its port (24 Dec, the audit:
+    /// the window stayed at the old one, "Reconnecting to Friday…", and ⌘R opened a browser).
     func load() {
-        guard !loaded else { return }
-        loaded = true
+        guard loaded != Server.base else { return }
+        loaded = Server.base
         view.load(URLRequest(url: Server.base))
     }
 

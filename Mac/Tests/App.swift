@@ -204,6 +204,19 @@ func serverTests() {
         check(start(new, [nil, used], ends: 2).failed == nil, "someone else set it up meanwhile")
     }
 
+    test("the iPhone's link asks Friday where it is now, not where it was when it began (24 Dec)") {
+        let was = sparePort(), log = scratch().appendingPathComponent("log")
+        var port = was
+        let friday = LocalFriday(base: URL(string: "http://127.0.0.1:\(port)/")!)
+        check(!waited { await friday.tell("phone_link_report", ["state": "linked"]) }, "nobody there")
+        port = PortChoice.next(after: was, isFree: TestUser.isFree)
+        let moved = answering(port, 200, "{}", log: log)
+        defer { moved.terminate(); moved.waitUntilExit() }
+        check(waited { await friday.tell("phone_link_report", ["state": "linked"]) }, "Friday moved to another port: found")
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        check(page.contains("guard loaded != Server.base else { return }"), "and the page is loaded again from there")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")
