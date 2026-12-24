@@ -37,14 +37,14 @@ export function useDecisionsTitle() {
   }, [n])
 }
 
-const KICKER: Record<string, string> = { late: "Will be late", lock: "A lock makes work late", learned: "What Friday learned, against a rule of yours", break: "A break, from your calendar" }
-const ICON: Record<string, string> = { late: "clock-countdown", lock: "lock-simple", learned: "scales", break: BREAK_ICON }
+const KICKER: Record<string, string> = { late: "Will be late", lock: "A lock makes work late", learned: "What Friday learned, against a rule of yours", break: "A break, from your calendar", length: "A length, when it matters" }
+const ICON: Record<string, string> = { late: "clock-countdown", lock: "lock-simple", learned: "scales", break: BREAK_ICON, length: "hourglass-medium" }
 
 /** A decision opened: what it is, and its answers; `onDone` the moment you answer. */
 export function DecisionPane({ decision, onDone }: { decision: Decision; onDone: Done }) {
   return (
     <Pane icon={ICON[decision.kind] ?? "hand-pointing"} kicker={`To decide · ${KICKER[decision.kind] ?? "Only you can say"}`} title={decision.title} warn>
-      {decision.kind === "lock" ? <Lock decision={decision} onDone={onDone} /> : decision.kind === "learned" ? <Learned decision={decision} onDone={onDone} /> : decision.kind === "break" ? <Break decision={decision} onDone={onDone} /> : <Late decision={decision} onDone={onDone} />}
+      {decision.kind === "lock" ? <Lock decision={decision} onDone={onDone} /> : decision.kind === "learned" ? <Learned decision={decision} onDone={onDone} /> : decision.kind === "break" ? <Break decision={decision} onDone={onDone} /> : decision.kind === "length" ? <Length decision={decision} onDone={onDone} /> : <Late decision={decision} onDone={onDone} />}
     </Pane>
   )
 }
@@ -186,6 +186,25 @@ function Evidence({ lines }: { lines: { label: string; text: string }[] }) {
         </div>
       ))}
     </dl>
+  )
+}
+
+/** How long a to-do is, asked once when the range Friday gave decides whether something is late (24 Dec, change 7): a
+ * length pressed is yours; "Not sure" keeps the most likely one. */
+function Length({ decision, onDone }: { decision: Decision; onDone: Done }) {
+  const resolve = useCommand("conflict_resolve", { label: (o) => o.result.message ?? "Done" })
+  return (
+    <>
+      <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>{decision.detail}</span>
+      <Actions>
+        {(decision.options ?? []).map((o) => (
+          <button key={o.id} className={`btn ${o.id === "unsure" ? "btn-ghost" : "btn-secondary"}`} onClick={() => onDone(resolve({ key: decision.key, option: o.id }))}>
+            {o.label}
+          </button>
+        ))}
+      </Actions>
+      <After>Leave it and Friday plans the most likely length.</After>
+    </>
   )
 }
 

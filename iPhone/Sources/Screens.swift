@@ -165,6 +165,13 @@ struct DecisionCard: View {
                     }
                 }
                 Text("Nothing waits on your answer: the plan goes on meanwhile.").font(.caption).foregroundStyle(.secondary)
+            case "length":  // how long a to-do is, asked when it decides whether something is late (24 Dec)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(decision.answers) { option in
+                        Button(option.label) { Task { await phone.resolve(decision, option: option.id) } }.buttonStyle(.bordered).tapFeedback()
+                    }
+                }
+                Text("Leave it and Friday plans the most likely length.").font(.caption).foregroundStyle(.secondary)
             case "break":  // a break Friday saw coming, as the Mac's Inbox asks it
                 HStack {
                     Button("Make it a break") { Task { await phone.takeBreak(decision, take: true) } }.prominent().tapFeedback()

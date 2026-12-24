@@ -1653,6 +1653,29 @@ await test("phone: what Friday learned and a break it saw are answered here too,
     check(breaks == ["break:2026-12-20:2026-12-27 true", "break:2027-01-01:2027-01-02 false"], "taken, not (in any order): \(breaks)")
 }
 
+await test("phone: how long a to-do is, asked when it matters, is answered here too (24 Dec)") {
+    let question: [String: Any] = ["key": "length:7", "kind": "length", "title": "How long is Lab 6?",
+                                   "detail": "Anywhere from 2h to 7h. At 7h it isn't done by Fri, Nov 13, 5pm.",
+                                   "options": [["id": "120", "label": "About 2h", "detail": ""], ["id": "420", "label": "About 7h", "detail": ""],
+                                               ["id": "unsure", "label": "Not sure", "detail": ""]]]
+    let zone = MemoryZone()
+    zone.macSaves(changed { $0["decisions"] = [question]; $0["badge"] = 1 })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    let asked = phone.shown!.decisions[0]
+    check(asked.answers.map(\.label) == ["About 2h", "About 7h", "Not sure"], "its answers: \(asked.answers)")
+    await phone.resolve(asked, option: "420")
+    check(phone.shown!.decisions.isEmpty && phone.shown!.badge == 0, "answered at once")
+    let sent = zone.commands.map { ($0.fields["name"]!, input($0)) }
+    check(sent.contains { $0.0 == "conflict_resolve" && $0.1["key"] as? String == "length:7" && $0.1["option"] as? String == "420" },
+          "its key as it is, the option: \(sent)")
+    var one = question
+    one["options"] = nil
+    zone.macSaves(changed { $0["decisions"] = [one]; $0["badge"] = 1 })
+    await phone.refresh()
+    check(phone.shown!.decisions.first?.answers.isEmpty == true, "one sent with no answers has none to press")
+}
+
 await test("phone: a block's card does what the Mac's does, each shown at once (11 Dec)") {
     // the user: "in thea pp when i click an event it should give be basically all the options as in mac"
     let (phone, zone) = await linked()

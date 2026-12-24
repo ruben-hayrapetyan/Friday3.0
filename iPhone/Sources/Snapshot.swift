@@ -347,12 +347,12 @@ struct Snapshot: Decodable, Equatable {
 
     struct Decision: Decodable, Equatable, Identifiable {
         var key: String
-        var kind: String  // "late", "lock", "learned", "break"
+        var kind: String  // "late", "lock", "learned", "break", "length"
         var title: String
         var detail: String?
         var pinId: Int?
         var items: [LateItem]?
-        var options: [Option]? = nil  // learned: its answers
+        var options: [Option]? = nil  // learned, length: its answers
         var update: String? = nil  // learned: "rule" or "learned", the side Friday would change
         var evidence: [Evidence]? = nil  // learned: where it comes from
         var start: String? = nil  // a break: its first day
@@ -360,6 +360,7 @@ struct Snapshot: Decodable, Equatable {
         var name: String? = nil  // what it would be called
         var id: String { key }
         var late: [LateItem] { items ?? [] }
+        var answers: [Option] { options ?? [] }
 
         struct Option: Decodable, Equatable, Identifiable {
             var id: String

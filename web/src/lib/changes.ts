@@ -102,7 +102,7 @@ const DID: Record<string, string> = {
   sleep_mark: "marked your sleep", sleep_mark_edit: "changed a sleep time", sleep_mark_remove: "took a sleep time away",
   // rules, settings and what Friday learned
   rule_add: "added a rule", rule_edit: "changed a rule", rule_set: "changed a rule", rule_remove: "deleted a rule",
-  rule_win: "said which rule wins", conflict_resolve: "said which rule wins", settings_set: "changed a setting",
+  rule_win: "said which rule wins", conflict_resolve: "answered Friday's question", settings_set: "changed a setting",
   setup_save: "saved Setup", area_edit: "changed a tag", kind_remove: "deleted a kind", category_merge: "merged two categories",
   integration_disconnect: "disconnected a service", integration_list_set: "changed which lists are read",
   learn_apply: "took what Friday learned", learn_module: "changed what Friday learns from", learn_order: "changed which kind goes first",

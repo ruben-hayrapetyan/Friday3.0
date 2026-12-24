@@ -79,7 +79,7 @@ export function spans(g: Pick<Gap, "spans">): string {
 }
 
 export const SOURCE_ICONS: Record<string, string> = { gmail: "envelope-simple", ics: "rss", gcal: "google-logo", upload: "file-text" }
-const DECISION_ICONS: Record<string, string> = { lock: "lock-simple", learned: "scales", late: "clock-countdown" }
+const DECISION_ICONS: Record<string, string> = { lock: "lock-simple", learned: "scales", late: "clock-countdown", length: "hourglass-medium" }
 
 export interface Row {
   icon: string
