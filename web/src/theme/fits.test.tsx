@@ -76,6 +76,16 @@ describe("a column that scrolls (glass box)", () => {
   })
 })
 
+describe("a to-do's length, changed in its row (glass box)", () => {
+  it("keeps its words clear of Done, which stands at the box's right", () => {
+    // 24 Dec, the walk at a phone's width: "How long it takes in all, 2h 45m done so farDone"
+    const page = read("todo/TodoPage.tsx")
+    expect(page).toMatch(/style=\{\{ position: "absolute", top: 8, right: 10, fontSize: 11 \}\}>\s*Done/)
+    const room = page.match(/paddingRight: (\d+)[^>]*>How long it takes in all/)
+    expect(Number(room?.[1])).toBeGreaterThanOrEqual(36) // Done's own width and a gap
+  })
+})
+
 describe("a dropdown's button (glass box)", () => {
   const options = [
     { value: "auto", label: "Per event" },
