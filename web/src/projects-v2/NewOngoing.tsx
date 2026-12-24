@@ -6,6 +6,7 @@ import { Chip, H } from "@/components/fr/controls"
 import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useAreas } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { useLook } from "@/theme/LookProvider"
 import { LengthField } from "@/todo/Pickers"
 import { menuOpenIn } from "./Rows"
@@ -18,6 +19,7 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
   const [hours, setHours] = useState(3)
   const add = useCommand("ongoing_add", { label: () => "Ongoing project made; Friday finds it time each week" })
   const sending = useRef(false) // a second click while the first is on its way makes it once
+  const stillOpen = useStillOpen()
   const [busy, setBusy] = useState(false)
   const create = async () => {
     if (sending.current || !title.trim()) return
@@ -25,7 +27,7 @@ export function NewOngoing({ onClose }: { onClose: (id?: number) => void }) {
     setBusy(true)
     try {
       const out = await add({ title: title.trim(), hours_per_week: hours, area })
-      if (out) onClose((out.result as { id: number }).id)
+      if (out && stillOpen()) onClose((out.result as { id: number }).id)
     } finally {
       sending.current = false
       setBusy(false)

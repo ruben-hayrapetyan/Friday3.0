@@ -14,6 +14,7 @@ import { Icon, Menu } from "@/components/fr/controls"
 import { sittingOf, useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { placeEvent } from "@/hooks/useDrop"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
@@ -406,22 +407,22 @@ function SittingTimes({ itemId, start, end, onDone }: { itemId: number; start: s
   const [to, setTo] = useState(end.slice(11, 16))
   const edit = useCommand("sitting_edit", { label: () => "Sitting changed" })
   const remove = useCommand("sitting_delete", { label: (o) => o.result.message ?? "Sitting removed" })
+  const stillOpen = useStillOpen()
   const span = { id: itemId, start, end }
+  const then = async (saved: Promise<unknown>) => void ((await saved) && stillOpen() && onDone())
   if (!open)
     return (
       <div style={{ display: "flex", gap: 12, fontSize: 12 }}>
         <button className="fr-link" onClick={() => setOpen(true)}>
           Change when you worked
         </button>
-        <button className="fr-link" onClick={async () => (await remove(span)) && onDone()} style={{ color: "var(--fr-due)" }}>
+        <button className="fr-link" onClick={() => then(remove(span))} style={{ color: "var(--fr-due)" }}>
           Remove this sitting
         </button>
       </div>
     )
   const typed = sittingSpan(start, end, from, to)
-  const save = async () => {
-    if (await edit({ ...span, new_start: typed.start, new_end: typed.end })) onDone()
-  }
+  const save = () => then(edit({ ...span, new_start: typed.start, new_end: typed.end }))
   return (
     // Return in a time saves; on a button it's that button's own press (23 Dec, the audit: on Cancel it saved)
     <div role="group" aria-label="When you worked" onKeyDown={(e) => e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && save()} style={{ display: "flex", flexDirection: "column", gap: 8 }}>

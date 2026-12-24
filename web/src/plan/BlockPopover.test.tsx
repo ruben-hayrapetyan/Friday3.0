@@ -394,6 +394,35 @@ describe("the card gone on to another thing with the keyboard", () => {
   })
 })
 
+describe("an answer that comes after you've gone on to another card", () => {
+  // 24 Dec, the audit: "Remove this sitting" answered late closed whatever card was open by then
+  const sitting = (from: string) => ({ key: `S5@${DAY}T${from}:00`, item_id: 5, title: "Essay", start: `${DAY}T${from}:00`, end: `${DAY}T${from}:30`, cost: {} }) as Block
+  async function late(press: () => void, command: string) {
+    let answer = (_: unknown) => {}
+    const page = onePage(DAY, <BlockPopover />, { status, settings: {}, item: { item: ESSAY, progress: [] }, [command]: () => new Promise((go) => (answer = go)) })
+    act(() => page.shell().select(sitting("09")))
+    await settle()
+    press()
+    await settle()
+    return { ...page, answer: async () => (act(() => answer(answered)), await settle()) }
+  }
+  const remove = () => fireEvent.click(screen.getByRole("button", { name: "Remove this sitting" }))
+  const save = () => (fireEvent.click(screen.getByRole("button", { name: "Change when you worked" })), fireEvent.click(screen.getByRole("button", { name: "Save" })))
+  for (const [press, command] of [[remove, "sitting_delete"], [save, "sitting_edit"]] as const) {
+    it(`leaves it open (${command}), one of the same to-do's too`, async () => {
+      const { shell, answer } = await late(press, command)
+      act(() => shell().select(sitting("12")))
+      await answer()
+      expect(shell().selected?.key).toBe(sitting("12").key)
+    })
+    it(`closes its own, as ever (${command})`, async () => {
+      const { shell, answer } = await late(press, command)
+      await answer()
+      expect(shell().selected).toBeNull()
+    })
+  }
+})
+
 describe("when an event is, on its card", () => {
   // 24 Dec, the audit: a holiday's said "12am–12am", and a trip from Friday 5pm to Sunday 2pm "5pm–2pm"
   const said = async (start: string, end: string) => {

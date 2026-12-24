@@ -112,14 +112,15 @@ function useNudge(): (by: number) => void {
     const start = fromMin(toMin(selected.start) + by)
     const end = fromMin(toMin(selected.end) + by)
     const key = selected.key
+    const moved = { ...selected, key: `T${selected.item_id}@${start}`, start, end }
     const kind = selected.pinned === "locked" ? "locked" : "preferred"
     const drawn = pending.collect(() => moveBlock(client, key, start, end, kind)) // at once, though sent after the moves before it
     inOrder(async () => {
       const out = await runCommand(client, toast, "pin", { id: selected.item_id, start, end, kind, from_start: selected.start, from_end: selected.end }, { label: () => `Moved ${by < 0 ? "earlier" : "later"}` })
       if (out) pending.settle(drawn, (out as { generation?: number | null }).generation ?? 0)
-      else (pending.drop(drawn), select(null)) // it snapped back: the card would show a time it isn't at
+      else (pending.drop(drawn), select((now) => (now?.key === moved.key ? null : now))) // it snapped back: the card would show a time it isn't at; another one opened since stays
     })
-    select({ ...selected, key: `T${selected.item_id}@${start}`, start, end })
+    select(moved)
   }
 }
 

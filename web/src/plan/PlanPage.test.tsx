@@ -129,6 +129,23 @@ describe("the arrow keys on a selected block", () => {
       }
     }
   })
+  it("a move refused late closes the card only if it's still that block's", async () => {
+    // 24 Dec, the audit: it closed whichever card you had opened since
+    const [essay, reading] = [block("16:00", "17:00"), { ...block("19:00", "20:00"), key: `T6@${TODAY}T19:00`, item_id: 6, title: "Reading" } as Block]
+    for (const [since, stays] of [[reading, reading.key], [null, null]] as const) {
+      let answer = (_: unknown) => {}
+      const page = await open({ blocks: [essay, reading], answers: { pin: () => new Promise((go) => (answer = go)) } })
+      act(() => page.shell().select(essay))
+      fireEvent.keyDown(document.body, { key: "ArrowDown" })
+      await act(() => new Promise((r) => setTimeout(r, 10)))
+      expect(page.shell().selected?.start).toBe(`${TODAY}T16:15`)
+      if (since) act(() => page.shell().select(since))
+      act(() => answer(refused("That time is in the past")))
+      await act(() => new Promise((r) => setTimeout(r, 20)))
+      expect(page.shell().selected?.key ?? null).toBe(stays)
+      cleanup()
+    }
+  })
   it("the one you're in still moves", async () => {
     expect((await press(block("14:30", "15:30"), "ArrowUp")).pins).toHaveLength(1)
   })

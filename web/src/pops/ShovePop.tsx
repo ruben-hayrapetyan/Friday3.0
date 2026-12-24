@@ -11,6 +11,7 @@ import { useToast } from "@/components/Toasts"
 import { runCommand, undoAll } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useClock } from "@/hooks/useClock"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { clockTime, weekday } from "@/lib/format"
 import { dayStartMin, minutesOf } from "@/lib/dayStart"
 import { addDays, fromMin, toMin } from "@/lib/time"
@@ -57,12 +58,8 @@ export function ShovePop() {
   const now = useClock()
   const [hours, setHours] = useState(1)
   const [mustDo, setMustDo] = useState(shoveAsk) // the question it was closed before being asked, "Choose" in its toast
-  const open = useRef(false)
-  useEffect(() => {
-    open.current = true
-    setShoveAsk(null) // asked now: not again the next time it's opened
-    return () => void (open.current = false)
-  }, [setShoveAsk])
+  const stillOpen = useStillOpen()
+  useEffect(() => setShoveAsk(null), [setShoveAsk]) // asked now: not again the next time it's opened
   const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
   const [done, setDone] = useState<Done | null>(null)
   const close = useCallback(() => setPop(null), [setPop]) // steady, so the clock's ticks don't restart its timer
@@ -92,7 +89,7 @@ export function ShovePop() {
     markShoved(created)
     // Closed before Friday had answered: a toast says it (23 Dec, the audit: neither what was cleared nor what it needed
     // to know was ever seen).
-    if (!open.current) {
+    if (!stillOpen()) {
       const undo = { label: "Undo", run: () => void undoAll(client, toast, [out.command_id as number]) }
       const choose = { label: "Choose", run: () => (setShoveAsk(question), setPop("shove")) }
       return toast({ message, action: question ? choose : created.length && out.command_id !== null ? undo : undefined })

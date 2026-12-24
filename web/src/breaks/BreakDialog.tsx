@@ -11,6 +11,7 @@ import { DayBox } from "@/components/fr/DayBox"
 import { Modal } from "@/dialogs/Dialogs"
 import { useItems, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import type { BreakEdit } from "@/shell/ShellContext"
 import { useShell } from "@/shell/ShellContext"
 import { useOnce } from "@/settings/Held"
@@ -58,6 +59,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
   const add = useCommand("vacation_add", { label: (o) => o.result.message })
   const remove = useCommand("vacation_delete", { label: (o) => o.result.message })
   const [refused, setRefused] = useState<string | null>(null)
+  const stillOpen = useStillOpen()
   const [adding, once] = useOnce() // a second press while it's on its way adds no second break (23 Dec, the audit)
   // A saved break's name while it's typed: saved on leaving the box, and when the dialog closes with it still there,
   // as Escape does (23 Dec, the audit: the new name was lost).
@@ -80,7 +82,7 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
   const create = async () => {
     const name = v.name.trim() || "Break"
     const out = await add({ name, start: v.start, end: v.end, mode: v.mode, work_min: v.work_min, pause: full(v.pause), plan_meals: v.plan_meals, plan_repeating: v.plan_repeating, keep_sleep: v.keep_sleep, count_meals: v.count_meals, count_sleep: v.count_sleep })
-    if (out) onClose()
+    if (out && stillOpen()) onClose()
   }
   const badDays = v.end < v.start
   return (

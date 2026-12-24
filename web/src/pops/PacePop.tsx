@@ -7,6 +7,7 @@ import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces } from "@/hooks/queries"
 import { usePreview } from "@/hooks/usePreview"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { lines, summary } from "@/lib/changes"
 import { WeekPaces } from "@/rules/WeekPaces"
 import { useShell } from "@/shell/ShellContext"
@@ -31,6 +32,7 @@ export function PacePop() {
   const [name, setName] = useState<string | null>(null)
   const [duration, setDuration] = useState(1)
   const apply = useCommand("pace", { label: (o) => o.result.message })
+  const stillOpen = useStillOpen()
   const input = name ? { name, ...DURATIONS[duration][1] } : null
   const preview = usePreview("pace", input)
   if (!paces) return null
@@ -109,7 +111,7 @@ export function PacePop() {
         <button className="btn btn-ghost" onClick={() => setPop(null)}>
           Cancel
         </button>
-        <button className="btn btn-primary" disabled={!input || preview.busy} onClick={async () => input && (await apply(input)) && setPop(null)}>
+        <button className="btn btn-primary" disabled={!input || preview.busy} onClick={async () => input && (await apply(input)) && stillOpen() && setPop(null)}>
           Apply pace
         </button>
       </div>
