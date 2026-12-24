@@ -483,7 +483,13 @@ def long_after_short(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[D
         return []
     soon = inp.now_utc + SHORT_TERM_DAYS * 1440
     planned = {item.id: item for item in inp.items if key_of(item.id) in items}
-    due_soon = lambda i: i.due_utc is not None and parse_utc(i.due_utc) <= soon  # noqa: E731
+
+    def due_soon(i: Item) -> bool:
+        """By the due it's planned to, its project's when it has none of its own (24 Dec, the audit: a project's steps
+        due Wednesday held no long-term work back, and a long-term one of them waited for an essay due Friday)."""
+        due = items[key_of(i.id)].due_utc  # type: ignore[arg-type]
+        return due is not None and due <= soon
+
     shorts = [
         i
         for i in planned.values()

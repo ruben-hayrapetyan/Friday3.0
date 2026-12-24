@@ -304,3 +304,33 @@ def test_everything_behind_a_loop_says_what_it_waits_for_whichever_came_first(ap
     replan(app.conn, app.now_utc)
     waits = {i["title"]: i["waits_for"] for i in app.do("status")["late_items"]}
     assert waits["A"] == waits["B"] is not None
+
+
+# --- 24 Dec, the audit: a step's due is its project's, for what goes first too ---------------------------------------
+
+
+def waits_of(app: App, item_id: int) -> list[tuple[str, str]]:
+    item = build_problem(build_input(take_snapshot(app.conn, app.now_utc))).items[f"item:{item_id}"]
+    return [(d.key, d.why) for d in item.depends_on]
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["the project's due", "a due of its own"])
+def test_long_term_work_waits_for_a_projects_steps_due_this_week(short_first: App, own: bool) -> None:
+    app = short_first
+    due = {"due": "2026-10-21T17:00"}
+    bio = add(app, "Bio project", 60, preset="Project", firmness="hard", **due)
+    steps = [add(app, t, 180, parent_id=bio, **(due if own else {})) for t in ("Read", "Write")]
+    piano = add(app, "Learn piano theory", 300, long_term=True, preset="Assignment")
+    assert waits_of(app, piano) == [(f"item:{s}", "short_term") for s in steps]
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["the project's due", "a due of its own"])
+def test_a_long_term_step_due_this_week_waits_for_nothing(short_first: App, own: bool) -> None:
+    """Due Wednesday through its project, it waited for 34 hours of an essay due Friday and came out 21 hours late."""
+    app = short_first
+    due = {"due": "2026-10-21T17:00"}
+    thesis = add(app, "Thesis chapter", 60, preset="Project", firmness="hard", long_term=True, **due)
+    draft = add(app, "Draft", 180, parent_id=thesis, long_term=True, **(due if own else {}))
+    add(app, "Essay", 34 * 60, due="2026-10-23T17:00", firmness="hard", preset="Assignment")
+    assert waits_of(app, draft) == []
+    assert planned(app, draft)[-1][1] <= "2026-10-21T17:00"
