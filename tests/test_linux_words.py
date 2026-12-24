@@ -25,6 +25,7 @@ ONLY_A_MACS = {
     "commands/registry.py": ("That's done in Friday on your Mac|Your phone undoes only", "the iPhone app, a Mac's"),
     "commands/updates.py": ("this Mac account can't replace|macOS ", "the Mac app's updater"),
     "commands/fetching.py": ("Your Mac's calendars", "said through `whose`"),
+    "commands/unsent.py": ("Open the Friday app. If it's open, let it use Calendars", "its Linux words are beside it"),
     "server/phone.py": ("<!doctype html>", "said through `pairing_page`"),
     "ingest/local_models.py": ("Runs on this Mac: ", "commands/ai.py says it, through computer_words"),
     "api/verbs.py": ("", "the command line's help, made from what each command says it does"),

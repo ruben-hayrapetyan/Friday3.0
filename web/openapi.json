@@ -11776,7 +11776,7 @@
   },
   "/api/c/update_install": {
    "post": {
-    "summary": "Friday for Linux: put the downloaded version in, as Settings \u2192 Updates says (H146): right away, Friday restarts",
+    "summary": "Friday for Linux: put the downloaded version in, as Settings \u2192 Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in).",
     "operationId": "update_install",
     "parameters": [
      {
@@ -26510,6 +26510,11 @@
      "gone": {
       "type": "boolean",
       "title": "Gone",
+      "default": false
+     },
+     "later": {
+      "type": "boolean",
+      "title": "Later",
       "default": false
      },
      "notes": {

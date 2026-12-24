@@ -255,6 +255,9 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
         raise FieldError("id", f"no change {inp.id} is waiting")
     if job["done_utc"]:
         return Changed(message="Already saved")
+    if not inp.ok and inp.later:
+        wait(ctx.conn, job, job["error"], job["tries"])
+        return Changed(message="Kept, for when it can be")
     if not inp.ok and inp.gone and job["op"] == "save" and remake(ctx, job):
         return Changed(message="Not on your calendar any more: made again")
     if not inp.ok:

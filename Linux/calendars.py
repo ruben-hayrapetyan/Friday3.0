@@ -29,6 +29,7 @@ import re
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
@@ -369,24 +370,31 @@ class Bridge:
             log(f"Friday's changes couldn't be made now: {error!r}")
 
     def make_changes(self) -> None:
-        """One at a time, each answered before the next."""
+        """One at a time, each answered before the next. Each is asked about once more as it's made: one you've taken
+        back since isn't, and undone from then on the calendar is told how it is instead (24 Dec, the audit: undone just
+        then, the event stayed gone). One that can't be made now (offline) is given back, for twenty seconds on."""
         try:
             jobs = self.friday.ask("mac_writes")
         except (OSError, ValueError):
             return
         for job in jobs:
             try:
+                self.friday.tell("mac_write_start", {"id": job["id"]})
+            except urllib.error.HTTPError:
+                continue
+            except OSError:
+                return
+            try:
                 answer = self.desktop.apply(job, self.memory)
             except Exception as error:  # one change that breaks is said, and the others still made
                 answer = {"id": job["id"], "ok": False, "error": str(error) or type(error).__name__}
-            if answer is None:
-                continue  # not now (offline): asked for again in twenty seconds
             try:
-                self.friday.tell("mac_written", answer)
+                self.friday.tell("mac_written", answer or {"id": job["id"], "ok": False, "later": True})
             except OSError as error:
                 log(f"Friday didn't take the answer to change {job['id']}: {told(error)}")
                 return
-            self.memory.answered(job["id"])
+            if answer is not None:
+                self.memory.answered(job["id"])
 
 
 def told(error: OSError) -> str:

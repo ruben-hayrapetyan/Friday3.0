@@ -11,6 +11,7 @@ import importlib.util
 import json
 import sys
 import time
+import urllib.error
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -213,6 +214,7 @@ class Friday:
     def __init__(self) -> None:
         self.posts: list[tuple[str, dict[str, Any]]] = []
         self.jobs: list[dict[str, Any]] = []
+        self.taken_back: set[int] = set()  # the changes you've undone since it gave them out
         self.down = False
         self.lose_answers = False
 
@@ -226,10 +228,13 @@ class Friday:
         if self.down:
             raise OSError("refused")
         self.posts.append((verb, json.loads(json.dumps(body))))
+        if verb == "mac_write_start" and body["id"] in self.taken_back:
+            self.jobs = [j for j in self.jobs if j["id"] != body["id"]]
+            raise urllib.error.HTTPError("", 422, "refused", None, None)  # type: ignore[arg-type]
         if verb == "mac_written":
             if self.lose_answers:
                 raise OSError("reset")
-            self.jobs = [j for j in self.jobs if j["id"] != body["id"]]
+            self.jobs = [j for j in self.jobs if j["id"] != body["id"] or body.get("later")]
 
     @property
     def syncs(self) -> list[dict[str, Any]]:
@@ -618,13 +623,40 @@ def test_what_it_made_is_forgotten_once_friday_has_the_answer(world: World) -> N
     assert json.loads(world.state.read_text())["made"] == {}
 
 
-def test_a_change_the_desktop_cant_make_yet_waits_without_an_answer(world: World) -> None:
+def test_a_change_the_desktop_cant_make_yet_waits(world: World) -> None:
     """Offline: an answer of "couldn't" five times would give up on it."""
     world.friday.jobs = [job(1, "save", event="x@1"), job(2, "save", event="y@1")]
     world.desktop.answers = {1: None}
     world.bridge.write()
-    assert [b["id"] for verb, b in world.friday.posts if verb == "mac_written"] == [2]
+    assert [body for verb, body in world.friday.posts if verb == "mac_written"] == [
+        {"id": 1, "ok": False, "later": True}, {"id": 2, "ok": True}]  # fmt: skip
     assert [j["id"] for j in world.friday.jobs] == [1]
+
+
+# 24 Dec, the audit: a change undone just as it was made there went through all the same, and the next reading took it
+# for the calendar's own
+
+
+def test_each_change_is_asked_about_as_its_made(world: World) -> None:
+    world.friday.jobs = [job(1), job(2, "delete", event="x@1")]
+    world.bridge.write()
+    assert [(verb, body["id"]) for verb, body in world.friday.posts] == [
+        ("mac_write_start", 1), ("mac_written", 1), ("mac_write_start", 2), ("mac_written", 2)]  # fmt: skip
+
+
+def test_one_taken_back_since_isnt_made_and_the_rest_are(world: World) -> None:
+    world.friday.jobs, world.friday.taken_back = [job(1), job(2)], {1}
+    world.bridge.write()
+    assert [n for n, _ in world.desktop.applied] == [2]
+    assert [body["id"] for verb, body in world.friday.posts if verb == "mac_written"] == [2]
+
+
+def test_none_is_made_while_friday_doesnt_answer(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    world.friday.jobs = [job(1), job(2)]
+    monkeypatch.setattr(world.friday, "ask", lambda _: list(world.friday.jobs))
+    world.friday.down = True
+    world.bridge.write()
+    assert world.desktop.applied == []
 
 
 def test_a_change_that_breaks_is_answered_and_the_rest_go_on(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
