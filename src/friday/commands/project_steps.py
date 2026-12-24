@@ -14,6 +14,12 @@ from friday.planner.store import kv_get
 
 REST = "project_rest"  # kv: project id → its "More on" step's id, or 0 once you deleted that step (not made again)
 SMALLEST_MIN = 15  # less than this left over isn't a step of its own
+# Every step under a project, however deep.
+DESCENDANTS = (
+    "WITH RECURSIVE tree(id) AS (SELECT id FROM items WHERE parent_id = ? "
+    "UNION ALL SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id) "
+    "SELECT i.* FROM items i JOIN tree t ON i.id = t.id"
+)
 
 
 def rest_of(ctx: Ctx) -> dict[str, int]:

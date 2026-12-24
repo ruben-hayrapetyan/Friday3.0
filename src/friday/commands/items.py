@@ -4,6 +4,7 @@ import dataclasses
 import json
 import math
 import re
+from collections.abc import Iterable
 from datetime import date
 from typing import Any
 
@@ -39,7 +40,7 @@ from friday.commands.fields import (
     update_item,
     with_alert,
 )
-from friday.commands.project_steps import keep_rest, last_step_finished, project_reopened_by, rest_renamed
+from friday.commands.project_steps import DESCENDANTS, keep_rest, last_step_finished, project_reopened_by, rest_renamed
 from friday.commands.registry import Ctx, command
 from friday.commands.series import (
     TIME_KEYS,
@@ -547,16 +548,36 @@ def set_status(ctx: Ctx, item_id: int, status: str, completed: str | None = None
     return dataclasses.replace(item, status=status, completed_utc=completed)  # type: ignore[arg-type]
 
 
+def stop_timer_on(ctx: Ctx, item_id: int) -> None:
+    """Stop the timer on an item if there is one, its time kept; any other goes on."""
+    if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, item_id]).fetchone():
+        stop_timer(ctx, item_id=item_id)
+
+
+def drop_with(ctx: Ctx, item_ids: Iterable[int]) -> None:
+    """Drop what goes with something deleted or archived, each as it would go by itself: its timer stopped, and a
+    meeting taken off its calendar (24 Dec, the audit: it stayed on Google for good, its guests never told). A meeting
+    that's over stays there: it happened, and you deleted what it was part of, not it."""
+    for item_id in item_ids:
+        stop_timer_on(ctx, item_id)
+        dropped = set_status(ctx, item_id, "dropped")
+        if (dropped.end_utc or "") > ctx.now_text:
+            queue_event_write(ctx, dropped, "delete")
+
+
 @command("drop", affects_plan=True)
 def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
-    """Drop an item; a timer on it stops (its time kept), and any other goes on."""
-    if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]).fetchone():
-        stop_timer(ctx, item_id=inp.id)
+    """Drop an item and what goes with it (a project's steps, an exam's prep).
+
+    A timer on any of them stops, its time kept, and any other goes on."""
+    stop_timer_on(ctx, inp.id)
     prep = exam_prep(ctx, inp.id)
     dropped = set_status(ctx, inp.id, "dropped")
     queue_event_write(ctx, dropped, "delete")
-    for work in prep:  # an exam deleted, its prep with it (6 Dec), in this command: one Undo brings all of it back
-        set_status(ctx, work.id or 0, "dropped")
+    # In this command, so one Undo brings all of it back: an exam's prep (6 Dec), and the steps under a project, as
+    # deleting it on its page does (24 Dec, the audit: deleted from its details, they stayed in the plan, under nothing)
+    steps = [r["id"] for r in rows(ctx.conn, DESCENDANTS, [inp.id]) if r["status"] != "dropped"]
+    drop_with(ctx, [*steps, *(work.id or 0 for work in prep)])
     if dropped.parent_id is not None:
         keep_rest(ctx, dropped.parent_id)  # a step gone: what's left of the project's length is "More on" it
     from friday.commands.project_options import put_rules_away  # it imports this module, through archive

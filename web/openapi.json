@@ -1583,7 +1583,7 @@
   },
   "/api/c/drop": {
    "post": {
-    "summary": "Drop an item; a timer on it stops (its time kept), and any other goes on.",
+    "summary": "Drop an item and what goes with it (a project's steps, an exam's prep).",
     "operationId": "drop",
     "parameters": [
      {
