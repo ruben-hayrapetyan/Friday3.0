@@ -4371,5 +4371,14 @@ await test("a break day never says nothing's planned: its list does (24 Dec, the
     check(words(["2026-10-22"]) == "Nothing planned.", "an ordinary one: \(words(["2026-10-22"]) ?? "nil")")
 }
 
+await test("work on a break day is on its list, with no time (24 Dec, the audit)") {
+    let s = onBreak(["2026-10-19", "2026-10-22", "2026-11-06"])
+    let words = { (at: String) in s.listWords(on: at, today: "2026-10-19") }
+    check(words("2026-10-19T14:00") == "today's list", words("2026-10-19T14:00") ?? "nil")
+    check(words("2026-10-22T14:00") == "Thu's list", words("2026-10-22T14:00") ?? "nil")
+    check(words("2026-11-06T14:00") == "Fri, Nov 6's list", words("2026-11-06T14:00") ?? "nil")
+    check(words("2026-10-20T14:00") == nil, "an ordinary day: its time")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

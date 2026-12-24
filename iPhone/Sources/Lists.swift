@@ -213,6 +213,14 @@ extension Snapshot {
         sleep?.nights?.contains { $0.date == evening && $0.bed != nil } ?? false
     }
 
+    /// When planned work is, on a break day: on that day's list, no time, as the Mac says it (web/src/breaks/words.ts
+    /// plannedWords): "today's list", "Thu's list", "Fri, Nov 6's list"; none on any other day.
+    func listWords(on start: String, today: String) -> String? {
+        let day = Words.calendarDay(start)
+        guard breakOn(day) != nil else { return nil }
+        return day == today ? "today's list" : "\(words.startWhen(day, today: today))'s list"
+    }
+
     /// What the card says with no tap to offer: when Friday asks next.
     func sleepQuiet(at now: String) -> String {
         if breakOn(words.planningDay(now))?.keepSleep == false { return "Sleep isn't tracked on this break." }
