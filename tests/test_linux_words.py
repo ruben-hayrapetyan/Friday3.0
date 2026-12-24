@@ -23,7 +23,10 @@ ONLY_A_MACS = {
     "commands/integrations.py": (" connected: Friday's Mac app reads them", "Apple Reminders"),
     "commands/calendars.py": ("on the Mac (as the Mac app last saw them)", "its Linux words are beside it"),
     "commands/registry.py": ("That's done in Friday on your Mac|Your phone undoes only", "the iPhone app, a Mac's"),
-    "commands/updates.py": ("this Mac account can't replace|macOS ", "the Mac app's updater"),
+    "commands/updates.py": (
+        "this Mac account can't replace|macOS | needs a newer macOS| needs macOS | has macOS |. Update macOS in System",
+        "the Mac app's updater, and what a Mac's own system is",
+    ),
     "commands/fetching.py": ("Your Mac's calendars", "said through `whose`"),
     "commands/unsent.py": ("Open the Friday app. If it's open, let it use Calendars", "its Linux words are beside it"),
     "server/phone.py": ("<!doctype html>", "said through `pairing_page`"),

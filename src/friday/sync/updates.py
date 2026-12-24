@@ -18,13 +18,17 @@ import http.client
 import json
 import logging
 import os
+import platform
+import re
 import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -210,6 +214,24 @@ def newer(feed: dict, have: str, test_user: bool | None = None, newer_data: bool
 FULL = "this computer's disk is full; free some space and press Update again"
 
 
+def this_macos() -> str:
+    """This Mac's macOS ("14.6.1"); nothing on another computer."""
+    return platform.mac_ver()[0]
+
+
+def numbers(macos: object) -> tuple[int, ...] | None:
+    """A macOS version to compare, "26" the same as "26.0"; None for one that says nothing."""
+    found = re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(macos or ""))
+    return tuple(int(part or 0) for part in found.groups()) if found else None
+
+
+def runs_here(entry: dict) -> bool:
+    """Whether this Mac's macOS is late enough for a version, as its feed says (25 Dec: the feed said so all along, and
+    nothing read it). Friday for Linux goes by its Linux download (`newer`)."""
+    needs, has = numbers(entry.get("minimum_macos")), numbers(this_macos())
+    return on_linux() or needs is None or has is None or has >= needs
+
+
 def full(wrong: BaseException) -> bool:
     if isinstance(wrong, subprocess.CalledProcessError):  # ditto's words (23 Dec, the audit)
         return b"No space left" in (wrong.stderr or b"") or b"quota exceeded" in (wrong.stderr or b"")
@@ -270,6 +292,18 @@ def download(
     return target
 
 
+def let_go(disk: str, run: Callable[..., Any] = subprocess.run) -> None:
+    """An attached disk image let go of, by its disk (/dev/disk9). By the folder it's opened in, a busy Mac could close
+    the folder and keep the disk, which nothing found again: each update left one until the Mac was restarted (25 Dec).
+    Busy, it's asked again, then made to."""
+    for asked, force in ((0, []), (1, []), (2, []), (4, []), (0, ["-force"])):
+        time.sleep(asked)
+        with suppress(subprocess.SubprocessError, OSError):
+            if run(["hdiutil", "detach", "-quiet", *force, disk], capture_output=True, timeout=60).returncode == 0:
+                return
+    log.info("the disk image stays attached: %s", disk)
+
+
 def unpack(image: Path, folder: Path, run: Callable[..., Any] = subprocess.run) -> Path:
     """Friday.app copied out of the disk image into `folder`, file times kept (the compiled planner is checked
     against them); the image is let go of afterwards. Copied beside its place and put there by a rename, so what's
@@ -281,12 +315,13 @@ def unpack(image: Path, folder: Path, run: Callable[..., Any] = subprocess.run) 
         shutil.rmtree(left, ignore_errors=True)
     mount = Path(tempfile.mkdtemp(prefix="friday-update-"))
     try:
-        run(["hdiutil", "attach", "-quiet", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(image)],
-            check=True, capture_output=True, timeout=120)  # fmt: skip
+        attached = run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mount), str(image)],
+                       check=True, capture_output=True, text=True, timeout=120)  # fmt: skip
         try:
             run(["ditto", str(mount / "Friday.app"), str(partial)], check=True, capture_output=True, timeout=600)
         finally:
-            run(["hdiutil", "detach", "-quiet", str(mount)], capture_output=True, timeout=60)
+            disk = re.search(r"^(/dev/disk\d+)\s", attached.stdout, re.MULTILINE)
+            let_go(disk[1] if disk else str(mount), run)
     except (subprocess.SubprocessError, OSError) as wrong:
         log.info("update disk image %s: %s", image, wrong)
         shutil.rmtree(partial, ignore_errors=True)

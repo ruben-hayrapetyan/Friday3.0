@@ -28,7 +28,7 @@ from collections.abc import Callable
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from friday.api.commands import TestInviteInput, TestUserJoinInput
 from friday.api.types import Empty
@@ -40,6 +40,7 @@ from friday.core.db import connect, one, transaction
 from friday.core.items import FieldError
 from friday.core.time import clock_time, to_local, to_zoned
 from friday.planner.store import kv_get, kv_set, load_settings
+from friday.sync import trying
 from friday.sync import updates as net
 
 log = logging.getLogger("friday.updates")
@@ -61,6 +62,7 @@ class Run:
     message: str | None = None
     staged: str | None = None
     version: str | None = None  # the one being downloaded, or downloaded
+    trying: bool = False  # downloaded: it's tried here before it's ready
     stop: threading.Event | None = None  # this download's own Stop; None once there's nothing left to stop
     thread: threading.Thread | None = field(default=None, repr=False)
     tell: Callable[[], None] = lambda: None  # that a look or a download has ended: the server tells the page
@@ -197,10 +199,9 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
         for entry in feed["versions"]:
             notes[entry["version"]] = entry
         kv_set(conn, "update_notes", notes, user_id)
-        put_back = linux_app.put_back()  # a version that didn't start here isn't offered again (Linux/start.sh)
         offers = net.newer(feed, mine, test_user=name is not None, newer_data=has_newer_data(conn),
                            linux=net.on_linux())  # fmt: skip
-        kv_set(conn, "update_newer", [v["version"] for v in offers if v["version"] != put_back], user_id)
+        kv_set(conn, "update_newer", [v["version"] for v in offers], user_id)
         kv_set(conn, "update_checked", now_utc, user_id)
     conn.commit()
     return True
@@ -274,17 +275,66 @@ def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
 # What the page shows
 
 
-def put_back_said(ctx: Ctx | None = None) -> str | None:
-    """Friday for Linux put back a version that didn't start (Linux/start.sh): said in Settings → Updates until a newer
-    version goes in, whatever looks for updates meanwhile. With what became of your data, which that version had changed
-    for itself (24 Dec, the user's answer; core/data_copy.py)."""
-    bad = linux_app.put_back()
-    if bad is None:
-        return None
+def put_back() -> str | None:
+    """A version that didn't start here, taken out again with the one you have now put back: by Linux/start.sh, or by
+    the Mac app (Mac/Sources/Comeback.swift), which leaves its number in the updates folder. None once you have it."""
+    if linux_app.is_linux_app():
+        return linux_app.put_back()
+    mine, found = have(), ""
+    with suppress(OSError):
+        found = (staging_folder() / PUT_BACK).read_text().strip()
+    return found if mine and UNPACKED.fullmatch(found) and net.updates_from(found, mine) else None
+
+
+PUT_BACK = "put-back"
+
+
+def refused(conn: sqlite3.Connection, user_id: int) -> str | None:
+    """The version that didn't start here when it was tried; None once this computer's system has changed since."""
+    found = kv_get(conn, "update_refused", None, user_id)
+    return found["version"] if found and found["system"] == system() else None
+
+
+def system() -> str:
+    return (linux_system() or "") if linux_app.is_linux_app() else net.this_macos()
+
+
+class Held(NamedTuple):
+    """A newer version that's out and not offered here: in a few words, and why in a sentence or two."""
+
+    short: str
+    why: str
+
+
+def held(ctx: Ctx) -> Held | None:
+    """The newest version you'd be offered on another computer, and not on this one (25 Dec): it didn't start here, or
+    macOS is too old for it. Said in Settings → Updates, whose "up to date" wouldn't be so."""
+    here = linux_app.computer_words("this Mac")
+    if (bad := put_back()) is not None:
+        return Held(f"Friday {net.shown(bad)} didn't start on {here}", put_back_said(ctx, bad))
+    mine = have()
+    for entry in newer_ones(ctx.conn, ctx.user_id):
+        name = f"Friday {net.shown(entry['version'])}"
+        if entry["version"] == refused(ctx.conn, ctx.user_id):
+            return Held(f"{name} doesn't start on {here}",
+                        f"{name} was tried on a copy of your data and didn't start on {here}, so it wasn't put in. "
+                        f"You still have Friday {net.shown(mine or '')}, and nothing of yours changed. Friday will "
+                        "offer you the next version instead.")  # fmt: skip
+        if not net.runs_here(entry):
+            needs = str(entry["minimum_macos"]).removesuffix(".0")
+            return Held(f"{name} needs a newer macOS",
+                        f"{name} needs macOS {needs} or later, and {here} has macOS {net.this_macos()}. Update macOS "
+                        "in System Settings → General → Software Update, and Friday offers it here.")  # fmt: skip
+    return None
+
+
+def put_back_said(ctx: Ctx, bad: str) -> str:
+    """Said in Settings → Updates until a newer version goes in, whatever looks for updates meanwhile. With what became
+    of your data, which that version had changed for itself (24 Dec, the user's answer; core/data_copy.py)."""
     here = net.shown(have() or "")
-    said = f"Friday {net.shown(bad)} didn't start on this computer, so Friday {here} is back."
-    note = data_copy.note_in(data_file(ctx.conn).parent / data_copy.BACK) if ctx else None
-    if ctx and note and note.version == bad:
+    said = f"Friday {net.shown(bad)} didn't start on {linux_app.computer_words('this Mac')}, so Friday {here} is back."
+    note = data_copy.note_in(data_file(ctx.conn).parent / data_copy.BACK)
+    if note and note.version == bad:
         made = to_local(note.made // 60, ctx.tz) if ctx.settings["time"].timezone else None
         when = f" ({clock_time(made)} on {made:%B} {made.day})" if made else ""
         data = f"is back too, as it was just before that update{when}: what you did in Friday after that is lost"
@@ -322,16 +372,21 @@ def whats_new(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     return sorted(between, key=lambda e: net.version_key(e["version"]), reverse=True)
 
 
-def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
-    """The versions there are to update to, newest first: what's shown, and what Update fetches."""
+def newer_ones(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """The versions there are after yours, newest first, for this computer or not."""
     mine = have()
     notes = kv_get(conn, "update_notes", {}, user_id)
     newer = [notes[v] for v in kv_get(conn, "update_newer", [], user_id) if v in notes]
-    put_back = linux_app.put_back()  # found before it was put in and didn't start: not offered again meanwhile
-    newer = [e for e in newer if e["version"] != put_back]
     if mine:  # what you've since installed isn't offered (a move to the other line is, whatever its number)
         newer = [e for e in newer if net.updates_from(e["version"], mine)]
     return newer
+
+
+def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+    """The versions there are to update to, newest first: what's shown, and what Update fetches. Not one that didn't
+    start here, nor one for a later macOS than this Mac has (`held` says so)."""
+    didnt_start = {put_back(), refused(conn, user_id)}
+    return [e for e in newer_ones(conn, user_id) if e["version"] not in didnt_start and net.runs_here(e)]
 
 
 def shown_state(run: Run) -> Literal["idle", "checking", "downloading", "ready", "failed"]:
@@ -350,6 +405,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
     newer = offered(ctx.conn, ctx.user_id)
     checked = kv_get(ctx.conn, "update_checked", None, ctx.user_id)
     joined = kv_get(ctx.conn, "update_test_user", None, ctx.user_id)
+    not_here = held(ctx)
     return UpdateStatusOut(
         checks=bool(feed_url() and mine),
         have=mine,
@@ -361,7 +417,11 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         else None,
         state=shown_state(run),
         progress=run.progress,
-        message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(ctx),
+        trying=run.trying and run.state == "downloading",
+        message=run.message
+        or (run.look_failed if run.state != "downloading" else None)
+        or (not_here.why if not_here else None),
+        held=not_here.short if not_here else None,
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
         and run.state in ("idle", "failed")  # up while it looks too: it went, and came back a second later (23 Dec)
@@ -467,6 +527,8 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Even
         staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
     finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
         image.unlink(missing_ok=True)
+    if not starts_here(conn, run, entry, Path(staged), stop, user_id):
+        return
     now = restarts_now(conn, user_id)
     with LOCK:  # one step, for whoever stops or drops it: come half way, they were written over and it went in (24 Dec)
         going = not stop.is_set()
@@ -477,6 +539,35 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Even
             run.state, run.message, run.look_failed = "ready", None, None
     if not going:  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def starts_here(conn: sqlite3.Connection, run: Run, entry: dict, staged: Path, stop: threading.Event,
+                user_id: int) -> bool:  # fmt: skip
+    """Whether the version just unpacked starts on this computer, tried on a copy of your data (25 Dec, the user: "there
+    shouldn't be a version that doesn't start"). One that doesn't leaves the disk and is written down, so it's neither
+    put in nor offered again (`held` says why); nor is one that turns out to need a later macOS than the site said."""
+    version = entry["version"]
+    needs = None if net.on_linux() else trying.minimum_macos(staged)
+    try:
+        run.trying = True
+        if net.runs_here({"minimum_macos": needs}):
+            if stop.is_set() or trying.starts(staged, data_file(conn).parent, stop.is_set):
+                return True
+            kv_set(conn, "update_refused", {"version": version, "system": system()}, user_id)
+        else:
+            notes = kv_get(conn, "update_notes", {}, user_id)
+            notes[version] = notes[version] | {"minimum_macos": needs}
+            kv_set(conn, "update_notes", notes, user_id)
+        conn.commit()
+    except BaseException:
+        shutil.rmtree(staged.parent, ignore_errors=True)
+        raise
+    finally:
+        run.trying = False
+    shutil.rmtree(staged.parent, ignore_errors=True)
+    if run.past(stop):
+        run.state, run.message, run.look_failed = "idle", None, None
+    return False
 
 
 NOT_WHOLE = "the downloaded version isn't a whole Friday: press Update to download it again"

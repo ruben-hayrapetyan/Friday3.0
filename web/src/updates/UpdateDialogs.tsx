@@ -4,6 +4,7 @@
 // the same popup (`dialog === "update"`).
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { H, Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { Modal } from "@/dialogs/Dialogs"
@@ -76,13 +77,13 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
         <span>{quitting ? later : now}</span>
       ) : (
         <>
-          <span className="tnum" style={{ color: "var(--color-neutral-400)" }}>{progressLine(status.progress ?? 0, seconds)}</span>
+          <span className="tnum" style={{ color: "var(--color-neutral-400)" }}>{progressLine(status.progress ?? 0, seconds, status.trying)}</span>
           <span style={{ fontSize: 13, color: "var(--color-neutral-400)" }}>You can close this and keep working; Friday carries on.</span>
         </>
       )}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
         {!done && (
-          <button className="btn btn-secondary" onClick={onStop} title="Stop downloading; nothing changes">
+          <button className="btn btn-secondary" onClick={onStop} title="Stop; nothing changes">
             Stop
           </button>
         )}
@@ -103,6 +104,7 @@ export function UpdateDialogs({ onShown }: { onShown?: (open: boolean) => void }
   // closed for the version it showed: a newer one opens it again (H209, 15 Nov: closing hid every later version too)
   const [closedFor, setClosedFor] = useState<string | null>(null)
   const toast = useToast()
+  const navigate = useNavigate()
   useSwapWhenReady(status, useCallback(() => void act("update_install"), [act]))
   useNewPageForNewServer()
   useLookWhenOpened(status?.checks)
@@ -116,9 +118,14 @@ export function UpdateDialogs({ onShown }: { onShown?: (open: boolean) => void }
   const open = !!status && !waits && popupOpen(status, asked, closedFor)
   // closed while it downloads, one that fails is said (23 Dec, the audit: it went quiet, and seemed on its way)
   const was = useRef(status?.state)
+  const heldBefore = useRef(status?.held)
   useEffect(() => {
     const failed = was.current === "downloading" && status?.state === "failed"
+    // it didn't start when it was tried: there's nothing left to show here, so Settings has why (25 Dec)
+    const refused = was.current === "downloading" && !!status?.held && status.held !== heldBefore.current
     was.current = status?.state
+    heldBefore.current = status?.held
+    if (refused && !open) toast({ message: status.held ?? "", tone: "error", action: dialog === "setup" ? undefined : { label: "See why", run: () => navigate("/settings/updates") } })
     if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: dialog === "setup" ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.state])

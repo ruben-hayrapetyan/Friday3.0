@@ -255,9 +255,18 @@ def live_check(fake: FakeAsana) -> subprocess.CompletedProcess:
 # signing and the notarizing are tried in tests/system/test_prepare_release.py, on a Mac)
 
 
+DISK_IMAGES = """case $1 in
+  create) while [ "$1" != -srcfolder ]; do shift; done; echo image > "${!#}"; cp -R "$2" "${!#}.holds" ;;
+  attach) while [ "$1" != -mountpoint ]; do shift; done; cp -R "$3.holds/." "$2"
+    printf 'Checksumming\\n/dev/disk9 \\tGUID_partition_scheme\\n/dev/disk10s1 \\t41504653 \\t%s\\n' "$2" ;;
+  detach) here="$(dirname "$0")"; echo "$*" >> "$here/detached"
+    [ "$(wc -l < "$here/detached")" -gt "$(cat "$here/busy" 2>/dev/null || echo 0)" ] ;;
+esac"""
+
+
 @pytest.fixture
 def anywhere(setup: dict[str, Path]) -> dict[str, Path]:  # noqa: F811
-    for name, does in (("ditto", 'cp -R "$1" "$2"'), ("hdiutil", 'echo image > "${!#}"'), ("stat", "echo 6"),
+    for name, does in (("ditto", 'cp -R "$1" "$2"'), ("hdiutil", DISK_IMAGES), ("stat", "echo 6"),
                        ("shasum", 'echo "abc123  $3"')):  # fmt: skip
         tool = setup["bin"] / name
         tool.write_text(f"#!/bin/bash\n{does}\n")
@@ -276,6 +285,17 @@ def add(repo: Path, name: str, says: str) -> None:
     (repo / name).write_text(f"{says}\n")
     git(repo, "add", name)
     git(repo, "commit", "-qm", says)
+
+
+@pytest.mark.parametrize(("busy", "starts"), [(0, True), (2, True), (0, False)])
+def test_the_disk_image_it_tries_is_let_go_of_by_its_disk(anywhere: dict[str, Path], busy: int, starts: bool) -> None:
+    """25 Dec: by its folder, a busy Mac could keep the disk, its image deleted: one more after each release."""
+    (anywhere["bin"] / "busy").write_text(str(busy))
+    if not starts:
+        (anywhere["tmp"] / "wont-start").write_text("1")
+    done = prepare(anywhere, "0.2.0.0")
+    assert (done.returncode == 0) is starts, done.stderr
+    assert (anywhere["bin"] / "detached").read_text().splitlines() == ["detach -quiet /dev/disk9"] * (busy + 1)
 
 
 def test_a_file_never_committed_stops_a_release_and_is_named(anywhere: dict[str, Path]) -> None:

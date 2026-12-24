@@ -131,16 +131,18 @@ export const newest = (status: UpdateStatus | undefined): UpdateVersion | undefi
  * server from before, which sends no `shown`. */
 export const shownOf = (version: UpdateVersion | undefined): string => version?.shown || version?.version || ""
 
-/** "Friday is up to date", "Friday 0.3.0 is out", or what's going on. */
+/** "Friday is up to date", "Friday 0.3.0 is out", why the newest isn't for this computer, or what's going on. */
 export function headline(status: UpdateStatus): string {
   if (!status.checks) return "This Friday doesn't look for updates"
   if (status.state === "checking") return "Looking for a new version…"
+  if (status.trying) return `Trying Friday ${shownOf(newest(status))}`.trim()
   if (status.state === "downloading") return `Downloading Friday ${shownOf(newest(status))}`.trim()
   if (status.state === "ready") return `Friday ${shownOf(newest(status))} is ready to go in`
   const next = newest(status)
   if (next) return `Friday ${shownOf(next)} is out`
   // up to date only once it has looked, and could (24 Dec, the audit: said with no Wi-Fi, over why it couldn't)
   if (status.state === "failed") return "Couldn't look for a new version"
+  if (status.held) return status.held // one is out that isn't for this computer (25 Dec): not up to date
   return status.last_checked ? "Friday is up to date" : "Friday hasn't looked for a new version yet"
 }
 
@@ -164,8 +166,10 @@ export function lookedAgo(at: string | null | undefined, now: Date): string {
   return `Looked on ${monthDay(day, { long: true })}`
 }
 
-/** A download's progress and its seconds counting up, as every wait in Friday shows them (preferences, 3 Nov). */
-export function progressLine(progress: number, seconds: number): string {
+/** A download's progress and its seconds counting up, as every wait in Friday shows them (preferences, 3 Nov); then
+ * that it's tried before it goes in (25 Dec: "there shouldn't be a version that doesn't start"). */
+export function progressLine(progress: number, seconds: number, trying = false): string {
+  if (trying) return `Making sure it starts here, on a copy of your data · ${Math.floor(seconds)} s`
   return `${Math.round(progress * 100)}% · ${Math.floor(seconds)} s`
 }
 
