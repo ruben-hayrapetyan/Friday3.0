@@ -168,3 +168,30 @@ def test_a_file_too_big_to_read_is_refused(app: App) -> None:
 def test_retrying_a_document_that_isnt_one_is_refused(app: App) -> None:
     with pytest.raises(FieldError, match="no uploaded document 42"):
         app.do("document_retry", id=42)
+
+
+def refused(app: App) -> None:
+    """Read with a key the AI refuses, as the sync job keeps it: it waits, and its source says why."""
+    app.conn.execute("UPDATE sources SET last_error = 'The AI refused the key (401). Check or replace it in Settings'")
+
+
+@pytest.mark.parametrize("change", ["key", "setting"])
+def test_with_a_new_key_a_document_isnt_said_to_wait_for_the_old_one(app: App, change: str) -> None:
+    """24 Dec, the audit: right after a refused key was replaced, a document, and the next one uploaded, still said the
+    AI had refused it, for up to a minute: long enough to replace a good key again."""
+    app.do("document_add", name="Math.txt", content="PS1 due Friday 5pm.")
+    refused(app)
+    assert "refused the key" in app.do("documents")[0]["error"]
+    app.do("source_add", name="Broken", url="https://example.com/feed.ics")
+    app.conn.execute("UPDATE sources SET last_error = 'No such page', failures = 2 WHERE name = 'Broken'")
+    app.do("source_add", name="Sorted by rules", url="https://example.com/b.ics")
+    app.conn.execute("UPDATE sources SET last_error = 'its own reason' WHERE name = 'Sorted by rules'")
+    if change == "key":
+        app.do("ai_key_set", provider="claude", key="sk-ant-new")
+    else:
+        app.do("settings_set", key="llm", value={"daily_calls": 60})
+    (doc,) = app.do("documents")
+    assert (doc["status"], doc["error"]) == ("reading", None)
+    assert app.do("document_add", name="Chem.txt", content="Lab due Friday.")["message"].startswith("Reading Chem.txt;")
+    kept = {s["name"]: s["last_error"] for s in app.table("sources")}
+    assert (kept["Broken"], kept["Sorted by rules"]) == ("No such page", "its own reason")

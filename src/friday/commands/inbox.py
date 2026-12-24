@@ -211,6 +211,16 @@ def waits_for(ctx: Ctx) -> str | None:
     return said["last_error"] if said else None
 
 
+def forget_refusals(conn: sqlite3.Connection, user_id: int) -> None:
+    """Another key or another AI: what the last one said of a reading isn't why anything waits now (24 Dec, the audit:
+    the new key was said to be refused too, until the next reading). A source that can't be read keeps its own."""
+    conn.execute(
+        "UPDATE sources SET last_error = NULL WHERE user_id = ? AND failures = 0 "
+        "AND kind IN ('upload', 'gmail', 'mail', 'slack')",
+        [user_id],
+    )
+
+
 def became(ctx: Ctx, raw: dict) -> str:
     """What an uploaded document came to, in a few words: still being read, or what it found and where that went."""
     if raw["status"] == "new":
