@@ -25,7 +25,7 @@ from friday.planner.build import held as slots_of
 from friday.planner.learning import learnable
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
-from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, read_snapshot, take_snapshot
+from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, due_of, read_snapshot, take_snapshot
 from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 
@@ -320,10 +320,10 @@ def lock_conflicts(snapshot: Snapshot, plan: AssembledPlan) -> list[dict]:
 def likeliest(locked: list[PinRow], snapshot: Snapshot, late: dict[int, float]) -> list[PinRow]:
     """The locks worth trying, MAX_PIN_CHECKS at most: of more, the longest of those before the late work is done, in
     the order they were made (23 Dec, the audit: only the ten oldest were tried, so with more than that ahead, the one
-    you'd just made was never asked about, and one on another day was)."""
+    you'd just made was never asked about, and one on another day was). A project's step goes by its project's due."""
     if len(locked) <= MAX_PIN_CHECKS:
         return locked
-    dues = {i.id: parse_utc(i.due_utc) for i in snapshot.items if i.due_utc}
+    dues = {i.id: due for i in snapshot.items if i.id in late and (due := due_of(snapshot, i)) is not None}
     done_by = max((dues[k] + round(h * 60) for k, h in late.items() if k in dues), default=None)
     near = [p for p in locked if done_by is None or p.start_utc < done_by]
     tried = {p.id for p in sorted(near, key=lambda p: p.start_utc - p.end_utc)[:MAX_PIN_CHECKS]}

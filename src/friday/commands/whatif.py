@@ -292,7 +292,7 @@ def said(
     if name in ("event_choice", "event_keep"):
         does = ANSWERS.get(payload.get("choice") if name == "event_choice" else bool(payload.get("going", True)))
         return f"{does or 'Change'} {title}, {when(ctx, target.start_utc if target else None)}".rstrip(", ")
-    if name == "drop":
+    if name in ("drop", "project_delete"):
         return f"Delete {title}"
     if name == "pin":
         start = payload.get("start")

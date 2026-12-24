@@ -33,7 +33,7 @@ from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
 from friday.planner.prepare import build_input, day_of
 from friday.planner.service import quick_late, with_pins_preferred
-from friday.planner.snapshot import WIN, Snapshot, picked
+from friday.planner.snapshot import WIN, Snapshot, due_of, picked
 from friday.planner.solve import prepared_problem, solve
 
 MAX_TRIAGE_ACTIONS = 12  # each is a quick replan of its own
@@ -451,14 +451,6 @@ def triage(
     return late, sorted(options, key=lambda o: -o.hours_saved)
 
 
-def due_of(snapshot: Snapshot, item: Item) -> int | None:
-    """The due a to-do is held to: its own, else its project's, as the planner has it (build.window; 23 Dec, the audit:
-    a late step of a project due Friday was offered no events, and a "later" due of tomorrow)."""
-    parent = next((i for i in snapshot.items if i.id == item.parent_id), None) if item.parent_id is not None else None
-    due = item.due_utc or (parent.due_utc if parent is not None else None)
-    return parse_utc(due) if due else None
-
-
 def room_until(snapshot: Snapshot, due: int | None) -> int:
     """Until when giving something up can help work due then: its due, or a day from now once that's past."""
     return due if due is not None and due > snapshot.now_utc else snapshot.now_utc + 1440
@@ -604,15 +596,11 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
         )
     # other work giving way comes last: what changes the day itself is tried first, and only so many are tried
     # (MAX_TRIAGE_ACTIONS: the new options of 20 Nov had pushed "Make locked blocks preferred" past it)
-    for other in competitors(snapshot, item, due)[:3]:
-        out.append(
-            (
-                f"Drop {other.title}",
-                [("drop", {"id": other.id})],
-                without_item(other.id or 0),
-                [f"{other.title} won't be done"],
-            )
-        )
+    # The late work's own project isn't one of them: without it the step is as late, its due gone with the project.
+    above = projects_of(snapshot, item)
+    for other in [c for c in competitors(snapshot, item, due) if c.id not in above][:3]:
+        steps, gone = dropped_with(snapshot, other)
+        out.append((f"Drop {other.title}", steps, without_items(gone), [f"{other.title} won't be done"]))
         # or let it wait a day, if it's due before the late work and a day later still helps it (20 Nov, your answer:
         # "making another event late")
         if other.due_utc and parse_utc(other.due_utc) <= due and not expires(other, snapshot.settings):
@@ -642,8 +630,32 @@ def competitors(snapshot: Snapshot, late_item: Item, due: int) -> list[Item]:
     return sorted(found, key=lambda i: (i.importance, i.id or 0))
 
 
-def without_item(item_id: int) -> Change:
-    return lambda inp: dataclasses.replace(inp, items=[i for i in inp.items if i.id != item_id])
+def projects_of(snapshot: Snapshot, item: Item) -> set[int]:
+    """The projects a step is part of, all the way up."""
+    by_id, out = {i.id: i for i in snapshot.items}, set()
+    while item.parent_id is not None and item.parent_id in by_id and item.parent_id not in out:
+        out.add(item.parent_id)
+        item = by_id[item.parent_id]
+    return out
+
+
+def dropped_with(snapshot: Snapshot, item: Item) -> tuple[list[Step], set[int | None]]:
+    """How a to-do is dropped, and what goes with it: a project's open steps, all the way down, as deleting it on its
+    own page does (24 Dec, the audit: only the project itself went, and its steps stayed planned and as late)."""
+    gone: set[int | None] = {item.id}
+    while more := {i.id for i in snapshot.items if i.parent_id in gone and i.status == "todo"} - gone:
+        gone |= more
+    if gone == {item.id}:
+        return [("drop", {"id": item.id})], gone
+    if item.parent_id is None:
+        return [("project_delete", {"id": item.id})], gone
+    return [("drop", {"id": i}) for i in sorted(gone - {item.id}, key=lambda i: i or 0)] + [
+        ("drop", {"id": item.id})
+    ], gone
+
+
+def without_items(gone: set[int | None]) -> Change:
+    return lambda inp: dataclasses.replace(inp, items=[i for i in inp.items if i.id not in gone])
 
 
 def with_due(item_id: int, due: str) -> Change:
@@ -675,9 +687,10 @@ def sleep_actions(snapshot: Snapshot, nights: list[date], most_hours: int = 24) 
     settings, day_start = snapshot.settings, minutes_of(snapshot.settings["time"].day_start)
     bed = minutes_of(sleep_on(settings, snapshot.day_overrides, tonight).bedtime)
     wake = minutes_of(sleep_on(settings, snapshot.day_overrides, tomorrow).wake)
-    # how far tonight and tomorrow have moved already, from your usual times
-    later_by = (bed - minutes_of(sleep_on(settings, {}, tonight).bedtime)) % 1440
-    earlier_by = (minutes_of(sleep_on(settings, {}, tomorrow).wake) - wake) % 1440
+    # how far tonight and tomorrow have moved already, from your usual times: less than none when moved the other way
+    # (24 Dec, the audit: up an hour later than usual counted as 23 hours earlier, so an earlier one was never offered)
+    later_by = apart(minutes_of(sleep_on(settings, {}, tonight).bedtime), bed)
+    earlier_by = apart(wake, minutes_of(sleep_on(settings, {}, tomorrow).wake))
     away = {d for v in snapshot.vacations for d in (tonight, tomorrow) if v.covers(d)}  # a break keeps no sleep times
     later = (bed + 60) % 1440
     earlier = (wake - 60) % 1440
@@ -703,6 +716,11 @@ def sleep_actions(snapshot: Snapshot, nights: list[date], most_hours: int = 24) 
             )
         )
     return out
+
+
+def apart(since: int, until: int) -> int:
+    """Minutes from one time of day to another, the shorter way round: less than none when it's before."""
+    return (until - since + 720) % 1440 - 720
 
 
 def hours_said(hours: float) -> str:
@@ -805,7 +823,7 @@ def lighten(snapshot: Snapshot, first: date, days: int) -> list[LightenOption]:
         and i.amount == "fixed"
         and i.id != timed
         and i.id not in pinned
-        and (i.due_utc is None or parse_utc(i.due_utc) >= until + LIGHTEN_SLACK_MIN)
+        and ((due := due_of(snapshot, i)) is None or due >= until + LIGHTEN_SLACK_MIN)
     ]
     candidates.sort(key=lambda i: (-moved[i.id or 0], i.id or 0))
     _, late = quick_late(inp, with_fallback=False)
@@ -820,9 +838,9 @@ def lighten(snapshot: Snapshot, first: date, days: int) -> list[LightenOption]:
             continue
         units = allocation_after.units.get(key_of(item.id or 0), [])
         effects = [landing(units, alloc_days, index[after], days)]
-        if item.due_utc is not None:
-            due = to_local(parse_utc(item.due_utc), snapshot.settings["time"].timezone)
-            effects.append(f"Still done by its due, {due:%a} {due.day}")
+        if (held_to := due_of(snapshot, item)) is not None:  # a step's is its project's (24 Dec, the audit)
+            by = to_local(held_to, snapshot.settings["time"].timezone)
+            effects.append(f"Still done by its due, {by:%a} {by.day}")
         start = alloc_days[index[after]].date
         options.append(
             LightenOption(
@@ -840,13 +858,15 @@ def lighten(snapshot: Snapshot, first: date, days: int) -> list[LightenOption]:
 def hours_between(
     snapshot: Snapshot, problem: Problem, allocation: Allocation, alloc_days: list, first: date, after: date
 ) -> dict[int, float]:
-    """Each item's hours from `first` up to `after`, as the load ahead counts them: the plan's blocks inside the
-    horizon, the allocator's forecast past it."""
+    """Each item's hours still ahead from `first` up to `after`, as the load ahead counts them: the plan's blocks inside
+    the horizon, the allocator's forecast past it. Hours gone by can't be moved (24 Dec, the audit: at 5pm the morning's
+    three were offered as moved)."""
     horizon = problem.grid.slots[-1].date
     out: dict[int, float] = {}
     for block in snapshot.plan_blocks:
-        if first <= day_of(snapshot, block.start_utc) < after:
-            out[block.item_id] = out.get(block.item_id, 0.0) + (block.end_utc - block.start_utc) / 60
+        ahead = block.end_utc - max(block.start_utc, snapshot.now_utc)
+        if first <= day_of(snapshot, block.start_utc) < after and ahead > 0:
+            out[block.item_id] = out.get(block.item_id, 0.0) + ahead / 60
     for key, units in allocation.units.items():
         item_id = int(key.removeprefix("item:")) if key.startswith("item:") else None
         for n, day in enumerate(alloc_days):

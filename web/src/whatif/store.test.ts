@@ -26,6 +26,7 @@ describe("What if", () => {
     whatIf.here(true)
     expect(whatIf.stages("add")).toBe(true)
     expect(whatIf.stages("pin")).toBe(true)
+    expect(whatIf.stages("project_delete")).toBe(true) // "Make it fit" offers to drop a project with its steps (24 Dec)
     expect(whatIf.stages("done")).toBe(false) // what happened, not a plan: it's real
     expect(whatIf.stages("start")).toBe(false)
   })

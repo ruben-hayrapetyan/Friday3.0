@@ -19,7 +19,7 @@ type Plan = Schemas["PlanOut"]
 type Fixed = Plan["fixed"][number]
 type Block = Plan["blocks"][number]
 
-const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat", "event_choice", "event_keep"])
+const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "project_delete", "repeat", "event_choice", "event_keep"])
 // What you'll do in one event's time: one answer each, so a new one takes the last one's place.
 const CHOICES = new Set(["event_choice", "event_keep"])
 const ID_KEYS = new Set(["id", "item_id", "depends_on_id", "ids"])

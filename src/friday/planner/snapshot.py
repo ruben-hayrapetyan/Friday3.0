@@ -468,6 +468,14 @@ def skipped_events(conn: sqlite3.Connection, now_utc: int, tz: str | None, user_
     )
 
 
+def due_of(snapshot: Snapshot, item: Item) -> int | None:
+    """The due a to-do is held to: its own, else its project's, as the planner has it (build.window; 23 Dec, the audit:
+    a late step of a project due Friday was offered no events, and a "later" due of tomorrow)."""
+    parent = next((i for i in snapshot.items if i.id == item.parent_id), None) if item.parent_id is not None else None
+    due = item.due_utc or (parent.due_utc if parent is not None else None)
+    return parse_utc(due) if due else None
+
+
 def gone_to_titles(conn: sqlite3.Connection, user_id: int = 1) -> set[str]:
     """The events you go to, by title key: their own list, and those saved among the ids before 24 Nov."""
     old = [e for e in kv_get(conn, EVENTS_GOING, [], user_id) or [] if isinstance(e, str)]

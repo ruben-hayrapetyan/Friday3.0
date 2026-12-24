@@ -44006,6 +44006,7 @@
        "day_override",
        "skip",
        "drop",
+       "project_delete",
        "repeat",
        "event_choice",
        "event_keep"
