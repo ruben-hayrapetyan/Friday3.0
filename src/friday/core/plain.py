@@ -91,17 +91,20 @@ def plain(error: BaseException, who: str = "It", again: bool = True) -> str:
         return f"Claude Code isn't signed in. Run `claude` in a terminal and sign in; {then}."
     then = "Friday tries again by itself" if again else "Try again in a moment"
     # Friday's own words (raised as LookupError, or one of Friday's own errors): just the words
-    if said and (kind == "LookupError" or type(error).__module__.startswith("friday.")):
+    # and not an AI that couldn't be reached, whose address isn't yours to read (24 Dec, the audit)
+    own = kind == "LookupError" or type(error).__module__.startswith("friday.")
+    if said and own and kind not in ("APITimeoutError", "APIConnectionError"):
         slow = isinstance(error.__cause__, subprocess.TimeoutExpired)  # Claude's command, given its three minutes
         return said[0].upper() + said[1:] + (f". {then}." if slow else "")
     if status is not None:
         return by_status(status, who, said, again)
     if "Timeout" in kind or isinstance(error, TimeoutError):
         return f"{who} didn't answer in time. {then}."
-    if kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError") or isinstance(
-        error, ConnectionError
-    ):
-        return f"{who} couldn't be reached. {then}; if it lasts, check the address in Settings."
+    unreached = kind in ("ConnectError", "ConnectionError", "RemoteProtocolError", "APIConnectionError")
+    if unreached or isinstance(error, ConnectionError):
+        ours = f"Couldn't reach {who[0].lower()}{who[1:]}"  # as the AI's own errors say it (ingest/llm.py)
+        reached = ours if own else f"{who} couldn't be reached"
+        return f"{reached}. {then}; if it lasts, check the address in Settings."
     if kind == "JSONDecodeError" or "Expecting value" in said:
         return f"{who} answered with something Friday couldn't read. {then}; {DETAILS}."
     # What it said is kept, short and without links: a model's refusal ("tool_choice is not supported") is the reason.

@@ -6,12 +6,14 @@ own unexpected failure comes back as a sentence, not "500 Internal Server Error"
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from friday.core.plain import kept, passing, plain, status_of, without_links
+from friday.ingest.llm import APIConnectionError, APITimeoutError
 from tests.commands.helpers import App, new_app
 
 
@@ -121,6 +123,26 @@ class TestGlassBox:
         assert "didn't answer in time" in plain(TimeoutError(), "Gmail")
         assert "couldn't be reached" in plain(ConnectionRefusedError(61, "refused"), "The AI")
         assert "couldn't read" in plain(json.JSONDecodeError("Expecting value", "", 0), "The AI")
+
+    @pytest.mark.parametrize("address", ["https://api.openai.com/v1/chat/completions", "http://localhost:11434/v1/x"])
+    @pytest.mark.parametrize(
+        ("error", "says"),
+        [
+            (lambda at: APITimeoutError(f"{at} didn't answer in time"), "The AI didn't answer in time."),
+            (lambda at: APIConnectionError(f"Couldn't reach {at}: [Errno 8] nodename nor servname provided"),
+             "Couldn't reach the AI."),
+        ],
+    )  # fmt: skip
+    def test_an_ai_that_didnt_answer_is_said_without_its_address(self, address: str, error: Any, says: str) -> None:
+        """24 Dec, the audit: "Https://api.openai.com/v1/chat/completions didn't answer in time", with nothing to do."""
+        said = plain(error(address), "The AI", again=False)
+        assert said.startswith(f"{says} Try again in a moment") and "://" not in said and "Errno" not in said
+        waiting = plain(error(address), "The AI")
+        assert waiting.startswith(f"{says} Friday tries again by itself")
+
+    def test_a_server_of_yours_that_is_off_says_where_its_address_is(self) -> None:
+        said = plain(APIConnectionError("Couldn't reach http://localhost:11434/v1: refused"), "The AI", again=False)
+        assert said.endswith("if it lasts, check the address in Settings.")
 
     def test_fridays_own_words_are_kept_as_they_are(self) -> None:
         assert plain(LookupError("no longer on your Mac")) == "No longer on your Mac"
