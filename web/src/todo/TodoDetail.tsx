@@ -18,7 +18,7 @@ import { StepOf, useProjectOf } from "@/projects/StepOf"
 import { TimesApart, useSeriesRow } from "@/settings/Repeating"
 import { usePresets } from "./AddBox"
 import { progress } from "./groups"
-import { fadingSaid } from "./fading"
+import { fadingSaid, whyLate } from "./fading"
 import { lengthWords } from "./lengthWords"
 import { LogWork } from "./LogWork"
 import { DuePicker, LengthPicker, LengthStepper, ListPicker } from "./Pickers"
@@ -283,8 +283,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             size="small"
           />
           <span className="fr-kicker">
-            {item.expires == null ? (item.pointless_late ? "As for all exam prep. " : "") : "Your choice for this one. "}
-            {item.pointless_late ? "Never planned after it's due." : item.fading_late ? fadingSaid(item.preset, halfLife) : "Planned late if it can't be on time."}
+            {item.expires != null ? "Your choice for this one. " : item.pointless_late && late ? `${whyLate(item.preset, late.pointless_late)}. ` : ""}
+            {item.pointless_late ? "Never planned after it's due." : item.fading_late ? fadingSaid(item.preset, halfLife, whyLate(item.preset, late?.fading_late)) : "Planned late if it can't be on time."}
           </span>
         </span>
         <span className="fr-kicker" title="Laundry, a long simulation, a download: you start it, then it runs while you do other work">
