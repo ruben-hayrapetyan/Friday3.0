@@ -10242,10 +10242,7 @@ export interface components {
             proposal: {
                 [key: string]: string;
             } | null;
-            /** Wall */
-            wall: {
-                [key: string]: string;
-            } | null;
+            wall: components["schemas"]["WallAsk"] | null;
             /** Checkin */
             checkin: boolean;
         };
@@ -14060,6 +14057,18 @@ export interface components {
              */
             why?: string;
         };
+        /**
+         * WallAsk
+         * @description A hard rule you worked past: keep it hard, or let it bend?
+         */
+        WallAsk: {
+            /** Rule */
+            rule: string;
+            /** Sentence */
+            sentence: string;
+            /** Last */
+            last: string;
+        };
         /** WeekItem */
         WeekItem: {
             /** Item Id */
@@ -14215,6 +14224,12 @@ export interface components {
              * @default []
              */
             changed?: number[];
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Every */
+            every?: string | null;
         };
         /** WhatIfDay */
         WhatIfDay: {

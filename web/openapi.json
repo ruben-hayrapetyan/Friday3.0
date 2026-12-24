@@ -32425,16 +32425,12 @@
      "wall": {
       "anyOf": [
        {
-        "additionalProperties": {
-         "type": "string"
-        },
-        "type": "object"
+        "$ref": "#/components/schemas/WallAsk"
        },
        {
         "type": "null"
        }
-      ],
-      "title": "Wall"
+      ]
      },
      "checkin": {
       "type": "boolean",
@@ -43872,6 +43868,31 @@
     ],
     "title": "WaitingStep"
    },
+   "WallAsk": {
+    "properties": {
+     "rule": {
+      "type": "string",
+      "title": "Rule"
+     },
+     "sentence": {
+      "type": "string",
+      "title": "Sentence"
+     },
+     "last": {
+      "type": "string",
+      "title": "Last"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "rule",
+     "sentence",
+     "last"
+    ],
+    "title": "WallAsk",
+    "description": "A hard rule you worked past: keep it hard, or let it bend?"
+   },
    "WeekItem": {
     "properties": {
      "item_id": {
@@ -44239,6 +44260,39 @@
       "type": "array",
       "title": "Changed",
       "default": []
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "every": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Every"
      }
     },
     "additionalProperties": false,

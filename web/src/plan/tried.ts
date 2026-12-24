@@ -17,10 +17,11 @@ export function useTried(plan: TrialPlan | undefined) {
     const at = tried?.goneBy.get(id)
     if (at !== undefined) whatIf.remove(at)
   }
-  /** An event pressed: one deleted comes back, one being tried opens in the drawer to change it, any other its card. */
+  /** An event pressed: one deleted comes back, one being tried opens in the drawer to change it, any other its card, as
+   * time kept free has. */
   const openEvent = (f: Item & { start: string; end: string }) => {
     if (lookOf(f.id) === "gone") return bringBack(f.id)
-    if (tried && whatIf.madeBy(f.id) !== null) return (select(null), setEvent(draftOf(f)))
+    if (tried && whatIf.madeBy(f.id) !== null && f.event_kind !== "shove") return (select(null), setEvent(draftOf(f)))
     select(asBlock(f))
   }
   return { tried, lookOf, bringBack, openEvent }

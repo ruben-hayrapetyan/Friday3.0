@@ -20,6 +20,7 @@ type Fixed = Plan["fixed"][number]
 type Block = Plan["blocks"][number]
 
 const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat", "event_choice", "event_keep"])
+const ADDS = new Set<string>(["add", "series_add"])
 // What you'll do in one event's time: one answer each, so a new one takes the last one's place.
 const CHOICES = new Set(["event_choice", "event_keep"])
 const ID_KEYS = new Set(["id", "item_id", "depends_on_id", "ids"])
@@ -52,12 +53,14 @@ interface State {
   here: boolean // the Plan page is showing: only there is a change staged
   panel: boolean // the changes panel is open
   changes: Change[]
+  groups: number[] // beside each change, the drag or edit it came with: those of one number go together (⌘Z)
   made: number[][] // the items each change made in the latest answer, as the trial calendar shows them
   answer: { changes: Change[]; out: Schemas["WhatIfOut"] } | null // the latest answer, and the changes it answered
   keeping: number // how many of the first changes are being kept now; 0, none
 }
 
-let state: State = { on: false, here: false, panel: true, changes: [], made: [], answer: null, keeping: 0 }
+let state: State = { on: false, here: false, panel: true, changes: [], groups: [], made: [], answer: null, keeping: 0 }
+let group = 0 // the last number given
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -114,12 +117,12 @@ export const whatIf = {
     return () => void listeners.delete(listener)
   },
   start: () => {
-    set({ on: true, panel: true, changes: [], made: [], answer: null })
+    set({ on: true, panel: true, changes: [], groups: [], made: [], answer: null })
     // the plan without your changes, made now, so the first change tried plans once, not twice (20 Nov: 22 s on a
     // user's week); nothing is shown from it, and a failure only means the first try makes it itself
     query("whatif_ready").catch(() => undefined)
   },
-  stop: () => set({ on: false, changes: [], made: [], answer: null }),
+  stop: () => set({ on: false, changes: [], groups: [], made: [], answer: null }),
   here: (here: boolean) => set({ here }),
   showPanel: (panel: boolean) => set({ panel }),
   /** Whether this command is staged rather than sent. */
@@ -133,7 +136,8 @@ export const whatIf = {
   stage(command: string, input: Record<string, unknown>): Change {
     const change = asStaged(command, input)
     const at = CHOICES.has(command) ? choiceAt(input.id as number) : -1
-    set({ changes: at >= state.keeping && at >= 0 ? state.changes.map((c, i) => (i === at ? change : c)) : [...state.changes, change] })
+    if (at >= state.keeping && at >= 0) set({ changes: state.changes.map((c, i) => (i === at ? change : c)) })
+    else set({ changes: [...state.changes, change], groups: [...state.groups, ++group] })
     return change
   },
   /** What's tried for an event's time: a choice, null for left to Friday, undefined for nothing tried. */
@@ -165,13 +169,21 @@ export const whatIf = {
     const earlier = (id: number) => (id < 0 ? id + PLACE * [...gone].filter((g) => g < placed(id)[0]).length : id)
     set({
       changes: state.changes.filter((_, i) => !gone.has(i)).map((c) => renamed(c, earlier)),
+      groups: state.groups.filter((_, i) => !gone.has(i)),
       made: state.made.filter((_, i) => !gone.has(i)),
     })
   },
-  /** ⌘Z while trying: the last change taken back, never one of your real ones. */
+  /** The changes tried from this place on were one drag or edit, so ⌘Z takes them back together (24 Dec, the audit: a
+   * block stretched is its new length and its new place, and only the place went). */
+  together(from: number) {
+    const one = state.groups[from]
+    if (one !== undefined) set({ groups: state.groups.map((g, i) => (i > from ? one : g)) })
+  },
+  /** ⌘Z while trying: the last change taken back, with those made together with it, never one of your real ones. */
   undoLast(): boolean {
-    if (!state.changes.length) return false
-    whatIf.remove(state.changes.length - 1)
+    const last = state.groups.at(-1)
+    if (last === undefined) return false
+    for (let at = state.changes.length - 1; at >= state.keeping && state.groups[at] === last; at--) whatIf.remove(at)
     return true
   },
   /** Changes tried together taken back together (Ask's Undo), the last first; how many were still there. One put another
@@ -200,7 +212,7 @@ export const whatIf = {
         return change < sent.length ? (made[change]?.[item] ?? 0) : id + PLACE * sent.length
       }
       const rest = state.changes.slice(sent.length).map((c) => renamed(c, real))
-      if (rest.length) set({ changes: rest, made: [], answer: null })
+      if (rest.length) set({ changes: rest, groups: state.groups.slice(sent.length), made: [], answer: null })
       else whatIf.stop()
     } finally {
       set({ keeping: 0 })
@@ -212,6 +224,12 @@ export const whatIf = {
     if (id < 0) return placed(id)[0] < state.changes.length ? placed(id)[0] : null
     const at = state.made.findIndex((ids) => ids.includes(id))
     return at >= 0 ? at : null
+  },
+  /** That change, if what it says is an event of its own, so the drawer can put it another way: not a repeat or Shove,
+   * which say something else (24 Dec, the audit: Update wrote a title and times into one, and it couldn't be done). */
+  wrote(id: number | null | undefined): number | null {
+    const at = whatIf.madeBy(id)
+    return at !== null && ADDS.has(state.changes[at].command) ? at : null
   },
   learned(changes: Change[], out: Schemas["WhatIfOut"]) {
     if (!state.on) return

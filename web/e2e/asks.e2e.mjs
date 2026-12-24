@@ -30,7 +30,7 @@ const COMPARE = "Which version of the day looks better?"
 const openRow = (until, title) =>
   until(
     `(() => {
-      const row = [...document.querySelectorAll('${LIST} [role=listitem]')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})
+      const row = [...document.querySelectorAll('${LIST} [role=listitem] > button')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})
       if (!row) return false
       row.click()
       return true
@@ -40,7 +40,7 @@ const openRow = (until, title) =>
   )
 
 const listed = (until, title) =>
-  until(`[...document.querySelectorAll('${LIST} [role=listitem]')].some((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)}) ? "yes" : "no"`, 10_000)
+  until(`[...document.querySelectorAll('${LIST} [role=listitem] > button')].some((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)}) ? "yes" : "no"`, 10_000)
 
 const later = async (q) => (await q("asks_later")).later
 
@@ -52,7 +52,7 @@ export default [
       await open("/inbox")
       await has(WEIGH, LIST)
       await has(COMPARE, LIST)
-      const meta = await until(`[...document.querySelectorAll('${LIST} [role=listitem]')].find((r) => r.innerText.includes(${JSON.stringify(WEIGH)}))?.innerText`, 5_000)
+      const meta = await until(`[...document.querySelectorAll('${LIST} [role=listitem] > button')].find((r) => r.innerText.includes(${JSON.stringify(WEIGH)}))?.innerText`, 5_000)
       expect(meta.includes("Question"), `the row doesn't say it's a question: ${meta}`)
     }),
   },
@@ -68,7 +68,7 @@ export default [
       await click("Not now")
       const kept = await eventually(async () => (await later(q)).weights, 15_000, "the server to keep it")
       expect(kept === String(version), `kept with evidence ${kept}, not the weighing's version ${version}`)
-      await until(`![...document.querySelectorAll('${LIST} [role=listitem]')].some((r) => r.innerText.includes(${JSON.stringify(WEIGH)}))`, 10_000, "the question gone from the list")
+      await until(`![...document.querySelectorAll('${LIST} [role=listitem] > button')].some((r) => r.innerText.includes(${JSON.stringify(WEIGH)}))`, 10_000, "the question gone from the list")
       await open("/inbox") // the server's, not the page's: gone on a fresh load too
       await has(COMPARE, LIST)
       expect((await listed(until, WEIGH)) === "no", "back in the list on a fresh load")

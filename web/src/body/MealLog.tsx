@@ -11,7 +11,7 @@ import { clock, dayLabel, dur, zoneNote } from "@/lib/format"
 import { addDays, nearestAt } from "@/lib/time"
 import { lastWeeks } from "./period"
 import { Section } from "@/insights/Section"
-import { EditCard, minutesBetween, TimeField } from "./Times"
+import { EditCard, lengthSaid, minutesBetween, saveable, TimeField } from "./Times"
 import { MEAL_HOURS, spanOn } from "@/lib/ampm"
 import { useShell } from "@/shell/ShellContext"
 import { addable, mealLabel } from "./mealNames"
@@ -99,6 +99,12 @@ function Days({ days, weeks }: { days: Schemas["MealDayOut"][]; weeks: number })
   const [open, setOpen] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null) // a day with nothing recorded, its "+" choices out
   const [more, setMore] = useState<string | null>(null) // a day whose "Another…" choices are out
+  // only that card, and its day's choices: an answer that comes late isn't about the one opened since (24 Dec, the audit:
+  // it closed that one, with the times typed in it)
+  const close = (key: string | null) => {
+    setOpen((now) => (now === key ? null : now))
+    setMore((now) => (now && key?.startsWith(`${now}/`) ? null : now))
+  }
   const byDate = new Map(days.map((d) => [d.date, d.meals ?? []]))
   const dates = Array.from({ length: weeks * 7 }, (_, n) => addDays(today, -n))
   return (
@@ -142,7 +148,7 @@ function Days({ days, weeks }: { days: Schemas["MealDayOut"][]; weeks: number })
                   ))}
               </span>
             </div>
-            {kind && <MealCard key={open} date={date} kind={kind} nth={nth} meal={meal} onClose={() => (setOpen(null), setMore(null))} />}
+            {kind && <MealCard key={open} date={date} kind={kind} nth={nth} meal={meal} onClose={() => close(open)} />}
           </div>
         )
       })}
@@ -247,9 +253,9 @@ function MealCard({ date, kind, nth = 1, meal, onClose }: { date: string; kind: 
   return (
     <EditCard
       title={title}
-      said={meal?.skipped ? "You said you skipped it" : minutes ? `${dur(minutes)}` : undefined}
+      said={meal?.skipped && saveable(minutes) ? "You said you skipped it" : lengthSaid(minutes, "a meal")}
       saveLabel={eaten ? "Save" : meal?.skipped ? "I ate it after all" : "Log it"}
-      canSave={!!from && (!!to || (!!eaten && !eaten.end)) && (minutes === null || (minutes > 0 && minutes <= 240))}
+      canSave={!!from && (!!to || (!!eaten && !eaten.end)) && saveable(minutes)}
       busy={busy}
       onSave={save}
       onCancel={onClose}

@@ -29,7 +29,7 @@ PAGES = ["/insights", "/insights?tab=sleep", "/insights?tab=meals", "/insights?t
 PICKED = '[aria-label$=" picked"]'
 TODO_ROW = ".fr-todo-line"
 PROJECT_ROW = "section [role=button]"
-MESSAGE = '[aria-label="Waiting for you"] [role=listitem], [aria-label="Waiting for you"] > button'
+MESSAGE = '[aria-label="Waiting for you"] [role=listitem] > button, [aria-label="Waiting for you"] > button'
 
 
 @functools.cache

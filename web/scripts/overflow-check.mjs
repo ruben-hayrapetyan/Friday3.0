@@ -130,7 +130,7 @@ const STATES = [
   { name: "ongoing popup", path: (base) => opened(base, "ongoing") },
   { name: "ongoing popup rows", path: (base) => opened(base, "ongoing"), each: '[role=dialog] [aria-expanded="false"]:not([aria-haspopup])', most: 6, keep: true },
   { name: "inbox", path: "/inbox" },
-  { name: "inbox messages", path: "/inbox", each: '[aria-label="Waiting for you"] [role="listitem"], [aria-label="Waiting for you"] > button', most: 12 },
+  { name: "inbox messages", path: "/inbox", each: '[aria-label="Waiting for you"] [role="listitem"] > button, [aria-label="Waiting for you"] > button', most: 12 },
   { name: "insights", path: "/insights" },
   { name: "insights sleep", path: "/insights?tab=sleep" }, // 30 Nov: the period's figures, beside the period picked
   { name: "insights sleep, nights kept", path: "/insights?tab=sleep", answer: nightsKept },

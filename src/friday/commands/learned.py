@@ -162,5 +162,10 @@ def learn_module(ctx: Ctx, inp: LearnModuleInput) -> Changed:
         ctx.plan_unchanged = True  # a choice kept for later: nothing planned moves
         on = "On: Friday uses your good and bad hours once it has learned them"
         return Changed(message=on if inp.use else "Off")
+    if not inp.use and not in_use(
+        ctx.settings, kept, "energy"
+    ):  # asked in the Inbox, and answered No (24 Dec, the audit)
+        ctx.plan_unchanged = True  # they were never used
+        return Changed(message="Friday won't ask about your good and bad hours again")
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": name}, {"value": json.dumps(kept | {"approved": inp.use})})
     return Changed(message=f"{'Using' if inp.use else 'Stopped using'} learned good and bad hours")

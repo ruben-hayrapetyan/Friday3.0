@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { Block, Item, Schemas } from "@/api/client"
 import { type Drag, justDragged, minuteAt, selectionFrom, useDragging } from "@/components/calendar/useDrag"
 import { useToast } from "@/components/Toasts"
-import { nowMin, sittingOf, useClock, useElapsed } from "@/hooks/useClock"
+import { nowMin, useClock, useElapsed } from "@/hooks/useClock"
 import { retimeBlock, retimeEvent } from "@/hooks/useDrop"
 import { useGhosts, useItems, useNow, useStatus } from "@/hooks/queries"
 import { movedSince } from "@/lib/drag"
@@ -22,7 +22,7 @@ import { DueCount, dueBlock } from "./DueCount"
 import { DueRow } from "./DueRow"
 import { foundHref } from "@/todo/found"
 import { useGlide } from "./glide"
-import { useWhatIf } from "@/whatif/store"
+import { useWhatIf, whatIf } from "@/whatif/store"
 import { BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand } from "./Pieces"
 import { type Over, roomAbove } from "./lines"
 import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks } from "./picks"
@@ -71,7 +71,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const current = nowData?.current?.key
   const status = useStatus().data
   const timer = status?.timer
-  const elapsed = useElapsed(timer?.elapsed_s, sittingOf(timer))
+  const elapsed = useElapsed(timer)
   const drift = timer ? elapsed - (timer.elapsed_s ?? 0) : 0 // seconds since the server said, for those alongside too
   const open = new Set((useItems().data ?? []).map((i) => i.id))
   const moved = useMoved(plan, dates.join())
@@ -173,7 +173,12 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
         {dates.map((date) => {
           // An event you're going to, under the work; one you're skipping (or that work takes), over it, at the side,
           // where it can still be clicked to go after all (30 Oct)
-          const fixedBox = (p: Placed<Item & { start: string; end: string }>, aside = false, over: Over[] = []) => (
+          const fixedBox = (p: Placed<Item & { start: string; end: string }>, aside = false, over: Over[] = []) => {
+            // one just added, drawn until the plan has it, isn't Friday's yet: nothing to open or move (24 Dec, the
+            // audit: every change to it was refused, also once it was there)
+            const adding = p.item.id < 0 && whatIf.madeBy(p.item.id) === null
+            const held = adding || stays(p.item)
+            return (
             <FixedBox
               aside={aside}
               room={aside ? undefined : roomAbove(p, over)}
@@ -182,24 +187,25 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
               tried={lookOf(p.item.id)}
               picked={pickedKeys.has(`F${p.item.id}`)}
               onOpen={(e) =>
-                justDragged()
+                adding || justDragged()
                   ? undefined
                   : multi(e) && !tried && p.item.event_kind !== "shove"
                   ? (picks.toggle(pickOfEvent(p.item), selectedPick()), select(null))
                   : (picks.clear(), openEvent(p.item))
               }
-              onEdit={p.item.event_kind === "shove" ? undefined : () => (select(null), setEvent(draftOf(p.item)))}
-              retime={{ begin: () => select(null), save: (span) => retime.event(p.item, span) }}
+              onEdit={adding || p.item.event_kind === "shove" ? undefined : () => (select(null), setEvent(draftOf(p.item)))}
+              retime={adding ? undefined : { begin: () => select(null), save: (span) => retime.event(p.item, span) }}
               // It moves, and its edges stretch it, as a block's do (29 Oct); a picked one takes the others picked
               // with it. One skipped for work, or deleted in What if, stays put.
               onGrab={
-                stays(p.item)
+                held
                   ? undefined
                   : (e) => (letGo(p.item), begin(e, { ...grabbedEvent(p.item, "move", minuteAt(e)), group: pickedKeys.has(`F${p.item.id}`) && picked.length > 1 }))
               }
-              onResize={stays(p.item) ? undefined : (e, edge) => (letGo(p.item), begin(e, grabbedEvent(p.item, edge === "top" ? "resize-top" : "resize", minuteAt(e))))}
+              onResize={held ? undefined : (e, edge) => (letGo(p.item), begin(e, grabbedEvent(p.item, edge === "top" ? "resize-top" : "resize", minuteAt(e))))}
             />
-          )
+            )
+          }
           // A dashed event, which lets work over it, beside the work rather than under it (plan/layers.ts)
           // a held block over its event, in the event's column, whatever is beside it (plan/layers.ts)
           const placed = sideBySide(going, [...shown, ...sessions, ...mealBlocks, ...running] as (Block | Running)[], date, axis, givesTimeToWork, (b) => holderOf(going, b))

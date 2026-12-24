@@ -216,6 +216,7 @@ export function Tour() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (leaving) return // on its way out: an arrow opened the next stop's page behind it (24 Dec, the audit)
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return
       if (e.key === "Escape") close(false)
       if (e.key === "ArrowRight" && !last) setAt((n) => n + 1)
