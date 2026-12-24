@@ -296,3 +296,23 @@ class TestAChoiceMadeWhileCalendarsAreRead:
     def test_with_nothing_chosen_the_next_minute_reads_nothing(self, app: App) -> None:
         sync(app.conn, app.now_utc, google=self.google(app))
         assert kv_get(app.conn, "sync_now", None, 1) is None
+
+
+def test_read_now_pressed_as_a_pass_begins_is_read_at_the_next(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """24 Dec, the audit: saved between the pass looking for it and clearing it, "Syncing within a minute" was thrown
+    away, and nothing was read for half an hour."""
+    google = FakeGoogle({"Work@group": []})
+    read(app, google)
+    ordinary, pressed = fetching.kv_get, []
+
+    def looked(conn: Any, key: str, *rest: Any) -> Any:
+        found = ordinary(conn, key, *rest)
+        if key == "sync_now" and not pressed:
+            pressed.append(app.do("sync_now"))
+        return found
+
+    monkeypatch.setattr(fetching, "kv_get", looked)
+    sync(app.conn, app.now_utc + 1, google=google)
+    google.calendars_by_id["Work@group"] = meetings(1)
+    sync(app.conn, app.now_utc + 2, google=google)
+    assert todo(app) == ["Meeting 0"]

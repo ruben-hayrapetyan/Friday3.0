@@ -53,8 +53,10 @@ def sync(
     # What you uploaded first: you're waiting on it (30 Oct: a syllabus uploaded in setup waited five minutes behind
     # a new user's first read of every calendar on the Mac).
     forced = kv_get(conn, "sync_now", None, user_id) is not None
-    conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
     if forced:  # you asked, so the AI's command is asked too, though it didn't answer minutes ago
+        # Only the asking seen here is over: one saved since waits for the next pass (24 Dec, the audit: "Syncing within
+        # a minute" was thrown away).
+        conn.execute("DELETE FROM kv WHERE user_id = ? AND key = 'sync_now'", [user_id])
         AiCommand(conn, user_id).ask_now()
     made = extract_pending(conn, settings, now_utc, user_id, client, kinds=("upload",))
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
