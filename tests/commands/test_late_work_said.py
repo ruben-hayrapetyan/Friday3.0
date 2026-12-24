@@ -111,6 +111,27 @@ def test_what_has_no_room_before_its_due_is_said_whatever_sessions_it_has(app: A
         assert (said["title"], said["planned"]) == ("Reading ch 4", False)
 
 
+def test_a_to_do_just_added_isnt_called_out_of_room_before_its_planned(app: App) -> None:
+    """24 Dec, the audit: seen on the site's own clip. Added with a due, a to-do read "Friday has no time for it" until
+    the next plan landed, seconds later. What an earlier plan found no room for is still said meanwhile."""
+    busy(app, ("2026-10-19T09:00", "2026-10-19T23:30"))
+    app.do("add", title="Reading", duration_min=60, due="2026-10-19T23:00", firmness="soft")
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:20")
+
+    def said() -> list[str]:
+        return [x["title"] for x in app.do("status")["slipping"]]
+
+    assert said() == ["Reading"]
+    app.do("add", title="Essay", duration_min=60, due="2026-10-21T17:00")
+    late = app.do("add", title="Problem set", duration_min=60, due="2026-10-19T22:00", firmness="soft")["item"]["id"]
+    assert said() == ["Reading"]
+    replan(app.conn, app.now_utc)
+    assert said() == ["Problem set", "Reading"]  # looked at now: this one has no room, and the essay has
+    app.do("edit", id=late, title="Problem set 4")
+    assert said() == ["Problem set 4", "Reading"]  # the plan looked at it: renamed, its warning doesn't blink
+
+
 def test_work_whose_only_session_has_passed_isnt_warned_about(app: App) -> None:
     """Nothing of it is ahead, and the plan counts the session as done until you say otherwise: it isn't short."""
     busy(app, ("2026-10-19T10:00", "2026-10-19T23:30"))

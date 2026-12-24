@@ -1,6 +1,7 @@
 """Queries (DESIGN §9.3): now, fits, plan, items, item, parse, review, paces, status, settings, log_list, stats."""
 
 import json
+import math
 import os
 from collections.abc import Collection, Iterable
 from datetime import date, datetime, time, timedelta
@@ -754,9 +755,13 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
     judged by its steps, as the planner plans them: the project itself never (it has no blocks of its own, so it read
     "not planned" though its steps were planned days before its due, 13 Nov), and a step with no due of its own is due
     when its project is. `no_room`: what the plan says it has no room for before its due, said whatever sessions it has
-    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere)."""
+    (23 Dec, the audit: with an hour of it this morning, the two hours that didn't fit were said nowhere). One added
+    since the plan was begun has none yet because Friday hasn't looked: not said until it has (24 Dec, the audit: a
+    to-do just added read "Friday has no time for it" till the next plan)."""
     if saved is None:
         return []
+    behind = saved["generation"] < generation(ctx.conn, ctx.user_id)
+    begun = format_utc(parse_utc(saved["created_utc"]) - math.ceil(saved["solve_seconds"] / 60))
     horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
     done = minutes_by_item(ctx.conn, ctx.user_id)
     projects = with_steps(ctx.conn, ctx.user_id)
@@ -764,7 +769,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
     out = []
     for r in rows(
         ctx.conn,
-        "SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc, i.preset, i.series_id, "
+        "SELECT i.id, i.title, COALESCE(i.due_utc, p.due_utc) AS due_utc, i.preset, i.series_id, i.updated_utc, "
         "MAX(b.end_utc) AS last "
         "FROM items i LEFT JOIN items p ON p.id = i.parent_id "
         "LEFT JOIN blocks b ON b.item_id = i.id AND b.plan_id = ? "
@@ -782,7 +787,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
             hours = round((parse_utc(r["last"]) - due) / 60, 1)
             out.append(LateItem(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]), hours=hours))
         elif (
-            (r["last"] is None or r["id"] in no_room)
+            (r["id"] in no_room or (r["last"] is None and not (behind and r["updated_utc"] >= begun)))
             and due <= horizon_end
             and (remaining_minutes(require_item(ctx, r["id"]), done.get(r["id"], 0)) or 0) > 0
         ):
