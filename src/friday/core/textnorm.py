@@ -1,11 +1,9 @@
-"""Title normalization and similarity (DESIGN §6.6)."""
+"""Title normalization (DESIGN §6.6)."""
 
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
-
-from rapidfuzz import fuzz
 
 NUMBER_WORDS = {
     word: str(i)
@@ -86,10 +84,6 @@ def identity_text(words: list[str]) -> str:
 
 def type_text(words: list[str]) -> str:
     return " ".join(w for w in words if not w.isdecimal())
-
-
-def similarity(a: str, b: str) -> float:
-    return fuzz.token_set_ratio(a, b) / 100
 
 
 COURSE_CODE = re.compile(r"^\s*([A-Z]{2,5}) ?(\d{4})\b")

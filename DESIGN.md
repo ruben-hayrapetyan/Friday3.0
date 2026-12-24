@@ -190,7 +190,7 @@ friday/
       items.py                    # item facets, presets, validation (pure types)
       series.py                   # series -> occurrences (pure)
       recurrence.py               # RRULE expansion, repeat shorthand, describe()
-      textnorm.py                 # title normalization and similarity
+      textnorm.py                 # title normalization
       quickadd.py                 # quick-add grammar -> ParseResult
       dates.py                    # date, time and duration shorthand
       settings.py                 # settings models, defaults, validation
@@ -274,7 +274,6 @@ friday/
 | ortools | engine | the allocator's LP (HiGHS through OR-Tools' linear solver, GLOP when HiGHS isn't there), CP-SAT for the deadline fallback |
 | pydantic (v2) | core, api, server | settings, command schemas, validation |
 | python-dateutil | core | RRULE |
-| rapidfuzz | core | title similarity |
 | fastapi, uvicorn | server | HTTP, OpenAPI |
 | typer, httpx, rich | cli | commands, HTTP client, output |
 | tomli-w | core | writing settings as TOML (reading uses stdlib `tomllib`) |
@@ -483,7 +482,7 @@ Projects: an item with children has no amount of its own. Its due date is the la
 | `HW IV – Part ii` | homework 4 part 2 |
 | `Reading for Week 03` | reading week 3 |
 
-Two forms come from the words. **Identity text** keeps every word; duplicate checks use it, so problem set 3 and 4 stay different. **Type text** drops numbers; estimates use it, so problem set 3 and 4 count as the same kind of work. **Similarity** is rapidfuzz `token_set_ratio / 100` (1.0 when one set of words contains the other). Rule scopes compare titles by identity text, so `title = "shower"` matches "Shower", "shower!" and every occurrence of a daily Shower series.
+Two forms come from the words. **Identity text** keeps every word; duplicate checks use it, so problem set 3 and 4 stay different. **Type text** drops numbers; estimates use it, so problem set 3 and 4 count as the same kind of work. Rule scopes compare titles by identity text, so `title = "shower"` matches "Shower", "shower!" and every occurrence of a daily Shower series.
 
 **Estimating a missing length** (`estimate/durations.py` `guess_length`, wired in one place, `commands/estimates.py` `friday_guess`; rewritten 22 and 24 Dec). Adding with no length, the "Friday decides" button (a length of null, on `add` and `edit`), the details' "Friday would say" and the Inbox's guess all ask the same function, so the rule can change without the screens. History = completions of any kind in the last `estimate.window_days` (365) whose actual source is `timer`, `review` or `retro`, more than 0 minutes, not on a break, since the last Start over.
 
