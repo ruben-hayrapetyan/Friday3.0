@@ -5,6 +5,7 @@
 import type { Block, Item, Schemas } from "@/api/client"
 import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
+import { weekStart } from "@/plan/monthScroll"
 
 export type Project = Schemas["ProjectOut"]
 export type Exam = Schemas["ExamOut"]
@@ -158,10 +159,10 @@ export function touchedWords(o: Pick<Ongoing, "touched" | "active" | "paused_unt
   return `Last touched ${since === 1 ? "yesterday" : `${since} days ago`}`
 }
 
-/** The last `weeks` weeks of days, oldest first, starting on a Monday: the ongoing card's grid of days. */
-export function gridDays(today: string, weeks = 8): string[] {
-  const dow = (new Date(`${today}T00:00Z`).getUTCDay() + 6) % 7 // Monday 0
-  const start = addDays(today, -(weeks - 1) * 7 - dow)
+/** The last `weeks` weeks of days, oldest first, starting on your first weekday (`first`, Monday 0): the ongoing card's
+ * grid of days. */
+export function gridDays(today: string, first = 0, weeks = 8): string[] {
+  const start = addDays(weekStart(today, first), -(weeks - 1) * 7)
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
 

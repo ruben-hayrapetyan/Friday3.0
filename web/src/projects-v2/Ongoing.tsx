@@ -7,10 +7,11 @@ import { useState } from "react"
 import { query } from "@/api/client"
 import { Chip, H, Icon } from "@/components/fr/controls"
 import { DayBox } from "@/components/fr/DayBox"
-import { useAreas } from "@/hooks/queries"
+import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays } from "@/lib/time"
+import { weekStart } from "@/plan/monthScroll"
 import { useLook } from "@/theme/LookProvider"
 import { LengthInput } from "@/todo/Pickers"
 import { Choices, Rows, SettingRow } from "./Rows"
@@ -37,11 +38,18 @@ function Bar({ share, planned, color }: { share: number; planned: number; color:
   )
 }
 
-/** Eight weeks of days, Monday on top: lit where you worked on it. */
+/** Your first weekday, Monday 0 (Settings → Schedule: Monday or Sunday): the day an ongoing project's weeks start on. */
+function useFirstDay(): number {
+  const settings = useSettings().data as Record<string, { week_start?: string }> | undefined
+  return settings?.time?.week_start === "sun" ? 6 : 0
+}
+
+/** Eight weeks of days, your first weekday on top: lit where you worked on it. */
 export function Days({ touched, today, tint }: { touched: string[]; today: string; tint: string }) {
+  const first = useFirstDay()
   return (
-    <span role="img" aria-label={`Worked on ${touched.length} of the last 56 days`} style={{ display: "grid", gridTemplateRows: "repeat(7, 10px)", gridAutoFlow: "column", gridAutoColumns: "10px", gap: 3, flex: "none" }} title="The last eight weeks, Monday on top">
-      {gridDays(today).map((d) => (
+    <span role="img" aria-label={`Worked on ${touched.length} of the last 56 days`} style={{ display: "grid", gridTemplateRows: "repeat(7, 10px)", gridAutoFlow: "column", gridAutoColumns: "10px", gap: 3, flex: "none" }} title={`The last eight weeks, ${first ? "Sunday" : "Monday"} on top`}>
+      {gridDays(today, first).map((d) => (
         <span key={d} style={{ width: 10, height: 10, borderRadius: 3, opacity: d > today ? 0 : 1, background: touched.includes(d) ? tint : "color-mix(in srgb, var(--color-text) 9%, transparent)", outline: d === today ? "1px solid var(--color-neutral-400)" : undefined, outlineOffset: 1 }} />
       ))}
     </span>
@@ -110,12 +118,15 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   const [sure, setSure] = useState(false)
   const tint = color(o.area, "Goal")
   const w = o.week
+  const first = useFirstDay()
   const weeks = [...o.past, ...(w ? [w] : [])]
   const most = Math.max(1, ...weeks.map((x) => Math.max(x.target_min, x.done_min)))
   const carry = CARRIES.find((c) => c.value === o.carry) ?? CARRIES[1]
   const aim = o.aim_min - Math.round(o.hours_per_week * 60)
   const days = o.rhythm_days ?? 0
-  const monday = addDays(today, ((8 - new Date(`${today}T00:00Z`).getUTCDay()) % 7) || 7)
+  // the first day of its next week: its own week's end, or by your week's start with none open (24 Dec, the audit: always
+  // the Monday, a day into a week that starts on Sunday)
+  const next = w ? w.end.slice(0, 10) : addDays(weekStart(today, first), 7)
   const tomorrow = addDays(today, 1)
   const pausedWords = o.paused_until ? `Until ${dayText(o.paused_until, today)}` : !o.active ? "Until you resume it" : "No"
   const pick = <T,>(then: (v: T) => void) => (v: T) => (then(v), setOpen(null))
@@ -191,7 +202,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
             options={[
               { value: "no", label: "No", desc: "Friday plans its hours every week" },
               { value: "resume", label: "Until I resume it", desc: "No time planned until you set this back to No" },
-              { value: monday, label: `Until next week, ${dayText(monday, today)}`, desc: "It comes back that morning" },
+              { value: next, label: `Until next week, ${dayText(next, today)}`, desc: "It comes back that morning" },
               { value: addDays(today, 14), label: `For two weeks, until ${dayText(addDays(today, 14), today)}`, desc: "It comes back that morning" },
               { value: addDays(today, 30), label: `For a month, until ${dayText(addDays(today, 30), today)}`, desc: "It comes back that morning" },
             ]}

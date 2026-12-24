@@ -196,6 +196,36 @@ describe("an exam's popup", () => {
   })
 })
 
+describe("an ongoing project paused until next week", () => {
+  const until = async (o: Ongoing, week_start = "mon") => {
+    const p = await opened("Guitar", { ongoing_projects: [o], settings: { time: { week_start }, presets: {} } })
+    await p.user.click(within(p.popup).getByRole("button", { name: /^Paused/ }))
+    await p.user.click(within(p.popup).getByRole("radio", { name: /^Until next week/ }))
+    await waitFor(() => expect(p.sent("ongoing_set")).toHaveLength(1))
+    return (p.sent("ongoing_set")[0] as { paused_until: string }).paused_until
+  }
+  // weeks starting on Sunday: "Until next week" was the Monday, a day into the week that had begun
+  it("comes back on the first day of its own next week, whichever day your weeks start", async () => {
+    expect(await until(ongoing())).toBe("2026-12-28")
+    cleanup()
+    expect(await until(ongoing({ week: { ...week, start: "2026-12-20T04:00", end: "2026-12-27T04:00" } }), "sun")).toBe("2026-12-27")
+  })
+  it("with no week open, goes by the week start you set", async () => {
+    expect(await until(ongoing({ week: null, active: false }), "sun")).toBe("2026-12-27")
+    cleanup()
+    expect(await until(ongoing({ week: null, active: false }), "mon")).toBe("2026-12-28")
+  })
+  it("its eight weeks of days start on that day too, and say so", async () => {
+    page({ ongoing_projects: [ongoing()], settings: { time: { week_start: "sun" }, presets: {} } })
+    await screen.findByRole("button", { name: "Guitar" })
+    await waitFor(() => expect(document.querySelector('[title="The last eight weeks, Sunday on top"]')).toBeTruthy())
+    cleanup()
+    page({ ongoing_projects: [ongoing()] })
+    await screen.findByRole("button", { name: "Guitar" })
+    await waitFor(() => expect(document.querySelector('[title="The last eight weeks, Monday on top"]')).toBeTruthy())
+  })
+})
+
 describe("hours a week over the most Friday takes", () => {
   // 80h typed became 60h with no word why in New ongoing; in the popup it was sent, and refused
   it("aren't taken in New ongoing project, and the box says the most", async () => {
