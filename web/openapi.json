@@ -37283,7 +37283,7 @@
       "title": "Weekend Free"
      },
      "finish_early_days": {
-      "type": "integer",
+      "type": "number",
       "maximum": 60.0,
       "minimum": 0.0,
       "title": "Finish Early Days"

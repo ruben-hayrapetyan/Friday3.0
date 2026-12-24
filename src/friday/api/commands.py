@@ -590,7 +590,7 @@ class SetupInput(Model):
     evening_free: float = Field(ge=0, le=24)  # hours kept free on weekday evenings; 0: the rule off
     evening_from: str = Field(pattern=r"^\d{2}:\d{2}$")
     weekend_free: float = Field(ge=0, le=24)  # hours kept free each weekend day; 0: the rule off
-    finish_early_days: int = Field(ge=0, le=60)  # 0: the rule off
+    finish_early_days: float = Field(ge=0, le=60)  # 0: the rule off; a day and a half, as Rules takes it
     brief: bool
     school: bool = True  # in school (C97): school kinds shown and guessed; off, Tasks and Work tasks instead
     calendars: list[SetupCalendar] = []
