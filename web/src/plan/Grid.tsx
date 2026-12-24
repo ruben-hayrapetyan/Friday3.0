@@ -73,7 +73,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const elapsed = useElapsed(timer?.elapsed_s, sittingOf(timer))
   const drift = timer ? elapsed - (timer.elapsed_s ?? 0) : 0 // seconds since the server said, for those alongside too
   const open = new Set((useItems().data ?? []).map((i) => i.id))
-  const moved = useMoved(plan)
+  const moved = useMoved(plan, dates.join())
   // What if: what the tried changes made, changed or deleted, and blocks' moves against your real plan.
   const tried = (plan as TrialPlan).tried
   const trying = useWhatIf().on
@@ -269,7 +269,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   selected={p.item.key === selected?.key || pickedKeys.has(p.item.key)}
                   done={p.item.state === "done" || (toMin(p.item.end) <= now && !open.has(p.item.item_id))}
                   look={p.item.key.startsWith("S") ? "sitting" : p.item.state === "missed" ? "missed" : undefined}
-                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.item_id)}
+                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.key)}
                   inside={heldIn(p.item)}
                   tried={lookOf(p.item.item_id)}
                   today={today}
@@ -468,23 +468,40 @@ function useRetime() {
   }
 }
 
-/** Items whose first block moved in the latest plan, with where it was, for ten seconds. */
-function useMoved(plan: Schemas["PlanOut"]): Map<number, string> {
-  const seen = useRef<{ planId: number | null; firsts: Map<number, string> } | null>(null)
-  const [moved, setMoved] = useState(new Map<number, string>())
+/** Blocks a new plan moved, each with where it was, for ten seconds: a to-do's first block still ahead, if it's
+ * somewhere else than its first still ahead in the plan before. By what's ahead now in both, so one that has begun or is
+ * over, which "Friday's past plan" off leaves out, isn't taken for moved; and only against the same days (24 Dec, the
+ * audit: each session begun or ended said "moved from", and so did another week's blocks). */
+function useMoved(plan: Schemas["PlanOut"], place: string): Map<string, string> {
+  const seen = useRef<{ planId: number | null; place: string; blocks: Block[] } | null>(null)
+  const [moved, setMoved] = useState(new Map<string, string>())
   // the ten seconds run on whatever plan objects come in meanwhile (a patch drawn or dropped, What if): only a new
   // plan restarts them (the audit, 31 Oct: captions stuck when a same-plan update cleared the timer)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
-    const firsts = new Map<number, string>()
-    for (const b of plan.blocks) if (!firsts.has(b.item_id)) firsts.set(b.item_id, b.start)
     const before = seen.current
-    seen.current = { planId: plan.plan_id, firsts }
-    if (!before || before.planId === plan.plan_id) return
-    setMoved(movedSince(before.firsts, firsts))
+    seen.current = { planId: plan.plan_id, place, blocks: plan.blocks }
+    const elsewhere = before?.place !== place
+    if (!before || (!elsewhere && before.planId === plan.plan_id)) return
     clearTimeout(timer.current)
+    if (elsewhere) return setMoved(new Map())
+    const now = nowMin()
+    const ahead = firstAhead(plan.blocks, now)
+    const from = movedSince(starts(firstAhead(before.blocks, now)), starts(ahead))
+    setMoved(new Map([...from].map(([item, start]) => [(ahead.get(item) as Block).key, start])))
     timer.current = setTimeout(() => setMoved(new Map()), 10_000)
-  }, [plan])
+  }, [plan, place])
   return moved
 }
+
+/** Each to-do's first block still to begin. */
+function firstAhead(blocks: Block[], now: number): Map<number, Block> {
+  const first = new Map<number, Block>()
+  for (const b of blocks) {
+    const soonest = first.get(b.item_id)
+    if (!b.state && toMin(b.start) > now && (!soonest || b.start < soonest.start)) first.set(b.item_id, b)
+  }
+  return first
+}
+const starts = (blocks: Map<number, Block>) => new Map([...blocks].map(([item, b]) => [item, b.start]))
