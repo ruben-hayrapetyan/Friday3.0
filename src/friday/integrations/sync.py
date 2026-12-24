@@ -24,6 +24,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from friday.commands import sizes
 from friday.commands.ai import toml_of
 from friday.commands.inbox import source_said
 from friday.commands.registry import run
@@ -277,6 +278,8 @@ def sync_source(
     if connector.caps.gone_is_done:
         made += done_there(conn, source, open_now, held | unsaid, now_utc, user_id,
                            lambda w: after(w) or w["id"] in waited)  # fmt: skip
+    if hasattr(connector, "instructions_at"):  # asked for once this read is over (integrations/instructions.py)
+        sizes.note_open(conn, int(source["id"]), connector.instructions_at(), moment(now_utc).date().isoformat())
     learned = getattr(connector, "remember", {})  # what a read learned first stays: `v | …`, the kept one's on top
 
     def read_well(config: dict[str, Any]) -> dict[str, Any]:

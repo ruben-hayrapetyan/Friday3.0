@@ -18,7 +18,7 @@ from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc
 from friday.core.vacations import on_a_break
 from friday.estimate.lengths import Work, predict
-from friday.estimate.size import Size, size_of
+from friday.estimate.size import Size, size_from, size_of
 
 LEARNED_SOURCES = ("timer", "review", "retro")
 
@@ -69,7 +69,7 @@ def guess_length(
     """How long this takes when Friday decides, and the range it takes two times in three (24 Dec, change 7;
     lengths.py): it starts from the size its words give, else its kind's `usual` length, and what you timed moves it,
     each as much as it's like this one. The same with a deadline or without. `title` is type text; `past` is what you
-    timed, newest first, each with its to-do's own title and notes, which say its size."""
+    timed, newest first, each with its to-do's own title and notes, which say its size, or else its instructions'."""
     same_kind = [r["actual_minutes"] for r in past if r["preset"] == preset]
     alike = []
     for row in past:
@@ -88,7 +88,7 @@ def guess_length(
         return None
     timed = []
     for row in past[::-1]:
-        its = size_of(row.get("title") or "", row.get("notes") or "")
+        its = size_of(row.get("title") or "", row.get("notes") or "") or size_from(row.get("size") or {})
         work = Work(row["preset"], row["area"], row["norm_title"], starts(row["preset"], its), its is not None)
         timed.append((work, max(1.0, row["actual_minutes"])))
     found = predict(Work(preset, area, title, starts(preset, size), size is not None), timed, like_words)
