@@ -517,6 +517,7 @@ def test_after_twelve_is_noon_unless_nothing_goes_after_it(text: str, want: str)
             "Essays or projects or papers as late as possible before it's due",
         ),
         ("no more than 6 hours of class and work a day", None),  # Friday plans your work, not your classes
+        ("at most 3 hours of reading a day before exams", None),  # not every day
     ],
 )
 def test_a_list_keeps_every_name_or_isnt_read(text: str, want: str | None) -> None:
@@ -532,6 +533,7 @@ def test_a_list_keeps_every_name_or_isnt_read(text: str, want: str | None) -> No
         ("i have practice in the morning so no work after 10", "No work after 10pm"),
         ("i play soccer on weekends so no work on weekends", "No work on weekends"),
         ("no work after 10 because i have practice in the morning", "No work after 10pm"),
+        ("i'm tired after practice so keep it light on mondays", "Easy on Mondays"),
         # what follows "so" points back at the reason, which holds the rule
         ("i get nothing done after midnight so don't plan anything then", "No work after midnight"),
     ],
@@ -593,6 +595,7 @@ def test_work_named_with_something_else_is_never_dropped(text: str, want: str | 
         "no work on weekday evenings or weekends",
         "no work on weekends and evenings",
         "no work on sundays and in the evening",
+        "no work after 9 or on the weekend",
     ],
 )
 def test_evenings_and_whole_days_are_two_rules(text: str) -> None:
@@ -735,6 +738,8 @@ def test_dinner_is_in_the_evening(text: str, want: str) -> None:
         "i don't want to be up working until 1",
         "i don't want to work until 2am",
         "i hate working until midnight",
+        "don't make me work until midnight",
+        "never work until 1am",
     ],
 )
 def test_not_working_that_late_is_not_starting_then(text: str) -> None:

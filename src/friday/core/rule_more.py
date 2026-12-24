@@ -571,6 +571,8 @@ def read_cap(t: str) -> Reading | None:
         return None
     if re.search(r",? and (?:only|never|no|not)\b", t):
         return None  # "max 2 hours of orgo a day, and only on weekdays": two rules
+    if re.search(r"\b(?:before|during) (?!i\b)", t):
+        return None  # "at most 3 hours of reading a day before exams": not every day (24 Dec, the audit)
     amount = re.search(r"\b(\d+(?:\.\d+)?) ?(h|hrs?|hours?|m|mins?|minutes?)\b", t)
     if not amount or len(re.findall(r"\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|m|mins?|minutes?)\b", t)) > 1:
         return None

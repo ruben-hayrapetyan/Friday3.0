@@ -647,6 +647,8 @@ UP_THAT_LATE = (
     r"|\bhate (?:to )?(?:work|working|study|studying)\b.*\b(?:until|till)\b"
     r"|\b(?:don't|do not|never) (?:want|like) (?:to )?(?:work|working|study|studying)\b.*\b(?:until|till)"
     r" (?:midnight|12|(?:12|[1-5])(?::\d\d)? ?am)\b"
+    r"|\b(?:don't|do not|never) (?:(?:make|let|have) me )?(?:work|study)\b.*\b(?:until|till)"
+    r" (?:midnight|(?:12|[1-5])(?::\d\d)? ?am)\b"
 )
 AT_DINNER = r"\b(?:dinner|supper|tonight)\b"
 ITEMISH = (
@@ -819,7 +821,7 @@ SETTING_CLAUSE = r"^ ?(?:and )?(?:wake (?:me )?(?:up )?|get up|up|bedtime|bed|in
 
 
 REASON_FIRST = re.compile(r"^\s*(?:i|i'm|i've|my|we)\b(.*?)[,;]? so,? (?=(?:no|nothing|don't|never|keep|only)\b)")
-POINTS_BACK = r"\b(?:then|that|those|it|them|there|these|this)\b"
+POINTS_BACK = r"\b(?:then|that|those|it(?! (?:light|easy|short)\b)|them|there|these|this)\b"
 
 
 def without_reason(text: str) -> str:
@@ -964,7 +966,7 @@ def read_all(text: str) -> tuple[list[Reading], Strength]:
 FULL_DAY_NAME = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 TIME_OR_DAYS = (
     rf"\b{WHEN_WORD} {TIME} (?:and|or) (?:also )?(?:not |never )?(?:on )?{DAY_WORDS}(?! {DAY_PART})"
-    rf"|\b{TIME} (?:and|or) (?:also )?on {DAY_WORDS}(?! {DAY_PART})"
+    rf"|\b{TIME} (?:and|or) (?:also )?on (?:the )?{DAY_WORDS}(?! {DAY_PART})"
     rf"|\bon {DAY_WORDS} (?:and|or) (?:also )?{WHEN_WORD} {TIME}"
     rf"|\b{FULL_DAY_NAME}s? {DAY_PART}(?: and| or|,| &) (?:on )?(?:all (?:of |day )?)?{DAY_WORDS}(?! ?{DAY_PART})\b"
     rf"|\b{FULL_DAY_NAME}s (?:and|or|&) (?:on )?{FULL_DAY_NAME} {DAY_PART}"
