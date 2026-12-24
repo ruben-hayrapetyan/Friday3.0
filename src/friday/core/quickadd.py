@@ -126,6 +126,13 @@ COUNTED = {
     "items",
     "parts",
 }
+# Which ones of a series, as COUNTED's are: "unit 1-3", "module 1/2", "read act 1-2" (24 Dec, the audit: "unit 1-3
+# review" was "unit review", due January 3).
+NUMBERED = frozenset("unit units module modules season seasons act acts part level levels volume volumes vol".split())
+# Numbered too, but "hw 1-30" may be its day: only a few in a row ("hw 1-3").
+A_FEW = frozenset("hw homework lab labs set sets assignment assignments week weeks".split())
+# Plurals that two numbers before them don't count: "buy 1-2 groceries" is a day.
+NOT_COUNTED = frozenset("groceries taxes notes finals midterms errands chores always sometimes thanks".split())
 # What two numbers count when it's said after them: "2-3 pages", "3-4 more problems" (the audit, 23 Dec: "solve 3-4
 # problems" was due March 4). Plurals, and the few said in the singular in front of a noun ("a 2-3 page essay"):
 # "10-30 lecture notes" is a day.
@@ -468,13 +475,37 @@ class Parser:
         self.no_day = True
 
     def is_count(self, i: int) -> bool:
-        """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems", "pages 10-20"), not a day."""
-        if DASHED.match(self.words[i]) and i > 0 and self.words[i - 1].rstrip(".") in COUNTED:
+        """Whether words[i] is two numbers of things ("2-3 pages", "3-4 more problems", "pages 10-20", "1/2 of it"),
+        not a day."""
+        word, before = self.words[i], self.words[i - 1].rstrip(".") if i else ""
+        dashed = bool(DASHED.match(word))
+        if dashed and before in COUNTED:
             return True
-        if not PAIR.match(self.words[i]):
+        if not PAIR.match(word):
             return False
         after = self.words[i + 1 : i + 3]
-        return bool(after) and (after[0] in THINGS or (after[0] in DESCRIBED and after[-1] in THINGS))
+        if after and (after[0] in THINGS or (after[0] in DESCRIBED and after[-1] in THINGS)):
+            return True
+        first, last = re.split("[-/]", word)
+        if first[0] == "0" or last[0] == "0" or (after and (after[0] in ("at", "from") or time_start(after[0]))):
+            return False  # "lab 01-03", "lab 1-2 3pm": its day
+        if after[:1] == ["of"]:
+            return True
+        low, high = int(first), int(last)
+        few = low < high <= 12 and (low == 1 or high <= max(2 * low, low + 2))
+        if before in NUMBERED or (before in COUNTED and "lecture" not in before):
+            return low < high if dashed else few
+        if before in A_FEW:
+            return dashed and few and low < 10
+        counted = i > 0 and bool(after) and self.is_plural(i + 1)
+        return counted and (low < high <= max(2 * low, low + 2) if dashed else low < high <= 5)
+
+    def is_plural(self, i: int) -> bool:
+        """Whether words[i] is plain things a number can count: "lemons", "loads"; not "Chris", "bus" or "mondays"."""
+        word, typed = self.words[i], self.tokens[i].text
+        named_day = word in WEEKDAY_NAMES or word[:-1] in WEEKDAY_NAMES
+        plain = re.fullmatch(r"[a-z]{2,}[^\Wiusc]s", word) and typed[0].islower()
+        return bool(plain) and not named_day and word not in NOT_COUNTED
 
     def clock_day(self, minute: int) -> date:
         """The day a bare clock time is on: today's planning day, its small hours being the next calendar day (2am is
@@ -512,8 +543,17 @@ class Parser:
         when = self.due_after(at)
         if not when:
             return self.due_unread(i, at)
+        if when.day is not None and when.day != self.due_day:
+            self.give_back_the_day()
         self.keep_due(when)
         return self.due_said(i, at - i + 1 + when.used)
+
+    def give_back_the_day(self) -> None:
+        """A day read as the due before "due" said another is the title's: "hw 1-3 due fri" (24 Dec, the audit: it was
+        saved as "hw", with nothing said)."""
+        if self.bare_day:
+            self.back_to_title("due_local")
+            self.bare_day, self.due_day = False, None
 
     def due_unread(self, i: int, at: int) -> int:
         """`due flurbday 5pm`, `due every flurbday 5pm`: a day that isn't one, then a time. All left in the title, with
@@ -534,6 +574,8 @@ class Parser:
         used = self.read_a_repeat(at + 1) if at + 1 < len(self.words) else 0
         if not used:
             return 0
+        if self.due_day is not None and day_due_on(self.fields["rrule"], self.due_day) != self.due_day:
+            self.give_back_the_day()
         after = at + 1 + used
         joined_by = self.words[after : after + 1] in (["at"], ["by"])
         when = self.due_after(after + joined_by - 1)
@@ -605,8 +647,8 @@ class Parser:
         if when.minute is not None:
             return self.fixed_at(i, when, when.used)
         assert when.day is not None
-        if DASHED.match(self.words[i]) and (when.day - self.today).days > 90:
-            return 0  # "lab 2-5" in October isn't next February (audit, 8 Nov)
+        if (when.day - self.today).days > 90 and (DASHED.match(self.words[i]) or self.is_part_of(i)):
+            return 0  # "lab 2-5" in October isn't next February (audit, 8 Nov), nor "1/2 essay" in May next January
         if self.timed and not self.bare_day and not self.event_word:  # "salsa 6:15-7:30 friday": the times' day
             self.event_word = when.word
             self.move_to(when.day, when.word)
@@ -622,6 +664,13 @@ class Parser:
         used = self.due_said(i, when.used)
         self.bare_day = True
         return used
+
+    def is_part_of(self, i: int) -> bool:
+        """Whether words[i] may be part of what follows: "finish 1/2 essay", not "dentist on 1/4" or "dentist 1/4"."""
+        part = re.match(r"^([1-4])/([2-5])$", self.words[i])
+        after = self.words[i + 1] if i + 1 < len(self.words) else ""
+        more = after and after not in AFTER_A_DAY and after[0] not in "#+!~@/(-"
+        return bool(part and part[1] < part[2] and more and self.words[max(0, i - 1)] != "on")
 
     def is_the_test(self, i: int) -> bool:
         """`register for SAT`: the test, unless "on" or a time is beside it or the whole line is in capitals."""
