@@ -26,7 +26,7 @@ enum FridayLink: Equatable {
         switch (url.host ?? "").lowercased() {
         case "add":
             let text = (everythingAfterText(url) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return text.isEmpty || text.count > 500 ? nil : .add(text)
+            return text.isEmpty ? nil : .add(text)
         case "open":
             return pages[(asked["page"] ?? "plan").lowercased()].map { .open(.go($0)) }
         case "new":
@@ -68,22 +68,26 @@ enum AddLink {
     /// failure is tried again, and `post` is told the key all its tries share, so the server adds it once.
     static func send(_ text: String, state: () async -> Server.State, pause: () async -> Void,
                      post: (_ key: String) async -> (status: Int, said: Any?)?) async -> String? {
-        let key = UUID().uuidString
+        let key = UUID().uuidString, notAdded = "\(named(text)) wasn't added."
         var why = "Friday didn't answer"
         var tried = 0
         while tried < tries {
             switch await state() {
-            case .failed: return "“\(text)” wasn't added. Friday's server isn't running"
+            case .failed: return "\(notAdded) Friday's server isn't running"
             case .looking, .starting: break
             case .ready:
                 let answer = await post(key), said = answer?.said as? [String: Any]
                 if answer?.status == 200, said?["result"] != nil { return nil }
                 if let message = said?["message"] as? String { why = PhoneLink.withoutKeys(message, field: said?["field"] as? String) }
-                if let answer, (400 ..< 500).contains(answer.status) { return "“\(text)” wasn't added. \(why)" }
+                if let answer, (400 ..< 500).contains(answer.status) { return "\(notAdded) \(why)" }
                 tried += 1
             }
             await pause()
         }
-        return "“\(text)” wasn't added. \(why)"
+        return "\(notAdded) \(why)"
     }
+
+    /// A to-do in a sentence: a long one by how it begins, as all of it is back in the add box (24 Dec, the audit: a link
+    /// with over 500 letters was left without a word; now it's added like any other).
+    private static func named(_ text: String) -> String { "“\(text.count > 60 ? text.prefix(59) + "…" : text[...])”" }
 }

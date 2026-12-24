@@ -10,6 +10,9 @@ final class MenuBarTimer: NSObject {
     private var tick: Timer?
     private var shown: Shown?
     private var since: Date?
+    /// Friday's window brought back, by the app's own way in (24 Dec, the audit: Open Friday looked for a window that
+    /// could be the main one, which a closed or minimized one can't, so Friday came forward with no window).
+    var openFriday: () -> Void = {}
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
@@ -171,5 +174,5 @@ final class MenuBarTimer: NSObject {
         let body = MenuBarTimer.stopping(shown, done: done)
         Task { await Server.post("stop", body); await refresh() }
     }
-    @objc private func open() { NSApp.activate(); NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
+    @objc private func open() { openFriday() }
 }

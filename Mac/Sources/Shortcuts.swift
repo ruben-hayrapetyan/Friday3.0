@@ -208,7 +208,7 @@ final class ShortcutKeeper {
     }
 
     /// Looked at now, once started: Friday Test never is, and whatever its page says, your Friday has the keys.
-    private func again() {
+    func again() {
         if poll != nil { Task { await refresh() } }
     }
 

@@ -239,6 +239,7 @@ def test_a_phone_is_let_in_while_friday_is_saving(app: App) -> None:
     session = sessions(app)
     assert phones.known(app.conn, 1, session, app.now_utc)  # noted this minute
     writing = held_by_another(app)
+    patience = app.conn.execute("PRAGMA busy_timeout").fetchone()[0]
     began = time.monotonic()
     assert phones.known(app.conn, 1, session, app.now_utc)
     assert not phones.known(app.conn, 1, "ph_guess", app.now_utc)
@@ -248,7 +249,7 @@ def test_a_phone_is_let_in_while_friday_is_saving(app: App) -> None:
     writing.execute("ROLLBACK")
     assert phones.known(app.conn, 1, session, app.now_utc + 1)
     assert app.do("phone_status")["phones"][0]["last_used"] == "2026-10-19T09:01"
-    assert app.conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000  # the connection as it was
+    assert app.conn.execute("PRAGMA busy_timeout").fetchone()[0] == patience  # the connection as it was
 
 
 def test_a_phone_removed_as_it_asks_is_not_written_back(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
