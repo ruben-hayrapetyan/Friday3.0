@@ -1333,7 +1333,8 @@ class MacReminder(Model):
     id: str  # EventKit's calendarItemIdentifier
     title: str
     notes: str = ""
-    due: str | None = None  # local: "2026-11-20" (a whole day) or "2026-11-20T17:00"
+    # "2026-11-20" (a whole day), "2026-11-20T17:00:00-05:00", or "2026-11-20T17:00": 5pm wherever you are
+    due: str | None = None
     list: str = ""
     list_id: str = ""  # its list's EventKit calendarIdentifier (none from Things, or a Mac app before 13 Nov)
     url: str | None = None

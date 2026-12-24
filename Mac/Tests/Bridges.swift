@@ -298,6 +298,19 @@ func reminderAndThingsTests() {
         check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
     }
 
+    test("a timed reminder says whose clock its due is on (24 Dec)") {
+        // due 5pm in New York, read in Vienna: "17:00", six hours early
+        let due = { (zone: String?, hour: Int?) in
+            RemindersPayload.due(DateComponents(timeZone: zone.flatMap(TimeZone.init(identifier:)), year: 2026, month: 11, day: 20, hour: hour, minute: hour.map { _ in 5 }))
+        }
+        check(due("America/New_York", 17) == "2026-11-20T17:05:00-05:00", "\(due("America/New_York", 17) ?? "none")")
+        check(due("Europe/Vienna", 9) == "2026-11-20T09:05:00+01:00" && due("UTC", 9) == "2026-11-20T09:05:00+00:00", "anywhere")
+        check(due(nil, 17) == "2026-11-20T17:05", "5pm wherever you are: as it was")
+        check(due("Asia/Tokyo", nil) == "2026-11-20", "a whole day is that day")
+        let summer = DateComponents(timeZone: TimeZone(identifier: "America/New_York"), year: 2026, month: 7, day: 1, hour: 17)
+        check(RemindersPayload.due(summer) == "2026-07-01T17:00:00-04:00", "that day's offset, not today's")
+    }
+
     test("why Reminders or Things can't be read is said whenever its box doesn't (24 Dec)") {
         // disconnected and connected again, macOS still refusing: "Reading for the first time…" for up to ten minutes
         check(MacAppBox.lacks("denied", ["wanted": true]) && MacAppBox.lacks("denied", ["problem": NSNull()]), "cleared: said again, at once")

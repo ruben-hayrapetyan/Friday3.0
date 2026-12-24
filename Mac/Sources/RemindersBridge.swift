@@ -130,11 +130,19 @@ enum RemindersPayload {
         return out
     }
 
-    /// A reminder's due as Friday reads it: "2026-11-20" for a whole day, "2026-11-20T17:00" at a time, this Mac's.
+    /// A reminder's due as Friday reads it: "2026-11-20" for a whole day; at a time, "2026-11-20T17:00:00-05:00", with
+    /// whose 5pm it is (24 Dec, the audit: New York's was read as Vienna's there, six hours early), or, for one that's
+    /// 5pm wherever you are, "2026-11-20T17:00".
     static func due(_ parts: DateComponents) -> String? {
         guard let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
         let date = String(format: "%04d-%02d-%02d", year, month, day)
         guard let hour = parts.hour else { return date }
+        if let zone = parts.timeZone {
+            var there = Calendar(identifier: .gregorian)
+            there.timeZone = zone
+            let at = DateComponents(year: year, month: month, day: day, hour: hour, minute: parts.minute ?? 0)
+            if let moment = there.date(from: at) { return MacPayload.timestamp(moment, zone: zone) }
+        }
         return date + String(format: "T%02d:%02d", hour, parts.minute ?? 0)
     }
 }

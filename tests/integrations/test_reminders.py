@@ -71,6 +71,34 @@ def test_the_mac_app_is_told_what_its_box_says_so_a_refusal_is_said_again_once_i
     assert w.app.do("reminder_writes")["problem"] is None, "another's words aren't the Mac app's"
 
 
+@pytest.mark.parametrize("home", ["America/New_York", "Europe/Vienna"])
+def test_a_timed_due_is_its_moment_wherever_you_are(w: World, home: str) -> None:
+    """24 Dec, the audit: the Mac app sent a reminder due at 5pm in New York as "17:00", so read in Vienna it was due
+    six hours early. It says whose 5pm now; one without a time zone, and a whole day, are as they were."""
+    w.app.do("settings_set", key="time", value={"timezone": home})
+    w.h.add(w.fake, "Send the form", "2026-10-22T17:00:00-04:00")
+    w.h.add(w.fake, "Take the pills", "2026-10-22T17:00")
+    w.h.add(w.fake, "Pay rent", "2026-10-22")
+    w.connect()
+    w.sync()
+    due = {
+        title: w.app.do("item", id=w.item(title)["id"])["item"]["due"]
+        for title in ("Send the form", "Take the pills", "Pay rent")
+    }
+    form = "2026-10-22T17:00" if home == "America/New_York" else "2026-10-22T23:00"
+    assert due == {"Send the form": form, "Take the pills": "2026-10-22T17:00", "Pay rent": "2026-10-22T23:59"}
+
+
+def test_a_timed_due_with_its_zone_said_for_the_first_time_changes_nothing(w: World) -> None:
+    rid = w.h.add(w.fake, "Send the form", "2026-10-22T17:00")
+    w.connect()
+    w.sync()
+    w.app.do("edit", id=w.item("Send the form")["id"], due="2026-10-22T12:00")
+    w.h.move(w.fake, rid, "2026-10-22T17:00:00-04:00")
+    w.sync()
+    assert w.app.do("item", id=w.item("Send the form")["id"])["item"]["due"] == "2026-10-22T12:00"
+
+
 def test_a_change_the_mac_app_couldnt_make_is_kept_tried_again_then_said(w: World) -> None:
     rid = w.h.add(w.fake, "Call mom", THU)
     source = w.connect()
