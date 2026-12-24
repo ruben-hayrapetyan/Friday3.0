@@ -415,8 +415,8 @@ describe("something at 4am", () => {
     expect(row("Flight").textContent).toContain("Fri 4am")
     expect(row("Essay").textContent).toContain("due Thu, end of day")
     await user.click(row("Flight"))
-    expect(await screen.findByText("Fri 4am")).toBeTruthy()
     expect(await screen.findByText(/Sat 4am–5am/)).toBeTruthy()
+    expect(screen.getAllByText("Fri 4am")).toHaveLength(2) // its row and its details
     await user.click(row("Essay"))
     expect(await screen.findByText("Thu, end of day")).toBeTruthy()
   })

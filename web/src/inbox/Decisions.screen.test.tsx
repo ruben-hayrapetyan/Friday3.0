@@ -115,7 +115,9 @@ describe("what only you can decide", () => {
     await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late")).toBe(true), { timeout: 60_000, interval: 500 })
     const { user } = await openInbox()
     await user.click(await findRow(/will be late/))
-    await user.click(await screen.findByRole("button", { name: /Another huge report/ }))
+    const inIt = () => screen.queryAllByRole("button", { name: /Another huge report/ }).find((b) => !rows().includes(b)) // its row may name it too
+    await waitFor(() => expect(inIt()).toBeTruthy())
+    await user.click(inIt() as HTMLElement)
     await waitFor(() => expect(window.location.hash).toMatch(/\/todo\?item=\d+/))
   })
 })

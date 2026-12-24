@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { onePage } from "@/test/onePage"
+import { never, onePage } from "@/test/onePage"
 import { LookProvider } from "@/theme/LookProvider"
 import { DayAgenda } from "./DayAgenda"
 import { ShellProvider } from "./ShellContext"
@@ -18,7 +18,7 @@ beforeEach(() => {
   asked = []
   vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     asked.push(`${String(input)} ${String(init?.body ?? "")}`)
-    return new Promise(() => {})
+    return never()
   })
 })
 afterEach(() => {
