@@ -605,7 +605,7 @@ def apply_quotas(
         item.quotas = dict(allocation.quotas.get(item.key, {}))
         if item.amount == "fixed" and item.due_utc is not None and item.due_utc > horizon_end_utc:
             put = put_by_week(item, grid) if grid is not None else {}
-            if put and item.shape == "one_sitting":
+            if put and (item.shape == "one_sitting" or item.parted):
                 item.quotas = {}  # it's where you put it, whole
                 continue
             # Work due after the horizon goes in only as its quotas say: costing nothing either way, the rest

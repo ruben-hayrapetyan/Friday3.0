@@ -4,6 +4,7 @@ Every plan it returns is valid; an item complete and on time in the start plan i
 evaluated independently before it is returned, and any disagreement with the kernel raises: that is a bug.
 """
 
+import itertools
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -11,11 +12,13 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from friday.core.time import UNIT_MIN
 from friday.engine.checker import check
 from friday.engine.compile import Compiled
 from friday.engine.construct import construct, fewest_late_order, prepare_start
 from friday.engine.cpsat_deadlines import DeadlineModel, FallbackResult
 from friday.engine.evaluate import Evaluation, evaluate
+from friday.engine.executor import remaining_minutes
 from friday.engine.gaps import closed_gaps
 from friday.engine.kernel import init_state, new_state, protected_items, total_violations
 from friday.engine.problem import STAGES, Problem
@@ -125,6 +128,8 @@ def schedule(
         # chains still search from the start, which can find what neither has.
         extra = [have]
         trace["kept"] = deadline_value(c, have)
+    if (on := with_what_youre_on(c, owners[0])) is not None:
+        extra.append(on)
     first = min(range(count), key=lambda k: deadline_value(c, owners[k]))  # the least late start, the fallback's
     trace |= begun[first][1]
     owner = owners[first]
@@ -371,10 +376,10 @@ def better_kept(c: Compiled, owner: np.ndarray) -> np.ndarray | None:
 
 def plan_you_have(c: Compiled) -> np.ndarray | None:
     """The current plan where it still may be, nothing added, or None when there's none or it breaks a wall now."""
-    have = {k: tuple(item.current) for k, item in c.problem.items.items() if item.current}
-    if not have:
+    have = current_owner(c.problem)
+    if have is None:
         return None
-    kept = construct(c, c.owner_from_plan(have), only=set())
+    kept = construct(c, have, only=set())
     if not valid(c, kept) or check(c.problem, c.plan_from_owner(kept)):
         return None
     return kept
@@ -425,13 +430,49 @@ def dated_first(c: Compiled, owner: np.ndarray, cancel: np.ndarray | None = None
 
 
 def current_owner(problem: Problem) -> np.ndarray | None:
-    if not any(item.current for item in problem.items.values()):
+    """The plan you have as owners, the time you gave a to-do yourself (dragged there, or its timer running) written
+    last: the plan it was made over still has that time as another's, and written in the order they were made, the
+    newer of the two won it (24 Dec, the audit: the essay you were on stayed tomorrow, a problem set in its place)."""
+    items = list(problem.items.values())
+    if not any(item.current for item in items):
         return None
     owner = np.full(problem.grid.S, -1, dtype=np.int16)
-    for i, item in enumerate(problem.items.values()):
-        for s in item.current:
-            owner[s] = i
+    for i, item in enumerate(items):
+        owner[list(item.current)] = i
+    for i, item in enumerate(items):
+        owner[[s for s in item.current if item.yours(s)]] = i
     return owner
+
+
+def with_what_youre_on(c: Compiled, owner: np.ndarray) -> np.ndarray | None:
+    """A start with all that's left of what you're timing in one stretch from now, and the rest of the plan placed round
+    it, from the plan as it is or from nothing, whichever is better; None when nothing is timed, or it has that time
+    already. The search moves a piece at a time, so where three hours due today had the time you're in, it never found
+    the plan with the essay you started now and those after it, though that plan is the better one (24 Dec, the
+    audit)."""
+    M, problem, found = c.m, c.problem, []
+    for i, item in enumerate(problem.items.values()):
+        hold = sorted(s for s in item.held if s in item.allowed_set)
+        if not hold:
+            continue
+        kept = sorted((item.locked | item.preferred) - set(hold))  # where else you put it yourself
+        left = remaining_minutes(item, problem) // UNIT_MIN - int(M.units[kept].sum())
+        if item.amount == "target":  # a sitting of a week's hours
+            left = min(left, int(M.insert_units[i]))
+        run, most = list(hold), left if item.max_chunk is None else min(left, item.max_chunk)
+        while int(M.units[run].sum()) < most and run[-1] + 1 in item.allowed_set:
+            run.append(run[-1] + 1)
+        if (owner[run] == i).all():
+            continue
+        # or the hold alone, the rest wherever it fits: today's cap may have no room for all of it
+        for here, plan in itertools.product((run, hold), (owner, np.full_like(owner, -1))):
+            base = plan.copy()
+            base[base == i] = -1
+            base[kept + here] = i
+            start = construct(c, base, order=fewest_late_order(c))
+            if (start[hold] == i).all() and valid(c, start):
+                found.append(start)
+    return min(found, key=lambda o: stage_values(c, o), default=None)
 
 
 START_SEED_STEP = 100_003  # each start's repair seed apart from the next, so no start repeats another's moves

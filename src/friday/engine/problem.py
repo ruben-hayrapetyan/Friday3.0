@@ -1,7 +1,7 @@
 """The frozen engine input (DESIGN §11.1) and `Solution`, which recomputes every model variable from a plan."""
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
@@ -81,6 +81,8 @@ class EngineItem:
     preferred: frozenset[int] = frozenset()
     current: frozenset[int] = frozenset()
     held: frozenset[int] = frozenset()  # the timer's hold: kept like a preferred pin, without being one
+    parted: bool = False  # for one sitting, planned as the piece you're timing and the rest (prune): whole all the same
+    held_least: int | None = None  # the shortest the piece you're on may be, when `min_chunk` doesn't fit there (prune)
     pin_edges: frozenset[int] = frozenset()  # where each of its pins begins, and the slot after each ends
     # It counts toward the day's most work. Not a meal ("the most focused work Friday will plan in a day": counted,
     # dinner left the plan once you'd worked your limit; 23 Dec, the audit), nor a repeat an Off break still plans.
@@ -114,6 +116,11 @@ class EngineItem:
     def yours(self, s: int) -> bool:
         """A slot you gave it yourself: dragged there, or its timer running."""
         return s in self.preferred or s in self.held
+
+    def least_piece(self, slots: Iterable[int]) -> int:
+        """The fewest units a piece in these slots may have: its shortest piece, or less for the one you're timing
+        when too little time is left there (W7). One rule for the kernel, the checker and CP-SAT."""
+        return self.min_chunk if self.held_least is None or self.held.isdisjoint(slots) else self.held_least
 
     def room_on(self, most: int, day: int) -> int:
         """Units it may still get on `day` (0 is today) at `most` a day: today, less what's done today; never below

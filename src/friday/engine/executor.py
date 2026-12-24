@@ -168,7 +168,9 @@ class Swap:
     chunk_minutes: int  # the shortest run worth starting: the whole remainder for one-sitting items
 
 
-def remaining_minutes(item: EngineItem, problem: Problem) -> int:
+def remaining_minutes(item: EngineItem, problem: Problem, day: int = 0) -> int:
+    """What's left of it to do, in minutes; of an open-ended to-do, what `day` (0 is today) has room for at its pace (24
+    Dec, the audit: what fits Friday left a side project out for the hour of it done today)."""
     if item.amount == "fixed":
         units = item.need
     elif item.amount == "elastic":
@@ -176,8 +178,8 @@ def remaining_minutes(item: EngineItem, problem: Problem) -> int:
     elif item.amount == "target":
         units = max(0, item.target - item.progress)
     else:
-        today = problem.scales[0].open_value_slopes if problem.scales else 1.0
-        units = item.room_on(item.daily_ceiling, 0) if today > 0 else 0
+        worth = problem.scales[day].open_value_slopes if problem.scales else 1.0
+        units = item.room_on(item.daily_ceiling, day) if worth > 0 else 0
     return units * UNIT_MIN
 
 

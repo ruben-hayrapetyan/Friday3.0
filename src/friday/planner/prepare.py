@@ -99,7 +99,7 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
         (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])),
         upto,
     )
-    background = {i.id for i in snapshot.items if i.background and i.id is not None}
+    background = by_themselves(snapshot)
     gone = away(snapshot)
     out = []
     for block in snapshot.plan_blocks:
@@ -145,16 +145,24 @@ def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]
         total[item_id] = total.get(item_id, 0) + minutes
         if todays:
             on_today[item_id] = on_today.get(item_id, 0) + minutes
-    if snapshot.timer is not None:
-        keep_a_hold(snapshot, total, on_today)
+    for item_id in youre_on(snapshot):
+        keep_a_hold(snapshot, item_id, total, on_today)
     return total, on_today
 
 
-def keep_a_hold(snapshot: Snapshot, total: dict[int, int], on_today: dict[int, int]) -> None:
-    """While the timer runs, a hold's worth of its item stays remaining however long it has run (an unreviewed block
+def youre_on(snapshot: Snapshot) -> list[int]:
+    """What you're timing yourself, the last started last: all that's timed but what runs by itself, which asks nothing
+    more of you once begun (24 Dec, the audit: the laundry's timer, started beside your essay, took its hold, so other
+    work was planned over the essay and it left the plan as finished while you were on it)."""
+    background = by_themselves(snapshot)
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    return [item_id for item_id, _ in timed if item_id not in background]
+
+
+def keep_a_hold(snapshot: Snapshot, item_id: int, total: dict[int, int], on_today: dict[int, int]) -> None:
+    """While its timer runs, a hold's worth of an item stays remaining however long it has run (an unreviewed block
     it overlaps counts too): timing past its length extends it in the plan and reflows what came after (scenario
     21), instead of it dropping out as if finished while you're still on it."""
-    item_id = snapshot.timer[0] if snapshot.timer else 0
     item = next((i for i in snapshot.items if i.id == item_id), None)
     full = remaining_minutes(item, 0) if item is not None else None
     if full is None:
@@ -166,11 +174,12 @@ def keep_a_hold(snapshot: Snapshot, total: dict[int, int], on_today: dict[int, i
 
 
 def timer_hold(snapshot: Snapshot) -> tuple[int, int, int] | None:
-    """The timed item, held from the plan's first slot for `timer_hold_min` (§8 rule 2); with no timer, the meal you're
-    eating, its routine held for what's left of its length, so no work is planned while you eat."""
+    """The timed item (the last started of those `youre_on`), held from the plan's first slot for `timer_hold_min` (§8
+    rule 2); with no timer, the meal you're eating, its routine held for what's left of its length, so no work is
+    planned while you eat."""
     at = snapshot.now_utc + (-snapshot.now_utc) % UNIT_MIN
-    if snapshot.timer is not None:
-        return (snapshot.timer[0], at, at + snapshot.settings["planner"].timer_hold_min)
+    if on := youre_on(snapshot):
+        return (on[-1], at, at + snapshot.settings["planner"].timer_hold_min)
     meal = next((i for i in snapshot.items if snapshot.eating and i.id == snapshot.eating[0]), None)
     if meal is None or snapshot.eating is None:
         return None
@@ -204,6 +213,9 @@ def day_scales(snapshot: Snapshot) -> list:
         )
         for d in range(days)
     ]
+def by_themselves(snapshot: Snapshot) -> set[int]:
+    """What runs by itself (laundry), those marked done today too."""
+    return {i.id for i in (*snapshot.items, *snapshot.finished) if i.background and i.id is not None}
 
 
 DEBT_NIGHTS = 3

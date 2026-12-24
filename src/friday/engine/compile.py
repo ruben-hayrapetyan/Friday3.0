@@ -36,6 +36,7 @@ class Model(NamedTuple):
     one_sitting: np.ndarray  # [I] bool
     insert_units: np.ndarray  # [I] units a new chunk gets from the insert move
     min_chunk: np.ndarray  # [I]
+    held_least: np.ndarray  # [I] the same for the piece you're timing (EngineItem.least_piece)
     max_chunk: np.ndarray  # [I] −1 is no maximum
     ceiling_day0: np.ndarray  # [I] open, or a target with a rhythm: today's ceiling, after today's progress
     ceiling: np.ndarray  # [I] open, or a target with a rhythm: other days' ceiling (0 for a target without)
@@ -43,6 +44,7 @@ class Model(NamedTuple):
     last_slot: np.ndarray  # [I] last allowed slot
     allowed: np.ndarray  # [I, S+1] bool (W2)
     locked: np.ndarray  # [I, S+1] bool (W3)
+    held: np.ndarray  # [I, S+1] bool: what you're timing, now
     on_time: np.ndarray  # [I, S+1] bool: allowed and, for hard items due in the horizon, ending by the due (W9)
     hard_due: np.ndarray  # [I] bool: a hard fixed-amount item due inside the horizon
     capped: np.ndarray  # [I] bool: its units count toward the day's most (W5); a meal's don't
@@ -142,6 +144,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
     one_sitting = np.zeros(n, dtype=bool)
     insert_units = np.ones(n, dtype=np.int64)
     min_chunk = np.ones(n, dtype=np.int64)
+    held_least = np.ones(n, dtype=np.int64)
     max_chunk = np.full(n, -1, dtype=np.int64)
     ceiling_day0 = np.zeros(n, dtype=np.int64)
     ceiling = np.zeros(n, dtype=np.int64)
@@ -149,6 +152,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
     last_slot = np.zeros(n, dtype=np.int64)
     allowed = np.zeros((n, width), dtype=bool)
     locked = np.zeros((n, width), dtype=bool)
+    held = np.zeros((n, width), dtype=bool)
     on_time = np.zeros((n, width), dtype=bool)
     hard_due = np.zeros(n, dtype=bool)
     capped = np.ones(n, dtype=bool)
@@ -161,6 +165,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
         one_sitting[i] = it.shape == "one_sitting"
         insert_units[i] = first_chunk_units(it)
         min_chunk[i] = it.min_chunk
+        held_least[i] = it.least_piece(it.held)
         max_chunk[i] = -1 if it.max_chunk is None else it.max_chunk
         # open: its units a day; target: its rhythm's most a day, 0 for none (the kernel then counts nothing)
         most = it.daily_ceiling if it.amount == "open" else (it.day_most or 0) if it.amount == "target" else 0
@@ -168,6 +173,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
         ceiling[i] = most
         allowed[i, list(it.allowed)] = True
         locked[i, list(it.locked)] = True
+        held[i, list(it.held)] = True
         if it.allowed:
             first_slot[i], last_slot[i] = min(it.allowed), max(it.allowed)
         due_inside = it.due_utc is not None and it.due_utc <= grid.horizon_end
@@ -177,8 +183,8 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
             for s in it.allowed:
                 if int(grid.end[s]) > it.due_utc and s not in it.locked:  # a lock is never moved
                     on_time[i, s] = False
-    return (kind, need, amount_cap, one_sitting, insert_units, min_chunk, max_chunk, ceiling_day0, ceiling,
-            first_slot, last_slot, allowed, locked, on_time, hard_due, capped)  # fmt: skip
+    return (kind, need, amount_cap, one_sitting, insert_units, min_chunk, held_least, max_chunk, ceiling_day0, ceiling,
+            first_slot, last_slot, allowed, locked, held, on_time, hard_due, capped)  # fmt: skip
 
 
 def first_chunk_units(it) -> int:  # noqa: ANN001

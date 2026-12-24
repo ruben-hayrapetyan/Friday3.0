@@ -271,6 +271,7 @@ def item_violations(M, st, i):
     chunk_units = 0
     has_coarse = False
     in_chunk = False
+    youre_on = False  # the piece holds time you're timing now, which may be shorter (EngineItem.least_piece)
     kind = M.amount_kind[i]
     per_day = kind == 3 or (kind == 2 and M.ceiling[i] > 0)  # open, or a target with a rhythm (most a day)
     units_today = 0
@@ -288,6 +289,9 @@ def item_violations(M, st, i):
             else:
                 chunks += 1
                 chunk_units = u
+                youre_on = False
+            if M.held[i, s]:
+                youre_on = True
             if first_unlocked < 0 and not M.locked[i, s]:
                 first_unlocked = s
             if per_day:
@@ -303,7 +307,7 @@ def item_violations(M, st, i):
             in_chunk = True
         else:
             if in_chunk:
-                if chunk_units < M.min_chunk[i]:
+                if chunk_units < (M.held_least[i] if youre_on else M.min_chunk[i]):
                     count += 1
                 if M.max_chunk[i] >= 0 and chunk_units > M.max_chunk[i]:
                     count += 1

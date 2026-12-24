@@ -29,18 +29,26 @@ def demote_unusable_locks(problem: Problem) -> bool:
 def let_timed_work_be_short(problem: Problem) -> None:
     """What you're timing keeps its time though too little of it is left there for its shortest piece: a class in half
     an hour, or an Easy day, on which open-ended work has only that time (23 Dec, the audit: a side project being timed
-    had no time in the plan at all). You're on it already."""
+    had no time in the plan at all). You're on it already. The piece you're on only: the rest of it goes in pieces as
+    long as ever (24 Dec, the audit: an essay never under an hour was cut to 45 minutes that evening for its timer).
+
+    A to-do for one sitting that doesn't fit there whole is that piece and the rest, in one more (24 Dec, the audit: no
+    part of it was allowed, so another to-do was planned over the errand you were on, as before a class at 10:15)."""
     units = problem.grid.units
     for item in problem.items.values():
         run = [s for s in sorted(item.held) if s in item.allowed_set]
-        if not run or item.shape == "one_sitting":
+        if not run:
             continue
         lo = hi = run[0]
         while lo - 1 in item.allowed_set:
             lo -= 1
         while hi + 1 in item.allowed_set:
             hi += 1
-        item.min_chunk = max(1, min(item.min_chunk, sum(int(units[s]) for s in range(lo, hi + 1))))
+        room = sum(int(units[s]) for s in range(lo, hi + 1))
+        if item.shape == "one_sitting" and item.amount == "fixed" and room < item.need:
+            item.shape, item.min_chunk, item.parted = "split", item.need - room, True
+        if room < item.min_chunk:
+            item.held_least = room
 
 
 def locked_runs(locked: frozenset[int]) -> list[list[int]]:
