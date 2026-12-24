@@ -76,6 +76,54 @@ async function opened(name: string | RegExp, answers: Answers) {
 }
 const wait = (ms: number) => act(() => new Promise((go) => setTimeout(go, ms)))
 
+describe("the line under a project's timeline", () => {
+  const line = async (p: Project) => {
+    const { popup } = await opened(/^Kiln/, { projects: [p] })
+    const at = popup.querySelector("[data-finish]")
+    return at?.textContent ?? ""
+  }
+
+  // a step just added has no time until the replan is in: "Some steps don't fit before the due: free up time, or move
+  // the due." of every project, one with no due too
+  it("says steps aren't planned yet, not that they don't fit, while nothing says there's no room", async () => {
+    expect(await line(project({ status: "unplanned" }))).toBe("Some steps aren't planned yet.")
+    cleanup()
+    expect(await line(project({ status: "unplanned" }, { due: null }))).toBe("Some steps aren't planned yet.")
+  })
+
+  it("still says they don't fit when one has no room before the due", async () => {
+    const note = { "2": "No room before its due", "3": "Waits for “Draft”, which has no room before its due" }
+    expect(await line(project({ status: "unplanned", step_note: note }))).toBe("Some steps don't fit before the due: free up time, or move the due.")
+  })
+
+  // "Behind" in red, over "Planned to finish Sat 11:15am, 2 days before it's due."
+  it("names the step planned past its own due when the project itself ends in time", async () => {
+    const children = [step(2, "Draft", { due: "2026-12-24T12:00" }), step(3, "Revise", { due: "2026-12-28T23:00" })]
+    const said = await line(project({ status: "late", planned_finish: "2026-12-26T11:15", children, step_finish: { "2": "2026-12-25T15:30", "3": "2026-12-26T11:15" } }))
+    expect(said).toBe("Planned to finish Sat 11:15am, 2 days before it's due, but “Draft” is planned past its own due.")
+  })
+
+  it("names the steps with no room, and one whose own due has gone by", async () => {
+    const children = [step(2, "Draft", { due: "2026-12-24T12:00" }), step(3, "Revise")]
+    expect(await line(project({ status: "late", planned_finish: "2026-12-26T11:15", children, step_note: { "2": "No room before its due" } }))).toBe("Planned to finish Sat 11:15am, 2 days before it's due, but “Draft” has no room before its due.")
+    cleanup()
+    const over = [step(2, "Draft", { due: "2026-12-22T12:00", remaining_min: 0 }), step(3, "Revise")]
+    expect(await line(project({ status: "late", planned_finish: "2026-12-26T11:15", children: over, step_finish: { "3": "2026-12-26T11:15" } }))).toBe("Planned to finish Sat 11:15am, 2 days before it's due, but “Draft” is past its own due.")
+  })
+
+  it("names two, and says so of a project with no due of its own", async () => {
+    const children = [step(2, "Draft", { due: "2026-12-24T12:00" }), step(3, "Revise", { due: "2026-12-24T13:00" })]
+    const said = await line(project({ status: "late", planned_finish: "2026-12-26T11:15", children, step_finish: { "2": "2026-12-25T15:30", "3": "2026-12-26T11:15" } }, { due: null }))
+    expect(said).toBe("“Draft” and “Revise” are planned past their own dues.")
+  })
+
+  it("keeps a finish past the project's own due, and one on track, as they were", async () => {
+    expect(await line(project({ status: "late", planned_finish: "2026-12-30T11:15", step_finish: { "2": "2026-12-30T11:15" } }))).toBe("Planned to finish Wed, Dec 30, 11:15am, after it's due.")
+    cleanup()
+    expect(await line(project({ status: "on_track", planned_finish: "2026-12-26T11:15" }))).toBe("Planned to finish Sat 11:15am, 2 days before it's due.")
+  })
+})
+
 describe("an exam's popup", () => {
   // 5:30 typed over 9am was saved as 5:30am, its prep due by then; New exam reads it as 5:30pm
   it("reads a start typed without am or pm as New exam does", async () => {
