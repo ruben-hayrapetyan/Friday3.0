@@ -937,6 +937,9 @@ TIME_OR_DAYS = (
     rf"|\bon {DAY_WORDS} (?:and|or) (?:also )?{WHEN_WORD} {TIME}"
     rf"|\b{FULL_DAY_NAME}s? {DAY_PART}(?: and| or|,| &) (?:on )?(?:all (?:of |day )?)?{DAY_WORDS}(?! ?{DAY_PART})\b"
     rf"|\b{FULL_DAY_NAME}s (?:and|or|&) (?:on )?{FULL_DAY_NAME} {DAY_PART}"
+    # "keep evenings and weekends free" (24 Dec, the audit: only the weekend's evenings were kept)
+    rf"|\b{DAY_PART} (?:and|or|&) (?:also )?(?:on |all )?(?:the )?{DAY_WORDS}\b(?! ?{DAY_PART})"
+    rf"|\b{DAY_WORDS} (?:and|or|&) (?:also )?(?:in )?(?:the )?{DAY_PART}\b"
 )
 
 

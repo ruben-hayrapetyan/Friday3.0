@@ -561,6 +561,37 @@ def test_work_named_with_something_else_is_never_dropped(text: str, want: str | 
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "keep my evenings and weekends free",
+        "keep evenings and weekends free",
+        "keep weekends and evenings free",
+        "keep evenings and sundays free",
+        "no work in the evenings or on weekends",
+        "no work on weekday evenings or weekends",
+        "no work on weekends and evenings",
+        "no work on sundays and in the evening",
+    ],
+)
+def test_evenings_and_whole_days_are_two_rules(text: str) -> None:
+    """ "Keep evenings and weekends free" kept only the weekend's evenings: weekday evenings and Sunday's daytime stayed
+    open to work."""
+    assert read(text)[0] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("keep friday and saturday evenings free", "Keep Fri, Sat 5pm–10pm free"),
+        ("no work in the evening on weekends", "No work between 5pm and 10pm on weekends"),
+        ("no work on sunday mornings", "Keep Sun 8am–12pm free"),
+    ],
+)
+def test_the_evenings_of_some_days_are_one_rule(text: str, want: str) -> None:
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
     "text", ["no homework after 9pm the night before an exam", "no hw after 9pm the night before my exam"]
 )
 def test_homework_the_night_before_is_not_all_work(text: str) -> None:
