@@ -271,7 +271,7 @@ friday/
 | --- | --- | --- |
 | numpy, numba | engine | the compiled scheduling kernel |
 | scipy | engine, learn | the allocator's linear program (HiGHS), fitting the preference model |
-| ortools | engine | CP-SAT for the deadline fallback |
+| ortools | tests | CP-SAT, a second opinion on the least lateness (11.10); not shipped since 25 Dec |
 | pydantic (v2) | core, api, server | settings, command schemas, validation |
 | python-dateutil | core | RRULE |
 | fastapi, uvicorn | server | HTTP, OpenAPI |
@@ -858,6 +858,8 @@ Insert, drop and shrink are essential for elastic, target and open items, which 
 - **Determinism:** the same snapshot, settings version, learned-profile version, seed and step budget give the identical plan on any machine and any thread count, because each chain has its own generator and the winner is chosen by value, then by chain index.
 
 ### 11.10 The deadline fallback (`engine/cpsat_deadlines.py`)
+
+*Not used by Friday's own plans since change 6 (24 Dec), and not shipped since 25 Dec: the tests measure the planner against it.*
 
 A CP-SAT model of the deadlines stage only, used by 11.6 and by `what_if` when construction and repair leave lateness. Variables:
 

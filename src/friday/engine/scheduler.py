@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -16,7 +17,6 @@ from friday.core.time import UNIT_MIN
 from friday.engine.checker import check
 from friday.engine.compile import Compiled
 from friday.engine.construct import construct, fewest_late_order, prepare_start
-from friday.engine.cpsat_deadlines import DeadlineModel, FallbackResult
 from friday.engine.evaluate import Evaluation, evaluate
 from friday.engine.executor import remaining_minutes
 from friday.engine.gaps import closed_gaps
@@ -24,6 +24,9 @@ from friday.engine.kernel import init_state, new_state, protected_items, total_v
 from friday.engine.problem import STAGES, Problem
 from friday.engine.repair import MEALS_KEPT, deadline_value, repair
 from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal, least_late, rank
+
+if TYPE_CHECKING:
+    from friday.engine.cpsat_deadlines import FallbackResult
 
 CANCEL_POLL_S = 0.05
 
@@ -649,12 +652,17 @@ def deadline_fallback(
 
 def deadline_portfolio(
     c: Compiled, owner: np.ndarray, seconds: float, config: SchedulerConfig, cancel: np.ndarray
-) -> list[FallbackResult]:
+) -> "list[FallbackResult]":
     """Two CP-SAT solves side by side, one hinted with the plan so far and one free, sharing the workers.
 
     A hint can hold the search near a poor plan, and no hint can leave it far from a good one; which wins
     varies by instance, so both run and the less late result is kept. A set cancel flag stops both.
+
+    Friday's own plans never come here since change 6 (`use_fallback` is off in planner/build.py): it's what the tests
+    measure the planner against, and OR-Tools, which it needs, isn't shipped (tests/engine/test_what_ships.py).
     """
+    from friday.engine.cpsat_deadlines import DeadlineModel
+
     workers = max(1, config.fallback_workers // 2)
     models = [DeadlineModel(c.problem), DeadlineModel(c.problem)]
     hints = [c.plan_from_owner(owner), None]

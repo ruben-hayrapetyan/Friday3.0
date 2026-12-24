@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
   "numpy",
   "numba",
-  "ortools",
   "pydantic>=2",
   "python-dateutil>=2.9.0.post0",
   "tomli-w>=1.2.0",
@@ -37,6 +36,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "selenium>=4.54.0",
     "playwright>=1.65.3",
+    "ortools",  # the tests' second opinion on how little late a week can be; Friday plans without it
 ]
 
 [build-system]

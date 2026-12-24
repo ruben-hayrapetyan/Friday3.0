@@ -433,7 +433,6 @@ dependencies = [
     { name = "mcp" },
     { name = "numba" },
     { name = "numpy" },
-    { name = "ortools" },
     { name = "pydantic" },
     { name = "pypdf" },
     { name = "python-dateutil" },
@@ -448,6 +447,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
+    { name = "ortools" },
     { name = "playwright" },
     { name = "pytest" },
     { name = "pytest-xdist" },
@@ -466,7 +466,6 @@ requires-dist = [
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "numba" },
     { name = "numpy" },
-    { name = "ortools" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pypdf", specifier = ">=7.4.2" },
     { name = "python-dateutil", specifier = ">=2.9.0.post0" },
@@ -481,6 +480,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis" },
+    { name = "ortools" },
     { name = "playwright", specifier = ">=1.65.3" },
     { name = "pytest" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
