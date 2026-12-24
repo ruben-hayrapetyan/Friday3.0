@@ -8,10 +8,21 @@ import pytest
 
 from friday.core.settings import DEFAULT_MOVE_WEIGHTS, DEFAULTS, validate_value
 from friday.engine import least, scheduler
+from friday.engine.chain import TO_THE_END, run_chain
 from friday.engine.checker import check
 from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import construct
-from friday.engine.kernel import REMAKE, init_state, new_state, protected_items, seed_rng, undo
+from friday.engine.kernel import (
+    MOVE_NAMES,
+    N_MOVES,
+    REMAKE,
+    init_state,
+    move_cumulative,
+    new_state,
+    protected_items,
+    seed_rng,
+    undo,
+)
 from friday.engine.least import least_lateness
 from friday.engine.moves import touched_items
 from friday.engine.problem import Problem
@@ -89,6 +100,27 @@ def test_a_late_step_moves_with_what_it_waits_for_and_what_waits_for_it(seed: in
     assert valid(c, owner)
     found = repair(c, owner, 400, seed, dict.fromkeys(DEFAULT_MOVE_WEIGHTS, 0.0) | {"remake": 1.0})
     assert deadline_value(c, owner) > 0 == deadline_value(c, found) and valid(c, found)
+
+
+@pytest.mark.parametrize("name", ["overload-100", "chains-103", "broken-104", "sittings-102"])
+def test_after_any_number_of_big_moves_taken_or_put_back_every_total_is_exact(name: str) -> None:
+    # 24 Dec: one that isn't taken is put back in one go, by a copy of the plan and its totals
+    from tests.bench.yardstick import weeks
+
+    c = compile_problem(dict(weeks([int(name.split("-")[1])]))[name]())
+    st, fresh = new_state(c.m), new_state(c.m)
+    init_state(c.m, st, construct(c))
+    only = {move: float(move == "remake") for move in MOVE_NAMES}
+    stats = np.zeros((N_MOVES, 3), dtype=np.int64)
+    run_chain(c.m, st, np.zeros(c.m.I, dtype=bool), np.array([1.0, 1e-3, 1e-6]), np.full(4, -1, dtype=np.int64),
+              move_cumulative(only), touched_items(c.m), touched_items(c.m), 1500, 0.3, 0.003, 0, 1e9, 3,
+              st.owner.copy(), stats, np.full(3, np.inf), np.zeros(1, dtype=np.int64), TO_THE_END)  # fmt: skip
+    proposed, taken, _ = stats[REMAKE]
+    assert 0 < taken < proposed  # some of both
+    init_state(c.m, fresh, st.owner.copy())
+    for total in ("placed", "measure_value", "group_count", "stage_value", "besides_late", "day_units",
+                  "item_violations"):  # fmt: skip
+        assert (getattr(st, total) == getattr(fresh, total)).all(), total
 
 
 def test_locks_stay_where_they_are_and_what_is_on_time_is_put_back_on_time() -> None:

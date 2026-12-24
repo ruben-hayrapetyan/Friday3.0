@@ -8,17 +8,21 @@ day; a day's most work leaves out what isn't `capped`, a meal or a break's repea
 be shorter than the shortest piece, to `held_least` (24 Dec). The same holds for the moves it builds in from moves.py;
 moves as of: an insert that doesn't fit whole opens as much as fits, a half hour less at a time down to its least, and
 a one-sitting item is inserted a unit over when only a coarse slot fits it (17 Nov); the big move, remake.py, as of
-small stretches oftener than big ones, and a chain that ends once it has `enough` (24 Dec).
+small stretches oftener than big ones, and a chain that ends once it has `enough` and puts a big move back in one go
+(24 Dec).
 """
 
 import numpy as np
 
 from friday.engine.kernel import (
     CANCEL_EVERY,
+    REMAKE,
     copy_into,
     day_violations,
     item_violations,
+    keep,
     kernel,
+    put_back_kept,
     total_violations,
     undo,
 )
@@ -126,6 +130,8 @@ def run_chain(
         old1 = st.stage_value[1]
         old2 = st.stage_value[2]
         old_item_total = st.counters[1]
+        if move == REMAKE:
+            keep(st)
         n = propose(M, st, protected, move, touched)
         if n == 0:
             st.counters[0] = 0
@@ -164,7 +170,10 @@ def run_chain(
                         best_info[1] = step
                 st.counters[0] = 0
                 continue
-        undo(M, st)
+        if move == REMAKE:
+            put_back_kept(st)
+        else:
+            undo(M, st)
         st.stage_value[0] = old0
         st.stage_value[1] = old1
         st.stage_value[2] = old2
