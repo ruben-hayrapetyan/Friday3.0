@@ -244,7 +244,7 @@ final class FridayPhoneScreenTests: XCTestCase {
         let cell = { (day: String) in
             self.app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", day, day + ",")).firstMatch
         }
-        cell("Friday, Oct 16").tap()
+        still(cell("Friday, Oct 16")).tap()  // once the month has slid to its place: a tap on one still sliding stops it
         XCTAssert(app.staticTexts["Nothing planned."].waitForExistence(timeout: 5), "a day it has, with nothing in it")
         cell("Wednesday, Oct 14").tap()
         XCTAssert(app.staticTexts["Before Thu, Oct 15: Friday on your Mac has the past."].waitForExistence(timeout: 5),
@@ -481,6 +481,17 @@ final class FridayPhoneScreenTests: XCTestCase {
         let start = times[0].split(separator: ":").compactMap { Int($0) }
         let later = start[0] * 60 + (start.count > 1 ? start[1] : 0) + 30
         return "\(later / 60)\(later % 60 == 0 ? "" : String(format: ":%02d", later % 60))–\(times[1])"
+    }
+
+    /// `element` once it stands still, however busy the computer: in the same place twice, a moment apart.
+    private func still(_ element: XCUIElement) -> XCUIElement {
+        XCTAssert(element.waitForExistence(timeout: 10))
+        var was = CGRect.null
+        for _ in 0..<20 where element.frame != was {
+            was = element.frame
+            usleep(250_000)
+        }
+        return element
     }
 
     private func running(_ when: String) {
