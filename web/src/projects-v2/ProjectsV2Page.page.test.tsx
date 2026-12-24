@@ -291,3 +291,35 @@ describe("the Finished shelf", () => {
   })
 })
 
+describe("the deadlines in a narrow window", () => {
+  const soon = project({ status: "on_track", remaining_min: 180 }, { due: "2027-01-13T17:00" }) // three weeks off
+  const row = async (answers: Answers = { projects: [soon] }) => {
+    page(answers)
+    return screen.findByRole("button", { name: /^(Kiln|CHEM final), / })
+  }
+  // "Due Wed 13" ran off the right edge of a phone, and the row said the date nowhere else
+  it("says the due in the row's words, not beside a bar with no room for it", async () => {
+    window.innerWidth = 390
+    const at = await row()
+    expect(at.textContent).toContain("On track · due Wed 13 · 3h left")
+    expect(at.querySelector("[data-flag]")).toBeNull()
+    cleanup()
+    expect((await row({ exams: [exam()] })).textContent).toContain("No prep yet · exam Wed 30 · 0m left")
+  })
+  it("gives the weeks at least half the row", async () => {
+    window.innerWidth = 390
+    expect((await row()).style.gridTemplateColumns).toBe("minmax(0,45%) minmax(0,1fr)")
+  })
+  it("keeps the due beside its bar on a wide one", async () => {
+    const at = await row()
+    expect(at.querySelector("[data-flag]")?.textContent).toBe("Due Wed 13")
+    expect(at.textContent).not.toContain("due Wed 13")
+  })
+  it("stands before its day when what's left of the weeks is narrower than the words", () => {
+    // 620px of page: the weeks get 268px, and a due 70% along has 80px after it, less than "Exam Wed 16" and its gap
+    expect(flagAt(70, 268)).toEqual({ right: `calc(30% + ${FLAG_CLEAR}px)` })
+    expect(flagAt(40, 268)).toEqual({ left: `calc(40% + ${FLAG_CLEAR}px)` })
+    expect(flagAt(70, 840)).toEqual({ left: `calc(70% + ${FLAG_CLEAR}px)` })
+  })
+})
+
