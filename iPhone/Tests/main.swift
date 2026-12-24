@@ -4363,5 +4363,13 @@ await test("a finished to-do's row isn't overdue, and has nothing left (24 Dec, 
     check(open.overdue && open.left == 120, "open: \(open)")
 }
 
+await test("a break day never says nothing's planned: its list does (24 Dec, the audit)") {
+    // over a band saying "2 things to do"
+    let s = onBreak(["2026-10-21"])
+    let words = { (days: [String]) in s.nothingOn(days, showing: Showing(), now: "2026-10-19T09:00") }
+    check(words(["2026-10-21"]) == nil && words(["2026-10-21", "2026-10-22"]) == nil, "\(words(["2026-10-21"]) ?? "-")")
+    check(words(["2026-10-22"]) == "Nothing planned.", "an ordinary one: \(words(["2026-10-22"]) ?? "nil")")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

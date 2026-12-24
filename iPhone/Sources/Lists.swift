@@ -152,9 +152,10 @@ enum Lists {
 
 extension Snapshot {
     /// Why the days shown have nothing on them, by the phone's own day (the Mac may not have been heard for days); nil when
-    /// they have something, an all-day event too (23 Dec, the audit).
+    /// they have something, an all-day event too (23 Dec, the audit), or are on a break, whose band says what there is
+    /// (24 Dec, the audit: "Nothing planned." under "2 things to do").
     func nothingOn(_ days: [String], showing: Showing, now: String) -> String? {
-        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty }) else { return nil }
+        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty && breakOn($0) == nil }) else { return nil }
         let today = Words.calendarDay(now)
         return Lists.empty(days.last ?? today, today: today, pastFrom: pastFrom)
     }

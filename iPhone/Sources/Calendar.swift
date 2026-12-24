@@ -1099,7 +1099,8 @@ struct Agenda: View {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
                 Section {
                     let rows = s.listed(day, showing: showing, now: now)
-                    if rows.isEmpty { Text("Nothing planned.").foregroundStyle(.secondary) }
+                    BreakRow(s: s, day: day, now: now)
+                    if rows.isEmpty && s.breakOn(day) == nil { Text("Nothing planned.").foregroundStyle(.secondary) }
                     ForEach(rows) { block in
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {

@@ -363,6 +363,16 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["now.break"].exists, "an event you're in keeps its row")
         // today's list in one place (20 Dec: "just keep the bottom one"): while the bar is busy, the band is its way in
         XCTAssert(band.exists, "in an event, the band opens today's list")
+        // 24 Dec, the audit: the list of days said "Nothing planned." of a break day with things to do; it's in it as it is
+        // on the day, and the month's list the same
+        app.buttons["View"].tap()
+        app.buttons["List"].tap()
+        XCTAssert(band.waitForExistence(timeout: 5), "in the list of days")
+        app.buttons["View"].tap()
+        app.buttons["Month"].tap()
+        XCTAssert(band.waitForExistence(timeout: 5), "in the month's list")
+        band.tap()
+        XCTAssert(app.buttons["Put Research paper back on the list"].waitForExistence(timeout: 5), "and opens its list")
     }
 
     func testTheGlancesWearFridaysAppearance() {
