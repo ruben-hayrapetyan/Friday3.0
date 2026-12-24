@@ -228,6 +228,20 @@ func calendarTests() {
         }
     }
 
+    test("a change to a calendar that isn't on this Mac for now waits for it (24 Dec)") {
+        // its account signed out for a moment: a delete was answered "gone already", and the event stayed there for good
+        let jobs = ["save", "delete", "delete_from", "move", "create", "repeat", "end_repeat"].enumerated().flatMap { n, op in
+            [["id": n, "op": op, "calendar": "home", "event": "ABC@1792764000"], ["id": n + 100, "op": op, "calendar": "away", "event": "ABC@1792764000"]]
+        } as [[String: Any]]
+        let ids = { (has: @escaping (String) -> Bool) in MacWriter.ready(jobs, has: has).compactMap { $0["id"] as? Int } }
+        check(ids { $0 == "home" } == Array(0 ... 6), "every kind of change, and not answered: \(ids { $0 == "home" })")
+        check(ids { _ in true } == jobs.compactMap { $0["id"] as? Int }, "back: made, in the order asked")
+        check(ids { _ in false }.isEmpty, "calendars kept back by macOS: all wait")
+        check(MacWriter.ready([["id": 7, "op": "save"]], has: { _ in false }).count == 1, "one that names none is answered, as before")
+        let source = (try? String(contentsOfFile: "Sources/CalendarBridge.swift", encoding: .utf8)) ?? ""
+        check(source.contains("for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
+    }
+
     test("a reading and Friday's changes take turns (23 Dec)") {
         onMain {
             let turns = InTurn()

@@ -84,7 +84,7 @@ final class CalendarBridge {
     private func write() async {
         await turns.run {
             guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
-            for job in jobs {
+            for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil }) {
                 let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: self.store)
                 if let id = answer["id"] as? Int, await Server.took("mac_written", answer) { Made.shared.forget(id) }
             }
@@ -258,6 +258,13 @@ extension Calendar {
 /// which Friday reads through the Mac, so the event reaches Google through the Mac's own sync). Or a one-off event made
 /// to repeat (30 Oct: "the friday night salsa that's on this week should be a weekly event").
 enum MacWriter {
+    /// The changes that can be made now. One to a calendar that isn't on this Mac for now (its account signed out, or
+    /// macOS keeping the calendars back) waits, unanswered, until it's there: its event can't be seen, which isn't the
+    /// same as gone (24 Dec, the audit: a delete was answered "gone already", and the event stayed there for good).
+    static func ready(_ jobs: [[String: Any]], has: (String) -> Bool) -> [[String: Any]] {
+        jobs.filter { ($0["calendar"] as? String).map(has) ?? true }
+    }
+
     /// Makes one change; the answer for `mac_written`, with the event as it now is.
     static func apply(_ job: [String: Any], in store: EKEventStore, made: Made = .shared) -> [String: Any] {
         guard let id = job["id"] as? Int else { return [:] }
