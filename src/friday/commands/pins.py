@@ -1,7 +1,7 @@
 """Pins (DESIGN §9.3): place an item at a time, preferred or locked; or let Friday decide again."""
 
 from friday.api.commands import Changed, EditInput, PinInput, UnpinInput
-from friday.commands.fields import require_item
+from friday.commands.fields import planned_itself, require_item
 from friday.commands.items import edit
 from friday.commands.registry import PHONE, Ctx, command
 from friday.core.db import rows
@@ -16,6 +16,7 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
     item = require_item(ctx, inp.id)
     if item.when == "fixed" or item.status != "todo":
         raise FieldError("id", "That can't be pinned: it's an event at a set time, or it's done")
+    planned_itself(ctx, item, "id")
     start = parse_utc(ctx.utc(inp.start, "start"))
     if inp.end is not None:
         start, end = ctx.span(inp.start, inp.end)

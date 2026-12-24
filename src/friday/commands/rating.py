@@ -18,7 +18,7 @@ from friday.api.commands import (
     EventKeepInput,
 )
 from friday.commands.categories import CHOICES, clues_for, told
-from friday.commands.fields import require_item
+from friday.commands.fields import planned_itself, require_item
 from friday.commands.items import edit
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
@@ -187,6 +187,7 @@ def event_hold(ctx: Ctx, inp: EventHoldInput) -> Changed:
         task = require_item(ctx, inp.task_id)
         if task.when == "fixed" or task.status != "todo":
             raise FieldError("task_id", f"{task.title} isn't a task to do")
+        planned_itself(ctx, task, "task_id")
         holds[str(event.id)] = task.id
         said = f"{event.title}'s time is for {task.title}"
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "event_holds"}, {"value": json.dumps(holds)})

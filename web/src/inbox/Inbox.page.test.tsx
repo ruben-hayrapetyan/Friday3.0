@@ -359,6 +359,23 @@ describe("days to compare, three at once", () => {
     await waitFor(() => expect(sent(page, "compare_answer")).toEqual([{ id: 2, answer: "skip" }]))
   })
 
+  // 24 Dec, the end-to-end run: on a fresh load one set aside was back in the list for a moment
+  it("one set aside isn't listed while what's set aside is still being read, nor counted", async () => {
+    let answer!: (x: unknown) => void
+    const page = onePage(TODAY, <InboxPage />, { ...quiet(), ...three, asks_later: () => new Promise((ok) => (answer = ok)) })
+    await waitFor(() => expect(page.client.isFetching()).toBe(1)) // all but that
+    expect(screen.queryByText(TITLE)).toBeNull()
+    expect(document.body.textContent).not.toContain("to deal with")
+    await act(async () => answer({ later: { compare: "2" } }))
+    await waitFor(() => expect(row(TITLE)).toBeTruthy())
+    expect(screen.getAllByText(/Work 3/).length).toBeGreaterThan(0)
+  })
+
+  it("they're asked all the same when what's set aside can't be read", async () => {
+    await open({ ...three, asks_later: () => refused("no", 500) })
+    expect(row(TITLE)).toBeTruthy()
+  })
+
   it("all set aside, none is asked", async () => {
     await open({ ...three, asks_later: { later: { compare: "3" } } })
     expect(rows()).toHaveLength(0)

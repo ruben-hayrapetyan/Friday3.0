@@ -1,0 +1,49 @@
+{
+ "was": "the checker's: a repeat the break pauses holds no time, 24 Dec",
+ "start": "2026-10-19T09:00",
+ "steps": [
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Class",
+    "hours_per_week": 1
+   }
+  },
+  {
+   "do": "add",
+   "input": {
+    "text": "essay draft due wed 5pm ~3h"
+   }
+  },
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Groceries",
+    "hours_per_week": 4
+   }
+  },
+  {
+   "do": "vacation_add",
+   "input": {
+    "name": "Fall break",
+    "start": "2026-10-19",
+    "end": "2026-10-21",
+    "plan_meals": true,
+    "count_sleep": false
+   }
+  },
+  {
+   "do": "series_add",
+   "input": {
+    "title": "Laundry",
+    "every": "mon,wed,fri",
+    "when": "fixed",
+    "start": "2026-10-20T14:30",
+    "end": "2026-10-20T15:00"
+   }
+  },
+  {
+   "plan": []
+  }
+ ]
+}

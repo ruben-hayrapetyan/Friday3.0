@@ -187,6 +187,25 @@ describe("what you chose for an event, undone", () => {
   })
 })
 
+// 24 Dec: a project is planned by its steps, so time held for it held nothing, unsaid; Friday refuses it now.
+describe("what an event's time can be for", () => {
+  const items = [
+    { id: 5, title: "Thesis draft", when: "window", status: "todo", preset: "Project", parent_id: null, remaining_min: 240, due: null },
+    { id: 6, title: "Outline", when: "window", status: "todo", parent_id: 5, remaining_min: 60, due: null },
+    { id: 7, title: "Intro", when: "window", status: "done", parent_id: 5, remaining_min: 0, due: null },
+    { id: 8, title: "Poster", when: "window", status: "todo", preset: "Project", parent_id: null, remaining_min: 90, due: null },
+  ]
+  const offered = () => screen.getAllByRole("button", { name: / left$/ }).map((b) => b.textContent)
+  it("a project's steps, each saying whose it is, and a project with none, but never one made of steps", async () => {
+    await openEvent({ ...EVENT, title: "Thesis draft hour", left_out: "through" } as Item, { items })
+    expect(screen.queryByText(/^Is this time for/)).toBeNull() // not the project its name suggests
+    fireEvent.click(screen.getByRole("button", { name: "Pick a to-do" }))
+    expect(offered()).toEqual(["OutlineThesis draft1h left", "Poster1h 30m left"])
+    fireEvent.change(screen.getByLabelText("Find a task"), { target: { value: "thesis" } }) // found by its project's name
+    expect(offered()).toEqual(["OutlineThesis draft1h left"])
+  })
+})
+
 describe("an event's color, from its card", () => {
   const colorSaid = () => screen.getByRole("button", { name: /^Color: / }).getAttribute("aria-label")
   const pick = (name: string) => {

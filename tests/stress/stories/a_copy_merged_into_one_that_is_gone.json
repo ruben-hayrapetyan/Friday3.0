@@ -1,0 +1,72 @@
+{
+ "was": "a copy merged into a to-do that isn't there broke in the database, 24 Dec",
+ "start": "2026-10-19T09:00",
+ "steps": [
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Lab report",
+    "hours_per_week": 1,
+    "area": "Home"
+   }
+  },
+  {
+   "do": "ongoing_add",
+   "input": {
+    "title": "Midterm",
+    "hours_per_week": 1
+   }
+  },
+  {
+   "do": "log",
+   "input": {
+    "start": "2026-10-18T18:30",
+    "end": "2026-10-18T19:30",
+    "id": {
+     "made": [
+      0,
+      "items",
+      2
+     ]
+    }
+   }
+  },
+  {
+   "do": "duplicates_merge",
+   "input": {
+    "groups": [
+     {
+      "keep": 987654,
+      "drop": [
+       {
+        "made": [
+         0,
+         "items",
+         2
+        ]
+       }
+      ]
+     },
+     {
+      "keep": {
+       "made": [
+        1,
+        "items",
+        2
+       ]
+      },
+      "drop": [
+       {
+        "made": [
+         1,
+         "items",
+         2
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

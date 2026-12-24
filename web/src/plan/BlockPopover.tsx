@@ -27,7 +27,8 @@ import { useLook } from "@/theme/LookProvider"
 import { draftOf, useSeriesPattern } from "@/shell/EventPane"
 import { repeatChoices } from "@/shell/repeats"
 import { useShell } from "@/shell/ShellContext"
-import { StepOf, useProjectOf } from "@/projects/StepOf"
+import { ProjectName, StepOf, useProjectOf } from "@/projects/StepOf"
+import { projectOf, withoutStepProjects } from "@/lib/todo"
 import { useWhatIf, whatIf } from "@/whatif/store"
 import { CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
@@ -498,7 +499,8 @@ function placement(held: { loose?: boolean; here?: [string, string]; elsewhere?:
  * only the question whether it's for the task its name suggests. */
 function HeldFor({ event, read, only, open = event.left_out === "skipped" || event.left_out === "through" }: { event: Item; read: number; only?: "work" | "likely"; open?: boolean }) {
   const saveHold = useCommand("event_hold", { label: (o) => o.result.message })
-  const tasks = (useItems().data ?? []).filter((i) => i.when !== "fixed" && i.status === "todo")
+  const todos = (useItems().data ?? []).filter((i) => i.when !== "fixed" && i.status === "todo")
+  const tasks = withoutStepProjects(todos) // a project made of steps is planned by them: its steps are offered, by its name too (24 Dec)
   const [choosing, setChoosing] = useState(false)
   const [text, setText] = useState("")
   // what you just picked shows at once, before the event comes back with it; refused, what it was holds again
@@ -516,7 +518,7 @@ function HeldFor({ event, read, only, open = event.left_out === "skipped" || eve
   const held: Held | null | undefined = picked.shown !== undefined ? picked.shown : planning && its && picked.last?.id === its.id ? { id: its.id, title: its.title, due_before: its.due_before } : its
   const { today } = useShell()
   const likely = held ? null : likelyTask(event.title, openAt(tasks, event.start))
-  const found = ranked(event.title, tasks.filter((t) => t.title.toLowerCase().includes(text.trim().toLowerCase()))).slice(0, 6)
+  const found = ranked(event.title, tasks.filter((t) => `${t.title} ${projectOf(t, todos)?.title ?? ""}`.toLowerCase().includes(text.trim().toLowerCase()))).slice(0, 6)
   const box = { display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: "var(--radius-md)", background: "var(--color-bg)" } as const
   // `open`: worked through, so any work may have what the to-do doesn't use
   if (wholeDay(event) && !held) return null // a whole day isn't a task's time
@@ -529,8 +531,9 @@ function HeldFor({ event, read, only, open = event.left_out === "skipped" || eve
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {found.map((t) => (
             <button key={t.id} className="fr-plain fr-hover" onClick={() => (hold({ id: event.id, task_id: t.id }), setChoosing(false))} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 8px", borderRadius: "var(--radius-sm)", textAlign: "left" }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title}</span>
-              {t.remaining_min ? <span className="tnum fr-kicker">{dur(t.remaining_min)} left</span> : null}
+              <span style={{ flex: "0 1 auto", minWidth: "30%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.title}</span>
+              <ProjectName item={t} style={{ flex: "0 1 auto", fontSize: 12, color: "var(--color-neutral-400)" }} />
+              {t.remaining_min ? <span className="tnum fr-kicker" style={{ marginLeft: "auto", flex: "none" }}>{dur(t.remaining_min)} left</span> : null}
             </button>
           ))}
           {!found.length && <span className="fr-kicker">No task by that name.</span>}
