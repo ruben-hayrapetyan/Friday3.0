@@ -49,13 +49,13 @@ def test_nightly_closes_yesterday_backs_up_and_asks_for_a_cold_replan(app: App, 
     app.at("2026-10-20T04:00")
     worker = Worker()
     assert run_jobs(app, worker, tmp_path) == [
+        "config",  # first since 24 Dec: the rest go by what the file changed
         "zone",
         "nightly",
         "day_start_repeats",
         "tick",
         "questions",
         "clashes",
-        "config",
         "integrations",
         "sync",
         "publish",
@@ -97,12 +97,12 @@ def test_tick_replans_when_a_block_boundary_passed_and_not_for_a_timer(app: App,
     assert (
         run_jobs(app, worker, tmp_path)
         == [
+            "config",
             "zone",
             "day_start_repeats",
             "tick",
             "questions",
             "clashes",
-            "config",
             "integrations",
             "sync",
             "publish",
@@ -132,7 +132,8 @@ def test_backups_keep_the_newest(app: App, tmp_path: Path) -> None:
 def test_jobs_wait_until_friday_is_set_up(tmp_path: Path) -> None:
     app = new_app(tmp_path)
     app.do("settings_set", key="sleep", value=None)
-    assert run_jobs(app, Worker(), tmp_path) == []
+    # but for the settings file, which may be what sets it up (24 Dec, tests/server/test_config_in_part.py)
+    assert run_jobs(app, Worker(), tmp_path) == ["config"]
 
 
 def test_the_daemon_log_file_takes_every_logger_under_friday(tmp_path: Path) -> None:

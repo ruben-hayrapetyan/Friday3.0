@@ -1,13 +1,14 @@
 """The job loop (DESIGN §3.3 step 5, §15.6): a thread waking every 30 s that runs what is due, catching up once
 after downtime. `job_runs` remembers when each job last ran.
 
+- `config` (every minute, first, also before Friday is set up): apply `friday.toml` when it changed
+  (`server/config.py`).
 - `nightly` (at `jobs.nightly_replan_at`): close yesterday (assumed progress), materialize series, refit the
   learned energy map, back up the database, then a cold replan.
 - `tick` (every `jobs.tick_replan_min`): a warm replan if a block boundary passed since the last plan.
 - `questions` (hourly): draw the day's comparison questions for the evening review, within the budget.
 - `clashes` (nightly, from the night after Friday first runs): what each rule the plan violates is up against, and
   why, kept for the Inbox's "Which should win?" (`commands/rules.find_clashes`).
-- `config` (every minute): apply `friday.toml` when it changed (`server/config.py`).
 - `sync` (every minute): read the sources that are due and make suggestions (`commands/fetching.py`).
 - `publish` (every minute): put a changed plan on the "Friday" Google calendar, debounced (`commands/google.py`).
 - `meals` (every minute, acting once a day): what's learned of the meals your rules leave to Friday, applied
@@ -96,19 +97,19 @@ class JobLoop:
 def run_due(
     conn: sqlite3.Connection, now_utc: int, hub: Hub, supervisor: Supervisor | None, backups: Path, user_id: int = 1
 ) -> list[str]:
-    """Run every job that is due; returns their names."""
+    """Run every job that is due; returns their names. Before Friday is set up, only the settings file is read, which
+    may be what sets it up, or what took it apart (24 Dec, the second audit: the timezone gone, neither mending the
+    file nor deleting it was noticed)."""
     settings = load_settings(conn, user_id)
-    if settings["time"].timezone is None or settings["sleep"] is None:
-        return []
     ran = []
     jobs = (
-        ("zone", every_minute, follow_zone),  # first: everything after it reads the day in Friday's zone
+        ("config", every_minute, config),  # first: the jobs after it go by what it changed
+        ("zone", every_minute, follow_zone),  # then this: everything after it reads the day in Friday's zone
         ("nightly", nightly_due, nightly),
         ("day_start_repeats", every_minute, follow_old_day_start),
         ("tick", tick_due, tick),
         ("questions", questions_due, questions),
         ("clashes", nightly_due, clashes),
-        ("config", every_minute, config),
         # before the calendars and mail: quick, and a first read of a Mac's calendars (hundreds of events) took
         # minutes, which the integrations waited behind (11 Nov, Friday Test)
         ("integrations", every_minute, sync_integrations),
@@ -121,6 +122,8 @@ def run_due(
         ("updates", every_minute, look_for_updates),
     )
     for name, is_due, job in jobs:
+        if name != "config" and (settings["time"].timezone is None or settings["sleep"] is None):
+            break
         try:  # whether it's due too: one raising there (a time that can't be read) stopped every job after it
             if not (is_due(last_run(conn, name, user_id), now_utc, settings) or asked(conn, name, user_id)):
                 continue
@@ -130,6 +133,8 @@ def run_due(
             log.exception("job %s", name)
             record(conn, name, now_utc, user_id, f"{type(error).__name__}: {error}")
         ran.append(name)
+        if name == "config":
+            settings = load_settings(conn, user_id)
     return ran
 
 
@@ -190,10 +195,9 @@ def follow_zone(
     if zone is None or zone == kv_get(conn, "device_zone", None, user_id):
         return
     if zone != settings["time"].timezone:
-        value = settings["time"].model_dump() | {"timezone": zone}
         try:
-            run(conn, "settings_set", {"key": "time", "value": value}, now_utc=now_utc, actor="job", user_id=user_id,
-                provisional=False)  # fmt: skip
+            run(conn, "settings_set", {"key": "time", "value": {"timezone": zone}}, now_utc=now_utc, actor="job",
+                user_id=user_id, provisional=False)  # fmt: skip
         except FieldError as refused:  # friday.toml sets the zone, and stands: asked once, not every minute
             log.info("this computer's time zone isn't followed: %s", refused)
         else:
