@@ -15,6 +15,7 @@ import { before, notAdded, readFields, readLine, unknownIn, useAdd, useParsed } 
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { type DueGroup, type Late, dueGroups, lateWarning, overdueBy } from "@/lib/dueSoon"
 import { dur, startWhen, when } from "@/lib/format"
 import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
@@ -251,6 +252,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
   const plannedWhen = usePlannedWhen()
   const project = useProjectOf(item) // a step says whose (13 Nov)
   const length = lengthOf(item)
+  const left = underWay(item, useRunningMin(item.id)).remaining_min
   const overdue = !!item.due && item.due < `${today}T00:00`
   // A picked row takes the others picked with it, in the list's order.
   const rows = together?.map((i) => ({ id: i.id, title: i.title, length: lengthOf(i) }))
@@ -315,7 +317,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
         {warning && <span style={{ fontSize: 11, color: "var(--fr-warn)", overflowWrap: "anywhere" }}>{warning}</span>}
       </span>
       <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
-        {item.remaining_min ? dur(item.remaining_min) : ""}
+        {left ? dur(left) : ""}
       </span>
     </div>
   )

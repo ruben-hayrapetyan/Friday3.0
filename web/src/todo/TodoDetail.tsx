@@ -8,6 +8,7 @@ import { useDayList } from "@/breaks/usePlannedWhen"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { useAreas, useItem, useNow, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { clock, dur, weekday, when } from "@/lib/format"
 import { fromMin, toMin } from "@/lib/time"
@@ -101,7 +102,9 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const deleteSeries = useCommand("series_delete", { label: (o) => o.result.message ?? "Deleted" })
   const [asking, setAsking] = useState(false)
   const [logging, setLogging] = useState(false)
-  const halfLife = (useSettings().data as { fading_late?: { half_life_days?: number } } | undefined)?.fading_late?.half_life_days ?? 3
+  const late = useSettings().data as { fading_late?: { half_life_days?: number; kinds?: string[] }; pointless_late?: { kinds?: string[] } } | undefined
+  const halfLife = late?.fading_late?.half_life_days ?? 3
+  const running = useRunningMin(id)
   const series = useSeriesRow(detail?.item.series_id) // a repeating task: its times apart are set here too (8 Nov)
   const project = useProjectOf(detail?.item)?.project
   const projectDue = !detail?.item.due && project?.due ? project : undefined
@@ -119,8 +122,9 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
       </Aside>
     )
   const item = detail.item
-  const p = progress(item)
   const isDone = item.status === "done"
+  const shown = isDone ? item : underWay(item, running) // with the sitting under way; what's set by hand starts from the saved
+  const p = progress(shown)
   if (item.status === "dropped")
     // deleted while it was open, here or on the phone: what else there was to press, Friday refuses (24 Dec, the audit)
     return (
@@ -181,7 +185,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
           <span style={{ color: "var(--color-neutral-300)" }}>{p.text}</span>
           <span style={{ display: "flex", gap: 8, color: "var(--color-neutral-500)" }}>
-            {item.remaining_min != null ? `${dur(item.remaining_min)} left${item.done_min ? ` · ${dur(item.done_min)} done` : ""}` : ""}
+            {shown.remaining_min != null ? `${dur(shown.remaining_min)} left${shown.done_min ? ` · ${dur(shown.done_min)} done` : ""}` : ""}
             {!isDone && (
               <button className="fr-link" onClick={() => setLogging(!logging)} title="Time you worked on it without the timer" style={{ fontSize: 12 }}>
                 Log time
@@ -205,7 +209,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           // ← and → a twentieth at a time, Home and End none and all (the audit, 31 Oct: no keyboard way)
           onKeyDown={(e) => {
             if (isDone || item.remaining_min == null) return
-            const now = p.pct / 100
+            const now = progress(item).pct / 100
             const share = e.key === "ArrowRight" || e.key === "ArrowUp" ? now + 0.05 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? now - 0.05 : e.key === "Home" ? 0 : e.key === "End" ? 1 : null
             if (share === null) return
             e.preventDefault()

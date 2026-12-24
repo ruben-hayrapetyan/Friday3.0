@@ -16,6 +16,7 @@ import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { asOne, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
 import { useClock } from "@/hooks/useClock"
@@ -366,6 +367,7 @@ const CompactOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.i
 const RowOrSending = (p: RowProps) => (p.item.id < 0 ? <SendingRow item={p.item} /> : <Row {...p} />)
 
 function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, headed }: RowProps) {
+  const running = useRunningMin(item.id)
   const inherited = useProjectOf(item)?.project.due ?? null
   const { today } = useShell()
   const { color } = useLook()
@@ -382,8 +384,9 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
   const due = useClock() >= (item.due ? toMin(item.due) : Infinity)
   const slip = useStatus().data?.slipping?.find((l) => l.item_id === item.id && !due)
   const isDone = item.status === "done"
-  const left = item.remaining_min ?? 0
-  const share = item.done_min && item.done_min + left ? item.done_min / (item.done_min + left) : 0
+  const shown = isDone ? item : underWay(item, running)
+  const left = shown.remaining_min ?? 0
+  const share = shown.done_min && shown.done_min + left ? shown.done_min / (shown.done_min + left) : 0
   const meta = { fontSize: 11, color: "var(--color-neutral-500)", whiteSpace: "nowrap" } as const
   // What can be changed in the line is changed in the line (double-click the title; click the time left or the
   // due); everything else is a click away, beside the list.
@@ -466,7 +469,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
         {slip && !late && !isDone && <SlipTag slip={slip} />}
         {alert && !isDone && !late && <StartBy alert={alert} today={today} />}
         {share > 0 && <Pie share={share} />}
-        <span className="fr-hover" onClick={inline("length")} style={{ ...cell, minWidth: 40 }} title={`${progress(item).text}. Click to change`}>
+        <span className="fr-hover" onClick={inline("length")} style={{ ...cell, minWidth: 40 }} title={`${progress(shown).text}. Click to change`}>
           {left > 0 && !isDone ? dur(left) : "·"}
         </span>
         <span style={{ ...meta, minWidth: 84, textAlign: "right" }} title={next ? "Next planned" : "Not on the plan yet"}>
@@ -558,6 +561,7 @@ function Pie({ share }: { share: number }) {
 
 /** The two-line row (v22), for those who like progress bars: View options → Rows → Detailed. */
 function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowProps) {
+  const running = useRunningMin(item.id)
   const { today } = useShell()
   const inherited = useProjectOf(item)?.project.due ?? null
   const { color } = useLook()
@@ -573,9 +577,9 @@ function Row({ item, fresh, selected, picked, onSelect, dragging, headed }: RowP
   // Not once it's due: the due beside it says how far over it is.
   const due = useClock() >= (item.due ? toMin(item.due) : Infinity)
   const slip = useStatus().data?.slipping?.find((l) => l.item_id === item.id && !due)
-  const p = progress(item)
   const isDone = item.status === "done"
-  const soon = item.due && item.firmness === "hard" && toMin(item.due) - toMin(`${today}T00:00`) < 2 * 1440
+  const p = progress(isDone ? item : underWay(item, running))
+  const soon = !isDone && item.due && item.firmness === "hard" && toMin(item.due) - toMin(`${today}T00:00`) < 2 * 1440
   return (
     <div
       data-todo-row={item.id}
