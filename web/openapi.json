@@ -14492,7 +14492,7 @@
   },
   "/api/q/reminder_writes": {
    "get": {
-    "summary": "Whether the Mac app should read that app, and what you marked done or opened again here, to make there.",
+    "summary": "Whether the Mac app should read that app (`unread`: nothing of it is here, so send it all), and what you marked",
     "operationId": "reminder_writes",
     "parameters": [
      {
@@ -32329,6 +32329,11 @@
      "wanted": {
       "type": "boolean",
       "title": "Wanted"
+     },
+     "unread": {
+      "type": "boolean",
+      "title": "Unread",
+      "default": false
      },
      "jobs": {
       "items": {

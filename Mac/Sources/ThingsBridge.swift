@@ -16,6 +16,7 @@ final class ThingsBridge {
     private var busy = false
     private var lastRead: Date?  // or last tried, when it didn't answer
     private var lastSaid: Date?
+    private var delivered = false  // Friday was sent a reading, for this connection
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
@@ -33,11 +34,14 @@ final class ThingsBridge {
         busy = true
         defer { busy = false }
         guard let said = await Server.get("api/q/reminder_writes?kind=things") as? [String: Any] else { return }
-        guard said["wanted"] as? Bool == true else {
-            lastRead = nil  // connected again later: read afresh at once
+        let wanted = said["wanted"] as? Bool == true
+        // not connected, or connected again since: read afresh at once
+        if !wanted || ThingsScript.afresh(unread: said["unread"] as? Bool == true, delivered: delivered) {
+            lastRead = nil
+            delivered = false
             UserDefaults.standard.removeObject(forKey: Self.openedKey)
-            return
         }
+        guard wanted else { return }
         guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundle) != nil else {
             await tell(["missing": true])
             return
@@ -49,6 +53,7 @@ final class ThingsBridge {
                 if await Server.took("reminders_sync", ["kind": "things", "reminders": todos, "lists": ThingsScript.lists]) {
                     lastRead = Date()
                     lastSaid = nil
+                    delivered = true
                 }
             case .refused:
                 await tell(["denied": true])
@@ -92,6 +97,13 @@ enum ThingsScript {
     static func due(running: Bool, opened: Bool, last: Date?, now: Date) -> Bool {
         guard running || !opened else { return false }
         return last.map { now.timeIntervalSince($0) > 600 } ?? true
+    }
+
+    /// Whether to begin again as for a new connection: a reading was sent, and Friday has none (`unread`: disconnected
+    /// and connected again between two looks here; 24 Dec, the audit). One Things hasn't given yet isn't that, or it
+    /// would be opened every twenty seconds.
+    static func afresh(unread: Bool, delivered: Bool) -> Bool {
+        unread && delivered
     }
 
     static func read() async -> Reading {

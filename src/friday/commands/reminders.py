@@ -49,7 +49,8 @@ def reminders_sync(ctx: Ctx, inp: RemindersSyncInput) -> Changed:
         raise FieldError("reminders", f"{connector.name} isn't connected (Settings → Integrations)")
     if inp.denied or inp.missing or inp.failed:
         said = SAID[inp.kind][0 if inp.denied else 1 if inp.missing else 2]
-        ctx.db.update("sources", {"id": source["id"]}, {"last_error": said})
+        config = json.loads(source["config"] or "{}") | {sync.REFUSED: True}
+        ctx.db.update("sources", {"id": source["id"]}, {"last_error": said, "config": json.dumps(config)})
         return Changed(message=f"Waiting for {connector.name}")
     lists = [x if isinstance(x, str) else x.model_dump() for x in inp.lists]  # Things' by title, Reminders' by id
     sent = {"at": ctx.now_text, "lists": lists, "reminders": [r.model_dump() for r in inp.reminders]}
@@ -60,6 +61,8 @@ def reminders_sync(ctx: Ctx, inp: RemindersSyncInput) -> Changed:
             return Changed(message=f"No lists in {connector.name}: nothing read")
         renamed(ctx, source["id"], ids)
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": connector.kv}, {"value": json.dumps(sent)})
+    config = {k: v for k, v in json.loads(source["config"] or "{}").items() if k != sync.REFUSED}
+    ctx.db.update("sources", {"id": source["id"]}, {"config": json.dumps(config)})
     sync.read_soon(ctx.conn, ctx.user_id)
     n = len(inp.reminders)
     return Changed(message=f"Read {n} to-do{'' if n == 1 else 's'} from {connector.name}")
@@ -80,7 +83,8 @@ def renamed(ctx: Ctx, source_id: int, ids: dict[str, str]) -> None:
 
 @query("reminder_writes")
 def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
-    """Whether the Mac app should read that app, and what you marked done or opened again here, to make there."""
+    """Whether the Mac app should read that app (`unread`: nothing of it is here, so send it all), and what you marked
+    done or opened again here, to make there."""
     source = connected(ctx, inp.kind)
     if source is None:
         return ReminderWritesOut(wanted=False)
@@ -90,7 +94,8 @@ def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
         "ORDER BY id",
         [source["id"], sync.MAX_TRIES],
     )
-    return ReminderWritesOut(wanted=True, jobs=[ReminderJob(**w) for w in waiting])
+    unread = kv_get(ctx.conn, sync.CONNECTORS[inp.kind].kv, None, ctx.user_id) is None
+    return ReminderWritesOut(wanted=True, unread=unread, jobs=[ReminderJob(**w) for w in waiting])
 
 
 @command("reminder_written", logged=False)

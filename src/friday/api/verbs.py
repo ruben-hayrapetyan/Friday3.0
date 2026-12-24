@@ -1148,7 +1148,7 @@ VERBS = {
         commands.MacAppInput,
         False,
         False,
-        "Whether the Mac app should read that app, and what you marked done or opened again here, to make there.",
+        "Whether the Mac app should read that app (`unread`: nothing of it is here, so send it all), and what you marked",
     ),
     "reminder_written": Verb(
         "POST",

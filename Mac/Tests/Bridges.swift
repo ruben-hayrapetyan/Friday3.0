@@ -261,6 +261,21 @@ func reminderAndThingsTests() {
         check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
     }
 
+    test("your reminders are sent whole again once macOS lets Friday read them, or Friday has no reading (24 Dec)") {
+        // the audit: macOS said no, then yes again, and with nothing changed in Reminders nothing was sent for an hour;
+        // nor was it on Connect again within the twenty seconds between two looks
+        check(RemindersPayload.still("sent", allowed: true, unread: false) == "sent", "as it was")
+        check(RemindersPayload.still("sent", allowed: false, unread: false) == nil, "macOS said no since")
+        check(RemindersPayload.still("sent", allowed: true, unread: true) == nil, "connected again: Friday has none")
+        check(RemindersPayload.still(String?.none, allowed: true, unread: false) == nil, "nothing sent yet")
+    }
+
+    test("Things is read afresh, opened if it must be, only when what was sent is gone from Friday (24 Dec)") {
+        check(ThingsScript.afresh(unread: true, delivered: true), "connected again between two looks")
+        check(!ThingsScript.afresh(unread: true, delivered: false), "not answering yet: not opened every twenty seconds")
+        check(!ThingsScript.afresh(unread: false, delivered: true) && !ThingsScript.afresh(unread: false, delivered: false), "read")
+    }
+
     test("Things is asked for its to-dos directly, by its lists' names or their ids (23 Dec)") {
         // `set found to to dos of list "Inbox"` then `{id, name, …} of found` is error -1728 in AppleScript, whatever the
         // app: a list value has no properties, so not one to-do ever came

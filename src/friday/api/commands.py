@@ -1395,6 +1395,7 @@ class ReminderJob(Model):
 
 class ReminderWritesOut(Model):
     wanted: bool  # Reminders is connected: the Mac app reads them (asking macOS first) and sends these
+    unread: bool = False  # connected, and Friday has no reading of them (connected again): the Mac app sends them all
     jobs: list[ReminderJob] = []
 
 

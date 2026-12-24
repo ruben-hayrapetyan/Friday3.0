@@ -32,7 +32,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
 from friday.integrations.base import ConnectorError
-from friday.planner.store import kv_set, load_settings
+from friday.planner.store import kv_get, kv_set, load_settings
 
 
 @command("integration_connect", logged=False)  # a token is never logged
@@ -132,7 +132,8 @@ def connect_again(
     """A source's own row, signed in to again, its choices kept. Where the service doesn't say whose account it is
     (`same` False), its next read settles it (`sync.if_another_account`)."""
     source_id, old = int(row["id"]), row["config"]
-    config = {k: v for k, v in old.items() if k != "problem"} | {"own_token": bool(token.strip())} | given
+    config = {k: v for k, v in old.items() if k not in ("problem", sync.REFUSED)} | {"own_token": bool(token.strip())}
+    config |= given
     if not same:
         config["unsure"] = True
     if not row["enabled"]:  # one you disconnected: as new, its first read reviewed together
@@ -145,7 +146,9 @@ def connect_again(
     conn.execute("UPDATE sources SET config = ?, enabled = 1, last_error = NULL, failures = 0, last_sync_utc = NULL "
                  "WHERE id = ?", [json.dumps(config), source_id])  # fmt: skip
     conn.execute("UPDATE source_writes SET tries = 0 WHERE source_id = ? AND done_utc IS NULL", [source_id])
-    if not sync.CONNECTORS[kind].caps.on_mac:
+    if sync.CONNECTORS[kind].caps.on_mac:  # what the Mac app sent before you disconnected isn't what's there now
+        conn.execute("DELETE FROM kv WHERE user_id = ? AND key = ?", [user_id, sync.CONNECTORS[kind].kv])
+    else:
         sync.keep_token(source_id, kind, token)
     sync.read_soon(conn, user_id)
     return source_id
@@ -404,20 +407,25 @@ def connected(ctx: Ctx, source_id: int) -> Connected:
     s = one(ctx.conn, "SELECT * FROM sources WHERE id = ?", [source_id])
     assert s is not None
     config = json.loads(s["config"] or "{}")
+    make = sync.CONNECTORS[s["kind"]]
+    # one the Mac app reads: when it last did, not when Friday looked at that (24 Dec, the audit: "Read 9:10" of what
+    # was read before macOS stopped it)
+    sent = kv_get(ctx.conn, make.kv, None, ctx.user_id) if make.caps.on_mac else None
+    read = (sent or {}).get("at") if make.caps.on_mac else s["last_sync_utc"]
     return Connected(
         id=source_id,
         kind=s["kind"],
         name=s["name"],
         arrival=config.get("arrival", "inbox_first"),
-        two_way=sync.CONNECTORS[s["kind"]].caps.two_way,
-        last_sync=ctx.local(s["last_sync_utc"]) if s["last_sync_utc"] else None,
+        two_way=make.caps.two_way,
+        last_sync=ctx.local(read) if read else None,
         last_error=s["last_error"],
         made=len(made(ctx, source_id)),
         waiting=waiting(ctx, source_id),
-        lists=sync.CONNECTORS[s["kind"]].caps.lists,
-        off_removes=sync.CONNECTORS[s["kind"]].caps.off_removes,
+        lists=make.caps.lists,
+        off_removes=make.caps.off_removes,
         reading=not config.get("synced") and not s["last_error"],
-        signs_in=hasattr(sync.CONNECTORS[s["kind"]], "provider"),
+        signs_in=hasattr(make, "provider"),
         # a disconnect forgets the token and Undo can't bring a secret back (24 Nov), or the service refused it: the
         # row asks to sign in again
         needs_sign_in=needs_token(s["kind"], config, source_id),

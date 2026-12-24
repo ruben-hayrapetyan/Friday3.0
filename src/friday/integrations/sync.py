@@ -197,6 +197,8 @@ def sync_source(
     here: suggestions made or withdrawn, and to-dos ticked off, opened, let go of or put back (23 Dec, the audit: only
     those made were counted, so one ticked off there was done here with the page and the plan not told)."""
     if hasattr(connector, "load"):  # one the Mac app feeds (Apple Reminders): what it last sent
+        if json.loads(source["config"] or "{}").get(REFUSED):
+            return 0  # it can't read them now: what it sent before is no reading, and why stays said
         connector.load(conn, user_id)
     if hasattr(connector, "here"):  # one whose read goes by what Friday knows (Canvas's days, a day in your timezone)
         connector.here = Here(moment(now_utc), settings["time"].timezone, known_dues(conn, int(source["id"])))
