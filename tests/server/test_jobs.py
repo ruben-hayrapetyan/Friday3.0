@@ -1,5 +1,6 @@
 """The job loop: when nightly and tick are due, and what they do (with a stand-in for the worker)."""
 
+import sqlite3
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -127,6 +128,37 @@ def test_backups_keep_the_newest(app: App, tmp_path: Path) -> None:
     for day in (18, 19, 20):
         backup(app.conn, tmp_path / "backups", 2, date(2026, 10, day))
     assert sorted(p.name for p in (tmp_path / "backups").iterdir()) == ["friday-2026-10-19.db", "friday-2026-10-20.db"]
+
+
+class FullDisk:
+    """The live database, whose copy stops part of the way through."""
+
+    def backup(self, copy: Any) -> None:
+        copy.execute("CREATE TABLE half (a)")
+        copy.commit()
+        raise sqlite3.OperationalError("disk I/O error")
+
+
+def test_a_backup_that_fails_leaves_no_file_and_the_days_good_one(app: App, tmp_path: Path) -> None:
+    """24 Dec, the second audit: a full disk left an empty friday-DATE.db, which read as that day's backup, and
+    restored, as a new, empty Friday."""
+    folder = tmp_path / "backups"
+    good = backup(app.conn, folder, 2, date(2026, 10, 18)).read_bytes()
+    for day in (18, 19):  # a second one of the same day too
+        with pytest.raises(sqlite3.OperationalError):
+            backup(FullDisk(), folder, 2, date(2026, 10, day))  # type: ignore[arg-type]
+        assert [p.name for p in folder.iterdir()] == ["friday-2026-10-18.db"]
+    assert (folder / "friday-2026-10-18.db").read_bytes() == good
+
+
+def test_empty_backups_from_before_push_no_good_one_out(app: App, tmp_path: Path) -> None:
+    folder = tmp_path / "backups"
+    backup(app.conn, folder, 2, date(2026, 10, 14))
+    for day in (15, 16, 17):
+        (folder / f"friday-2026-10-{day}.db").touch()
+    (folder / "friday-2026-10-17.db.part").write_bytes(b"cut short")  # Friday quit in the middle of one
+    backup(app.conn, folder, 2, date(2026, 10, 18))
+    assert sorted(p.name for p in folder.iterdir()) == ["friday-2026-10-14.db", "friday-2026-10-18.db"]
 
 
 def test_jobs_wait_until_friday_is_set_up(tmp_path: Path) -> None:

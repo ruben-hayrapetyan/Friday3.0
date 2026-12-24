@@ -546,14 +546,24 @@ def boundary_passed(conn: sqlite3.Connection, now_utc: int, user_id: int) -> boo
 
 
 def backup(conn: sqlite3.Connection, folder: Path, keep: int, today: date) -> Path:
-    """An online SQLite backup, one per day, keeping the newest `keep`."""
+    """An online SQLite backup, one per day, keeping the newest `keep`. It's a day's backup once it's whole: a full
+    disk left an empty file by that name, which read as the day's and pushed a good one out (24 Dec, the second
+    audit); those there from before are cleared."""
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"friday-{today.isoformat()}.db"
-    copy = sqlite3.connect(target)
+    unfinished = [*folder.glob("friday-*.db.part*"), *(f for f in folder.glob("friday-*.db") if not f.stat().st_size)]
+    for left in unfinished:
+        left.unlink()
+    part = target.with_name(f"{target.name}.part")
     try:
-        conn.backup(copy)
+        copy = sqlite3.connect(part)
+        try:
+            conn.backup(copy)
+        finally:
+            copy.close()
+        part.replace(target)
     finally:
-        copy.close()
+        part.unlink(missing_ok=True)
     for old in sorted(folder.glob("friday-*.db"))[: -max(1, keep)]:  # today's always: `[:-0]` removed none
         old.unlink()
     return target
