@@ -291,6 +291,15 @@ func linkTests() {
         check(add([.ready], [(200, [:]), added]).keys.count == 2, "an answer without a result isn't one")
     }
 
+    test("a link's to-do can be as long as you like, and is said by how it begins (24 Dec)") {
+        // over 500 letters, a pasted paragraph, it was left without a word
+        let long = String(repeating: "read the chapter and ", count: 60) + "send notes"
+        let link = URL(string: "friday://add?text=" + long.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
+        check(FridayLink.of(link, scheme: "friday") == .add(long), "added like any other")
+        let why = waited { await AddLink.send(long, state: { .failed("no") }, pause: {}, post: { _ in nil }) } ?? ""
+        check(why.hasPrefix("“read the chapter and ") && why.contains("…” wasn't added.") && why.count < 130, why)
+    }
+
     test("a link's to-do is added once, however slow the answer (23 Dec: up to twenty copies)") {
         let slow = add([.ready], [nil, nil, added])
         check(slow.why == nil && slow.keys.count == 3 && Set(slow.keys).count == 1, "every try is the same one: \(slow.keys)")
