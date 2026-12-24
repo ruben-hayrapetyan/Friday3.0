@@ -83,10 +83,11 @@ def test_between_them_the_two_pytest_jobs_run_every_python_test() -> None:
 
 
 def test_the_checks_run_what_check_sh_runs() -> None:
-    """All but the Mac app's tests, which need a Mac. check.sh names pnpm through npx, and runs pytest whole."""
+    """All but the Mac and iPhone apps' tests, which need a Mac. check.sh names pnpm through npx and runs pytest
+    whole."""
     script = [line.split("  #")[0].strip() for line in (ROOT / "scripts" / "check.sh").read_text().splitlines()]
     script = [re.sub(r"^npx --yes pnpm@[\d.]+ ", "pnpm ", line) for line in script if re.match(r"(uv|npx) ", line)]
-    assert len(script) == 6, f"check.sh runs six checks before the Mac app's: {script}"
+    assert len(script) == 6, f"check.sh runs six checks before the apps' own: {script}"
     on_github = [s for steps in jobs().values() for s in steps]
     for line in script:
         if line == "uv run pytest":

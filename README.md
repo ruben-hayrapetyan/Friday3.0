@@ -108,8 +108,9 @@ says so there instead.
 ## Tests
 
 ```bash
-scripts/check.sh   # ruff, pytest, the site's tests, the website's typecheck and tests, and the Mac app's (about 25 minutes)
+scripts/check.sh   # ruff, pytest, the site's tests, the website's typecheck and tests, the Mac and iPhone apps' (about 25 minutes)
 Mac/test.sh        # the Mac app's alone
+iPhone/test.sh     # the iPhone app's alone
 ```
 
 The website's screen tests run the whole app against a real `fridayd` serving a simulated student's term. Tests never
