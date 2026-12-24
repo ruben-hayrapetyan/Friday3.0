@@ -143,6 +143,14 @@ export const whatIf = {
     const input = c.input as { choice?: Choice; going?: boolean }
     return c.command === "event_choice" ? input.choice : input.going === false ? null : "going"
   },
+  /** The length tried for an item, when one is (24 Dec, the audit: its card went back to the real one while it was
+   * still being tried). */
+  triedLength(id: number): number | undefined {
+    if (!state.on || !state.here) return undefined
+    const its = (asStaged("edit", { id }).input as { id?: number }).id
+    const edits = state.changes.filter((c) => c.command === "edit").map((c) => c.input as { id?: number; duration_min?: number | null })
+    return [...edits].reverse().find((e) => e.id === its && e.duration_min != null)?.duration_min ?? undefined
+  },
   /** An event's choice put back to what it really is: nothing left to try of it. Whether that could be done: not once
    * it's on its way to being kept. */
   untryChoice(id: number): boolean {
