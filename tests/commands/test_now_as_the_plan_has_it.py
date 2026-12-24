@@ -154,3 +154,46 @@ def test_a_sitting_with_one_part_locked_is_one_block_on_now(app: App) -> None:
     assert app.do("plan")["blocks"][-1]["end"] == "2026-10-19T11:00"
     now = app.do("now")
     assert (now["current"]["item_id"], now["current"]["end"], now["next"]) == (essay, "2026-10-19T11:00", None)
+
+
+def test_timing_something_not_planned_now_what_comes_next_is_the_next_thing_planned(app: App) -> None:
+    """Essay (3 h, Wednesday's) begun at 9am: the bar said "then Reading 2pm" and walked past Lab report at 10."""
+    essay = pinned(app, "Essay", "2026-10-21T10:00", "2026-10-21T13:00", 180)
+    lab = pinned(app, "Lab report", "2026-10-19T10:00", "2026-10-19T11:00", 60)
+    pinned(app, "Reading", "2026-10-19T14:00", "2026-10-19T15:00", 60)
+    replan(app.conn, app.now_utc)
+    app.do("start", id=essay)
+    for at in ("09:05", "09:45"):
+        now = app.at(f"2026-10-19T{at}").do("now")
+        assert (now["next"]["item_id"], now["next"]["start"]) == (lab, "2026-10-19T10:00"), at
+        assert now["current"]["end"] == "2026-10-19T12:00" and not now["then_same"], at  # all that's left of it
+
+
+def test_timing_what_is_planned_for_later_today_names_what_comes_before_it(app: App) -> None:
+    """Essay's own block at 3pm, Lab report at 10am: "then nothing else today", 40 minutes before Lab report."""
+    essay = pinned(app, "Essay", "2026-10-19T15:00", "2026-10-19T18:00", 180)
+    lab = pinned(app, "Lab report", "2026-10-19T10:00", "2026-10-19T11:00", 60)
+    replan(app.conn, app.now_utc)
+    app.do("start", id=essay)
+    now = app.at("2026-10-19T09:20").do("now")
+    assert (now["next"]["item_id"], now["then_same"]) == (lab, False)
+
+
+def test_an_event_that_begins_during_another_is_next(app: App) -> None:
+    """Lecture 1 to 3pm, Advisor meeting at 2: the bar said "then Club 5pm" until the lecture was over."""
+    event(app, "Lecture", "2026-10-19T13:00", "2026-10-19T15:00")
+    advisor = event(app, "Advisor meeting", "2026-10-19T14:00", "2026-10-19T16:00")
+    club = event(app, "Club", "2026-10-19T17:00", "2026-10-19T18:00")
+    replan(app.conn, app.now_utc)
+    now = app.at("2026-10-19T13:20").do("now")
+    assert (now["current"]["title"], now["next"]["item_id"]) == ("Lecture", advisor)
+    now = app.at("2026-10-19T14:10").do("now")  # both on: the one begun first is shown, and what comes after is next
+    assert (now["current"]["title"], now["next"]["item_id"]) == ("Lecture", club)
+
+
+def test_an_event_during_what_youre_timing_is_next(app: App) -> None:
+    essay = pinned(app, "Essay", "2026-10-19T09:00", "2026-10-19T12:00", 180)
+    replan(app.conn, app.now_utc)
+    call = event(app, "Call", "2026-10-19T10:30", "2026-10-19T11:00")
+    app.do("start", id=essay)
+    assert app.at("2026-10-19T09:10").do("now")["next"]["item_id"] == call

@@ -155,19 +155,27 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     # One that takes your time comes first, even begun later (16 Nov, a client's note: a free event begun earlier
     # showed over a busy one); one you're working through (marked free) shows only when nothing else is on, and
     # doesn't end your free time.
-    taking = [e for e in events if takes_time(ctx, e)]
-    happening = first_begun(taking, ctx.now_utc) or first_begun(events, ctx.now_utc)
+    under_way = [e for e in events if parse_utc(e["start_utc"]) <= ctx.now_utc]
+    taking = next((e for e in under_way if takes_time(ctx, e)), None)
+    happening = taking or next(iter(under_way), None)
     current = None
+    # the timed item's block now, or starting within the quarter hour the plan rounds to
+    own = next(
+        (b for b in planned if timer and b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None
+    )
     if timer is not None:
-        current = timed_now(ctx, timer, planned, [*events, *walls])
+        current = timed_now(ctx, timer, own, [*events, *walls])
     elif covering is not None:
         current = block_out(ctx, covering.item_id, covering.start_utc, covering.end_utc)
     elif happening is not None:
         current = event_out(ctx, happening)
     # An event that doesn't take your time is shown, but it's your free time that goes on: what's next is what comes
     # after now, during it too (23 Dec, the audit: a career fair you worked through hid the essay planned inside it).
-    free = current is None or (timer is None and covering is None and happening not in taking)
-    after = ctx.now_utc if free or current is None else parse_utc(ctx.utc(current.end))
+    free = current is None or (timer is None and covering is None and taking is None)
+    # Timing what isn't planned now, when it would end is a reckoning, not the plan's: what's next is what's planned
+    # next (24 Dec, the audit: three hours of work begun an hour before Lab report said "then Reading 2pm").
+    unplanned = timer is not None and own is None
+    after = ctx.now_utc if free or unplanned or current is None else parse_utc(ctx.utc(current.end))
     block = min((b for b in planned if b.start_utc >= after), key=lambda b: b.start_utc, default=None)
     # Timing what Friday has planned next as well: "then" is the next other thing, and the bar says how long the work
     # has left in all, not this block (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over "48m
@@ -176,7 +184,9 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     if then_same and current is not None:
         block = min((b for b in planned if b.start_utc >= after and b.item_id != current.item_id),
                     key=lambda b: b.start_utc, default=None)  # fmt: skip
-    event = next((e for e in taking if parse_utc(e["start_utc"]) >= after), None)
+    # an event is next from when it begins, during this one too (24 Dec, the audit: the 2pm advisor meeting inside a
+    # lecture to 3 was never said)
+    event = next((e for e in events if parse_utc(e["start_utc"]) > ctx.now_utc and takes_time(ctx, e)), None)
     coming = None  # the next thing, work or class: "free until 15:45" had walked past a 13:25 discussion
     if block is not None and (event is None or block.start_utc < parse_utc(event["start_utc"])):
         coming = (block.start_utc, block_out(ctx, block.item_id, block.start_utc, block.end_utc))
@@ -210,10 +220,6 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         gap_minutes=gap,
         free_until=ctx.local(format_utc(ctx.now_utc + gap)) if gap else None,
     )
-
-
-def first_begun(events: list[dict[str, Any]], now_utc: int) -> dict[str, Any] | None:
-    return next((e for e in events if parse_utc(e["start_utc"]) <= now_utc), None)
 
 
 def joined(blocks: Iterable[Any]) -> list[BlockRow]:
@@ -255,15 +261,13 @@ def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
     return out.model_copy(update={"key": out.key.replace("T", "F", 1), "fixed": True})
 
 
-def timed_now(ctx: Ctx, timer: dict[str, Any], planned: list[Any], events: list[dict[str, Any]]) -> BlockOut:
-    """The timed item from the timer's start: until its own block ends when it has one now (or starting within the
-    quarter hour the plan rounds to), else until what's left of it runs out, stopped by the next class. What's left
-    counts this sitting (23 Dec, the audit: measured from now each time, an hour's work had an hour left 90 minutes
-    in); past its length it ends now, "past its time"."""
+def timed_now(ctx: Ctx, timer: dict[str, Any], own: BlockRow | None, events: list[dict[str, Any]]) -> BlockOut:
+    """The timed item from the timer's start: until its `own` block ends when it has one now, else until what's left of
+    it runs out, stopped by the next class. What's left counts this sitting (23 Dec, the audit: measured from now each
+    time, an hour's work had an hour left 90 minutes in); past its length it ends now, "past its time"."""
     started = parse_utc(timer["start_utc"])
-    mine = next((b for b in planned if b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None)
-    if mine is not None:
-        end = mine.end_utc
+    if own is not None:
+        end = own.end_utc
     else:
         item = require_item(ctx, timer["item_id"])
         done = minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
