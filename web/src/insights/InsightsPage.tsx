@@ -17,6 +17,7 @@ import { useLoad, useStatus } from "@/hooks/queries"
 import { clockTime, dur, weekday } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { BeatPlan } from "./BeatPlan"
+import { HowWell } from "./HowWell"
 import { Learned } from "./Learned"
 import { Section } from "./Section"
 import { WeeklyReview } from "./WeeklyReview"
@@ -88,6 +89,11 @@ export function InsightsPage() {
             <Section title="How long things really take" note={`Actual time against the estimate, by kind. ${data.timed ?? 0} of ${data.done} finished ${data.done === 1 ? "thing was" : "things were"} timed; the rest were checked off without a time.`}>
               <Accuracy kinds={data.by_kind} />
             </Section>
+            {data.lengths && (
+              <Section title="How well it does" note="Friday’s lengths against the time things took you">
+                <HowWell lengths={data.lengths} />
+              </Section>
+            )}
             <Section title="When you get things done" note={`Time worked in each hour, the last ${data.weeks} weeks together`} right={<Legend />}>
               <Heat heat={data.heat} hours={data.heat_hours ?? Array.from({ length: 16 }, (_, i) => i + 8)} weeks={data.weeks} />
               <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>{data.best_hours ?? "Not enough recorded work yet to see a pattern."}</span>

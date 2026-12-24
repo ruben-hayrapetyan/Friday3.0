@@ -59,7 +59,7 @@ describe("the to-do drawer", () => {
     await user.type(line, "buy solder #Rocketry due tomorrow ~30m")
     const read = (text: string | RegExp) => within(aside).findByText((_, el) => el?.tagName === "SPAN" && el.childElementCount === 1 && !!(el.textContent ?? "").match(text), {}, { timeout: 5000 })
     expect(await read(/^TagRocketry$/)).toBeTruthy()
-    expect(await read(/^Length~30m$/)).toBeTruthy()
+    expect(await read(/^Length30m, yours$/)).toBeTruthy() // typed, so not "about" (24 Dec, change 7: ~ is Friday's)
     expect(await read(/^Due(Thu|Fri|Sat|Sun|Mon|Tue|Wed|Tomorrow)/)).toBeTruthy()
     await user.keyboard("{Enter}")
     expect((await waitForSent("add")).body).toEqual({ text: "buy solder #Rocketry due tomorrow ~30m" })

@@ -33,7 +33,7 @@ const between = option("--widths") ? [] : [720, 1000]
 // What to look at: a page (or, given the server's address, a function finding one), and what to press there first.
 // `open` presses every folded row's button (in the page's column, or in the one a selector names); `each` opens every
 // match of a selector in turn (pressing Escape between, or its own button again with `keep`), pressing `after` in each; `keys` are pressed as a person would; `click` is a button's name (its words or aria-label), and one
-// ending in "?" is pressed only if it's there.
+// ending in "?" is pressed only if it's there. `type` is written in the to-do page's add box.
 /** Friday working out a new plan, held: the server's status with a plan one generation behind. */
 const replanningNow = async (base) => {
   const status = await (await fetch(`${base}/api/q/status`)).json()
@@ -83,6 +83,9 @@ const lateOptions = async () => {
     },
   }
 }
+// How well Friday's lengths do (24 Dec, change 7): the table with its two rows, and the line before there's enough to say;
+// the sample has too few timed for the table.
+const howWell = (lengths) => async (base) => ({ insights: { ...(await (await fetch(`${base}/api/q/insights?weeks=4`)).json()), lengths: { typed: 0, judged: 0, friday_off: null, inside: null, you_off: null, ...lengths } } })
 const SETTINGS = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "phone", "tokens", "shortcuts", "updates", "advanced"]
 const STATES = [
   { name: "plan day", path: "/", keys: ["d"] },
@@ -113,6 +116,14 @@ const STATES = [
   { name: "tour", path: "/", click: ["Menu?", "What's on this page", "Take the tour"], then: ["Next", "Next", "Next"] },
   { name: "to-do", path: "/todo" },
   // half a screen too (24 Dec, the audit: beside its details the list had no room for a title)
+  // 24 Dec, change 7: how sure a length is and why, under its track; yours, with what Friday would say; and half done,
+  // with what's timed beside it and what's left under it
+  { name: "to-do length, Friday's", path: (base) => lengthOf(base, "friday"), also: [720, 1000] },
+  { name: "to-do length, yours", path: (base) => lengthOf(base, "yours"), also: [720, 1000] },
+  { name: "to-do length, half done", path: (base) => lengthOf(base, "half"), also: [720, 1000] },
+  { name: "to-do length, time not said", path: (base) => lengthOf(base, "timed"), also: [720, 1000] },
+  { name: "add box, Friday's length", path: "/todo", type: "linear algebra problem set 12, problems 1-9 due fri" },
+  { name: "add box, your length", path: "/todo", type: "linear algebra problem set 12, problems 1-9 due fri ~4h" },
   { name: "to-do details", path: "/todo", each: ".fr-todo-line", most: 2, also: [720, 1000] },
   { name: "projects & exams", path: "/projects" },
   { name: "new exam", path: "/projects", click: ["New exam"] },
@@ -138,6 +149,8 @@ const STATES = [
   { name: "inbox", path: "/inbox" },
   { name: "inbox messages", path: "/inbox", each: '[aria-label="Waiting for you"] [role="listitem"] > button, [aria-label="Waiting for you"] > button', most: 12 },
   { name: "insights", path: "/insights" },
+  { name: "insights, how well lengths do", path: "/insights", answer: howWell({ timed: 66, need: 30, judged: 56, friday_off: 1.7, inside: 0.67, typed: 20, you_off: 1.45 }) },
+  { name: "insights, lengths not judged yet", path: "/insights", answer: howWell({ timed: 12, need: 30 }) },
   { name: "insights sleep", path: "/insights?tab=sleep" }, // 30 Nov: the period's figures, beside the period picked
   { name: "insights sleep, nights kept", path: "/insights?tab=sleep", answer: nightsKept },
   { name: "insights meals", path: "/insights?tab=meals" },
@@ -204,6 +217,26 @@ async function opened(base, kind) {
   return made[kind]
 }
 
+// Four to-dos with every way a length is said in the details, made once with long names (24 Dec, change 7).
+const lengthsMade = {}
+async function lengthOf(base, which) {
+  if (!lengthsMade[which]) {
+    const c = async (name, body) => (await fetch(`${base}/api/c/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json()
+    const add = async (title, more = {}) => (await c("add", { title, preset: "Assignment", ...more })).result.item.id
+    const id = await add(`Linear algebra problem set ${which}: problems 1-8, and the long proof at the end of chapter 4`, which === "yours" ? { duration_min: 240 } : {})
+    if (which === "half") await c("progress", { id, share: 0.5 })
+    if (which === "timed") {
+      // an hour and a quarter of yesterday, by the sample's own clock
+      const { today } = await (await fetch(`${base}/api/q/calendar?start=2026-01-01&days=1`)).json()
+      const day = new Date(Date.parse(`${today}T00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+      await c("log", { id, start: `${day}T13:00`, end: `${day}T14:15` })
+    }
+    lengthsMade[which] = id
+    await wait(1500) // planned
+  }
+  return `/todo?item=${lengthsMade[which]}`
+}
+
 // A break from today for five days with a long name, and an all-day "Spring break" a few weeks on that the Inbox
 // suggests as one; made once a width, and the break deleted when the width is done (offBreak): 21 Nov, made at
 // 1440px it stayed for 390px, whose week was then all Off break with no block to open.
@@ -261,6 +294,16 @@ const TALL_DOCK = `new Promise((done) => {
   requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))
 })`
 
+/** In the page: words typed in a field, as React hears them. */
+const TYPE = (field, words) => `(() => {
+  const el = document.querySelector(${JSON.stringify(field)})
+  if (!el) return false
+  el.focus()
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, ${JSON.stringify(words)})
+  el.dispatchEvent(new Event("input", { bubbles: true }))
+  return true
+})()`
+
 async function look(page, label, findings, width) {
   await evaluate(page, TALL_DOCK)
   const found = await evaluate(page, DETECT)
@@ -300,6 +343,11 @@ async function visit(page, base, state, width, findings) {
   const scope = typeof state.open === "string" ? state.open : ".fr-gutter"
   if (state.open) await evaluate(page, `document.querySelectorAll(${JSON.stringify(`${scope} [aria-expanded="false"]:not([aria-haspopup])`)}).forEach((b) => b.click())`).then(() => evaluate(page, SETTLE))
   await steps()
+  if (state.type) {
+    if (!(await until(page, TYPE('input[aria-label^="Add a to-do"], textarea[aria-label^="Add a to-do"]', state.type)))) throw new Error("no add box to type in")
+    await wait(600) // read, and its length back
+    await evaluate(page, SETTLE)
+  }
   if (!state.each) {
     await look(page, state.name, findings, width)
     for (const [step, name] of (state.then ?? []).entries()) {

@@ -57,7 +57,7 @@ from friday.commands.series import (
 from friday.commands.series_days import move_from, moves_day
 from friday.commands.settings import write_setting
 from friday.commands.taken_off import put_back
-from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds
+from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds, write_progress
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
 from friday.core.items import (
@@ -75,9 +75,9 @@ from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
-from friday.estimate.durations import bias_ratio, history
+from friday.estimate.durations import Guess, bias_ratio, history
 from friday.estimate.size import size_of
-from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
+from friday.planner.progress import Done, actual_minutes, done_by_item, fridays, progress_rows, stand
 from friday.planner.store import area_names, kv_get
 
 PARSED_TIMES = {"start_local": "start", "end_local": "end", "release_local": "release", "due_local": "due"}
@@ -330,8 +330,18 @@ def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -
 
 
 def guessed_minutes(ctx: Ctx, fields: dict[str, Any], instructions: Mapping[str, float] | None = None) -> int | None:
-    """The length Friday would give a suggested task that has none, made the way `add` makes it but without adding
-    anything (no new tag): the Inbox shows it ("1h 30m, Friday's guess") so it isn't accepted unseen."""
+    """The length Friday would give a suggested task that has none: the Inbox shows it ("1h 30m, Friday's guess") so it
+    isn't accepted unseen. `instructions`: the size they say, where it has any (commands/sizes.py)."""
+    guess = guess_before_adding(ctx, fields, instructions)
+    return guess.minutes if guess else None
+
+
+def guess_before_adding(
+    ctx: Ctx, fields: dict[str, Any], instructions: Mapping[str, float] | None = None
+) -> Guess | None:
+    """How long Friday would say a to-do not added yet takes, made the way `add` makes it but without adding anything
+    (no new tag): in the Inbox, and in the add box as you type (24 Dec, change 7). None with a length or a time of its
+    own, and for what has no one length."""
     if fields.get("duration_min") or fields.get("start") or fields.get("when") == "fixed":
         return None
     given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due", "notes") if fields.get(k)})
@@ -349,8 +359,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any], instructions: Mapping[str,
     wanted = "".join(plain_words(str(given.get("area") or "")))
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
     title, notes = str(given.get("title") or ""), str(given.get("notes") or "")
-    guess = friday_guess(ctx, title, area, preset, notes, instructions)
-    return guess.minutes if guess else None
+    return friday_guess(ctx, title, area, preset, notes, instructions)
 
 
 # What a to-do's kind decides (DEFAULT_PRESETS' fields, less an event's): each changes with the kind while it's still
@@ -477,7 +486,25 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
 
         renamed(ctx, item.id or 0, changed.title)
         rest_renamed(ctx, item.id or 0, item.title, changed.title)
-    return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+    stays_as_done(ctx, item, changed, done_by_item(ctx.conn, ctx.user_id)[inp.id])
+    return ItemResult(item=item_out(ctx, changed, done_by_item(ctx.conn, ctx.user_id)[inp.id]))
+
+
+def stays_as_done(ctx: Ctx, before: Item, after: Item, done: Done) -> None:
+    """As much done after its length changes as before. Yours counts down from what you typed, so more time typed is
+    that much more left; half done of a length of yours is half done of Friday's (24 Dec, change 7: six hours half done,
+    given back to Friday, whose guess is two, read as finished)."""
+    if done.minutes == 0 or after.amount != "fixed" or not after.duration_units:
+        return
+    if (before.duration_units, fridays(before)) == (after.duration_units, fridays(after)):
+        return
+    was, minutes = stand(before, done), done.minutes
+    if fridays(after):
+        minutes = round(was.share * after.duration_units * UNIT_MIN) if was.share else minutes
+    elif fridays(before):
+        minutes = was.done
+    if minutes != done.minutes:
+        write_progress(ctx, before.id or 0, minutes, "slider")
 
 
 def work_due_at(ctx: Ctx, event: Item) -> list[Item]:
@@ -535,9 +562,7 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     series = load_series(ctx, item.series_id)
     if times and item.occurrence_date and moves_day(ctx, item, times):
         return ItemResult(
-            item=item_out(
-                ctx, move_from(ctx, item, times, values), minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
-            )
+            item=item_out(ctx, move_from(ctx, item, times, values), done_by_item(ctx.conn, ctx.user_id)[item.id or 0])
         )
     its_own = item.id if takes_in(ctx, item, from_date) else 0
     if from_date != item.occurrence_date:
@@ -554,6 +579,7 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     series["template"] = json.dumps(template | with_its_most(template, values))
     kept = ("template", "dtstart_local", "release_offset_min", "due_offset_min")
     ctx.db.update("series", {"id": item.series_id}, {k: series[k] for k in kept} | {"updated_utc": ctx.now_text})
+    so_far = done_by_item(ctx.conn, ctx.user_id)
     for row in rows(
         ctx.conn,
         "SELECT id, occurrence_date FROM items WHERE series_id = ? AND status = 'todo' AND (id = ? OR (detached = 0 "
@@ -568,11 +594,10 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
             after.min_chunk_units = fitted_chunk(ctx, before, after)
         validate(after)
         update_item(ctx, before, after)
+        stays_as_done(ctx, before, after, so_far[row["id"]])
         # On its calendar too: each time is its own event there (series.materialize_series).
         queue_event_write(ctx, after, "save", target=calendar_of(ctx, item.series_id))
-    return ItemResult(
-        item=item_out(ctx, require_item(ctx, item.id), minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0))
-    )
+    return ItemResult(item=item_out(ctx, require_item(ctx, item.id), done_by_item(ctx.conn, ctx.user_id)[item.id or 0]))
 
 
 def set_status(ctx: Ctx, item_id: int, status: str, completed: str | None = None) -> Item:
@@ -635,7 +660,7 @@ def reopen(ctx: Ctx, inp: ItemRef) -> ItemResult:
     """Undo a drop or a done."""
     for row in rows(ctx.conn, "SELECT id FROM completions WHERE item_id = ?", [inp.id]):
         ctx.db.delete("completions", {"id": row["id"]})
-    done = minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)
+    done = done_by_item(ctx.conn, ctx.user_id)[inp.id]
     opened = set_status(ctx, inp.id, "todo")
     put_back(ctx, inp.id)  # dropped, and gone from its calendar: back there too
     back_to_its_app(ctx, inp.id, "reopen")
@@ -701,7 +726,7 @@ def finish(ctx: Ctx, item_id: int, actual_min: int | None = None, when: float | 
         with_it = finish(ctx, project, when=when)
         # a project inside another isn't one under Finished: said once the one at the top is
         over = with_it.finished_project or (with_it.item.title if with_it.item.parent_id is None else None)
-    shown = item_out(ctx, finished, minutes_by_item(ctx.conn, ctx.user_id).get(item_id, 0))
+    shown = item_out(ctx, finished, done_by_item(ctx.conn, ctx.user_id)[item_id])
     return ItemDone(item=shown, finished_project=over)
 
 

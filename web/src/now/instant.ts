@@ -5,9 +5,10 @@
 
 import type { QueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
-import { type Counting, nowMin } from "@/hooks/useClock"
+import { type Counting, nowMin, secondsOn } from "@/hooks/useClock"
 import { dayStartMin } from "@/lib/dayStart"
 import { fromMin, toMin } from "@/lib/time"
+import { fridays, quarters, underWay } from "@/lib/whatsLeft"
 import { asChosen } from "@/plan/choice"
 import { pending } from "@/plan/pending"
 
@@ -208,10 +209,24 @@ function lengthSaid(client: QueryClient, id: number, given: unknown): Length | n
   return guess ? { duration_min: guess.minutes, length_by: "friday", estimate: guess.detail } : null
 }
 
-/** An item at its new length: what's done of it stays done. An event or a goal has no one length: as it was. */
+/** An item at its new length: what's done of it stays done. An event or a goal has no one length: as it was. Given back
+ * to Friday, as much of what it says is done as you said (commands/items.py `stays_as_done`). */
 function relengthened(item: Item, length: Length): Partial<Item> {
   if (!item.length_by) return {}
-  return { ...length, remaining_min: item.remaining_min == null ? item.remaining_min : Math.max(0, length.duration_min - (item.done_min ?? 0)) }
+  const whole = length.duration_min
+  const done = item.done_min ?? 0
+  if (item.remaining_min == null) return length
+  if (length.length_by === "you") {
+    const left = Math.max(0, whole - done)
+    return { ...length, remaining_min: left, share: item.share == null ? null : Math.min(1, done / whole), length_range: null, left_after: null }
+  }
+  const range = (length.estimate as { range?: number[] } | null)?.range ?? null
+  if (item.share != null && !item.timed_min) {
+    const so_far = Math.round(item.share * whole)
+    return { ...length, done_min: so_far, remaining_min: whole - so_far, length_range: range, left_after: null }
+  }
+  const left = item.timed_min ? Math.max(15, quarters(whole - done)) : Math.max(0, whole - done)
+  return { ...length, duration_min: done ? quarters(done + left) : whole, remaining_min: left, length_range: range, left_after: null }
 }
 
 /** An item's status in every list and detail the page holds, as the server will have it: its box ticked or not
@@ -231,14 +246,44 @@ export function progressSet(client: QueryClient, input: { id?: number; share?: n
   const id = input?.id
   const share = input?.share
   if (typeof id !== "number" || typeof share !== "number") return
+  const left_if = client.getQueryData<Schemas["ItemDetail"]>(["item", id])?.left_if
+  const ran = timedAfresh(client, id)
   const set = (item: Item): Item => {
     if (item.id !== id || item.remaining_min == null) return item
+    if (fridays(item)) return saidOfFridays(item, share, left_if, ran)
     const total = item.done_min + item.remaining_min
     const done = Math.round(share * total)
-    return { ...item, done_min: done, remaining_min: total - done }
+    return { ...item, done_min: done, remaining_min: total - done, ...(item.share === undefined ? {} : { share: share || null }) }
   }
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+}
+
+/** A length of Friday's with `share` of it done, as you say now: how long it takes moves with that and the time so far,
+ * and the open details hold what each share would leave (`left_if`: planner/progress.py). */
+function saidOfFridays(item: Item, share: number, left_if: number[] | null | undefined, ran: number): Item {
+  const guess = item.guess_min ?? item.duration_min ?? 0
+  const left = left_if?.[Math.round(share * 20)] ?? quarters((1 - share) * guess)
+  const timed = share ? (item.timed_min ?? 0) + ran : 0
+  const said = Math.round(share * guess)
+  const done = timed >= said / 3 ? timed : said // with less of it timed, most of what's done wasn't
+  const whole = Math.max(15, quarters(done + left))
+  const range = item.length_range ? { length_range: [Math.min(item.length_range[0], whole), Math.max(item.length_range[1], whole)] } : {}
+  const after = item.left_after ? { left_after: Array.from({ length: 49 }, (_, n) => (left ? Math.max(15, left - n * 15) : 0)) } : {}
+  return { ...item, ...range, ...after, share: share || null, timed_min: timed, done_min: done, remaining_min: left, duration_min: whole }
+}
+
+/** What's being timed of an item recorded, its timer going on from now, as the server does before its bar moves
+ * (`count_so_far`): the minutes it had run, else 0. */
+function timedAfresh(client: QueryClient, id: number): number {
+  const status = client.getQueryData<Status>(["status"])
+  const its = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === id) as (Timer & Partial<Counting>) | undefined
+  if (!status || !its) return 0
+  const ran = Math.floor(secondsOn({ ...its, at: its.at ?? Date.now() }) / 60)
+  if (!ran) return 0
+  const afresh = <T extends Timer | null | undefined>(t: T): T => (t?.item_id === id ? { ...t, started: fromMin(nowMin()), minutes: 0, elapsed_s: 0, at: Date.now() } : t)
+  client.setQueryData<Status>(["status"], { ...status, timer: afresh(status.timer), alongside: status.alongside?.map(afresh) })
+  return ran
 }
 
 export function mealStarted(client: QueryClient, input: { kind?: string } | null): void {
@@ -643,7 +688,7 @@ export function workLogged(client: QueryClient, input: { id?: number | null; sta
   const minutes = span(start, end)
   if (typeof id !== "number" || !start || !end || !minutes) return
   const it = known(client, id)
-  const add = (i: Item): Item => ({ ...i, done_min: (i.done_min ?? 0) + minutes, ...(typeof i.remaining_min === "number" ? { remaining_min: Math.max(0, i.remaining_min - minutes) } : {}) })
+  const add = (i: Item): Item => underWay({ ...i, done_min: i.done_min ?? 0, ...(i.left_after ? { left_after: null } : {}) }, minutes)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: add(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map((i) => (i.id === id ? add(i) : i)) : list))
   const sitting = { key: `S${id}@${start}`, item_id: id, title: it?.title ?? "", area: it?.area ?? null, preset: it?.preset ?? null, start, end } as Block

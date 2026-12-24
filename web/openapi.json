@@ -14252,6 +14252,64 @@
        "type": "string",
        "title": "Text"
       }
+     },
+     {
+      "name": "preset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Preset"
+      }
+     },
+     {
+      "name": "area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Area"
+      }
+     },
+     {
+      "name": "section_area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Section Area"
+      }
+     },
+     {
+      "name": "friday_decides",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Friday Decides"
+      }
      }
     ],
     "responses": {
@@ -22996,6 +23054,16 @@
        }
       ],
       "title": "Best Hours"
+     },
+     "lengths": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LengthsJudged"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -23420,6 +23488,20 @@
        }
       ],
       "title": "Cut"
+     },
+     "left_if": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left If"
      }
     },
     "additionalProperties": false,
@@ -23885,6 +23967,50 @@
        }
       ],
       "title": "Remaining Min"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "timed_min": {
+      "type": "integer",
+      "title": "Timed Min",
+      "default": 0
+     },
+     "length_range": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length Range"
+     },
+     "left_after": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left After"
      },
      "estimate": {
       "anyOf": [
@@ -24955,6 +25081,69 @@
      "digest"
     ],
     "title": "LearningOut"
+   },
+   "LengthsJudged": {
+    "properties": {
+     "timed": {
+      "type": "integer",
+      "title": "Timed"
+     },
+     "need": {
+      "type": "integer",
+      "title": "Need"
+     },
+     "judged": {
+      "type": "integer",
+      "title": "Judged",
+      "default": 0
+     },
+     "friday_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Friday Off"
+     },
+     "inside": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inside"
+     },
+     "typed": {
+      "type": "integer",
+      "title": "Typed",
+      "default": 0
+     },
+     "you_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "You Off"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "timed",
+     "need"
+    ],
+    "title": "LengthsJudged",
+    "description": "How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."
    },
    "LightenOption": {
     "properties": {
@@ -30444,6 +30633,16 @@
       },
       "type": "array",
       "title": "Warnings"
+     },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,

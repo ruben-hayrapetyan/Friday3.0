@@ -90,7 +90,7 @@ final class MenuBarTimer: NSObject {
         var now = Shown(id: id, title: timer["title"] as? String ?? item?["title"] as? String ?? "Timing", elapsed: elapsed)
         if let item {
             now.before = (item["done_min"] as? NSNumber)?.intValue ?? 0
-            now.length = estimate(item)
+            now.length = estimate(item, running: Int(elapsed / 60))
         } else if let was, was.id == id {
             now.before = was.before
             now.length = was.length
@@ -107,10 +107,19 @@ final class MenuBarTimer: NSObject {
         return body
     }
 
-    /// Its estimate in minutes, done and left (the item's, as the phone reads it); none for open-ended work.
-    nonisolated static func estimate(_ item: [String: Any]?) -> Int? {
+    /// Its estimate in minutes, done and left (the item's, as the phone reads it); none for open-ended work. A length of
+    /// Friday's is as long as it looks `running` minutes in, as the server said (`left_after`), so past its guess the
+    /// ring isn't over beside a plan with more of it ahead (24 Dec, change 7; web/src/lib/whatsLeft.ts).
+    nonisolated static func estimate(_ item: [String: Any]?, running: Int = 0) -> Int? {
         guard let item, item["amount"] as? String != "open" else { return nil }
-        let total = ((item["done_min"] as? NSNumber)?.intValue ?? 0) + ((item["remaining_min"] as? NSNumber)?.intValue ?? 0)
+        let done = (item["done_min"] as? NSNumber)?.intValue ?? 0
+        if running > 0, item["length_by"] as? String == "friday",
+           let after = (item["left_after"] as? [NSNumber])?.map(\.doubleValue), !after.isEmpty {
+            let at = min(Double(running) / 15, Double(after.count - 1)), from = Int(at)
+            let left = after[from] + (after[min(from + 1, after.count - 1)] - after[from]) * (at - Double(from))
+            return done + running + Int((left / 15 + 0.5).rounded(.down)) * 15
+        }
+        let total = done + ((item["remaining_min"] as? NSNumber)?.intValue ?? 0)
         return total > 0 ? total : nil
     }
 

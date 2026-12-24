@@ -40,7 +40,7 @@ def test_a_break_teaches_nothing(app: App) -> None:
     for n in range(8):
         finish(app, f"problem set {n + 1}", 400, n + 1)
     app.at("2026-10-12T09:00")
-    # an Assignment's usual 2h and how far off that tends to be, as with nothing timed
+    # its kind's usual, and how sure (24 Dec, change 7: every guess says its range)
     assert new_length(app) == {"method": "usual", "like": 0, "range": [30, 330]}
 
 

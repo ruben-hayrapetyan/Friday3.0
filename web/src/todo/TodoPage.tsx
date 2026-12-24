@@ -393,7 +393,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
   const isDone = item.status === "done"
   const shown = isDone ? item : underWay(item, running)
   const left = shown.remaining_min ?? 0
-  const share = shown.done_min && shown.done_min + left ? shown.done_min / (shown.done_min + left) : 0
+  const share = progress(shown).pct / 100 // as its details and the Now bar draw it
   const meta = { fontSize: 11, color: "var(--color-neutral-500)", whiteSpace: "nowrap" } as const
   // What can be changed in the line is changed in the line (double-click the title; click the time left or the
   // due); everything else is a click away, beside the list.

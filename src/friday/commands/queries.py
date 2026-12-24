@@ -37,6 +37,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
+from friday.commands.items import PARSED_UNITS, guess_before_adding
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -55,11 +56,12 @@ from friday.core.time import UNIT_MIN, format_utc, local_midnight, parse_utc, pl
 from friday.engine import executor
 from friday.engine.explain import Block
 from friday.engine.rules.prices import has_words
+from friday.estimate.durations import Guess
 from friday.planner.assemble import PlannedBlock
 from friday.planner.build import id_of, key_of
 from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
-from friday.planner.progress import minutes_by_item, remaining_minutes
+from friday.planner.progress import Done, done_by_item, left_if, left_of
 from friday.planner.service import ahead
 from friday.planner.snapshot import BlockRow, pace_periods, take_snapshot, with_steps
 from friday.planner.store import area_names, current_plan, generation, kv_get, settings_version
@@ -279,10 +281,10 @@ def timed_now(ctx: Ctx, timer: dict[str, Any], own: BlockRow | None, events: lis
         end = own.end_utc
     else:
         item = require_item(ctx, timer["item_id"])
-        done = minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0)
+        done = done_by_item(ctx.conn, ctx.user_id)[item.id or 0].worked(elapsed_seconds(ctx, timer) // 60)
         # work with no length yet has no time to be past: it goes on for a while, an hour in all to begin with
-        length, least = (item.duration_units * 15, 0) if item.duration_units else (60, 15)
-        end = ctx.now_utc + max(least, length - done - elapsed_seconds(ctx, timer) // 60)
+        left = left_of(item, done) or 0 if item.duration_units else max(15, 60 - done.minutes)
+        end = ctx.now_utc + left
         end = min([end, *(parse_utc(e["start_utc"]) for e in events if parse_utc(e["start_utc"]) > ctx.now_utc)])
     return block_out(ctx, timer["item_id"], started, max(end, started + 1))
 
@@ -598,7 +600,7 @@ def items(ctx: Ctx, inp: ItemsInput) -> list[ItemOut]:
     params: list[Any] = [ctx.user_id]
     if inp.status != "all":
         sql, params = sql + " AND status = ?", [*params, inp.status]
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     found = [item_from_row(r) for r in rows(ctx.conn, sql + " ORDER BY coalesce(due_utc, '9999'), id", params)]
     areas = area_names(ctx.conn, ctx.user_id)
     if inp.area:
@@ -606,7 +608,7 @@ def items(ctx: Ctx, inp: ItemsInput) -> list[ItemOut]:
     if inp.text:
         found = [i for i in found if inp.text.lower() in i.title.lower()]
     waiting = waiting_on(ctx)
-    out = [item_out(ctx, i, done.get(i.id or 0, 0)) for i in found]
+    out = [item_out(ctx, i, done[i.id or 0]) for i in found]
     return [o.model_copy(update={"waiting_on": waiting.get(o.id, [])}) for o in out]
 
 
@@ -688,7 +690,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
         {"depends_on_id": r["depends_on_id"], "fraction": r["fraction"], "lag_min": r["lag_min"]}
         for r in rows(ctx.conn, "SELECT * FROM dependencies WHERE item_id = ?", [inp.id])
     ]
-    done = minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)
+    done = done_by_item(ctx.conn, ctx.user_id)[inp.id]
     # why it has no time, in the plan's words (the Projects page's: horizon.step_notes), never worked out here
     _, report = saved_plan(ctx)
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
@@ -702,7 +704,14 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
         note=note,
         cut=cut,
         guess=GuessOut(minutes=guess.minutes, detail=guess.detail) if (guess := item_guess(ctx, found)) else None,
+        left_if=left_if(found, with_running(ctx, inp.id, done), (found.duration_units or 0) * UNIT_MIN),
     )
+
+
+def with_running(ctx: Ctx, item_id: int, done: Done) -> Done:
+    """What's done of an item with the sitting being timed: its progress bar records it before it moves."""
+    timer = running(ctx, item_id)
+    return done.worked(elapsed_seconds(ctx, timer) // 60) if timer is not None else done
 
 
 def steps_under(ctx: Ctx, root: int) -> list[int]:
@@ -737,7 +746,29 @@ def parse_line(ctx: Ctx, inp: ParseInput) -> ParseOutput:
         tags = area_names(ctx.conn, ctx.user_id).values()
         if not fields.get("area") and (course := course_of(title, ctx.today.year, tags)):
             fields["area"] = course
-    return ParseOutput(fields=fields, spans=spans, warnings=result.warnings)
+    guess = guess_as_typed(ctx, inp, fields)
+    return ParseOutput(
+        fields=fields,
+        spans=spans,
+        warnings=result.warnings,
+        guess=GuessOut(minutes=guess.minutes, detail=guess.detail) if guess else None,
+    )
+
+
+def guess_as_typed(ctx: Ctx, box: ParseInput, line: dict[str, Any]) -> Guess | None:
+    """The length Friday would give the line in the add box, with what you picked beside it; none once you gave one."""
+    yours = not box.friday_decides and any(k in line for k in PARSED_UNITS)
+    if yours or "start_local" in line or not line.get("title"):
+        return None
+    return guess_before_adding(
+        ctx,
+        {
+            "title": line["title"],
+            "due": line.get("due_local"),
+            "preset": box.preset or line.get("preset"),
+            "area": box.area or line.get("area") or box.section_area,
+        },
+    )
 
 
 @query("paces")
@@ -775,7 +806,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
     behind = saved["generation"] < generation(ctx.conn, ctx.user_id)
     begun = format_utc(parse_utc(saved["created_utc"]) - math.ceil(saved["solve_seconds"] / 60))
     horizon_end = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     projects = with_steps(ctx.conn, ctx.user_id)
     ongoing = ongoing_options(ctx.conn, ctx.user_id)
     out = []
@@ -801,7 +832,7 @@ def slipping(ctx: Ctx, saved: dict | None, late: set[int], no_room: Collection[i
         elif (
             (r["id"] in no_room or (r["last"] is None and not (behind and r["updated_utc"] >= begun)))
             and due <= horizon_end
-            and (remaining_minutes(require_item(ctx, r["id"]), done.get(r["id"], 0)) or 0) > 0
+            and (left_of(require_item(ctx, r["id"]), done[r["id"]]) or 0) > 0
         ):
             out.append(LateItem(item_id=r["id"], title=r["title"], due=ctx.local(r["due_utc"]), hours=0, planned=False))
     return sorted(out, key=lambda i: i.due or "9999")

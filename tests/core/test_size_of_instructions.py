@@ -196,7 +196,7 @@ ALSO: list[tuple[str, dict[str, float]]] = [
     ("Finish Part 1 of the novel (pages 1–95).", {"pages": 95}),
     ("Read Act 1 of Hamlet (pp. 5-41)", {"pages": 37}),
     ("Read Kant pp. 7–33 (Ak. 4:393–4:405) for Tuesday.", {"pages": 27}),
-    ('Reading: Marx, "Estranged Labour" (12 pages)', {"pages": 12}),
+    ('Reading: Marx, "Estranged Labor" (12 pages)', {"pages": 12}),
     ("Read the case (HBS 9-706-447), 18 pages, and prepare answers to the 4 discussion questions.",
      {"pages": 18, "problems": 4}),
     ("Lab 5: Complete the pre-lab (5 questions) before you come to lab.", {"problems": 5}),

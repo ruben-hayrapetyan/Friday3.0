@@ -928,8 +928,8 @@ final class Phone: ObservableObject {
         s.plan.sessions = (s.plan.sessions ?? []).filter { $0.key != sitting.key } + [sitting]
         guard let ran = Words.minutes(from: start, to: until), ran >= shortestSitting,
               let i = s.todos.firstIndex(where: { $0.id == id }) else { return }
-        s.todos[i].doneMin = (s.todos[i].doneMin ?? 0) + ran
-        s.todos[i].remainingMin = s.todos[i].remainingMin.map { max(0, $0 - ran) }
+        s.todos[i] = s.todos[i].underWay(ran)
+        s.todos[i].leftAfter = nil  // that sitting's; the Mac says the next one's
     }
 
     static func apply(_ change: Change, to snapshot: Snapshot, local: Int) -> Snapshot {

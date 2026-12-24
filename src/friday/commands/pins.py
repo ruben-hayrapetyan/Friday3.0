@@ -7,7 +7,7 @@ from friday.commands.registry import PHONE, Ctx, command
 from friday.core.db import rows
 from friday.core.items import FieldError, Item
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
-from friday.planner.progress import minutes_by_item, remaining_minutes
+from friday.planner.progress import done_by_item, left_of, stand
 
 
 @command("pin", affects_plan=True)
@@ -21,7 +21,7 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
     if inp.end is not None:
         start, end = ctx.span(inp.start, inp.end)
     else:
-        left = remaining_minutes(item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0))
+        left = left_of(item, done_by_item(ctx.conn, ctx.user_id)[inp.id])
         end = start + (left if left else 60)
     if end <= start:
         raise FieldError("end", "must be after the start")
@@ -62,8 +62,10 @@ def lengthen(ctx: Ctx, item: Item, by: int) -> None:
     """A block resized on the phone changes its item's length by as much as the block grew, as on the Mac, whose page
     sends the length itself before its pin (web/src/hooks/useDrop.ts lengthen); here, in the same command: one Undo
     (23 Dec, the audit: the next plan put the old length back, with no word why)."""
-    if by and item.amount == "fixed" and item.duration_units is not None:
-        edit(ctx, EditInput(id=item.id or 0, duration_min=max(UNIT_MIN, item.duration_units * UNIT_MIN + by)))
+    # from how long it looks now, the time so far counted: past Friday's guess, 15 min more made it shorter (24 Dec)
+    whole = stand(item, done_by_item(ctx.conn, ctx.user_id)[item.id or 0]).whole
+    if by and whole is not None:
+        edit(ctx, EditInput(id=item.id or 0, duration_min=max(UNIT_MIN, whole + by)))
 
 
 @command("unpin", affects_plan=True)

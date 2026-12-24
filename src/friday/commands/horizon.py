@@ -34,7 +34,7 @@ from friday.core.steps import KEY as STEP_WAITS
 from friday.core.steps import listed, waits_of
 from friday.core.steps import read as read_waits
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
-from friday.planner.progress import minutes_by_item, remaining_minutes
+from friday.planner.progress import done_by_item, left_of
 from friday.planner.store import current_plan, kv_get
 
 
@@ -124,8 +124,8 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
     for parent, kids in children.items():
         kids[:] = listed(kids, order.get(str(parent), []))
     chosen, alone = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id)), any_time_steps(ctx)
-    done = minutes_by_item(ctx.conn, ctx.user_id)
-    left = {i: remaining_minutes(it, done.get(i, 0)) or 0 for i, it in items.items() if it.when != "fixed"}
+    done = done_by_item(ctx.conn, ctx.user_id)
+    left = {i: left_of(it, done[i]) or 0 for i, it in items.items() if it.when != "fixed"}
     finish = finishes(ctx, left)
     waiting = waiting_on(ctx)
     behind = {step: root for root, found in waiting_behind(ctx).items() for step, _ in found}
@@ -137,10 +137,10 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
             continue
         # each step with what it waits on, as the items query has it (12 Nov: a step's "Waits on" never showed)
         tree = [
-            item_out(ctx, items[i], done.get(i, 0)).model_copy(update={"waiting_on": waiting.get(i, [])})
+            item_out(ctx, items[i], done[i]).model_copy(update={"waiting_on": waiting.get(i, [])})
             for i in descendants(children, item.id or 0)
         ]
-        made = project_out(ctx, item_out(ctx, item, done.get(item.id or 0, 0)), tree, finish, no_room(ctx))
+        made = project_out(ctx, item_out(ctx, item, done[item.id or 0]), tree, finish, no_room(ctx))
         mine = {str(c.id) for c in tree}
         out.append(
             made.model_copy(

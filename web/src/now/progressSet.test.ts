@@ -50,3 +50,43 @@ describe("progress set by hand", () => {
     expect(minutes(detail(c, 1))).toEqual([30, null])
   })
 })
+
+// 24 Dec, change 7: with a length of Friday's, how much is done moves how long it takes, and the details already hold
+// what each share would leave (`left_if`), so the bar and the sentence are right before the answer.
+describe("a length of Friday's", () => {
+  const left_if = Array.from({ length: 21 }, (_, n) => (20 - n) * 15)
+  const friday = { id: 7, status: "todo", amount: "fixed", length_by: "friday", guess_min: 240, duration_min: 270, done_min: 150, timed_min: 150, remaining_min: 120, share: null, length_range: [200, 400] } as unknown as Item
+  const open = (item: Item, more: Record<string, unknown> = {}) => {
+    const c = new QueryClient()
+    c.setQueryData(["item", 7], { item, blocks: [], left_if })
+    c.setQueryData(["items", { status: "all" }], [item])
+    for (const [k, v] of Object.entries(more)) c.setQueryData([k], v)
+    return c
+  }
+
+  it("is as the server will say, in its details and its row", () => {
+    const c = open(friday)
+    progressSet(c, { id: 7, share: 0.5 })
+    for (const i of [detail(c, 7), listed(c, 7)]) expect(i).toMatchObject({ share: 0.5, done_min: 150, timed_min: 150, remaining_min: 150, duration_min: 300 })
+  })
+
+  it("said with little of it timed, that share of the guess is done", () => {
+    const c = open({ ...friday, done_min: 0, timed_min: 0, duration_min: 240, remaining_min: 240 } as Item)
+    progressSet(c, { id: 7, share: 0.75 })
+    expect(detail(c, 7)).toMatchObject({ share: 0.75, done_min: 180, timed_min: 0, remaining_min: 75 })
+  })
+
+  it("Start over: nothing done, nothing said, all of the guess", () => {
+    const c = open(friday)
+    progressSet(c, { id: 7, share: 0 })
+    expect(detail(c, 7)).toMatchObject({ share: null, done_min: 0, timed_min: 0, remaining_min: 300, duration_min: 300 })
+  })
+
+  it("while it's timed, the time so far is counted in, and its timer goes on from now", () => {
+    const c = open({ ...friday, left_after: [120, 110] } as Item, { status: { timer: { item_id: 7, title: "x", started: "2026-12-24T09:00", elapsed_s: 1800, at: Date.now() }, alongside: [] } })
+    progressSet(c, { id: 7, share: 0.5 })
+    expect(detail(c, 7)).toMatchObject({ share: 0.5, done_min: 180, timed_min: 180, remaining_min: 150 })
+    expect(detail(c, 7)?.left_after?.[0]).toBe(150)
+    expect(c.getQueryData<{ timer: { elapsed_s: number } }>(["status"])?.timer.elapsed_s).toBe(0)
+  })
+})

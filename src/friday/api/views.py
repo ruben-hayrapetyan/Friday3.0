@@ -33,12 +33,16 @@ class ItemDetail(Model):
     depends_on: list[dict[str, Any]]
     note: str | None = None  # with no time: why, in the plan's words ("No room before its due", "Waits for …")
     cut: str | None = None  # exam prep your rule cut with every exam's: "Cut to 27 h of 60 h: your rule cuts …"
+    # A length of Friday's under way: the minutes left if you said now that so much is done, for each twentieth of it
+    # (`progress`), as the bar shows while you move it. None: one of yours, which counts down from what you typed.
+    left_if: list[int] | None = None
 
 
 class ParseOutput(Model):
     fields: dict[str, Any]
     spans: list[dict[str, Any]]
     warnings: list[str]
+    guess: GuessOut | None = None  # the length it gets when you say none, as adding it decides
 
 
 class Swap(Model):
@@ -202,6 +206,18 @@ class KindAccuracy(Model):
     high: float
 
 
+class LengthsJudged(Model):
+    """How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."""
+
+    timed: int  # finished and timed, the latest 200 at most
+    need: int  # how many it takes to say anything
+    judged: int = 0  # of `timed`, those guessed: the first ones are only learned from
+    friday_off: float | None = None  # how many times too long or too short it typically was; 1.0 is spot on
+    inside: float | None = None  # the share of them that took a time within the range it gave
+    typed: int = 0  # of those judged, the ones you typed a length for yourself
+    you_off: float | None = None  # and how far off yours typically was; None: too few to say
+
+
 class InsightsOut(Model):
     weeks: int
     done: int
@@ -214,6 +230,7 @@ class InsightsOut(Model):
         range(8, 24)
     )  # each column's hour: 8 to 23, and earlier or past midnight if you work then
     best_hours: str | None  # when you get the most done, in words
+    lengths: LengthsJudged | None = None  # None: "Adjust new estimates" is off, so there's no guess from your own work
 
 
 class StatsOut(Model):

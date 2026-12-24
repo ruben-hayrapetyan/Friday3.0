@@ -7,6 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from friday.estimate import lengths
 from friday.estimate.durations import shared_words
 from friday.estimate.lengths import Range, Work, predict, still_to_do
 
@@ -142,3 +143,40 @@ def test_what_is_left_is_always_a_range_from_nothing_up(
     assert 0 <= left.low <= left.middle <= left.high < math.inf
     if share == 1:
         assert left.high == 0
+
+
+# --- how much you said is done, then worked on (24 Dec, change 7: the sentence under a to-do's progress) --------------
+
+
+def test_said_once_and_worked_on_since_there_is_less_left_each_quarter_hour() -> None:
+    left = [still_to_do(FOUR, 150 + more, 0.5, 150).middle for more in range(0, 90, 15)]
+    assert left == sorted(left, reverse=True) and left[0] == still_to_do(FOUR, 150, 0.5).middle
+
+
+def test_said_with_nothing_timed_that_share_of_the_guess_is_done() -> None:
+    """Many never press Start: "half done" of four hours is two hours left, not all four."""
+    left = still_to_do(FOUR, 0, 0.5)
+    assert (left.low, left.middle, left.high) == pytest.approx((80, 120, 180))
+    assert 45 < still_to_do(FOUR, 60, 0.5, 0).middle < 75  # and an hour of it timed after that
+
+
+@given(st.floats(1.05, 6), st.floats(0, 3000), st.floats(0.01, 0.99), st.floats(0, 3000))
+def test_worked_on_past_what_was_said_something_is_always_left(
+    off: float, said_at: float, share: float, since: float
+) -> None:
+    left = still_to_do(Range(120, 120 / off, 120 * off), said_at + since, share, said_at)
+    assert 0 < left.middle < math.inf
+
+
+# --- how well it does, each guessed from only those before it ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_all_of_them_guessed_at_once_are_what_each_alone_would_be(seed: int) -> None:
+    """Insights says how well the guesses did: the very rule, not another one that could drift from it."""
+    rng = random.Random(seed)
+    kinds = [work("problem set"), work("reading response", start=60), work("lab report", course="PHYS", sized=True)]
+    timed = [(rng.choice(kinds), rng.uniform(10, 600)) for _ in range(30)]
+    for i, found in enumerate(lengths.replay(timed, shared)):
+        alone = guess(timed[i][0], timed[:i])
+        assert (found.middle, found.low, found.high) == pytest.approx((alone.middle, alone.low, alone.high), rel=1e-6)

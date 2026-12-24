@@ -38,16 +38,22 @@ def friday_guess(
     """How long Friday says it takes: from the size its title or notes say, else its instructions (`there`, 24 Dec:
     commands/sizes.py), or the kind's usual length, moved by what you timed (not with "Adjust new estimates" switched
     off). None for a kind with no usual length, no size and nothing like it timed."""
-    usual = {
-        name: kind.duration_units * UNIT_MIN for name, kind in ctx.settings["presets"].items() if kind.duration_units
-    }
     past: list[dict[str, Any]] = []
     if learns_lengths(ctx.conn, ctx.settings, ctx.user_id):
         past = timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)[0][::-1]
     if preset == "Exam prep":  # an exam's own words are about sitting it, not preparing for it
         there = None
     size = size_of(title, notes) or size_from(there or {})
-    return guess_length(read_as(ctx, title, area), area, preset, usual, past, ctx.settings["estimate"], size)
+    return guess_length(
+        read_as(ctx, title, area), area, preset, usual_lengths(ctx), past, ctx.settings["estimate"], size
+    )
+
+
+def usual_lengths(ctx: Ctx) -> dict[str, int]:
+    """Each kind's own length, in minutes."""
+    return {
+        name: kind.duration_units * UNIT_MIN for name, kind in ctx.settings["presets"].items() if kind.duration_units
+    }
 
 
 def read_as(ctx: Ctx, title: str, area: str | None) -> str:

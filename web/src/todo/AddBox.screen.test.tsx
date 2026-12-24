@@ -35,7 +35,7 @@ describe("the add line", () => {
     const day = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString("en-US", { weekday: "short" })
     await user.type(line, `essay 3h due ${day.toLowerCase()}`)
     expect(screen.getByText("↵ add · ⇧↵ from any field")).toBeTruthy()
-    await waitFor(() => expect(chip("How long it takes").textContent).toBe("3h"))
+    await waitFor(() => expect(chip("How long it takes").textContent).toBe("3h, yours")) // whose it is (24 Dec, change 7)
     expect(chip("What sort of work").textContent).toBe("Assignment")
     await waitFor(() => expect(chip("When it's due").textContent).toMatch(new RegExp(`^Due ${day}`)))
     expect(chip("How often it comes back").textContent).toBe("Once")
@@ -143,7 +143,7 @@ describe("the add line", () => {
     await user.click(within(lengths).getByRole("button", { name: "5m" }))
     expect(within(lengths).getByText("Planned in a 15-minute slot, the smallest Friday places.")).toBeTruthy()
     await user.click(within(lengths).getByRole("button", { name: "2h" }))
-    expect(chip("How long it takes").textContent).toBe("2h")
+    expect(chip("How long it takes").textContent).toBe("2h, yours")
     const typed = within(lengths).getByRole("textbox", { name: "Length" })
     await user.clear(typed)
     await user.type(typed, "nonsense")
@@ -151,8 +151,9 @@ describe("the add line", () => {
     expect(typed.getAttribute("aria-invalid")).toBe("true")
     await user.clear(typed)
     await user.type(typed, "45{Enter}")
-    expect(chip("How long it takes").textContent).toBe("45m")
+    expect(chip("How long it takes").textContent).toBe("45m, yours")
     await user.click(within(lengths).getByRole("button", { name: "Friday decides" }))
+    await waitFor(() => expect(chip("How long it takes").textContent).toMatch(/^~\d+[hm].*: \d+[hm].* to \d/)) // Friday's, and how sure
     await user.click(within(lengths).getByRole("button", { name: "30m" }))
     // Shift-Enter from inside the panel adds it too.
     within(lengths).getByRole("textbox", { name: "Length" }).focus()

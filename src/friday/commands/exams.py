@@ -17,7 +17,7 @@ from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.settings import exam_focus_days, exam_focus_of, exam_focus_start
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
-from friday.planner.progress import minutes_by_item, remaining_minutes
+from friday.planner.progress import NOTHING, Done, done_by_item, left_of, stand
 from friday.planner.store import current_plan
 
 AHEAD_DAYS = 120  # a term's worth of what's like an exam, and of a repeating one: finals included, not next year's
@@ -34,8 +34,8 @@ def exams(ctx: Ctx, inp: Empty) -> list[ExamOut]:
     prep = linked_prep(events, work, waits)
     # An event named like an exam counts once something prepares for it; a class waiting on a reading doesn't.
     found = [e for e in events if is_exam(e) or (EXAM.search(e.title) and prep.get(e.id or 0))]
-    done = minutes_by_item(ctx.conn, ctx.user_id)
-    left = {i: remaining_minutes(it, done.get(i, 0)) or 0 for i, it in work.items() if it.status == "todo"}
+    done = done_by_item(ctx.conn, ctx.user_id)
+    left = {i: left_of(it, done[i]) or 0 for i, it in work.items() if it.status == "todo"}
     finish = finishes(ctx, left)
     saved = current_plan(ctx.conn, ctx.user_id)
     report = json.loads(saved["report"]) if saved else {}
@@ -177,7 +177,7 @@ def exam_out(
     ctx: Ctx,
     exam: Item,
     prep: list[Item],
-    done: dict[int, int],
+    done: Mapping[int, Done],
     left: dict[int, int],
     finish: dict[int, str],
     late: dict[int, float] | None = None,
@@ -218,7 +218,7 @@ def exam_out(
     return ExamOut(
         item=item_out(ctx, exam),
         prep=[
-            ExamPrepOut(item=item_out(ctx, p, done.get(p.id or 0, 0)), planned_finish=finish.get(p.id or 0))
+            ExamPrepOut(item=item_out(ctx, p, done.get(p.id or 0, NOTHING)), planned_finish=finish.get(p.id or 0))
             for p in prep
         ],
         done_min=sum(done_minutes(p, done) for p in prep),
@@ -237,9 +237,9 @@ def exam_out(
     )
 
 
-def done_minutes(prep: Item, done: dict[int, int]) -> int:
+def done_minutes(prep: Item, done: Mapping[int, Done]) -> int:
     """Time put in: what was logged, and at least its length once it's ticked off."""
-    logged = done.get(prep.id or 0, 0)
+    logged = stand(prep, done.get(prep.id or 0, NOTHING)).done
     return max(logged, (prep.duration_units or 0) * UNIT_MIN) if prep.status == "done" else logged
 
 

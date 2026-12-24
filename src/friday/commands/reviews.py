@@ -33,7 +33,7 @@ from friday.core.db import one, rows
 from friday.core.guess import subject_of, subjects
 from friday.core.rows import item_from_row
 from friday.core.time import UNIT_MIN, event_day, event_on_day, format_utc, parse_utc, starts_local
-from friday.planner.progress import minutes_by_item, remaining_minutes
+from friday.planner.progress import done_by_item, left_of
 from friday.planner.snapshot import day_overrides, pace_periods, with_steps
 from friday.planner.store import area_names, current_plan, kv_get
 
@@ -61,7 +61,7 @@ def review(ctx: Ctx, inp: DateInput) -> ReviewOut:
             [ctx.user_id, format_utc(lo), format_utc(hi)],
         )
     ]
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     finished = []
     for r in rows(
         ctx.conn,
@@ -69,7 +69,7 @@ def review(ctx: Ctx, inp: DateInput) -> ReviewOut:
         [ctx.user_id],
     ):
         it = item_from_row(r)
-        if done.get(it.id or 0) and remaining_minutes(it, done[it.id or 0]) == 0:
+        if done[it.id or 0].minutes and left_of(it, done[it.id or 0]) == 0:
             finished.append(item_out(ctx, it, done[it.id or 0]))
     reviewed = bool(
         rows(ctx.conn, "SELECT 1 FROM reviews WHERE user_id = ? AND date = ?", [ctx.user_id, day.isoformat()])
@@ -458,7 +458,7 @@ def week_items(ctx: Ctx, found: list[dict[str, Any]]) -> list[WeekItem]:
 def carried(ctx: Ctx, intended: set[int]) -> list[WeekItem]:
     """Work this week's plans held that is still open, with what's left (not tonight's dinner: `work_in`)."""
     areas = area_names(ctx.conn, ctx.user_id)
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     out = []
     for item_id in sorted(intended):
         found = one(
@@ -470,7 +470,7 @@ def carried(ctx: Ctx, intended: set[int]) -> list[WeekItem]:
         if found is None or found["when_kind"] == "fixed":
             continue
         item = item_from_row(found)
-        left = remaining_minutes(item, done.get(item_id, 0))
+        left = left_of(item, done[item_id])
         due = ctx.local(found["due_utc"])
         note = f"{round((left or 0) / 60, 1)} h left"
         out.append(

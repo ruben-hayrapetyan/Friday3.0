@@ -65,6 +65,9 @@ enum Lists {
         let done = t.doneMin ?? 0, total = done + (t.remainingMin ?? 0)
         if total == 0 { return (0, "No length yet") }
         if done == 0 { return (0, "\(Words.dur(total)) to do") }
+        if t.fridays, let share = t.share {  // as much as you said (24 Dec, change 7: half done, drawn 56%)
+            return (share, "\(Int((share * 100).rounded(.toNearestOrAwayFromZero)))% done")
+        }
         return (Double(done) / Double(total), "\(Words.dur(done)) of \(Words.dur(total))")
     }
 
