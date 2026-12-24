@@ -197,12 +197,12 @@ describe("what an event's time can be for", () => {
   ]
   const offered = () => screen.getAllByRole("button", { name: / left$/ }).map((b) => b.textContent)
   it("a project's steps, each saying whose it is, and a project with none, but never one made of steps", async () => {
-    await openEvent({ ...EVENT, title: "Thesis draft hour" } as Item, { items })
+    await openEvent({ ...EVENT, title: "Thesis draft hour", left_out: "through" } as Item, { items })
     expect(screen.queryByText(/^Is this time for/)).toBeNull() // not the project its name suggests
-    fireEvent.click(screen.getByRole("button", { name: "Use this time for a task" }))
-    expect(offered()).toEqual(["OutlineThesis draft1 h left", "Poster1 h 30 min left"])
+    fireEvent.click(screen.getByRole("button", { name: "Pick a to-do" }))
+    expect(offered()).toEqual(["OutlineThesis draft1h left", "Poster1h 30m left"])
     fireEvent.change(screen.getByLabelText("Find a task"), { target: { value: "thesis" } }) // found by its project's name
-    expect(offered()).toEqual(["OutlineThesis draft1 h left"])
+    expect(offered()).toEqual(["OutlineThesis draft1h left"])
   })
 })
 
