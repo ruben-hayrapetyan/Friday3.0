@@ -86,7 +86,7 @@ describe("the first change ever made, undone", () => {
     })
   })
 
-  it("one step at a time, when more was changed", async () => {
+  it("and with more changed since, only the last goes back (⌘Z is one step)", async () => {
     const { user } = await openFriday("/settings/appearance")
     await user.click(theme().getByRole("button", { name: "Light" }))
     await waitFor(async () => expect((await kept())?.theme).toBe("Light"))
@@ -95,7 +95,8 @@ describe("the first change ever made, undone", () => {
     await undo(user)
     await waitFor(() => expect(pressed("Light")).toBe("true"))
     await undo(user)
-    await waitFor(() => expect(pressed("Match system")).toBe("true"))
+    expect(await screen.findByText("Nothing to undo")).toBeTruthy()
+    expect([pressed("Light"), (await kept())?.theme]).toEqual(["true", "Light"])
   })
 })
 

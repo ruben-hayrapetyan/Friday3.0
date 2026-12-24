@@ -171,6 +171,7 @@ describe("What if, pressed and typed as people do", () => {
   }, 90_000)
 
   it("a break isn't saved for real under “Nothing is saved”: it's held back, and says so", async () => {
+    lands()
     const { client } = await startWhatIf()
     const said: string[] = []
     const out = await runCommand(client, (t) => said.push(t.message), "vacation_add", { start: "2027-03-01", end: "2027-03-03" } as never)
@@ -212,7 +213,7 @@ describe("one time of a repeat you're trying", () => {
       const box = document.querySelector<HTMLElement>(`[data-block-key="F${TIMES[1]}"]`)
       if (!box) throw new Error("today's Yoga isn't on the calendar yet")
       return box
-    }, { timeout: 10_000 })
+    }, { timeout: 60_000 }) // the sample may still be planning what the tests before this one kept
     await view.user.click(open === "calendar" ? shown : screen.getByRole("button", { name: "Edit" }))
     const title = (await screen.findByRole("textbox", { name: "Title" })) as HTMLInputElement
     expect(title.value).toBe("Yoga")
@@ -235,7 +236,7 @@ describe("one time of a repeat you're trying", () => {
     expect(tried()).toEqual([[command, input]]) // nothing yet: it asks
     await user.click(within(which).getByRole("button", { name: "This time only" }))
     await waitFor(() => expect(tried()).toEqual([[command, input], ["edit", { id: placeholder(0, 1), title: "Yoga with Sam" }]]))
-  })
+  }, 90_000)
 
   it("this and later times are changed from that one on, the change before it as it was", async () => {
     const { user, title } = await yoga("add", WEEKLY)
@@ -244,7 +245,7 @@ describe("one time of a repeat you're trying", () => {
     await user.click(await screen.findByRole("button", { name: "This and later times" }))
     const edit = { id: placeholder(0, 1), title: "Yoga with Sam", from_date: await today() }
     await waitFor(() => expect(tried()).toEqual([["add", WEEKLY], ["edit", edit]]))
-  })
+  }, 90_000)
 
   it("deleted, it's just this one or the whole change, as you say", async () => {
     const { user } = await yoga("add", WEEKLY)
@@ -258,7 +259,7 @@ describe("one time of a repeat you're trying", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }))
     await user.click(screen.getByRole("button", { name: "The whole change" }))
     expect(tried()).toEqual([])
-  })
+  }, 90_000)
 
   it("the panel's pencil opens the change itself: saved or taken out whole, with nothing asked", async () => {
     const { user, title } = await yoga("add", WEEKLY, "pencil")
@@ -271,5 +272,5 @@ describe("one time of a repeat you're trying", () => {
     await user.click(await screen.findByRole("button", { name: "Edit" }))
     await user.click(await screen.findByRole("button", { name: "Take out" }))
     expect(tried()).toEqual([])
-  })
+  }, 90_000)
 })

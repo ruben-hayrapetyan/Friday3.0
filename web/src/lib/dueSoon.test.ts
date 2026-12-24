@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dayLabel, dueGroups, dueSoon, isDeadline, lateWarning, overdueBy, stillMatters } from "./dueSoon"
+import { dueDay } from "./format"
 import { toMin } from "./time"
 
 const NOW = toMin("2026-11-03T22:00") // a Tuesday evening
@@ -112,10 +113,10 @@ describe("dueSoon's edges", () => {
     const out = dueSoon(items, NOW)
     const listed = out.days.flatMap((d) => ids(d.rows))
     expect(new Set(listed).size).toBe(listed.length)
-    const expected = items.filter((i) => toMin(i.due!) >= NOW && i.due! < "2026-11-10T00:00").map((i) => i.id)
+    const expected = items.filter((i) => toMin(i.due!) >= NOW && dueDay(i.due!) < "2026-11-10").map((i) => i.id) // 4am on the 10th is the 9th's end
     expect([...listed].sort((a, b) => a - b)).toEqual([...expected].sort((a, b) => a - b))
     expect(out.days.map((d) => d.day)).toEqual([...out.days.map((d) => d.day)].sort())
-    for (const d of out.days) expect(d.rows.every((r) => r.item.due!.startsWith(d.day))).toBe(true)
+    for (const d of out.days) expect(d.rows.every((r) => dueDay(r.item.due!) === d.day)).toBe(true)
   })
 })
 

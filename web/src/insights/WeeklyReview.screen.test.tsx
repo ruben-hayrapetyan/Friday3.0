@@ -1,5 +1,5 @@
 // The week's look back, its words and the note it promised (23 Dec, the audit).
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { Schemas } from "@/api/client"
 import { friday, holdCommand, openFriday, sent } from "@/test/friday"
@@ -102,13 +102,19 @@ describe("how the week felt and its note are what's saved", () => {
     expect(saved()).toHaveLength(1)
   })
 
+  /** To another page with no click, as the Mac's Go menu and back do; happy-dom says nothing of it itself. */
+  const goTo = (route: string) =>
+    act(() => {
+      window.location.hash = `#${route}`
+      window.dispatchEvent(new Event("popstate"))
+    })
   // the Mac's Go menu, a notification or back leaves the page with the cursor still in the box, which React says nothing of
   it("a note is saved as you leave the page with it still being typed, once", async () => {
     const { user, start } = await open()
     await user.clear(box())
     await user.type(box(), "Start on Mondays{Enter}Drop chess")
     expect(saved()).toHaveLength(0) // Enter is a new line
-    window.location.hash = "#/todo"
+    goTo("/todo")
     await waitFor(() => expect(saved().map((s) => s.body)).toEqual([{ week: start, notes: "Start on Mondays\nDrop chess" }]))
     await waitFor(async () => expect((await friday.q<Week>("week_review", {})).note?.notes).toBe("Start on Mondays\nDrop chess"))
   })
@@ -119,16 +125,16 @@ describe("how the week felt and its note are what's saved", () => {
     const held = holdCommand("week_note")
     try {
       await user.click(screen.getByText("Anything to remember?"))
-      window.location.hash = "#/todo"
+      goTo("/todo")
       await waitFor(() => expect(screen.queryByText(/^Week of/)).toBeNull())
     } finally {
       held.release()
       held.restore()
     }
     await waitFor(() => expect(saved()).toHaveLength(1))
-    window.location.hash = "#/insights?tab=week"
+    goTo("/insights?tab=week")
     await screen.findByText(/^Week of/)
-    window.location.hash = "#/todo"
+    goTo("/todo")
     await waitFor(() => expect(screen.queryByText(/^Week of/)).toBeNull())
     await new Promise((r) => setTimeout(r, 200))
     expect(saved()).toHaveLength(1)

@@ -9,7 +9,7 @@ type Meals = Schemas["MealsOut"]
 
 /** The Meals row's words with the server's answer said otherwise. */
 async function mealsRow(change: object): Promise<string> {
-  const now = await friday.q<Meals>("meals", { weeks: 2 })
+  const now = await friday.q<Meals>("meals", { weeks: "2" })
   const meals = stub("meals", () => ({ ...now, on: true, min_days: 4, ...change }))
   try {
     await openFriday("/insights?tab=trends")

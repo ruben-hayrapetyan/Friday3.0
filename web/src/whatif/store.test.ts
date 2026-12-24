@@ -289,7 +289,8 @@ describe("the calendar beside the trial", () => {
     ]
     const real = plan([lecture(3, "2027-01-18")])
     const view = trialView(real, answer([[700], []], {}, [[], [3]]), changes, 2, { range: RANGE })
-    expect(view.fixed.map((f) => [f.id, f.title, f.start])).toEqual([[3, "Lecture", "2027-01-20T09:00"], [700, "Ski trip", "2027-01-19T09:00"]])
+    const drawn = view.fixed.map((f) => [f.id, f.title, f.start]).sort((a, b) => Number(a[0]) - Number(b[0]))
+    expect(drawn).toEqual([[3, "Lecture", "2027-01-20T09:00"], [700, "Ski trip", "2027-01-19T09:00"]])
     expect(view.tried?.made).toEqual(new Set([700]))
     expect(view.tried?.changed.has(3)).toBe(true)
     expect(view.tried?.pending).toBe(false)

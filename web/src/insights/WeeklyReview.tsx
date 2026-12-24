@@ -78,8 +78,10 @@ type Full = Schemas["WeekOut"] & Required<Pick<Schemas["WeekOut"], "finished" | 
 const noted = (client: QueryClient, input: Schemas["WeekNoteInput"]) =>
   client.setQueriesData<Schemas["WeekOut"]>({ queryKey: ["week_review"] }, (was) => {
     if (!was || was.start !== input.week) return was
-    const { week: _, ...said } = input
-    return { ...was, note: { ...was.note, ...said } }
+    const note = { ...was.note }
+    if (input.feel != null) note.feel = input.feel
+    if (input.notes != null) note.notes = input.notes
+    return { ...was, note }
   })
 
 /** The note in its box: what's saved, until you type (24 Dec, the audit: undone, it stayed in the box and was saved
