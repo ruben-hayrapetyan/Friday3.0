@@ -279,7 +279,7 @@ function reads(pattern: string): boolean {
   }
 }
 
-const MARKED = "0 0 0 1px var(--fr-due)"
+const MARKED = "0 0 0 1px var(--fr-now)"
 
 /** The categories and the filter, saved together. A category's words are optional (31 Oct): an event no one's words
  * find is placed by what it shares with events you know, and Claude, and your choice on its card wins. */

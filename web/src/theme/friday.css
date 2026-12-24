@@ -566,7 +566,7 @@ body {
   border-radius: 4px;
 }
 .fr-tag.due {
-  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words stay at least 4.5:1 on it: readable.test.ts */
   color: var(--fr-due);
 }
 .fr-tag.warn {
@@ -706,8 +706,8 @@ body:has(.fr-drawer[data-over]) .fr-toasts {
   padding: 0 7px 0 6px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--fr-now) 55%, transparent);
-  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
-  color: var(--fr-now);
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words stay at least 4.5:1 on it: readable.test.ts */
+  color: var(--fr-due);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;

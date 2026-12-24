@@ -224,7 +224,7 @@ struct WeekStrip: View {
                         Text("\(Words.ymd(day)?.day ?? 0)")
                             .font(.system(size: 19, weight: isChosen ? .semibold : .regular))
                             .monospacedDigit()
-                            .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.now : Look.ink)
+                            .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.due : Look.ink)
                             .frame(width: 34, height: 34)
                             .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
                     }
@@ -599,7 +599,7 @@ struct NowLine: View {
         HStack(spacing: 0) {
             Text(label)
                 .font(Look.printed(.caption2, .semibold))
-                .foregroundStyle(Look.now)
+                .foregroundStyle(Look.due)
                 .inGutter()
                 .padding(.trailing, 2)
             Circle().fill(Look.now).frame(width: 8, height: 8)
@@ -1183,7 +1183,7 @@ struct DueMarks: View {
                                 .font(.footnote.weight(.semibold)).monospacedDigit()
                             Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                         }
-                        .foregroundStyle(Look.now)
+                        .foregroundStyle(Look.due)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(Look.now.opacity(0.1), in: Capsule())
                     }
@@ -1237,7 +1237,7 @@ struct DueMarks: View {
             Button { open(d.itemId) } label: {
                 HStack(spacing: 6) {
                     Text(d.title).font(.footnote.weight(.medium)).lineLimit(1)
-                        .foregroundStyle(late ? Look.now : Look.ink)
+                        .foregroundStyle(late ? Look.due : Look.ink)
                     Text(Day.dueAt(d, s.words)).font(Look.printed(.caption2)).foregroundStyle(.secondary)
                 }
             }

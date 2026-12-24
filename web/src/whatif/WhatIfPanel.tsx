@@ -173,7 +173,7 @@ export function WhatIfPanel() {
                   <span style={{ textWrap: "pretty" }}>{out.said}.</span>
                 </span>
                 {(out.later ?? []).slice(0, 4).map((x) => (
-                  <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-due)">
+                  <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-now)">
                     {x.title} <span style={{ color: "var(--color-neutral-500)" }}>{pastDue(x)}</span>
                   </Line>
                 ))}

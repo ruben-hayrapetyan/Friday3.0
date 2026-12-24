@@ -462,12 +462,12 @@ function Attention({ first, days }: { first: string; days: number }) {
         <div className="fr-float fr-scroll-column" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (
             <div key={i} style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 10, alignItems: "start", padding: "8px 8px" }}>
-              <Icon name={n.icon} size={15} style={{ color: n.tone === "now" ? "var(--fr-due)" : n.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
+              <Icon name={n.icon} size={15} style={{ color: n.tone === "now" ? "var(--fr-now)" : n.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
               <span style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                 <span style={{ textWrap: "pretty" }}>{n.text}</span>
                 {n.list?.map((l) => (
                   // Each thing that will be late: what, when it's due, roughly how late; a click opens it.
-                  <button key={l.key} className="fr-plain fr-hover-text" onClick={() => (setOpen(false), l.onOpen())} style={{ display: "flex", flexDirection: "column", gap: 1, textAlign: "left", paddingLeft: 8, boxShadow: "inset 2px 0 0 var(--fr-due)" }}>
+                  <button key={l.key} className="fr-plain fr-hover-text" onClick={() => (setOpen(false), l.onOpen())} style={{ display: "flex", flexDirection: "column", gap: 1, textAlign: "left", paddingLeft: 8, boxShadow: "inset 2px 0 0 var(--fr-now)" }}>
                     <span style={{ fontWeight: 500, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.title}</span>
                     <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-400)" }}>
                       {l.sub}

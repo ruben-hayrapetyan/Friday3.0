@@ -630,7 +630,7 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
           )}
         {e?.event &&
           e.later.map((l) =>
-            line("clock-countdown", "var(--fr-due)", <><b style={{ fontWeight: 500 }}>{l.title}</b> finishes about {lateBy(l.hours)} later{l.due ? ` (due ${when(l.due, today)})` : ""}</>),
+            line("clock-countdown", "var(--fr-now)", <><b style={{ fontWeight: 500 }}>{l.title}</b> finishes about {lateBy(l.hours)} later{l.due ? ` (due ${when(l.due, today)})` : ""}</>),
           )}
         {quiet && line("check-circle", "var(--color-accent-300)", "Nothing else changes.")}
       </div>

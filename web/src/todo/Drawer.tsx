@@ -151,7 +151,7 @@ export function Drawer() {
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>
-              <span style={{ fontSize: 12, color: g.red ? "var(--fr-now)" : "var(--color-neutral-400)", fontWeight: g.red ? 600 : undefined }}>{g.name}</span>
+              <span style={{ fontSize: 12, color: g.red ? "var(--fr-due)" : "var(--color-neutral-400)", fontWeight: g.red ? 600 : undefined }}>{g.name}</span>
               <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
                 {g.items.length}
               </span>

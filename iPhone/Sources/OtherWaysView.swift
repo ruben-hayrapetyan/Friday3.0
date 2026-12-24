@@ -108,7 +108,7 @@ struct OtherWaysSheet: View {
             HStack(spacing: 6) {
                 ForEach(OtherWays.tags(way), id: \.self) { tag in
                     Text(tag).font(.caption.weight(.medium))
-                        .foregroundStyle(tag.hasSuffix(" late") && tag != "nothing late" ? Look.now : Look.ink)
+                        .foregroundStyle(tag.hasSuffix(" late") && tag != "nothing late" ? Look.due : Look.ink)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Look.ink.opacity(0.06), in: Capsule())
                 }
