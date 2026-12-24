@@ -146,7 +146,8 @@ def test_claude_is_told_what_friday_knows_and_what_each_category_has_meant(app: 
     request = ai.asked[0]
     text = request["messages"][0]["content"][0]["text"]
     assert '- CUAI subteam meeting\n    place: Gates 114; like "CUAI meeting" (Club meetings)' in text
-    assert "Club meetings: CUAI meeting, CUAI zoom" in request["system"]
+    assert "Club meetings: CUAI meeting, CUAI zoom" in text
+    assert "CUAI" not in request["system"]  # a command's arguments, which every account on the computer can see
     ratings = json.loads(app.conn.execute("SELECT value FROM kv WHERE key = 'event_ratings'").fetchone()[0])
     assert ratings["cuai subteam meeting"]["category"] == "Club meetings"  # its title, without what was told
 
