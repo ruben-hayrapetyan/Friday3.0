@@ -301,12 +301,6 @@ body {
 [data-tight] .fr-todo-row > :nth-child(4) {
   display: none !important;
 }
-[data-tight] .fr-todo-split[data-open] {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-[data-tight] .fr-todo-split[data-open] > :first-child {
-  display: none !important;
-}
 [data-tight] .fr-rule-row {
   grid-template-columns: 36px minmax(0, 1fr) 60px !important;
 }

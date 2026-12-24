@@ -81,7 +81,7 @@ const LISTS = ["Short term", "Long term", "Due"] as const
 type List = (typeof LISTS)[number]
 
 export function TodoPage() {
-  const { today } = useShell()
+  const { today, layout } = useShell()
   const { look, setLook, light } = useLook()
   const copies = useDuplicates().data?.groups.length ?? 0
   const move = useCommand("edit", { label: (o) => `Moved ${o.result.item?.title ?? ""}` })
@@ -110,6 +110,8 @@ export function TodoPage() {
   const [fresh, setFresh] = useState<number[]>([])
   const [params, setParams] = useSearchParams()
   const selected = params.get("item") ? Number(params.get("item")) : null
+  // in half a screen the details take the list's place, as on a phone (24 Dec, the audit: beside them no title had room)
+  const open = !selected ? undefined : layout.detailAside ? "beside" : "alone"
   const found = params.get("found") === "1"
   const list: List = (LISTS as readonly string[]).includes(params.get("list") ?? "") ? (params.get("list") as List) : "Short term"
   // Show done adds what's done, never what you deleted or a repeat's skipped time (11 Dec: deleted ones were listed)
@@ -186,13 +188,14 @@ export function TodoPage() {
         <span data-tour="todo-lists" style={{ flex: "none", display: "flex" }}>
           <Seg options={LISTS} value={list} onPick={pickList} label="List" />
         </span>
-        <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)" }}>
+        <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
           {loaded && summary(items)}
         </span>
         {copies > 0 && (
-          <NavLink to="/inbox" className="fr-pill fr-hover" style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
+          <NavLink to="/inbox" className="fr-pill fr-hover" aria-label={`${copies} with copies · In your Inbox`} style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
             <Icon name="copy" size={12} />
-            {copies} with copies · In your Inbox
+            {/* its number alone where the whole pushed View options out of the window (24 Dec, the audit) */}
+            {layout.main < 800 ? copies : `${copies} with copies · In your Inbox`}
           </NavLink>
         )}
         {solving && (
@@ -229,9 +232,9 @@ export function TodoPage() {
           )}
         </Dropdown>
       </div>
-      <div className="fr-panel fr-todo-split" data-open={selected ? "" : undefined} style={{ display: "grid", gridTemplateColumns: selected ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
+      <div className="fr-panel fr-todo-split" data-open={open} style={{ display: "grid", gridTemplateColumns: open === "beside" ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
         {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} />}
-        <div className="fr-gutter" style={{ overflowY: "auto", minHeight: 0, padding: `16px 22px ${dockRoom(140)}` }}>
+        <div className="fr-gutter" style={{ display: open === "alone" ? "none" : undefined, overflowY: "auto", minHeight: 0, padding: `16px 22px ${dockRoom(140)}` }}>
           <div data-tour="todo-list" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {(by === "When" || list === "Due") && <AddBox compact onAdded={added} longTerm={list === "Long term"} placeholder="Add a to-do…" />}
             {list === "Due" ? (
