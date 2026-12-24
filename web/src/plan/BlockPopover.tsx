@@ -7,7 +7,7 @@
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation } from "react-router"
-import type { Item, Schemas } from "@/api/client"
+import type { Block, Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
@@ -46,8 +46,15 @@ const KIND: Record<string, string> = {
   timed: "Timed · when you worked on it",
   missed: "Missed · Friday planned it again",
   counted: "Past · counted as done",
+  gone: "Past · deleted or skipped",
 }
 const FIRM: Record<string, string> = { hard: "Hard deadline", soft: "Soft deadline", none: "No deadline" }
+
+/** Whether a block is time gone by: a sitting you timed, or one the server says what became of. */
+const isPast = (b: Block) => b.key.startsWith("S") || (b.key.startsWith("T") && !!b.state)
+/** What became of it: timed (its own time covered it), missed, counted done, or its to-do since deleted or skipped (24
+ * Dec, the audit: a piece you had timed said "Planned · Friday decides", and "Pin here" pinned the work back to it). */
+const becameOf = (b: Block) => (b.state === "missed" ? "missed" : b.state === "done" ? "counted" : b.state === "gone" ? "gone" : "timed")
 
 function BigButton({ icon, label, note, onClick, primary, tight, hint }: { icon: string; label: string; note: string; onClick: () => void; primary?: boolean; tight?: boolean; hint?: string }) {
   return (
@@ -109,9 +116,9 @@ export function BlockPopover() {
     if (!b) return
     const press = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return
-      // Not before we know if it repeats; a sitting, or a past block missed or counted done, isn't deleted (no Delete
-      // button shows for them either); and only on the plan, where Backspace means nothing else.
-      const past = b.key.startsWith("S") || (!/^[FD]/.test(b.key) && (b.state === "missed" || b.state === "done"))
+      // Not before we know if it repeats; time gone by isn't deleted (no Delete button shows for it either); and only on
+      // the plan, where Backspace means nothing else.
+      const past = isPast(b)
       if ((e.key !== "Delete" && e.key !== "Backspace") || !detail || past || pathname !== "/") return
       e.preventDefault()
       if (repeats) setAsking(true)
@@ -142,9 +149,8 @@ export function BlockPopover() {
   const other = timing && !timedNow ? (timing.title ?? "what you're timing") : null
   const item = detail?.item
   const close = () => select(null)
-  // A past block: what became of it (the server says), as a sitting you timed, a block missed, or one counted done.
-  const kind = b.key.startsWith("F") ? "fixed" : b.key.startsWith("D") ? "due" : b.key.startsWith("S") ? "timed" : b.state === "missed" ? "missed" : b.state === "done" ? "counted" : kindOf(b)
-  const sitting = kind === "timed" || kind === "missed" || kind === "counted" // what happened: nothing to move or pin
+  const past = isPast(b) // what happened: nothing to move, pin or delete
+  const kind = b.key.startsWith("F") ? "fixed" : b.key.startsWith("D") ? "due" : past ? becameOf(b) : kindOf(b)
   const flexible = kind !== "fixed" && kind !== "due"
   const event = kind === "fixed" ? item : undefined
   const dot = event ? eventPaint(event, light) : color(b.area ?? item?.area)
@@ -205,7 +211,7 @@ export function BlockPopover() {
             Didn’t do it? Plan it again
           </button>
         )}
-        {flexible && item?.status !== "done" && kind !== "missed" && kind !== "counted" && (
+        {flexible && item?.status !== "done" && kind !== "missed" && kind !== "counted" && kind !== "gone" && (
           // Large and first: what you came to the block for (personal's popover).
           <div style={{ display: "grid", gridTemplateColumns: other ? "1fr 1.3fr 1fr" : "1fr 1fr", gap: 8 }}>
             {timedNow ? (
@@ -274,7 +280,7 @@ export function BlockPopover() {
               Edit
             </button>
           )}
-          {flexible && item && !sitting && (
+          {flexible && item && !past && (
             <button
               className="btn btn-ghost"
               onClick={run(() => tentative({ id: b.item_id, certainty: item.certainty === "tentative" ? "planned" : "tentative" }))}
@@ -284,7 +290,7 @@ export function BlockPopover() {
               {item.certainty === "tentative" ? "It will happen" : "Might not happen"}
             </button>
           )}
-          {flexible && !sitting && kind !== "locked" && (
+          {flexible && !past && kind !== "locked" && (
             <button
               className="btn btn-secondary"
               onClick={run(() => (kind === "preferred" ? unpin({ id: b.item_id }) : pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end })))}
@@ -299,7 +305,7 @@ export function BlockPopover() {
               Unlock
             </button>
           )}
-          {item?.series_id != null && !event && !asking && (
+          {item?.series_id != null && !event && !asking && kind !== "gone" && (
             <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
               <Icon name="skip-forward" />
               Skip this one
@@ -324,7 +330,7 @@ export function BlockPopover() {
                 From this one on
               </button>
             </span>
-          ) : sitting ? null : event?.event_kind === "shove" ? (
+          ) : past ? null : event?.event_kind === "shove" ? (
             // Time you shoved, given back to the plan (3 Nov: `unshove` had no button; ⌘Z only took back the last)
             <button className="btn btn-secondary" onClick={runAndClose(() => giveBack({ id: event.id }))} title="Friday may plan work here again" style={{ marginLeft: "auto" }}>
               <Icon name="arrow-counter-clockwise" />
@@ -337,7 +343,7 @@ export function BlockPopover() {
             </button>
           )}
         </div>
-        {flexible && !sitting && <Elsewhere block={b} onMoved={close} />}
+        {flexible && !past && <Elsewhere block={b} onMoved={close} />}
         {item?.series_id != null ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
@@ -366,7 +372,7 @@ export function BlockPopover() {
             </div>
           )
         )}
-        {(event || (flexible && !sitting)) && <span className="fr-kicker">Double-click its time on the calendar to type a new one</span>}
+        {(event || (flexible && !past)) && <span className="fr-kicker">Double-click its time on the calendar to type a new one</span>}
       </aside>
     </>
   )

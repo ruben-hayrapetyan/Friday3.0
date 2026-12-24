@@ -44,14 +44,19 @@ interface Props {
 
 /** The block an open card is about, in a new plan: itself, or, moved by a replan, the same to-do's nearest to where it
  * was, of those still ahead (23 Dec, the audit: the card kept the old time, and "Pin here" pinned the work back to it).
- * Null when it has none to go to: done, over already, or on a day that isn't shown. */
+ * Cut at now, its first piece keeps its key and is over: the card goes on with the rest, or, timed over with none left
+ * there, to the next (24 Dec, the audit: after Start and Pause it stood on the hour just worked). Null when it has none
+ * to go to: done, over already, or on a day that isn't shown. */
 export function followed(was: Block, blocks: Block[], dates: string[], now: number): Block | null {
   const itself = blocks.find((b) => b.key === was.key)
-  if (itself) return itself
-  if (was.state || !dates.includes(was.start.slice(0, 10))) return null
+  if (itself && (was.state || !itself.state)) return itself
+  const its = blocks.filter((b) => b.item_id === was.item_id && !b.state)
+  const rest = itself && its.find((b) => b.start === itself.end)
+  if (rest) return rest
+  if (itself && itself.state !== "timed") return itself // missed, done or deleted: its card says so, and what to do
+  if (was.state || !dates.includes(was.start.slice(0, 10))) return itself ?? null
   const far = (b: Block) => Math.abs(toMin(b.start) - toMin(was.start))
-  const ahead = blocks.filter((b) => b.item_id === was.item_id && !b.state && toMin(b.end) > now)
-  return ahead.sort((a, b) => far(a) - far(b))[0] ?? null
+  return its.filter((b) => toMin(b.end) > now).sort((a, b) => far(a) - far(b))[0] ?? itself ?? null
 }
 
 export function Grid({ dates, calendar, plan, marginRight }: Props) {

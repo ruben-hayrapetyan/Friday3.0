@@ -393,3 +393,41 @@ describe("the card gone on to another thing with the keyboard", () => {
     expect(page.asked.filter((a) => a.name === "sitting_edit").map((a) => a.body)).toEqual([{ id: 5, start: `${DAY}T12:00`, end: `${DAY}T14:00`, new_start: `${DAY}T12:00`, new_end: `${DAY}T14:00` }])
   })
 })
+
+describe("the card of time gone by", () => {
+  // 24 Dec, the audit: a piece you had timed said "Planned · Friday decides" and offered to pin the work back there
+  const past = async (state: Block["state"], extra: Partial<Block> = {}) => {
+    const page = onePage(DAY, <BlockPopover />, { status, settings: {}, item: { item: ESSAY, progress: [] }, drop: answered })
+    act(() => page.shell().select({ ...BLOCK, ...extra, state }))
+    await settle()
+    return page
+  }
+  const card = () => document.querySelector(".fr-block-card") as HTMLElement
+  it("offers nothing that plans or deletes it, whatever became of it, pinned there or not", async () => {
+    for (const state of ["timed", "gone", "missed", "done"] as const)
+      for (const pinned of [undefined, "preferred", "locked"] as const) {
+        const { asked } = await past(state, { pinned })
+        expect(card().textContent, `${state} ${pinned}`).not.toMatch(/Friday decides|Pin here|Pinned here|Unpin|Unlock|Locked|Might not happen|Delete|Try elsewhere|Double-click its time/)
+        fireEvent.keyDown(window, { key: "Backspace" })
+        await settle()
+        expect(asked.filter((a) => a.name === "drop"), state).toEqual([])
+        cleanup()
+      }
+  })
+  it("says what became of it", async () => {
+    for (const [state, words] of [["timed", "Timed · when you worked on it"], ["gone", "Past · deleted or skipped"], ["missed", "Missed · Friday planned it again"], ["done", "Past · counted as done"]] as const) {
+      await past(state)
+      expect(card().textContent).toContain(words)
+      // its hours are the plan's, not a sitting's: there's no sitting of just those times to change
+      expect(screen.queryByRole("button", { name: "Change when you worked" })).toBeNull()
+      // the work can be started now, unless it was counted done, or its to-do deleted or skipped
+      expect(!!screen.queryByRole("button", { name: /^Start/ }), state).toBe(state === "timed" || state === "missed")
+      cleanup()
+    }
+  })
+  it("one still to come can be pinned and deleted, as before", async () => {
+    await past(undefined)
+    expect(card().textContent).toContain("Planned · Friday decides")
+    for (const name of ["Pin here", "Delete", "Might not happen"]) expect(screen.getByRole("button", { name })).toBeTruthy()
+  })
+})
