@@ -188,7 +188,7 @@ class TestInside:
         """24 Dec, the audit: "add Salsa back this Friday" was refused, "You already have Salsa then, repeating", with
         nothing on the calendar then."""
         this_friday, *_ = self.salsa(app)
-        assert self.asked(app, "2026-10-23T18:00") == "You already have Salsa then"
+        assert self.asked(app, "2026-10-23T18:00") == "You already have Salsa then, repeating"
         app.do(gone, id=this_friday)
         assert self.asked(app, "2026-10-23T18:00") is None
         assert self.asked(app, "2026-10-30T18:00") is not None  # the others are there
@@ -198,7 +198,7 @@ class TestInside:
         _, next_friday, *_ = self.salsa(app)
         app.do("edit", id=next_friday, start="2026-10-31T10:00", end="2026-10-31T11:00")
         assert self.asked(app, "2026-10-30T18:00") is None
-        assert self.asked(app, "2026-10-31T10:00") == "You already have Salsa then"
+        assert self.asked(app, "2026-10-31T10:00") == "You already have Salsa then, repeating"
 
     def test_the_repeat_itself_asked_for_from_a_time_you_took_out_is_still_known(self, app: App) -> None:
         """Added, it would double every other week."""
