@@ -14523,7 +14523,7 @@
   },
   "/api/q/projects_finished": {
    "get": {
-    "summary": "Finished projects, newest first: what each took against its steps' lengths.",
+    "summary": "Every finished project, newest first: what each took against its steps' lengths.",
     "operationId": "projects_finished",
     "responses": {
      "200": {

@@ -1156,7 +1156,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Finished projects, newest first: what each took against its steps' lengths.",
+        "Every finished project, newest first: what each took against its steps' lengths.",
     ),
     "proposal_answer": Verb(
         "POST",

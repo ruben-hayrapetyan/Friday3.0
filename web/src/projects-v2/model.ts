@@ -169,7 +169,7 @@ export function gridDays(today: string, first = 0, weeks = 8): string[] {
 /** The most hours a week an ongoing project takes, in minutes (the server's OngoingAddInput). */
 export const MOST_A_WEEK = 60 * 60
 
-/** How many finished projects the server sends, the last ones first (commands/archive.py FINISHED_SHOWN). */
+/** How many finished projects the shelf opens with, and how many more each "Show older" brings. */
 export const FINISHED_SHOWN = 30
 
 /** What a finished project took against its plan, in words: "20% longer", "15% quicker", "about as planned". */

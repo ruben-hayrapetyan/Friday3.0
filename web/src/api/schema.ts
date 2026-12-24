@@ -3941,7 +3941,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finished projects, newest first: what each took against its steps' lengths. */
+        /** Every finished project, newest first: what each took against its steps' lengths. */
         get: operations["projects_finished"];
         put?: never;
         post?: never;
