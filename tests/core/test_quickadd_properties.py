@@ -271,6 +271,34 @@ def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str,
         assert not (s1 == "pm" and s2 == "")
 
 
+# 24 Dec, the user's answer: "lab every Thursday 1-4" is 1 to 4pm.
+DAYS_SAID = ["every thursday", "thursdays", "every mon and wed", "every day", "daily", "weekdays", "mwf", "fri",
+             "tomorrow", "next friday", "dec 1"]  # fmt: skip
+COUNTING = ["ch", "chapters", "pages", "problems", "questions", "sets", "hw", "unit", "sections", "slides", "act"]
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.sampled_from(TITLE_WORDS), st.sampled_from(DAYS_SAID), st.integers(1, 12), st.integers(1, 12))
+def test_two_numbers_after_a_day_read_as_the_same_hours_with_their_minutes(
+    title: str, day: str, low: int, high: int
+) -> None:
+    hours = f"{low}:00-{high}:00"
+    said = quick(f"{title} {day} {low}-{high}")
+    if parse_time_range(hours):
+        assert said == quick(f"{title} {day} {hours}")
+    else:
+        assert not {"start_local", "release_local"} & set(said)
+        # beside "every day" alone, numbers that are no hours ("12-12") may still be a day, as before
+        assert said["title"] == f"{title} {low}-{high}" or day in ("every day", "daily")
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.sampled_from(COUNTING), st.sampled_from(DAYS_SAID), st.integers(1, 12), st.integers(1, 12))
+def test_two_numbers_after_a_word_they_number_never_do(word: str, day: str, low: int, high: int) -> None:
+    said = quick(f"do {word} {low}-{high} {day}")
+    assert not {"start_local", "release_local"} & set(said)
+
+
 @settings(max_examples=200, deadline=None)
 @given(st.integers(0, 12), st.integers(0, 59))
 def test_lengths_in_hours_and_minutes(hours: int, minutes: int) -> None:

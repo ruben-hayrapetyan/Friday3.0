@@ -2,6 +2,7 @@
 this morning, days as a timetable writes them, a length in words, a weekday of next week, a repeat's end typed before
 the repeat. Each is read as meant, or stays in the title. Now: Thursday 24 Dec 2026, 2pm, unless said."""
 
+import re
 from datetime import datetime
 
 import pytest
@@ -98,19 +99,29 @@ def test_a_lab_at_a_time_is_on_its_day() -> None:
 
 
 @pytest.mark.parametrize(
-    ("text", "now", "title", "rule"),
+    ("text", "now", "title", "rule", "start"),
     [
-        ("lab every thursday 1-4", THURSDAY, "lab 1-4", "FREQ=WEEKLY;BYDAY=TH"),
-        ("lab 1-4 every thursday", THURSDAY, "lab 1-4", "FREQ=WEEKLY;BYDAY=TH"),
-        ("choir rehearsal wednesdays 6-8", MAY, "choir rehearsal 6-8", "FREQ=WEEKLY;BYDAY=WE"),
+        ("lab every thursday 1-4", THURSDAY, "lab", "TH", "2026-12-24T13:00"),
+        ("lab 1-4 every thursday", THURSDAY, "lab", "TH", "2026-12-24T13:00"),
+        ("choir rehearsal wednesdays 6-8", MAY, "choir rehearsal", "WE", "2027-05-12T18:00"),
     ],
 )
-def test_two_numbers_beside_a_days_repeat_may_be_its_hours(text: str, now: datetime, title: str, rule: str) -> None:
-    """ "Lab every thursday 1-4" was due January 4, and "wednesdays 6-8", typed in May, first came in June. Which half
-    of the day isn't said, so they stay in the title."""
+def test_two_numbers_beside_a_days_repeat_are_its_hours(
+    text: str, now: datetime, title: str, rule: str, start: str
+) -> None:
+    """ "Lab every thursday 1-4" was due January 4, and "wednesdays 6-8", typed in May, first came in June. The audit
+    left them in the title, as which half of the day isn't said; that evening (24 Dec) the user chose to read them as
+    "1:00-4:00" is (test_quickadd_hours_and_work.py)."""
     fields = quick(text, now)
-    assert (fields["title"], fields["rrule"], fields.get("due_local")) == (title, rule, None)
-    assert fields["dtstart_local"] == f"{now:%Y-%m-%d}T04:00"
+    assert (fields["title"], fields["rrule"]) == (title, f"FREQ=WEEKLY;BYDAY={rule}") and "due_local" not in fields
+    assert fields["dtstart_local"] == fields["start_local"] == start
+
+
+@pytest.mark.parametrize("text", ["lab every thursday 1-13", "lab 1-13 every thursday", "review wednesdays 2-1"])
+def test_two_that_are_no_hours_are_still_no_day_of_the_month(text: str) -> None:
+    fields = quick(text)
+    assert re.search(r" \d+-\d+", fields["title"]) and "due_local" not in fields
+    assert fields["dtstart_local"] == "2026-12-24T04:00"
 
 
 def test_a_due_said_beside_a_repeat_is_its_due() -> None:

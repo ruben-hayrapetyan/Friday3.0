@@ -196,3 +196,13 @@ def test_every_other_week_starts_with_the_coming_one(tmp_path: Path, now: str, t
 def test_a_party_from_ten_to_one_is_over_after_midnight(app: App) -> None:
     item = app.do("add", text="party fri 10pm-1")["item"]
     assert (item["title"], item["start"], item["end"]) == ("party", "2026-12-25T22:00", "2026-12-26T01:00")
+
+
+def test_a_lab_every_thursday_is_on_the_calendar_from_one_to_four(app: App) -> None:
+    app.do("add", text="Lab every Thursday 1-4")
+    made = app.table("items")
+    assert {(i["title"], i["preset"], i["when_kind"]) for i in made} == {("Lab", "Class", "fixed")}
+    assert [(local(i["start_utc"]), local(i["end_utc"])) for i in made][:2] == [
+        ("Thu 12-24 13:00", "Thu 12-24 16:00"),
+        ("Thu 12-31 13:00", "Thu 12-31 16:00"),
+    ]
