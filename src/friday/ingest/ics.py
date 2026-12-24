@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Any
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -124,10 +125,13 @@ def reading(due: str, exam: str, lesson: str, **rest: Any) -> Reading:
 STAMPS = re.compile(r"^(?:DTSTAMP|LAST-MODIFIED|CREATED|SEQUENCE)[:;].*\n?", re.IGNORECASE | re.MULTILINE)
 
 
-def content_hash(raw: str) -> str:
-    """What tells whether a feed's event has changed: its text, less the stamps of its last download."""
+def content_hash(raw: str, moved: Iterable[date] = ()) -> str:
+    """What tells whether a feed's event has changed: its text, less the stamps of its last download; and for a repeat
+    the times that are an event of their own now, or off (24 Dec, the audit: one moved after Friday first read it left
+    the repeat's own text as it was, and its old time stayed on the calendar)."""
     unfolded = re.sub(r"\r?\n[ \t]", "", raw).replace("\r\n", "\n")
-    return hashlib.sha256(STAMPS.sub("", unfolded).encode()).hexdigest()
+    left = "".join(f"\n{at}" for at in sorted(at.isoformat() for at in moved))
+    return hashlib.sha256((STAMPS.sub("", unfolded) + left).encode()).hexdigest()
 
 
 def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
@@ -152,7 +156,8 @@ def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
         facts = event(component, tz, moved.get(uid, ())) if component.name == "VEVENT" else None
         proposals = from_facts(facts, read) if facts else todo(component, tz) if component.name == "VTODO" else []
         summary = str(component.get("SUMMARY", "")).strip()
-        out.append(Found(external, content_hash(raw), summary, raw, proposals, facts, read))
+        elsewhere = moved.get(uid, ()) if component.get("RRULE") is not None else ()
+        out.append(Found(external, content_hash(raw, elsewhere), summary, raw, proposals, facts, read))
     return out
 
 
@@ -182,12 +187,19 @@ def event(component: Any, tz: str, moved: Iterable[date] = ()) -> Event | None:
     return Event(summary, start, local(end_dt, tz), None, None, **said)
 
 
+@cache
+def zone_names() -> frozenset[str]:
+    """Every time zone's name: listed from the computer's files, so once (24 Dec, the audit: for every event of a link,
+    a big one took half a minute of the other jobs' time)."""
+    return frozenset(available_timezones())
+
+
 def zone_of(start: date, tz: str) -> str | None:
     """The time zone an event was made in, when that's another than yours: a repeat is on its clock (23 Dec, the audit:
     a call at 9am every Wednesday in Tokyo, Tuesday evening in New York, came every Wednesday evening)."""
     zone = getattr(start, "tzinfo", None)
     name = getattr(zone, "key", None) or getattr(zone, "zone", None) or (str(zone) if zone is not None else None)
-    return name if name in available_timezones() and name != tz else None
+    return name if name is not None and name != tz and name in zone_names() else None
 
 
 def alarm_minutes(component: Any, start: Any, tz: str) -> int | None:
@@ -251,7 +263,7 @@ def classify(
     """One event as proposals, timed (`start`, `end` local) or all-day (`day` to `day_end`, exclusive): something
     due, an exam with its prep, a class, or an event. `title` is the small model's tidier one."""
     quotes = {"title": summary}  # the summary is the only words worth showing
-    due_at, plain = end if start else f"{day}T23:59", title or read.due.sub("", summary).strip(" :-") or summary
+    due_at, plain = end if start else f"{day}T23:59", title or without_due(summary, read.due)
     named = title or summary
     again = {"every": every} if every else {}
     if read.kind is not None and read.kind not in read.fixed_kinds:
@@ -284,6 +296,28 @@ def classify(
         # take the full day"): a whole-day event, at the top of its day and not busy, kept as it came in before.
         fields |= {"start": f"{days[0]}T00:00", "end": f"{days[1]}T00:00", "blocks_time": False}
     return [Proposed("add", fields | again, quotes, fixed=True), *(prep if exam else [])]
+
+
+# When something is due, as a name's last words say it: "today", "by Friday", "on Oct 23 at 5pm", "11:59pm"
+DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?"
+MONTH = r"(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*"
+AT = rf"(?:today|tonight|tomorrow|noon|midnight|(?:this|next)\s+(?:week|{DAY})|{DAY}|{MONTH}\s+\d|\d|class\b)"
+WHEN_DUE = re.compile(rf"(?:(?:by|on|at|before|in)\s+(?:the\s+(?:start|end|beginning)\s+of\s+)?)?{AT}.*", re.IGNORECASE)
+BEFORE_DUE = re.compile(r"(?:\s+(?:is|are|was|were))?[\s:([–—-]*$", re.IGNORECASE)
+
+
+def without_due(summary: str, due: re.Pattern) -> str:
+    """What's due, named without saying so: "Lab report 3 is due", "Essay is due today", "Due: Problem set 2" (24 Dec,
+    the audit: only the word went, and every Moodle assignment came in as "Lab report 3 is"). Said in the middle, with
+    more after it, it's part of the name."""
+    for said in due.finditer(summary):
+        its = said[0].rstrip(" :–—-)]")  # the words alone: a pattern of yours may take the colon too
+        before, after = summary[: said.start()], summary[said.start() + len(its) :]
+        if not before.strip(" ([") and re.match(r"\s*[:–—-]", after):
+            return after.strip(" :–—-)]") or summary
+        if not (rest := after.strip(" .!:)]–—-")) or WHEN_DUE.fullmatch(rest):
+            return BEFORE_DUE.sub("", before).strip() or summary
+    return summary
 
 
 def whole_days(start: str, end: str | None) -> tuple[str, str] | None:

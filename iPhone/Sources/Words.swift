@@ -60,9 +60,8 @@ struct Words {
     func when(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
-        if local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart, let before = Words.adding(-1, to: date) {
-            return "\(when(before, today: today)), end of day"
-        }
+        let due = dueDay(local)
+        if due != date { return "\(when(due, today: today)), end of day" }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
         if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }
@@ -152,6 +151,14 @@ struct Words {
         guard let next = adding(1, to: date) else { return { _, _ in false } }
         let from = "\(date)T00:00", to = "\(next)T00:00"
         return { start, end in start < to && end > from && (end > start || start >= from) }
+    }
+
+    /// The day a due is on: one as a planning day starts, where a repeat's window ends, is the end of the day before
+    /// (web/src/lib/format.ts dueDay; 24 Dec, the audit: a problem set due "Mon, end of day" was listed under Tuesday).
+    func dueDay(_ local: String) -> String {
+        let date = String(local.prefix(10))
+        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart else { return date }
+        return Words.adding(-1, to: date) ?? date
     }
 
     /// The planning day a local time belongs to: before your day start it's still the day before.

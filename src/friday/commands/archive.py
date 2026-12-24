@@ -8,11 +8,11 @@ import json
 from friday.api.commands import Changed, ItemRef, ProjectRef
 from friday.api.types import Empty
 from friday.api.views import FinishedProject
-from friday.commands.eventwrites import put_back
 from friday.commands.fields import require_item
 from friday.commands.items import drop_with, reopen, set_status, stop_timer_on
 from friday.commands.project_steps import DESCENDANTS
 from friday.commands.registry import Ctx, command, query
+from friday.commands.taken_off import put_back
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.time import UNIT_MIN

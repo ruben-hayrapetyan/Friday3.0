@@ -186,7 +186,7 @@ pages = ["/insights"]
 [[feature]]
 id = "mac"
 name = "The Mac's calendars and writes"
-commands = ["mac_calendars", "mac_sync", "mac_writes", "mac_written"]
+commands = ["mac_calendars", "mac_sync", "mac_writes", "mac_write_start", "mac_written"]
 pages = []
 
 [[feature]]

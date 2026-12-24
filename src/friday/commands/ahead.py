@@ -19,6 +19,7 @@ from friday.commands.registry import Ctx
 from friday.core import repeats as rules
 from friday.core.calendars import hidden_calendars, is_filtered, left_out
 from friday.core.db import rows
+from friday.core.recurrence import days_shifted
 from friday.core.time import format_utc
 from friday.ingest import ics
 from friday.planner.store import kv_get, kv_set
@@ -70,12 +71,16 @@ def keep(conn: sqlite3.Connection, user_id: int, source_id: int, events: list[di
 
 def settle(found: list[dict[str, Any]], tz: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The repeats the phone draws, with the parts it gets (`rules.for_phone`); and the times of those it doesn't,
-    from where they're drawn for ten years, as events. Nor does it draw one kept by another zone's clock: Tokyo's
-    "Mondays 9am" are Sundays at 8pm or 7pm in New York (23 Dec, the audit: drawn on Mondays at 8pm)."""
+    from where they're drawn for ten years, as events. Nor does it draw one kept by a clock that isn't always as far
+    from yours: Tokyo's "Mondays 9am" are Sundays at 8pm or 7pm in New York (23 Dec, the audit: drawn on Mondays at
+    8pm)."""
     drawn, written = [], []
-    for r in found:
+    for kept in found:
+        r = kept
         stop = (datetime.strptime(r["after"], LOCAL) + timedelta(weeks=FAR)).strftime(LOCAL)
         elsewhere = by_its_clock(r, tz, stop) if r.get("own") else None
+        if elsewhere is not None and (rule := by_your_clock(r, tz, stop, elsewhere)):
+            r, elsewhere = r | {"rule": rule}, None
         parts = rules.for_phone(r["rule"], r["start"], tz) if elsewhere is None else None
         if parts is not None:
             drawn.append(r | {"parts": parts})
@@ -102,6 +107,16 @@ def by_its_clock(r: dict[str, Any], tz: str, stop: str) -> list[str] | None:
         for at in own
     ]
     return None if own == yours else [at for at in yours if r["after"] <= at < stop]
+
+
+def by_your_clock(r: dict[str, Any], tz: str, stop: str, times: list[str]) -> str | None:
+    """The rule as your clock has it, when it gives exactly these times: New York's "Tuesdays 12:30am" are Mondays at
+    11:30pm in Chicago all year (24 Dec, the audit: away from home, every repeat went to the phone as ten years of
+    events). None when the two clocks don't stay as far apart, or the days can't be said that way."""
+    first, _ = r["own"]
+    days = datetime.strptime(r["start"], LOCAL).date() - datetime.strptime(first, LOCAL).date()
+    rule = days_shifted(r["rule"], days)
+    return rule if rules.times(rules.parse(rule), r["start"], tz, r["after"], stop) == times else None
 
 
 def own_clock(when: dict[str, Any], tz: str) -> list[str] | None:

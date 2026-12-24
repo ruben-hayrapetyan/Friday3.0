@@ -513,3 +513,54 @@ def test_moved_then_deleted_on_the_mac_its_gone(app: App) -> None:
     for _ in range(3):
         mac.round()
     assert mac.held == [] and [i["status"] for i in app.table("items")] == ["dropped"]
+
+
+# 24 Dec, the audit: with the Mac app closed, not allowed Calendars or not sending them, a change to one of the Mac's
+# events waited for good, its card saying "changes are saved there too"
+
+TO_DO = (
+    "Open the Friday app. If it's open, let it use Calendars in System Settings → Privacy & Security, or switch on "
+    '"Send this Mac\'s calendars to Friday" in its settings.'
+)
+
+
+def test_a_change_the_mac_app_doesnt_ask_for_is_said(app: App) -> None:
+    mac = TheMac(app)
+    app.do("edit", id=dentist(app)["id"], start="2026-10-22T11:00", end="2026-10-22T12:00")
+    assert waiting_writes(app.conn, app.now_utc + 2) == []  # the app asks every few seconds: give it a moment
+    late = app.now_utc + 10
+    assert waiting_writes(app.conn, late) == [f"Your change to Dentist isn't on this Mac's calendar yet. {TO_DO}"]
+    app.do("add", title="Chess", when="fixed", start="2026-10-24T19:00", end="2026-10-24T20:00", calendar="home")
+    assert waiting_writes(app.conn, late) == [
+        f"Your changes to Dentist and 1 more aren't on this Mac's calendar yet. {TO_DO}"
+    ]
+    mac.round()
+    assert waiting_writes(app.conn, late) == [] and len(mac.held) == 2  # made there: nothing left to say
+
+
+def test_only_what_the_mac_is_still_to_do_is_said(app: App) -> None:
+    TheMac(app)
+    late = app.now_utc + 10
+    app.do("add", title="Chess", when="fixed", start="2026-10-24T19:00", end="2026-10-24T20:00", calendar="home")
+    app.do("drop", id=next(i["id"] for i in app.table("items") if i["title"] == "Chess"))
+    assert waiting_writes(app.conn, late) == []  # never made there: nothing to take off
+    app.do("event_calendar", id=dentist(app)["id"], calendar="work")
+    app.do("event_calendar", id=dentist(app)["id"], calendar="home")
+    assert waiting_writes(app.conn, late) == []  # back where it is
+    app.do("drop", id=dentist(app)["id"])
+    assert waiting_writes(app.conn, late) == [f"Your change to Dentist isn't on this Mac's calendar yet. {TO_DO}"]
+    app.do("undo", command_id=app.results[-1].command_id)
+    assert waiting_writes(app.conn, late) == []
+
+
+def test_a_change_the_mac_app_is_making_or_was_refused_isnt_said_to_wait(app: App) -> None:
+    TheMac(app)
+    app.do("edit", id=dentist(app)["id"], title="Dentist (Dr. Lee)")
+    (job,) = app.do("mac_writes")
+    late = app.now_utc + 10
+    app.now_utc += 8
+    app.do("mac_write_start", id=job["id"])
+    assert waiting_writes(app.conn, late) == []  # just taken: being made
+    assert len(waiting_writes(app.conn, late + 10)) == 1  # never answered for
+    app.do("mac_written", id=job["id"], ok=False, error="Calendar said no")
+    assert waiting_writes(app.conn, late + 10) == []  # asked again by itself, and said once it's given up

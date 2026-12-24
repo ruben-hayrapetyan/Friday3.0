@@ -11,7 +11,9 @@ thing when
   by the other's words ("WWA" for "Weekly Writing Assignment", "dd" for "Design Doc").
 
 Rooms ("(room 155)") and other numbers of three digits or more are where, not which: they must agree when both have
-one, but a title with one may be the same as one without. Pure: words only, no database."""
+one, but a title with one may be the same as one without. A word before one may be a course Friday doesn't know ("CSC
+110"): held against a course of three digits it does know, or another word before the same number, it's another one.
+Pure: words only, no database."""
 
 import re
 from dataclasses import dataclass
@@ -34,6 +36,7 @@ SUBJECTS = frozenset(
     "relg reli russ soc soci sociol sociology span spanish sped stat stats statistics thea univ wgs wgst writ".split()
 )
 CODE_IN_BRACKETS = re.compile(r"[\[(]\s*([A-Z]{2,6})[\s-]?(\d{3})\s*[\])]")
+COUNTED = frozenset("page pages pg pp no number step steps read do".split())  # "page 120", "do 100": never a course
 WHERE_WORDS = frozenset({"room", "rm", "hall", "building", "floor", "fl", "flr", "level"})
 ORDINAL = frozenset({"st", "nd", "rd", "th"})  # "3rd", split by plain_words into "3" and "rd"
 # Words that say which course or what to do, not which thing: two readings for CS ("CS read Sorting", "CS read
@@ -51,6 +54,7 @@ class Reading:
     places: frozenset[str]  # numbers of three digits or more that aren't a course: rooms
     letters: frozenset[str]  # lettered parts: "b" in "Part B"
     words: tuple[str, ...]  # the rest, in order, plurals made singular
+    maybe: frozenset[str] = frozenset()  # "csc 110", "olin 245": a course, or a room; its number is in `places`
 
 
 QUOTED_LETTER = re.compile(r"""(?<![A-Za-z])['"‘’“”]([A-Za-z])['"‘’“”](?![A-Za-z])""")
@@ -69,6 +73,7 @@ def read_title(title: str, rules: TextRules) -> Reading:
     places: set[str] = set()
     letters: set[str] = set()
     words: list[str] = []
+    maybe: set[str] = set()
     i = 0
     while i < len(raw):
         w, nxt = raw[i], raw[i + 1] if i + 1 < len(raw) else None
@@ -79,6 +84,9 @@ def read_title(title: str, rules: TextRules) -> Reading:
             courses.add(f"{w} {nxt}")
             i += 2
             continue
+        a_place = w in rules.numbered_words or w in WHERE_WORDS or w in COUNTED or w in stop
+        if nxt is not None and SHORT_NUMBER.match(nxt) and COURSE_SUBJECT.match(w) and not a_place:
+            maybe.add(f"{w} {nxt}")  # read as before besides: a room, until it's held against a course
         if len(w) == 1 and w.isalpha() and nxt is not None and nxt.isdecimal() and len(nxt) <= 2:
             numbers.add(f"{w}{nxt}")  # "A4", "Q3": a letter and its number, split by plain_words
             i += 2
@@ -100,7 +108,9 @@ def read_title(title: str, rules: TextRules) -> Reading:
         elif w not in stop and w not in WHERE_WORDS:
             words.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
         i += 1
-    return Reading(frozenset(courses), frozenset(numbers), frozenset(places), frozenset(letters), tuple(words))
+    return Reading(
+        frozenset(courses), frozenset(numbers), frozenset(places), frozenset(letters), tuple(words), frozenset(maybe)
+    )
 
 
 def spelled_out(words: tuple[str, ...], other: tuple[str, ...]) -> list[str]:
@@ -126,6 +136,8 @@ def same_thing(a: str, b: str, rules: TextRules) -> bool:
 def same_reading(x: Reading, y: Reading) -> bool:
     if x.courses and y.courses and not (x.courses & y.courses):
         return False
+    if other_course(x, y):
+        return False
     if x.numbers != y.numbers:
         return False
     if x.places and y.places and not (x.places & y.places):
@@ -146,6 +158,20 @@ def same_reading(x: Reading, y: Reading) -> bool:
         return told or bool(x.numbers) or bool(x.courses & y.courses) or bool(x.places & y.places)
     shared = xs & ys
     return len(shared - PLAIN) >= 2 and len(shared) / len(xs | ys) >= 0.6
+
+
+def other_course(x: Reading, y: Reading) -> bool:
+    """Whether one's course, of three digits, isn't what the other says before such a number (24 Dec, the audit: with
+    MATH among the subjects Friday knows and CSC not, "CSC 110 Homework 3" was "MATH 120 Homework 3" again), or both say
+    another word before the same number. A course of four digits is no room's number: "Chem Lecture (Baker 200)" may be
+    CHEM 2090's."""
+    codes = [{c for c in r.courses if len(c.split()[1]) == 3} | r.maybe for r in (x, y)]
+    if not codes[0] or not codes[1] or codes[0] & codes[1]:
+        return False
+    if (x.courses and not y.courses and codes[0] - x.maybe) or (y.courses and not x.courses and codes[1] - y.maybe):
+        return True
+    numbers = [{c.split()[1] for c in r.maybe} for r in (x, y)]
+    return bool(numbers[0] & numbers[1])
 
 
 def numbered(reading: Reading) -> bool:

@@ -56,6 +56,14 @@ export function keepEdits(id: number, of: Record<string, unknown>): void {
   edits.set(id, of)
 }
 
+/** What's changed once a field is edited. An event's start and end go together, as the card shows them (24 Dec, the
+ * audit: only the end was sent, and a weekly event read last week, its card at the next one, got an end a week long). */
+export function withEdit(changed: Record<string, unknown>, shown: Record<string, unknown>, key: string, value: unknown): Record<string, unknown> {
+  const other = key === "start" ? "end" : key === "end" ? "start" : null
+  const kept = other && shown[other] != null && !(other in changed) ? { [other]: shown[other] } : {}
+  return { ...changed, ...kept, [key]: value }
+}
+
 /** Friday has the answer (`id`), or (tests) every one goes. */
 export function forgetEdits(id?: number): void {
   if (id === undefined) edits.clear()

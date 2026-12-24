@@ -260,7 +260,7 @@ func calendarTests() {
         check(ids { _ in false }.isEmpty, "calendars kept back by macOS: all wait")
         check(MacWriter.ready([["id": 7, "op": "save"]], has: { _ in false }).count == 1, "one that names none is answered, as before")
         let source = (try? String(contentsOfFile: "Sources/CalendarBridge.swift", encoding: .utf8)) ?? ""
-        check(source.contains("for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
+        check(source.contains("let ready = MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
     }
 
     test("a reading and Friday's changes take turns (23 Dec)") {

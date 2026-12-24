@@ -11,6 +11,7 @@ import { DayBox } from "@/components/fr/DayBox"
 import { Modal } from "@/dialogs/Dialogs"
 import { useItems, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { dueDay } from "@/lib/format"
 import type { BreakEdit } from "@/shell/ShellContext"
 import { useShell } from "@/shell/ShellContext"
 import { useOnce } from "@/settings/Held"
@@ -265,7 +266,7 @@ function Toggle({ on, label, onToggle, children }: { on: boolean; label: string;
 
 /** Work due during a break: not meals, routines or habits, which are part of the day (as Insights counts work). */
 export function dueInside<T extends { due?: string | null; preset?: string | null; when?: string | null }>(items: T[], start: string, end: string): T[] {
-  return items.filter((i) => !!i.due && i.due.slice(0, 10) >= start && i.due.slice(0, 10) <= end && i.preset !== "Routine" && i.preset !== "Habit" && i.when !== "fixed")
+  return items.filter((i) => !!i.due && dueDay(i.due) >= start && dueDay(i.due) <= end && i.preset !== "Routine" && i.preset !== "Habit" && i.when !== "fixed")
 }
 
 /** What's due during a break, and what happens to it. */

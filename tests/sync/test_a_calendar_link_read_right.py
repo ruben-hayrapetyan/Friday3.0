@@ -331,13 +331,106 @@ def test_a_change_you_turned_down_isnt_asked_again(app: App) -> None:
     accept_all(app)
     its = next(i["id"] for i in app.table("items"))
     app.do("edit", id=its, due="2026-10-25T23:59")
-    renamed = HOMEWORK.replace("END:VEVENT", "DESCRIPTION:Problems 1 to 4\r\nEND:VEVENT")
-    read(app, feed(renamed), 60)
+    later = HOMEWORK.replace("20261023", "20261024").replace("END:VEVENT", "DESCRIPTION:Problems 1 to 4\r\nEND:VEVENT")
+    read(app, feed(later), 60)
     (asked,) = app.do("inbox")["suggestions"]
     app.do("suggestion_reject", id=asked["id"])
-    for minute, text in ((90, renamed.replace("4", "5")), (120, renamed)):  # the page changes, not what it asks
+    for minute, text in ((90, later.replace("4\r", "5\r")), (120, later)):  # the page changes, not what it asks
         read(app, feed(text), minute)
         assert app.do("inbox")["suggestions"] == []
-    read(app, feed(renamed.replace("20261023", "20261024")), 150)  # another due is another question
+    read(app, feed(later.replace("20261024", "20261026")), 150)  # another due is another question
     (asked,) = app.do("inbox")["suggestions"]
-    assert asked["input"]["due"] == "2026-10-24T23:59"
+    assert asked["input"]["due"] == "2026-10-26T23:59"
+
+
+# One time of a repeat, changed after Friday first read it (24 Dec, the audit: only what was changed before that was
+# seen, so the old time stayed on the calendar beside the new one, and a cancelled class stayed)
+
+
+def one_time(*lines: str) -> str:
+    return component("lec", "CS 1110 Lecture", f"RECURRENCE-ID;{NY}:20261027T100000", *lines)
+
+
+MOVED = one_time(f"DTSTART;{NY}:20261028T150000", f"DTEND;{NY}:20261028T161500")
+OFF = one_time(f"DTSTART;{NY}:20261027T100000", f"DTEND;{NY}:20261027T111500", "STATUS:CANCELLED")
+WHOLE = [f"2026-{day}T10:00" for day in ("10-20", "10-27", "11-03", "11-10")]
+WITHOUT = [t for t in WHOLE if "10-27" not in t]
+
+
+def lectures(app: App) -> list[str]:
+    return [t for t in weeks_of(app, "CS 1110") if t < "2026-11-11"]
+
+
+@pytest.mark.parametrize("stamp", [False, True], ids=["as it was", "stamped anew"])
+@pytest.mark.parametrize(("change", "then"), [(MOVED, sorted([*WITHOUT, "2026-10-28T15:00"])), (OFF, WITHOUT)],
+                         ids=["moved", "cancelled"])  # fmt: skip
+def test_one_time_changed_later_leaves_its_repeat(link: App, change: str, then: list[str], stamp: bool) -> None:
+    read(link, stamped(1, LECTURE, TALK) if stamp else feed(LECTURE, TALK))
+    accept_all(link)
+    read(link, stamped(2, LECTURE, change, TALK) if stamp else feed(LECTURE, change, TALK), 60)
+    accept_all(link)
+    n = len(link.table("suggestions"))
+    read(link, stamped(3, LECTURE, change, TALK) if stamp else feed(LECTURE, change, TALK), 120)
+    assert len(link.table("suggestions")) == n  # read again, nothing has changed
+    assert lectures(link) == then
+
+
+@pytest.mark.parametrize("change", [MOVED, OFF], ids=["moved", "cancelled"])
+def test_one_time_put_back_there_is_back_in_its_repeat(link: App, change: str) -> None:
+    read(link, feed(LECTURE, change, TALK))
+    accept_all(link)
+    read(link, feed(LECTURE, TALK), 60)
+    accept_all(link)
+    assert lectures(link) == WHOLE
+
+
+def test_one_time_changed_asks_once_about_the_repeat(app: App) -> None:
+    app.do("source_add", name="School", url="https://example.edu/feed.ics")
+    read(app, feed(LECTURE, TALK))
+    accept_all(app)
+    read(app, feed(LECTURE, OFF, TALK), 60)
+    (asked,) = app.do("inbox")["suggestions"]
+    assert asked["command"] == "edit" and "20261027T100000" in asked["input"]["every"]
+
+
+def test_the_list_of_time_zones_is_made_once(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """24 Dec, the audit: made anew for every event of a link, it held the other jobs up on a big one."""
+    from friday.ingest import ics
+
+    made: list[int] = []
+    ordinary = ics.available_timezones
+    monkeypatch.setattr(ics, "available_timezones", lambda: made.append(1) or ordinary())
+    app.do("source_add", name="School", url="https://example.edu/feed.ics", trusted=True)
+    calls = [weekly(f"tk{n}", f"Tokyo call {n}", "Asia/Tokyo", "20261021T090000", "WE") for n in range(5)]
+    read(app, feed(*calls, TALK))
+    assert len(made) <= 1 and times(app, "Tokyo call 3")[:1] == ["2026-10-20T20:00"]
+
+
+# What's due, named (24 Dec, the audit: Moodle's "Lab report 3 is due" came in as "Lab report 3 is")
+
+
+@pytest.mark.parametrize(("summary", "title"), [
+    ("Lab report 3 is due", "Lab report 3"),
+    ("Essay is due today", "Essay"),
+    ("Essay is due today!", "Essay"),
+    ("HW13 due", "HW13"),
+    ("Math 1920 HW13 Due", "Math 1920 HW13"),
+    ("Due: Problem set 2", "Problem set 2"),
+    ("DUE - Problem set 2", "Problem set 2"),
+    ("Deadline: housing form", "housing form"),
+    ("Housing form deadline", "Housing form"),
+    ("Reading due by Friday", "Reading"),
+    ("Reading due on Oct 23 at 5pm", "Reading"),
+    ("Lab reports are due tomorrow", "Lab reports"),
+    ("Essay (due)", "Essay"),
+    ("Essay - due 11:59pm", "Essay"),
+    ("Books due back at Olin Library", "Books due back at Olin Library"),
+    ("Pay what is due to the landlord", "Pay what is due to the landlord"),
+    ("Residue due", "Residue"),
+    ("Due", "Due"),
+    ("Due date for the lease", "Due date for the lease"),
+])  # fmt: skip
+def test_what_is_due_keeps_its_name(app: App, summary: str, title: str) -> None:
+    app.do("source_add", name="School", url="https://example.edu/feed.ics")
+    read(app, feed(component("d", summary, f"DTSTART;{NY}:20261023T170000", f"DTEND;{NY}:20261023T170000")))
+    assert [s["input"]["title"] for s in app.do("inbox")["suggestions"]] == [title]

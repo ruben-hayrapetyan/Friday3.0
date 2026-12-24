@@ -322,6 +322,37 @@ def test_a_repeat_whose_zone_keeps_your_clock_is_still_sent_once(
     assert repeats_of(app)["Seminar"]["rule"]["by_day"] == ["TU"] and far(app, "Seminar") == []
 
 
+# 24 Dec, the audit: away in Chicago, an hour behind all year, each of your New York repeats went to the phone as ten
+# years of events
+
+
+@pytest.mark.parametrize(("first", "rule", "start", "days", "month_days"), [
+    ("2026-10-20T19:00:00", "FREQ=WEEKLY;BYDAY=TU,TH", "2026-10-20T18:00", ["TU", "TH"], []),
+    ("2026-10-20T00:30:00", "FREQ=WEEKLY;BYDAY=TU,TH", "2026-10-19T23:30", ["MO", "WE"], []),  # the day before there
+    ("2026-10-20T00:30:00", "FREQ=WEEKLY", "2026-10-19T23:30", [], []),
+    ("2026-10-15T00:30:00", "FREQ=MONTHLY;BYMONTHDAY=15", "2026-10-14T23:30", [], [14]),
+])  # fmt: skip
+def test_away_where_the_clock_is_always_as_far_off_a_repeat_is_still_sent_once(
+    app: App, monkeypatch: pytest.MonkeyPatch, first: str, rule: str, start: str, days: list[str], month_days: list[int]
+) -> None:
+    app.do("settings_set", key="time", value=app.do("settings")["time"] | {"timezone": "America/Chicago"})
+    kept_by_google(monkeypatch, in_zone("Seminar", "America/New_York", first, rule, "-04:00"))
+    read(app, classes())
+    seminar = repeats_of(app)["Seminar"]
+    assert (seminar["start"], seminar["rule"]["by_day"], seminar["rule"]["by_month_day"]) == (start, days, month_days)
+    assert far(app, "Seminar") == []
+
+
+def test_one_whose_days_cant_be_said_there_is_still_written_out(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second Tuesday in New York is the Monday before it in Chicago, the first Monday or the second."""
+    app.do("settings_set", key="time", value=app.do("settings")["time"] | {"timezone": "America/Chicago"})
+    board = in_zone("Board", "America/New_York", "2026-11-10T00:30:00", "FREQ=MONTHLY;BYDAY=2TU", "-05:00")
+    kept_by_google(monkeypatch, board)
+    read(app, classes())
+    assert "Board" not in repeats_of(app)
+    assert far(app, "Board")[:3] == ["2027-11-08T23:30", "2027-12-13T23:30", "2028-01-10T23:30"]
+
+
 def test_your_home_class_seen_from_vienna_is_on_the_day_it_is_there(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
     app.do("settings_set", key="time", value=app.do("settings")["time"] | {"timezone": "Europe/Vienna"})
     club = in_zone("Late class", "America/New_York", "2026-10-20T20:00:00", "FREQ=WEEKLY;BYDAY=TU", "-04:00")

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
+import { dayLabel, dueDay, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
 import { setDayStart } from "./dayStart"
 import { toMin } from "./time"
 
@@ -27,6 +27,12 @@ describe("when", () => {
 
   it("reads a repeat's window ending at the day start as the end of the day before", () => {
     expect(when("2026-10-27T04:00", "2026-10-20")).toBe("Mon, end of day")
+  })
+
+  // 24 Dec, the audit: it was listed under Tuesday, a day more than there was
+  it("puts a due at the day start on the day before, and no other", () => {
+    expect([dueDay("2026-10-27T04:00"), dueDay("2026-10-27T03:59"), dueDay("2026-10-27T23:59"), dueDay("2026-10-27")]).toEqual(["2026-10-26", "2026-10-27", "2026-10-27", "2026-10-27"])
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
   })
 })
 
@@ -114,6 +120,14 @@ describe("a task said with whose it is", () => {
     expect(named("Prep: cs final", "CS Final")).toBe("Prep: cs final")
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
+  })
+  // 24 Dec, the audit: "Email Sam", a step of "AI", was shown without it
+  it("isn't said by letters inside another word", () => {
+    expect(named("Email Sam", "AI")).toBe("Email Sam: AI")
+    expect(named("Start sketch", "Art")).toBe("Start sketch: Art")
+    expect(named("Read C++ notes", "C++")).toBe("Read C++ notes")
+    expect(named("AI: email Sam", "ai")).toBe("AI: email Sam")
+    expect(named("Précis", "Pr")).toBe("Précis: Pr")
   })
 })
 

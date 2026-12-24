@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from friday.commands.eventwrites import sent_delete, write_events
+from friday.commands.eventwrites import write_events
 from friday.commands.fetching import sync
+from friday.commands.taken_off import sent_delete
 from friday.sim.fakes import FakeGoogle
 from tests.commands.helpers import App, new_app
 from tests.sync.test_delete_repeat import birthday_on_the_mac

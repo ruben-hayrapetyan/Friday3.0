@@ -19,7 +19,15 @@ from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
-from friday.api.commands import CalendarSetInput, Changed, MacCalendar, MacEvent, MacSyncInput, MacWrittenInput
+from friday.api.commands import (
+    CalendarSetInput,
+    Changed,
+    MacCalendar,
+    MacEvent,
+    MacSyncInput,
+    MacWriteStartInput,
+    MacWrittenInput,
+)
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut, MacWriteOut
 from friday.commands.ahead import from_mac, keep, read_ahead, window_end
@@ -32,7 +40,6 @@ from friday.commands.eventwrites import (
     event_body,
     keep_description,
     land,
-    let_go,
     mac_calendar_ids,
     own,
     realerted,
@@ -45,6 +52,9 @@ from friday.commands.eventwrites import (
 )
 from friday.commands.lastread import FIELDS, input_times, last_read
 from friday.commands.registry import Ctx, command, query
+from friday.commands.taken_off import back_here, let_go, went_through, without
+from friday.commands.underway import finish, take, wait
+from friday.commands.unsent import DELETES
 from friday.core.calendars import nearest_pigment
 from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
@@ -139,24 +149,33 @@ def mac_calendars(ctx: Ctx, inp: Empty) -> list[GoogleCalendarOut]:
 @query("mac_writes")
 def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
     """Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,
-    title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete. What follows a move
-    waits for it: the Mac app looks for an event on the calendar a change names, and one already moved wasn't there, so
-    it was made again beside it (23 Dec, the audit)."""
+    title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete. What follows a move,
+    a delete or a new event waits for it: the Mac app looks for an event on the calendar a change names, and one already
+    moved wasn't there, so it was made again beside it (23 Dec, the audit)."""
+    return waiting_for_mac(ctx)
+
+
+def waiting_for_mac(ctx: Ctx, only: int | None = None) -> list[MacWriteOut]:
+    """`mac_writes`, or those of one event."""
     links = event_links(ctx.conn, ctx.user_id)
     mac = mac_calendar_ids(ctx.conn, ctx.user_id)
     out: list[MacWriteOut] = []
-    moving: set[int] = set()
+    first: set[int] = set()  # the events with one of those to make first
     for job in rows(
         ctx.conn,
-        "SELECT * FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries < ? ORDER BY id",
-        [ctx.user_id, MAX_TRIES],
+        "SELECT * FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND tries < ? "
+        "AND (? IS NULL OR item_id = ?) ORDER BY id",
+        [ctx.user_id, MAX_TRIES, only, only],
     ):
-        if job["item_id"] in moving:
+        if job["item_id"] in first:
             continue
         link = links.get(job["item_id"])
         item = load_item(ctx.conn, job["item_id"], ctx.user_id)
-        if link is None and job["calendar_id"] in mac and job["op"] == "save":
-            if item is not None and item.status == "todo" and item.start_utc and item.end_utc:
+        if link is None and job["calendar_id"] in mac and job["op"] in ("save", "move"):
+            first.add(job["item_id"])
+            # deleted here since, yet maybe made already (its answer lost): the Mac app says, and it goes there too
+            wanted = item is not None and (item.status == "todo" or job["taken_utc"])
+            if item is not None and wanted and item.start_utc and item.end_utc:
                 out.append(created(ctx, job, item))
             continue
         if link is None or link.kind != "mac" or not link.calendar_id:
@@ -168,10 +187,15 @@ def mac_writes(ctx: Ctx, inp: Empty) -> list[MacWriteOut]:
         }
         if job["op"] == "move":  # to another of the Mac's calendars; elsewhere: deleted here, made there (`moved`)
             to = job["calendar_id"] or ""
-            moving.add(job["item_id"])
+            if to == link.calendar_id:
+                continue  # it's there already
+            first.add(job["item_id"])
             out.append(MacWriteOut(op="move", to=to, **where) if to in mac
                        else MacWriteOut(op="delete", moving=True, **where))  # fmt: skip
-        elif job["op"] in ("delete", "delete_from"):
+        elif job["op"] in DELETES:
+            if back_here(ctx.conn, job, links):
+                continue  # tried, and back here since: a change to it finds out whether it went (`remake`)
+            first.add(job["item_id"])
             out.append(MacWriteOut(op=job["op"], **where))
         elif job["op"] == "repeat":
             out.append(MacWriteOut(op="repeat", rule=job["rule"], **where))
@@ -209,6 +233,19 @@ def created(ctx: Ctx, job: dict[str, Any], item: Any) -> MacWriteOut:
     )
 
 
+@command("mac_write_start", logged=False)  # the Mac app's, as `mac_written`: nothing of yours to undo
+def mac_write_start(ctx: Ctx, inp: MacWriteStartInput) -> Changed:
+    """The Mac app is about to make a change it was given (`mac_writes`): from now on it counts as sent.
+    An undo then has the calendar told how it is instead (24 Dec, the audit: undone just then, the event stayed gone
+    from the Mac's calendar, and the next reading took it from Friday too). Refused when it's no longer wanted: taken
+    back since, or replaced; the Mac app then leaves it."""
+    job = one(ctx.conn, "SELECT item_id FROM event_writes WHERE id = ? AND user_id = ?", [inp.id, ctx.user_id])
+    if job is None or all(w.id != inp.id for w in waiting_for_mac(ctx, job["item_id"])):
+        raise FieldError("id", f"change {inp.id} isn't waiting any more")
+    take(ctx.conn, inp.id, ctx.now_text)
+    return Changed(message="Go ahead")
+
+
 @command("mac_written", logged=False)  # the Mac app's report, like `mac_sync`: nothing of yours to undo
 def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     """What the Mac app made of a change: done, with the event as it now is; or why not, tried again
@@ -221,23 +258,26 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
     if not inp.ok and inp.gone and job["op"] == "save" and remake(ctx, job):
         return Changed(message="Not on your calendar any more: made again")
     if not inp.ok:
-        ctx.db.update(
-            "event_writes", {"id": inp.id}, {"tries": job["tries"] + 1, "error": (inp.error or "failed")[:300]}
-        )
+        wait(ctx.conn, job, (inp.error or "failed")[:300], job["tries"] + 1)
+        if job["op"] in DELETES and back_here(ctx.conn, job):  # back here since: only the rest is to go now
+            without(ctx.db, job | {"taken_utc": None}, ctx.now_text)
         return Changed(message="Kept, to try again")
     # what it made of it first, then done: a failure between leaves the change to be asked for again, not done with
     # the event's raw input still under its old id (which the next reading would take for gone)
-    if job["op"] == "move":
+    tied = job["item_id"] in event_links(ctx.conn, ctx.user_id)
+    if job["op"] in DELETES:
+        went_through(ctx.conn, job, ctx.now_text)
+    elif job["op"] == "move" and tied:
         moved(ctx, job, inp.event, inp.notes)
-    elif inp.event is not None and job["op"] in ("save", "repeat"):
+    elif inp.event is not None and job["op"] in ("save", "repeat", "move"):
         # repeating now, this time's id carries its start, as every occurrence's does: the raw input takes it
-        if job["item_id"] in event_links(ctx.conn, ctx.user_id):
+        if tied:
             settle(ctx, job, inp.event)
         else:
             made = adopt(ctx, job, inp.event)
             if not deleted_meanwhile(ctx.conn, job["item_id"], ctx.user_id, ctx.now_utc) and made is not None:
                 changed_meanwhile(ctx.conn, made, ctx.tz, ctx.user_id, ctx.now_utc)  # while the Mac made it
-    ctx.db.update("event_writes", {"id": inp.id}, {"done_utc": ctx.now_text, "error": None})
+    finish(ctx.conn, inp.id, ctx.now_text)
     said = {
         "save": "Saved to your calendar",
         "repeat": "Repeats in your calendar",
@@ -257,7 +297,7 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None, description: st
     to = job["calendar_id"] or ""
     if to in mac_calendar_ids(ctx.conn, ctx.user_id) and event is not None:
         shaped = google_shape(event)
-        relink(ctx.conn, link, to, "mac", shaped["id"], ctx.user_id)
+        relink(ctx.conn, job["item_id"], link, to, "mac", shaped["id"], ctx.user_id)
         settle(ctx, job, event)
         # and in the last reading the Mac posted, as for a new one (`adopt`): read before the next came, that one, from
         # before the move, said it was gone from where it is now, and dropped it (23 Dec, the audit)
@@ -282,7 +322,8 @@ def remake(ctx: Ctx, job: dict[str, Any]) -> bool:
     if item is None or item.status != "todo" or not item.start_utc:
         return False
     let_go(ctx.conn, job["item_id"], link)
-    ctx.db.update("event_writes", {"id": job["id"]}, {"calendar_id": link.calendar_id, "tries": 0, "error": None})
+    again = {"calendar_id": link.calendar_id, "tries": 0, "error": None, "taken_utc": None}
+    ctx.db.update("event_writes", {"id": job["id"]}, again)
     return True
 
 

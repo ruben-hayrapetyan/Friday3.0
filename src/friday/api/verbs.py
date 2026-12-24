@@ -281,7 +281,7 @@ VERBS = {
         commands.MergeInput,
         True,
         True,
-        "Keep one copy of each, with the time logged on the others moved onto it; the others leave your list.",
+        "Keep one copy of each, with the others' time logged, timer and steps moved onto it; the others leave your list.",
     ),
     "edit": Verb(
         "POST",
@@ -718,6 +718,14 @@ VERBS = {
         True,
         False,
         "The Mac's calendars and their events between `since` and `until`, from the Mac app.",
+    ),
+    "mac_write_start": Verb(
+        "POST",
+        "/api/c/mac_write_start",
+        commands.MacWriteStartInput,
+        True,
+        False,
+        "The Mac app is about to make a change it was given (`mac_writes`): from now on it counts as sent.",
     ),
     "mac_writes": Verb(
         "GET",
@@ -1383,7 +1391,7 @@ VERBS = {
         commands.SeriesEditInput,
         True,
         True,
-        "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported",
+        "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported calendar repeat's tag and kind only.",
     ),
     "series_end": Verb("POST", "/api/c/series_end", commands.SeriesEndInput, True, True, "When a repeat stops."),
     "series_list": Verb(

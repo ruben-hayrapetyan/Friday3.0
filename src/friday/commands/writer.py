@@ -19,7 +19,7 @@ from friday.core.db import one
 # changed them since, that's no change of yours: no reason to refuse an undo, which leaves them as they are.
 JOBS_OWN = {
     "sources": ("last_sync_utc", "last_error", "failures"),
-    "event_writes": ("done_utc", "tries", "error", "calendar_id"),
+    "event_writes": ("done_utc", "tries", "error", "calendar_id", "rule", "taken_utc"),
     "series": ("rrule", "updated_utc"),  # a calendar's own repeat only (series.keep_calendar_rules)
     "suggestions": ("input",),  # lastread.now_has
 }

@@ -30,7 +30,7 @@ import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
 import { leftWaiting, type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
-import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
+import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer, withEdit } from "./answers"
 import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
 import { SourceText } from "./SourceText"
 import { AgainPane, CopiesPane } from "./TaskPanes"
@@ -461,7 +461,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     return () => window.removeEventListener("keydown", press)
   })
   const value = (key: string, v: unknown): string => {
-    if (v == null && key === "due" && s.command === "edit") return "None any more"
+    if (v == null && ["due", "location"].includes(key) && s.command === "edit") return "None any more"
     if (v == null) return key === "duration_min" ? (s.guess_min ? `${dur(s.guess_min)}, Friday’s guess` : "Friday’s guess") : "—"
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)
@@ -508,7 +508,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
                     <span className="tnum" style={{ fontWeight: 500 }}>
                       {value(k, fields[k])}
                     </span>
-                    {k in edits && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>edited</span>}
+                    {k in edits && edits[k] !== (s.input as Record<string, unknown>)[k] && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>edited</span>}
                   </span>
                   {s.quotes[k] && (
                     <span style={{ display: "flex", gap: 8, fontSize: 12, color: "var(--color-neutral-300)", paddingLeft: 10, boxShadow: "inset 2px 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent)" }}>
@@ -516,7 +516,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
                       <span style={{ fontStyle: "italic" }}>{s.quotes[k]}</span>
                     </span>
                   )}
-                  {editing && <EditField k={k} value={fields[k]} presets={presets} areas={areas} onChange={(v) => setEdits({ ...edits, [k]: v })} />}
+                  {editing && <EditField k={k} value={fields[k]} presets={presets} areas={areas} onChange={(v) => setEdits(withEdit(edits, s.input as Record<string, unknown>, k, v))} />}
                 </div>
               </div>
             ))}

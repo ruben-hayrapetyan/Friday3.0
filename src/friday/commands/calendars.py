@@ -177,7 +177,8 @@ def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]
     """A calendar you stop reading leaves your calendar and planning: its events from now on are put away and its
     repeats paused, and which is kept in its config so switching it back on brings them back. Switching off one
     that's already off puts away what's still out. One another calendar Friday reads has too stays, read from that one
-    (23 Dec, the audit: the Mac's copy of a Google calendar switched off took every event of it away for good)."""
+    (23 Dec, the audit: the Mac's copy of a Google calendar switched off took every event of it away for good), and
+    its repeat goes on (24 Dec, the audit: it was listed as switched off while its new weeks kept coming in)."""
     linked = [item_id for item_id, link in event_links(ctx.conn, ctx.user_id).items() if link.source_id == source_id]
     marks = ", ".join("?" * len(linked)) or "NULL"
     items = [
@@ -188,21 +189,23 @@ def put_away(ctx: Ctx, source_id: int, config: dict[str, Any]) -> dict[str, Any]
             [*linked, format_utc(ctx.now_utc)],
         )
     ]
-    items = [i for i in items if not kept_elsewhere(ctx, i, source_id)]
-    series = [
-        r["id"]
-        for r in rows(
-            ctx.conn,
-            f"SELECT id FROM series WHERE active = 1 AND id IN (SELECT series_id FROM items WHERE id IN ({marks}))",
-            linked,
-        )
-    ]
+    its_repeats = running(ctx, linked)
+    stay = [i for i in items if kept_elsewhere(ctx, i, source_id)]
+    items = [i for i in items if i not in stay]
+    series = sorted(its_repeats - running(ctx, stay))
     for item_id in items:
         ctx.db.update("items", {"id": item_id}, {"status": "dropped"})
     for series_id in series:
         ctx.db.update("series", {"id": series_id}, {"active": 0})
     away = config.get("put_away") or {}
     return config | {"put_away": {"items": away.get("items", []) + items, "series": away.get("series", []) + series}}
+
+
+def running(ctx: Ctx, items: list[int]) -> set[int]:
+    """The repeats these events are times of, those that aren't paused."""
+    marks = ", ".join("?" * len(items)) or "NULL"
+    of = f"SELECT id FROM series WHERE active = 1 AND id IN (SELECT series_id FROM items WHERE id IN ({marks}))"
+    return {r["id"] for r in rows(ctx.conn, of, items)}
 
 
 def kept_elsewhere(ctx: Ctx, item_id: int, source_id: int) -> bool:
