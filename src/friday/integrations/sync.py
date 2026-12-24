@@ -245,6 +245,11 @@ def sync_source(
     straight = arrival == "straight" or (arrival == "inbox_first" and not first)
     batch = f"integration:{source['id']}:first" if first and not straight else None
     for r in remotes:
+        # Disconnected, or a list switched on or off, while they're added: no more of them. The read that change asks
+        # for goes on from here (24 Dec, the audit: the rest of a long first read still came in).
+        now = still_on(conn, source)
+        if now is None or lists_of(now) != lists_of(source):
+            return made
         r = dataclasses.replace(r, due=local_due(r.due, settings["time"].timezone))
         f = found_of(r, kind_for(r, connector, settings))
         raw_id = store(conn, int(source["id"]), f, now_utc, user_id)
@@ -263,6 +268,8 @@ def sync_source(
         if straight or (before and arrival != "inbox"):
             for s in rows(conn, "SELECT id FROM suggestions WHERE raw_input_id = ? AND status = 'pending'", [raw_id]):
                 accept_trusted(conn, now_utc, user_id, int(s["id"]), source["name"])
+    if still_on(conn, source) is None:
+        return made
     if held:
         made += let_go(conn, source, held, open_now, now_utc, user_id)
     if connector.caps.gone_is_done:

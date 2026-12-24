@@ -815,6 +815,20 @@ def check_disconnecting_takes_what_waits_in_the_inbox_with_it(w: World, keep: bo
     assert len(w.app.do("inbox")["suggestions"]) == 1, "connected again, it wasn't suggested afresh"
 
 
+def check_disconnected_while_its_to_dos_are_added_the_rest_dont_come(w: World) -> None:
+    """24 Dec, the audit: Disconnect and Remove them pressed while a long first read was being added: those not added
+    yet still went into the plan, from a service no longer connected, with no button left to remove them."""
+    for n in range(6):
+        w.h.add(w.fake, f"Task {n}", THU)
+    source = w.connect()
+    with w.while_adding(3, lambda: w.app.do("integration_disconnect", id=source, keep=False)):
+        w.sync()
+    assert w.items() == [], f"disconnected, and {len(w.items())} more came in"
+    assert w.app.do("inbox")["suggestions"] == [] and w.ticked_off() == []
+    assert w.connect() == source  # and the first read is still to come, reviewed as the first
+    assert w.box()["reading"]
+
+
 def check_disconnected_while_it_is_being_read_it_brings_nothing(w: World) -> None:
     w.h.add(w.fake, "Too late", THU)
     source = w.connect()

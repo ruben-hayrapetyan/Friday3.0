@@ -326,3 +326,15 @@ def test_a_page_moved_to_a_list_that_is_off_leaves_and_comes_back_when_it_is_swi
     world.app.do("integration_list_set", id=source, list="ds-projects", on=True)
     world.sync()
     assert world.item("Plan launch")["id"] == mine and world.ticked_off() == []
+
+
+def test_a_list_switched_off_while_its_to_dos_are_added_brings_no_more(world: World) -> None:
+    """24 Dec, the audit: the rest of a list switched off during a long first read still came in."""
+    for n in range(4):
+        world.fake.add(f"Task {n}", "2026-10-22")
+    source = world.connect()
+    off = {"id": source, "list": "ds-tasks", "on": False, "keep": False}
+    with world.while_adding(2, lambda: world.app.do("integration_list_set", **off)):
+        world.sync()
+    world.sync()
+    assert world.items() == [] and world.ticked_off() == []
