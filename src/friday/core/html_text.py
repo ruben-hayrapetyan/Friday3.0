@@ -5,7 +5,8 @@ styles or navigation; each paragraph, heading and list item on its own line; a t
 import re
 from html.parser import HTMLParser
 
-SKIP = {"script", "style", "noscript", "template", "svg", "head", "nav", "button", "select"}
+SKIP = {"script", "style", "noscript", "template", "svg", "title", "nav", "button", "select"}
+IN_HEAD = {"title", "meta", "link", "base", "style", "script", "noscript", "template"}  # all else is the page itself
 BLOCK = {
     "p", "div", "br", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "article", "header",
     "footer", "main", "ul", "ol", "dl", "dt", "dd", "blockquote", "pre", "hr", "caption", "thead", "tbody", "aside",
@@ -22,13 +23,17 @@ class Reader(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.skipping = 0
+        self.in_head = False
         self.cells_in_row = 0
         self.cell_from: int | None = None  # where the open cell's parts begin
         self.in_pre = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # A page may leave out </head>, and <body> too: its first tag that can't be in a head ends it, as in a browser
+        # (the audit, 23 and 24 Dec: it had "no text in it")
+        self.in_head = tag == "head" or (self.in_head and tag in IN_HEAD)
         if tag == "body":
-            self.skipping = 0  # a page may leave out </head> (the audit, 23 Dec: it had "no text in it")
+            self.skipping = 0
         elif tag in SKIP:
             self.skipping += 1
         elif tag in CELL:
@@ -46,7 +51,9 @@ class Reader(HTMLParser):
             self.parts.append("\n- ")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in SKIP:
+        if tag == "head":
+            self.in_head = False
+        elif tag in SKIP:
             self.skipping = max(0, self.skipping - 1)
         elif tag in CELL:
             self.close_cell()
@@ -61,7 +68,9 @@ class Reader(HTMLParser):
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        if not self.skipping:
+        if self.in_head and data.strip() and not self.skipping:
+            self.in_head = False  # words of its own, with no tag before them
+        if not self.skipping and not self.in_head:
             # the page's own line breaks are only how it was written, except in a <pre> (the audit, 23 Dec: a row
             # written with each cell on its own line came apart, its due date away from its work)
             self.parts.append(data if self.in_pre else re.sub(r"\s+", " ", data))
