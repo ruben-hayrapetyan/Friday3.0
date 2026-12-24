@@ -43,11 +43,13 @@ const severalOf = (kind: string) => (/(s|prep)$/i.test(kind) ? kindWord(kind) : 
 const named = (kind: string) => kind[0].toUpperCase() + kind.slice(1)
 type Meal = "breakfast" | "lunch" | "dinner"
 
-/** The questions waiting, those you set aside left out until what they're based on changes. */
+/** The questions waiting, those you set aside left out until what they're based on changes: none until that's been
+ * read (24 Dec: on a fresh load, one set aside was back in the list for a moment). */
 export function useAsks(): Ask[] {
   const all = useAllAsks()
-  const later = useLater().data?.later
-  return useMemo(() => waiting(all, later ?? {}), [all, later]) // the same list until something changes: the Inbox keys on it
+  const { data, isFetched } = useLater()
+  const later = data?.later
+  return useMemo(() => (isFetched ? waiting(all, later ?? {}) : []), [all, later, isFetched]) // the same list until something changes: the Inbox keys on it
 }
 
 /** What's still to ask: one set aside comes back when its evidence changes. Of the days to compare, one at a time, in
