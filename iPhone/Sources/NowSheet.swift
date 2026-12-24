@@ -548,8 +548,10 @@ struct TimeFix: View {
 
     var body: some View {
         let now = Words.localNow(s.timezone, at: Clock.now())
-        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by
-        let at = Words.lately(Words.localNow(s.timezone, at: picked), now: now)
+        // the wheel has hours and minutes alone, in the plan's zone as every time here: the last such time gone by, or, for
+        // when you stopped, the first after you started
+        let time = Words.localNow(s.timezone, at: picked)
+        let at = ask.kind == .start ? Words.lately(time, now: now) : Words.stopped(time, started: ask.timed.started)
         let said = s.words.pickedWords(at, started: ask.timed.started, stopping: ask.kind == .stop, now: now)
         VStack(alignment: .leading, spacing: 12) {
             Text(ask.kind == .start ? "When did you start?" : "When did you stop?").font(Look.head(.title3))

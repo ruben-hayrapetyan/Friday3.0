@@ -4284,5 +4284,32 @@ await test("an event over days says the day it ends (24 Dec, the audit)") {
     check(card("2026-10-23T23:00", "2026-10-24T01:00") == "Friday, Oct 23 · 11pm–1am", "over one midnight: as before: \(card("2026-10-23T23:00", "2026-10-24T01:00"))")
 }
 
+await test("Forgot to stop: the first such time after you started (24 Dec, the audit)") {
+    // on since Monday 10am, "11am" picked on Tuesday at noon was Tuesday's: 25 hours of work never done
+    let words = Words(), started = "2026-10-19T10:00", noon = "2026-10-20T12:00"
+    let at = Words.stopped("2026-10-20T11:00", started: started)
+    check(at == "2026-10-19T11:00", "Monday's: \(at)")
+    check(words.pickedWords(at, started: started, stopping: true, now: noon) == ("Yesterday, 11am", true), "and it says so")
+    check(Words.stopped("2026-10-20T09:00", started: started) == "2026-10-20T09:00", "before the start on the clock: the next day's")
+    check(Words.stopped("2026-10-20T10:00", started: started) == "2026-10-20T10:00", "the start's own time: a day on")
+    let late = Words.stopped("2026-10-22T11:00", started: started)
+    check(late == "2026-10-19T11:00", "three days on: \(late)")
+    check(words.pickedWords(late, started: started, stopping: true, now: "2026-10-22T12:00") == ("Monday, 11am", true),
+          "\(words.pickedWords(late, started: started, stopping: true, now: "2026-10-22T12:00"))")
+    let old = words.pickedWords(late, started: started, stopping: true, now: "2026-10-29T12:00")
+    check(old == ("Monday, Oct 19, 11am", true), "ten days on, by its date: \(old)")
+    // a time still to come, or before the start: said, never sent
+    let said = { (picked: String, started: String, now: String) in
+        words.pickedWords(Words.stopped(picked, started: started), started: started, stopping: true, now: now) }
+    let ahead = said("2026-10-19T11:00", "2026-10-19T09:00", "2026-10-19T10:00")
+    check(ahead == ("It's only 10am. Pick a time before that.", false), "\(ahead)")
+    let before = said("2026-10-20T21:30", "2026-10-19T22:00", "2026-10-20T08:00")
+    check(before == ("You started at 10pm yesterday. Pick a time after that.", false), "\(before)")
+    let same = said("2026-10-19T08:30", "2026-10-19T09:00", "2026-10-19T10:00")
+    check(same == ("You started at 9am. Pick a time after that.", false), "\(same)")
+    check(said("2026-10-19T10:00", "2026-10-19T09:00", "2026-10-19T10:00") == (nil, true), "now is now")
+    check(said("2026-10-20T23:30", "2026-10-19T22:00", "2026-10-20T08:00") == ("Yesterday, 11:30pm", true), "last night's")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

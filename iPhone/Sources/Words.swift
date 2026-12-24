@@ -185,14 +185,34 @@ struct Words {
         return "\(time <= now.dropFirst(11).prefix(5) ? today : adding(-1, to: today) ?? today)T\(time)"
     }
 
-    /// What a timer's time sheet says of the time picked (`lately`): its day when that's not today; or, for a stop, why it
-    /// can't be, as it's no later than the start.
+    /// The time picked for when you stopped, as a moment: the first such time after you started, as the Mac takes it
+    /// (Dock.tsx ForgotToStop, spanOn; 24 Dec, the audit: 11am picked on Tuesday for a timer left on since Monday at 10
+    /// was Tuesday's, a day's work never done).
+    static func stopped(_ picked: String, started: String) -> String {
+        let day = calendarDay(started), at = "\(day)T\(picked.dropFirst(11).prefix(5))"
+        return at > started ? at : "\(adding(1, to: day) ?? day)T\(picked.dropFirst(11).prefix(5))"
+    }
+
+    /// What a timer's time sheet says of the time picked (`lately`, `stopped`): its day when that's not today; or, for a stop,
+    /// why it can't be: no later than the start, or still to come.
     func pickedWords(_ at: String, started: String, stopping: Bool, now: String) -> (words: String?, ok: Bool) {
-        let today = now.prefix(10)
-        if stopping, at <= started {
-            return ("You started at \(clockTime(started))\(started.hasPrefix(today) ? "" : " yesterday"). Pick a time after that.", false)
+        let today = Words.calendarDay(now)
+        if stopping, at > now, at > started, Words.calendarDay(at) == Words.calendarDay(started) {
+            return ("It's only \(clockTime(now)). Pick a time before that.", false)
         }
-        return (at.hasPrefix(today) ? nil : "Yesterday, \(clockTime(at))", true)
+        if stopping, at <= started || at > now {
+            let day = Words.dayGone(started, today: today).map { $0 == "Yesterday" ? " yesterday" : " on \($0)" } ?? ""
+            return ("You started at \(clockTime(started))\(day). Pick a time after that.", false)
+        }
+        return (Words.dayGone(at, today: today).map { "\($0), \(clockTime(at))" }, true)
+    }
+
+    /// A day gone by, in words: "Yesterday", "Monday" within the week, "Monday, Oct 19" further back; today, none.
+    private static func dayGone(_ local: String, today: String) -> String? {
+        let date = calendarDay(local), ago = days(from: date, to: today) ?? 0
+        if ago == 0 { return nil }
+        if ago == 1 { return "Yesterday" }
+        return ago < 7 ? String(longDay(date).prefix { $0 != "," }) : longDay(date)
     }
 
     /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".
