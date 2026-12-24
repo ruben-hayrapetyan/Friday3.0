@@ -1,6 +1,5 @@
 """Alex's lived-in sample (sim/history.py), as the demo and the browser tests open it."""
 
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -14,7 +13,6 @@ from friday.sim.students import ALEX
 
 @pytest.fixture(autouse=True)
 def steady(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("FRIDAY_CHAINS", os.environ.get("FRIDAY_CHAINS", "3"))
     monkeypatch.setenv("FRIDAY_FIXED_EFFORT", "1")
 
 

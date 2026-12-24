@@ -76,6 +76,7 @@ class Schedule:
     seconds: dict[str, float] = field(default_factory=dict)
     deadlines_after: dict[str, int] = field(default_factory=dict)  # the deadlines value after each step
     cancelled: bool = False
+    least: int = 0  # the least lateness any plan could have (least.py), worked out when some was late
 
     @property
     def stage_values(self) -> dict[str, int]:
@@ -114,8 +115,7 @@ def schedule(
     start = prepare_start(problem, current_owner(problem) if warm else None)
     c, owner = start.c, start.owner
     trace = {"construct": deadline_value(c, owner)}
-    if trace["construct"]:
-        trace["least"] = c.least  # before the starts, which share it
+    least = c.least if trace["construct"] else 0  # before the starts, which share it
     seconds["construct"], clock = time.perf_counter() - clock, time.perf_counter()
     # Cold: several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the
     # plan you have is the one start.
@@ -171,6 +171,7 @@ def schedule(
     owner = closed_gaps(c, owner, cancel)
     result = verified(c, owner, protected, fallback, start.demoted, seconds, config, steps)
     result.cancelled = bool(cancel[0])
+    result.least = least
     result.deadlines_after = trace | {"final": result.stage_values["deadlines"]}
     seconds["total"] = time.perf_counter() - began
     return result

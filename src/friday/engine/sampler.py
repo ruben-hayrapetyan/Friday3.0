@@ -29,6 +29,9 @@ CALIBRATION_MOVES = 1500
 TABU_SHARE, TABU_CANDIDATES, TABU_TENURE = 0.2, 25, 8
 STRICT_WELLBEING_SHARE = 0.35  # the research's split for strictly tiered annealing
 LEXPOLISH_SEARCH_SHARE = 0.6
+# Searches side by side for a plan, best kept: the same on every computer, so its cores decide how long a plan takes and
+# never what it is (change 6; it was the cores less one).
+CHAINS = 4
 
 
 @dataclass(frozen=True)
@@ -75,11 +78,8 @@ def performance_cores() -> int:
     return os.cpu_count() or 1
 
 
-def default_chains() -> int:
-    """Performance cores − 1, so a plan depends on the Mac (C90: GitHub's 2-CPU machines ran 1 chain and planned
-    worse than any Mac would). FRIDAY_CHAINS fixes the number: the tests set 3, the fewest an Apple-silicon Mac gets."""
-    if fixed := os.environ.get("FRIDAY_CHAINS", "").strip():
-        return max(1, int(fixed))
+def threads_free() -> int:
+    """How many searches run at once: one performance core stays free for the rest of the computer."""
     return max(1, performance_cores() - 1)
 
 

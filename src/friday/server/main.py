@@ -16,8 +16,7 @@ import uvicorn
 from friday.commands.registry import run
 from friday.core.db import connect
 from friday.core.paths import config_path
-from friday.engine.sampler import default_chains
-from friday.planner.store import kv_get, kv_set, load_settings
+from friday.planner.store import kv_set, load_settings
 from friday.server import logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
@@ -185,16 +184,13 @@ def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, mar
         run(conn, "settings_set", {"key": key, "value": value}, now_utc=now, actor="cli", provisional=False)
 
     settings = load_settings(conn)
-    zone, nights, chains = settings["time"].timezone, settings["sleep"], settings["engine"].chains
+    zone, nights = settings["time"].timezone, settings["sleep"]
     if zone is None:
         if timezone is None:
             raise SystemExit(unknown)
         setting("time", {"timezone": timezone})
     if nights is None:
         setting("sleep", dict.fromkeys(WEEKDAYS, {"bedtime": bedtime, "wake": wake, "margin_min": margin_min}))
-    # Plans depend on the chain count, so it is written down rather than detected at every start.
-    if chains is None and "engine" not in kv_get(conn, "config_keys", []):
-        setting("engine", settings["engine"].model_dump() | {"chains": default_chains()})
     if zone is None or nights is None:
         kv_set(conn, "config_stamp", None)  # friday.toml is laid over what's now there (server/config.py)
     settings = load_settings(conn)

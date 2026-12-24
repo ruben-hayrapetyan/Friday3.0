@@ -9,10 +9,6 @@ from typing import Any
 
 import pytest
 
-# Every plan in the tests is made with 3 search chains, as on the smallest Mac a download runs on (an M1's four
-# performance cores, less one), whatever machine runs them: plans depend on the chain count, which follows the cores
-# (C90: on GitHub's 2-CPU machines 1 chain missed Priya's lunch). Servers the system tests start inherit it.
-os.environ["FRIDAY_CHAINS"] = "3"
 # A mailbox a test writes down is read by the servers too, within the minute: never at a real mail server (23 Dec: with
 # "Read my Gmail" no longer holding the others back, a made-up iCloud address was tried at Apple's).
 os.environ["FRIDAY_IMAP"] = "127.0.0.1"

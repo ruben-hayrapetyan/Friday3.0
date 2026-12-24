@@ -154,7 +154,7 @@ def test_the_exact_solver_is_not_asked_when_nothing_could_be_less_late(warm: boo
     asked = []
     monkeypatch.setattr(scheduler, "deadline_fallback", lambda c, owner, *a: (asked.append(1), (owner, "none"))[1])
     result = scheduler.schedule(too_much_by_noon(), fast(), warm=warm)
-    assert result.stage_values["deadlines"] > 0 and not asked and result.fallback == "none"
+    assert result.stage_values["deadlines"] == result.least > 0 and not asked and result.fallback == "none"
 
 
 def test_the_exact_solver_is_still_asked_when_something_might_be(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -127,7 +127,7 @@ class EngineSettings(Model):
     weighted_ratio: float = Field(1000, gt=0)
     stage_weights: tuple[int, int, int] = (1_000_000, 1000, 1)
     seed: int = 0
-    chains: int | None = Field(None, ge=1)  # None: performance cores − 1, detected at run time
+    chains: int | None = Field(None, ge=1)  # None: engine/sampler.CHAINS, the same on every computer
     step_budgets: tuple[StepBudget, ...] = (
         StepBudget(max_items=20, cold=300_000, warm=150_000),
         StepBudget(max_items=60, cold=800_000, warm=300_000),

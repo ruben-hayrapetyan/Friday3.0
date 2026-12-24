@@ -43,7 +43,7 @@ from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, 
 from friday.engine.rules import RULE_TYPES, Scope, build_rules
 from friday.engine.rules.measures import still_wanted, time_began
 from friday.engine.rules.prices import has_words
-from friday.engine.sampler import SamplerConfig, default_chains
+from friday.engine.sampler import CHAINS, SamplerConfig, threads_free
 from friday.engine.scheduler import SchedulerConfig, StepBudget
 from friday.engine.waits import Waits, topological
 from friday.planner.late_cutoff import past_cutoff, set_cutoffs
@@ -1312,13 +1312,13 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
 def scheduler_config(settings: Mapping[str, Any], threads: int | None = None) -> SchedulerConfig:
     """The engine settings as the scheduler takes them. Plans depend on `engine.chains`, never on `threads`."""
     engine = settings["engine"]
-    chains = engine.chains or default_chains()
+    chains = engine.chains or CHAINS
     sampler = SamplerConfig(
         policy=engine.stage_policy,
         weighted_ratio=engine.weighted_ratio,
         seed=engine.seed,
         chains=chains,
-        threads=threads if threads is not None else min(chains, default_chains()),
+        threads=threads if threads is not None else min(chains, threads_free()),
         t0=engine.t0,
         t1=engine.t1,
         tabu_after_steps=engine.tabu_after_steps,

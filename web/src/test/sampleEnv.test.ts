@@ -23,8 +23,8 @@ describe("a sample's environment", () => {
   })
 
   it("plans the same way however busy the machine, with made-up keys for the services, and keeps the rest", () => {
-    const env = sampleEnv({ PATH: "/usr/bin", HOME: "/home/me", VIRTUAL_ENV: "/elsewhere/.venv", FRIDAY_CHAINS: "9" })
-    expect([env.FRIDAY_CHAINS, env.FRIDAY_FIXED_EFFORT]).toEqual(["3", "1"])
+    const env = sampleEnv({ PATH: "/usr/bin", HOME: "/home/me", VIRTUAL_ENV: "/elsewhere/.venv" })
+    expect(env.FRIDAY_FIXED_EFFORT).toBe("1")
     expect([env.FRIDAY_TRELLO_CLIENT_ID, env.FRIDAY_SLACK_CLIENT_SECRET]).toEqual(["test-trello-id", "test-slack-secret"])
     expect([env.PATH, env.HOME, env.VIRTUAL_ENV]).toEqual(["/usr/bin", "/home/me", undefined])
   })
