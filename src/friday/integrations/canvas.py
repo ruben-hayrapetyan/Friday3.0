@@ -14,6 +14,7 @@ import json
 import os
 import re
 import sqlite3
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, ClassVar, Literal
 from urllib.parse import urlsplit
@@ -24,6 +25,8 @@ from friday.integrations.base import Caps, ConnectorError, Here, Http, Remote, T
 KINDS = ("assignment", "quiz", "discussion_topic")
 BACK, AHEAD = timedelta(days=28), timedelta(days=183)
 LONGEST = timedelta(days=365)  # one later than this is no longer asked after: it stays as it is
+INSTRUCTIONS_S = 10  # how long Canvas gets to answer with instructions: Friday does without rather than wait
+MOST_ASKED = 100  # assignments named in one request; Canvas refuses more
 HOST = re.compile(r"^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$")
 
 
@@ -34,6 +37,23 @@ def site_of(given: str) -> str:
     if not HOST.match(host):
         raise ConnectorError("token", "Give your school's Canvas address, like canvas.yourschool.edu")
     return f"https://{host}"
+
+
+@dataclass(frozen=True)
+class Instructions:
+    """An assignment's own text, to be counted and let go of (commands/sizes.py): never kept, said or sent."""
+
+    html: str | None  # None: locked, so Canvas doesn't give it yet
+    opens: str  # when it's unlocked (UTC), "" where Canvas doesn't say
+
+    def __repr__(self) -> str:
+        return "Instructions(…)"  # so not in an error or a log either
+
+
+def said_in(assignment: dict[str, Any]) -> Instructions:
+    text = str(assignment.get("description") or "")
+    locked = assignment.get("locked_for_user") and not text
+    return Instructions(None if locked else text, str(assignment.get("unlock_at") or ""))
 
 
 def assignment_of(item: dict[str, Any]) -> str | None:
@@ -69,10 +89,10 @@ class Canvas:
             raise ConnectorError("answer", "Canvas's answer about you came back in a shape Friday doesn't know")
         return f"{me.get('name') or 'you'} on {self.site.removeprefix('https://')}"
 
-    def paged(self, path: str, params: dict[str, Any]) -> list[Any]:
+    def paged(self, path: str, params: dict[str, Any], **how: Any) -> list[Any]:
         """Every page of a Canvas list, by its Link header's next (at most a hundred pages)."""
         found: list[Any] = []
-        answer = self.http.call("GET", path, params=params | {"per_page": 100})
+        answer = self.http.call("GET", path, params=params | {"per_page": 100}, **how)
         for _ in range(100):
             try:
                 page = answer.json()
@@ -84,7 +104,7 @@ class Canvas:
             nxt = answer.links.get("next", {}).get("url")
             if not nxt:
                 break
-            answer = self.http.call("GET", nxt)
+            answer = self.http.call("GET", nxt, **how)
         return found
 
     def read(self) -> list[Remote]:
@@ -97,6 +117,31 @@ class Canvas:
         self.items = {external_id(i): i for i in planned
                       if i.get("plannable_type") in KINDS and (due_of(i) or external_id(i) in known)}  # fmt: skip
         return [remote(i, self.site) for i in self.items.values() if not done(i)]
+
+    def instructions_at(self) -> dict[str, tuple[int, int, str | None]]:
+        """Where the instructions of each open one just read are: its course, its assignment, and when Canvas says it
+        last changed (its reference doesn't promise that; its code sends it)."""
+        out = {}
+        for i, item in self.items.items():
+            course, assignment = str(item.get("course_id")), str(assignment_of(item))
+            if not done(item) and course.isdecimal() and assignment.isdecimal():
+                changed = (item.get("plannable") or {}).get("updated_at")
+                out[i] = (int(course), int(assignment), str(changed) if changed else None)
+        return out
+
+    def instructions(self, course: int, assignments: list[int]) -> dict[int, "Instructions"]:
+        """The instructions of a course's assignments (at most MOST_ASKED), in one request: its list of assignments,
+        which a quiz and a graded discussion are in with their own text. Canvas refuses all of them for one that isn't
+        yours to see any more, or is gone: then its whole list, once. One it doesn't show isn't in the answer."""
+        path = f"/courses/{course}/assignments"
+        try:
+            found = self.paged(path, {"assignment_ids[]": assignments}, timeout=INSTRUCTIONS_S)
+        except ConnectorError as error:
+            if error.problem != "answer":
+                raise
+            found = self.paged(path, {}, timeout=INSTRUCTIONS_S)
+        by_id = {str(a.get("id")): a for a in found if isinstance(a, dict)}
+        return {i: said_in(by_id[str(i)]) for i in assignments if str(i) in by_id}
 
     def unsaid(self, missing: set[str]) -> set[str]:
         """Those with no due, or one outside the days asked for: Canvas's planner doesn't say what became of them."""

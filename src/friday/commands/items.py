@@ -4,7 +4,7 @@ import dataclasses
 import json
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from typing import Any
 
@@ -90,8 +90,9 @@ PARSED_UNITS = {
 
 
 @command("add", affects_plan=True)
-def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
+def add(ctx: Ctx, inp: AddInput, zone: str | None = None, instructions: Mapping[str, float] | None = None) -> AddOutput:
     """Create an item from fields or from a quick-add line."""
+    # `instructions`: the size those of one from Canvas say (24 Dec, change 7; commands/sizes.py)
     # the phone's words from when they were typed, never later than now (23 Dec, the audit: "tomorrow 3pm", typed with
     # the Mac shut, was the day after the Mac was opened)
     typed = min(ctx.now_utc, int(tapped_seconds(ctx, inp.at) // 60)) if inp.at else ctx.now_utc
@@ -136,7 +137,7 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
         title, repeats = added_repeat(ctx, series_id)
         return AddOutput(series_id=series_id, title=title, repeats=repeats, occurrences=made, warnings=warnings)
     values = to_item_values(ctx, given)
-    values |= estimated_length(ctx, values, given, warnings)
+    values |= estimated_length(ctx, values, given, warnings, instructions)
     item = due_is_a_deadline(new_item(ctx, values), values)
     check_parent(ctx, None, item.parent_id)
     item_id = insert_item(ctx, item)
@@ -276,13 +277,20 @@ def resolve_ref(ctx: Ctx, ref: int | str, warnings: list[str]) -> int:
     return found
 
 
-def estimated_length(ctx: Ctx, values: dict[str, Any], given: dict[str, Any], warnings: list[str]) -> dict[str, Any]:
+def estimated_length(
+    ctx: Ctx,
+    values: dict[str, Any],
+    given: dict[str, Any],
+    warnings: list[str],
+    instructions: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
     """Friday's guess for every new fixed-amount flexible item; it sets the length only when none was given."""
     if values.get("start_utc") or values.get("amount", "fixed") != "fixed":
         return {}
     settings = ctx.settings["estimate"]
     area = area_names(ctx.conn, ctx.user_id).get(values.get("area_id")) if values.get("area_id") else None
-    guess = friday_guess(ctx, values.get("title", ""), area, values.get("preset"), values.get("notes") or "")
+    title, notes = values.get("title", ""), values.get("notes") or ""
+    guess = friday_guess(ctx, title, area, values.get("preset"), notes, instructions)
     if "duration_min" in given:
         out = {"friday_estimate_units": guess.minutes // UNIT_MIN, "estimate_detail": guess.detail} if guess else {}
         out |= {"duration_source": "you", "your_estimate_units": values["duration_units"]}
@@ -321,7 +329,7 @@ def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -
     return dataclasses.replace(changed, duration_units=changed.duration_units or item.duration_units)
 
 
-def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
+def guessed_minutes(ctx: Ctx, fields: dict[str, Any], instructions: Mapping[str, float] | None = None) -> int | None:
     """The length Friday would give a suggested task that has none, made the way `add` makes it but without adding
     anything (no new tag): the Inbox shows it ("1h 30m, Friday's guess") so it isn't accepted unseen."""
     if fields.get("duration_min") or fields.get("start") or fields.get("when") == "fixed":
@@ -340,7 +348,8 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
         return None
     wanted = "".join(plain_words(str(given.get("area") or "")))
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
-    guess = friday_guess(ctx, str(given.get("title") or ""), area, preset, str(given.get("notes") or ""))
+    title, notes = str(given.get("title") or ""), str(given.get("notes") or "")
+    guess = friday_guess(ctx, title, area, preset, notes, instructions)
     return guess.minutes if guess else None
 
 
