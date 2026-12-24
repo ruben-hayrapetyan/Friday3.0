@@ -17,7 +17,7 @@ from friday.core.settings import EstimateSettings
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc
 from friday.core.vacations import on_a_break
-from friday.estimate.lengths import Work, predict
+from friday.estimate.lengths import LATEST, Work, predict
 from friday.estimate.size import Size, size_of
 
 LEARNED_SOURCES = ("timer", "review", "retro")
@@ -29,7 +29,8 @@ class Guess:
     # "range": [least, most], where it falls two times in three; "method": similar (some like it), size (its words say
     # how much there is), kind (what its kind takes you) or usual (too few of its kind timed: the kind's own length);
     # "like": how many like it, with "range_min", "used", each and its minutes, and "kind_min", what its kind takes;
-    # "size": {"problems": 8}
+    # "size": {"problems": 8}, with "over", how the ones like it ran against what theirs would take (1.33: a third
+    # over; none when some ran over and some under), or with none like it "timed", how many of anything you timed
     detail: dict[str, Any]
 
 
@@ -103,6 +104,14 @@ def guess_length(
         detail["method"] = "kind"
     if size:
         detail["size"] = dict(size.parts)
+        ran = [
+            row["actual_minutes"] / starts(row["preset"], size_of(row.get("title") or "", row.get("notes") or ""))
+            for row in best
+        ]
+        if ran and (min(ran) >= 1 or max(ran) <= 1):
+            detail["over"] = round(math.exp(sum(map(math.log, ran)) / len(ran)), 2)
+        elif past and not best:
+            detail["timed"] = min(len(past), LATEST)
     elif best and (
         kind_min := median(same_kind) if len(same_kind) >= settings.min_samples else usual.get(preset or "")
     ):

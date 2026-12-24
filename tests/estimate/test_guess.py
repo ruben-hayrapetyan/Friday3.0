@@ -190,3 +190,29 @@ def test_only_what_this_kind_starts_from_changes_with_its_size() -> None:
         }
     ] * 5
     assert guess("problem set", gone).minutes > 180
+
+
+# ---- why, as the details say it (24 Dec, change 7: "and your last two problem sets ran over") ----
+
+
+def test_with_a_size_it_says_how_those_like_it_ran_against_theirs() -> None:
+    past = [timed("chem problem set", 160, said="Chem problem set 3: problems 1-8"), timed("chem problem set", 200)]
+    found = guess("chem problem set", past, said="Chem problem set 4: problems 1-8").detail
+    assert found["size"] == {"problems": 8} and found["like"] == 2
+    assert found["over"] == round(((160 / 120) * (200 / 120)) ** 0.5, 2)  # eight of 15 minutes, and a kind's usual 2h
+
+
+def test_one_over_and_one_under_say_neither() -> None:
+    past = [timed("chem problem set", 160), timed("chem problem set", 80)]
+    assert "over" not in guess("chem problem set", past, said="problems 1-8").detail
+
+
+def test_with_a_size_and_nothing_like_it_it_says_how_many_you_timed() -> None:
+    past = [timed("essay draft", 160), timed("lab report", 80)]
+    assert guess("chem problem set", past, said="problems 1-8").detail["timed"] == 2
+    assert "timed" not in guess("chem problem set", [], said="problems 1-8").detail
+
+
+def test_without_a_size_those_like_it_say_it_themselves() -> None:
+    found = guess("chem problem set", [timed("chem problem set", 240)] * 3).detail
+    assert "over" not in found and "timed" not in found
