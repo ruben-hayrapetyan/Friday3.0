@@ -51,6 +51,7 @@ from friday.core.recurrence import (
     last_day,
     local_rule,
     next_occurrence,
+    occurrences,
     ordinal,
     read_repeat,
     rule_parts,
@@ -768,6 +769,13 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
         last = date.fromisoformat(inp.last) if inp.last else None
     if last is not None and last < start.date():
         raise FieldError("last", f"{template_title(found)} starts {month_day(start)}: end it on that day or later")
+    if last is not None and last < ctx.today and inp.last_id is None and coming(ctx, found) != 0:
+        # 24 Dec, the audit: "Before your next break" offered one already over, and every time to come went
+        raise FieldError(
+            "times" if inp.times is not None and not inp.last else "last",
+            f"{template_title(found)} has times still to come, and {month_day(last)} is over. End it today "
+            f"({month_day(ctx.today)}) or later, or open the time it ended with and choose “Make this the last one”",
+        )
     if external:
         ctx.db.update("series", {"id": inp.id}, {"ends_on": last.isoformat() if last else None})
         end_in_calendar(ctx, inp.id, last)
@@ -832,14 +840,30 @@ def delete_on_calendar(ctx: Ctx, series_id: int, from_day: date) -> bool:
     return False
 
 
-def coming(ctx: Ctx, series_id: int) -> int:
-    """A repeat's times still to come, today's included ("3 more times", beside its stop date)."""
+COUNTED_YEARS = 50  # an end further off is a calendar's way to write "never" (31 Dec 9999): not counted to
+
+
+def coming(ctx: Ctx, row: dict[str, Any]) -> int | None:
+    """A repeat's times still to come ("3 more times", beside its stop date): the ones made, an event's until it's over
+    and a to-do's from today on, and the ones its rule has after those, up to its end (24 Dec, the audit: 17 were said
+    of 32, as Friday makes them four months ahead). None when its end is too far off to count to."""
     found = one(
         ctx.conn,
-        "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
-        [series_id, ctx.today.isoformat()],
+        "SELECT sum(status = 'todo' AND CASE when_kind WHEN 'fixed' THEN end_utc > ? ELSE occurrence_date >= ? END) "
+        "AS n, max(occurrence_date) AS made_to FROM items WHERE series_id = ?",
+        [ctx.now_text, ctx.today.isoformat(), row["id"]],
     )
-    return int(found["n"]) if found else 0
+    made, made_to = (int(found["n"] or 0), found["made_to"]) if found else (0, None)
+    ends = ends_of(ctx, row)
+    if not row["active"]:
+        return made  # switched off, no more are made
+    if ends is None or ends.year > ctx.today.year + COUNTED_YEARS:
+        return None
+    rule = with_end(its_rule(ctx, row), ends) if row["external_id"] else row["rrule"]
+    since = max(ctx.today, date.fromisoformat(made_to) + timedelta(days=1)) if made_to else ctx.today
+    until = local_midnight(ends + timedelta(days=1))
+    later = occurrences(rule, parse_local(row["dtstart_local"]), local_midnight(since), until)
+    return made + len(later) * row["per_window"]
 
 
 def template_title(row: dict[str, Any]) -> str:
@@ -1076,6 +1100,8 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
 @query("series_list")
 def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     """Everything that repeats: what, how often, when next, and where it came from."""
+    # Next is an event's first time that isn't over: a past one stays open, as nothing marks it done (24 Dec, the audit:
+    # weeks into the term it was the class's first day ever). A to-do's is the oldest one still to do.
     areas = area_names(ctx.conn, ctx.user_id)
     unnamed = hidden_series(ctx.conn, ctx.hidden)  # a hidden calendar's repeats aren't listed (planner/hidden.py)
     out = []
@@ -1087,8 +1113,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         nxt = one(
             ctx.conn,
             "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
-            "AND status = 'todo' ORDER BY at LIMIT 1",
-            [row["id"]],
+            "AND status = 'todo' AND (when_kind != 'fixed' OR end_utc > ?) ORDER BY at LIMIT 1",
+            [row["id"], ctx.now_text],
         )
         source = one(  # an imported repeat by its event, which stays when its occurrences go
             ctx.conn,
@@ -1116,7 +1142,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 external=bool(row["external_id"]),
                 min_gap_days=row["min_gap_days"],
                 ends=ends.isoformat() if ends else None,
-                left=coming(ctx, row["id"]) if ends else None,
+                left=coming(ctx, row) if ends else None,
             )
         )
     return out
