@@ -561,6 +561,14 @@ def test_work_named_with_something_else_is_never_dropped(text: str, want: str | 
 
 
 @pytest.mark.parametrize(
+    "text", ["no homework after 9pm the night before an exam", "no hw after 9pm the night before my exam"]
+)
+def test_homework_the_night_before_is_not_all_work(text: str) -> None:
+    """It kept the studying for that exam out too."""
+    assert read(text)[0] is None
+
+
+@pytest.mark.parametrize(
     ("text", "want"),
     [
         ("no more than 2 hours a day on math", "At most 2 h of math a day"),
@@ -703,6 +711,22 @@ def test_less_of_something_is_no_rule_about_a_task_called_less(text: str) -> Non
 def test_less_work_is_still_a_days_pace() -> None:
     assert said("study less on fridays") == "Easy on Fridays"
     assert said("less work on fridays") == "Easy on Fridays"
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("no work after 3 the day before my exam", "No work after 3pm the night before Exam"),
+        ("no work after 2 the day before my exam", "No work after 2pm the night before Exam"),
+        ("no work after 12 the day before my exam", "No work after 12pm the night before Exam"),
+        ("the day before my exam, nothing after 3", "No work after 3pm the night before Exam"),
+        ("no work after 1 the night before my exam", "No work after 1am the night before Exam"),
+        ("no work after 3 the afternoon before my exam", None),  # was every day, with the exam gone
+        ("no work after 10 the morning before my exam", None),
+    ],
+)
+def test_the_day_before_has_an_afternoon(text: str, want: str | None) -> None:
+    assert said(text) == want
 
 
 @pytest.mark.parametrize(

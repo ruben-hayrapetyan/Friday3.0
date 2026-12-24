@@ -419,7 +419,8 @@ def read_window(t: str) -> Reading | None:
         r"|\b\d+(?:\.\d+)? ?(?:h|hrs?|hours?|m|mins?|minutes?)\b|\bhalf an hour\b|\bmy [a-z ]+ days\b"
         r"|\bonly (?:do )?(?:easy|light|hard|deep|mindless|brainless|focus(?:ed)?)\b"
         rf"|\b(?:are|is) (?:on )?{DAYS_SAID}\b|\bfor (?:the|my) [a-z]+ ?$"
-        r"|\b(?:before|after) (?:the |my |a |each |every |class|practice|work\b|lab|gym|lecture|school)",
+        r"|\b(?:before|after) (?:the |my |a |each |every |class|practice|work\b|lab|gym|lecture|school)"
+        r"|\b(?:morning|afternoon) before\b",
         t,
     ):
         return None

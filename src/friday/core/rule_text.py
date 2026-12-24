@@ -1744,13 +1744,16 @@ def read_fit_gaps(t: str, negated: bool) -> Reading | None:
     return Reading("fit_gaps", "work") if found else None
 
 
-def evening(raw: str) -> str | None:
+def evening(raw: str, day: bool = False) -> str | None:
     """A time the day ends at: `10` or `10:00` with no am or pm is the evening's; 12, and 1 to 3, are after midnight
-    (23 Dec, the audit: "no work after 12 the night before my exam" cleared that afternoon)."""
+    (23 Dec, the audit: "no work after 12 the night before my exam" cleared that afternoon), but the afternoon's when
+    the `day` before was said (24 Dec, the audit: "no work after 3 the day before my exam" was 3am, so nothing)."""
     at = clock(raw)
     if not at or re.search(r"(am|pm|noon|midnight)", raw):
         return at
     said = int(re.match(r"\s*(\d+)", raw)[1])  # type: ignore[index]  (a clock time starts with its hour)
+    if day and said in (1, 2, 3, 12):
+        return at
     if said in (0, 1, 2, 3, 12):
         return f"{said % 12:02d}{at[2:]}"
     return f"{int(at[:2]) + 12:02d}{at[2:]}" if int(at[:2]) < 12 else at
@@ -1760,11 +1763,14 @@ def read_night_before(t: str, negated: bool) -> Reading | None:
     """`no work after 10pm the night before climbing club`, `stop working at 10 before climbing club`, `if I'm going to
     climbing club the next day, the day before must end at 10`."""
     before = r"(?:on )?(?:the )?(?:night|day|evening)?s? ?before"
+    day = re.search(r"\bdays? before\b", t) is not None
     stop = r"(?:stop working|stop work|end(?: the| my)? day|finish(?: work)?|be done|wrap up|go to bed|be in bed)"
-    what = r"(?:work |anything |studying |study |homework |hw |school )?"
+    # not homework: the rule is about all work, the studying for that exam too (24 Dec, the audit)
+    what = r"(?:work |anything |studying |study |school )?"
     ended = negated and re.search(rf"^ ?{what}(?:after|past) {TIME} {before} (.+?) ?$", t)
     if m := ended or re.search(rf"^ ?{stop} (?:at|by) {TIME} {before} (.+?) ?$", t):
-        at, titles = evening(m[1]), titles_in(m[2])  # no work after 10pm, or stop working at 10, the night before X
+        # no work after 10pm, or stop working at 10, the night before X
+        at, titles = evening(m[1], day), titles_in(m[2])
     elif m := re.search(
         rf"^ ?if (?:'m |am |im )?(?:going to|have|got) (.+?) (?:the )?(?:next day|tomorrow|next morning),? (?:then )?"
         rf"(?:the )?(?:previous day|day before|night before|evening before|previous night)? ?"
@@ -2024,7 +2030,7 @@ def names_events(subject: str) -> bool:
 
 
 def read_window(t: str, negated: bool) -> Reading | None:
-    if re.search(r"\b(?:night|day|evening) before\b|\beve of\b", t):
+    if re.search(r"\b(?:night|day|evening|morning|afternoon) before\b|\beve of\b", t):
         return None  # "no tasks after 10 the night before an exam": that night only (read_night_before or Claude)
     if re.search(MY_TIME, t):
         return None  # "me time after 9pm": free of work, not the time for it (24 Dec, the audit)
@@ -3764,7 +3770,8 @@ def night_before_said(t: str) -> str:
     at = event and re.search(STOPS_AT, t[event.end() :]) or (event and re.search(STOPS_AT, t[: event.start()]))
     if not event or not at:
         return t
-    return f" stop working at {at[1]} the night before {event[1].strip()} "
+    which = "day" if re.search(r"\bdays? before\b", t) else "night"  # "nothing after 3" the day before is 3pm
+    return f" stop working at {at[1]} the {which} before {event[1].strip()} "
 
 
 # Compiled once: the tables hold more patterns than `re` caches (512), and a sentence read in halves runs them all
