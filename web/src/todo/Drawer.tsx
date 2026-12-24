@@ -34,6 +34,11 @@ import { usePlannedWhen } from "@/breaks/usePlannedWhen"
 /** The drawer's frame: over the calendar's right side, below the title row, resized by its left edge. */
 export function DrawerFrame({ children, todo }: { children: ReactNode; todo?: boolean }) {
   const { drawerWidth, setDrawerWidth, drawerOver } = useShell()
+  // the toasts stand beside it (theme/friday.css): they're outside the page, so its width is said on the document
+  useEffect(() => {
+    document.documentElement.style.setProperty("--fr-drawer-room", `${drawerWidth + 12}px`)
+    return () => void document.documentElement.style.removeProperty("--fr-drawer-room")
+  }, [drawerWidth])
   const grab = (e: React.PointerEvent) => {
     e.preventDefault()
     const from = e.clientX
@@ -46,7 +51,8 @@ export function DrawerFrame({ children, todo }: { children: ReactNode; todo?: bo
   return (
     <aside
       data-drop={todo ? "todo" : undefined}
-      className="fr-float"
+      data-over={drawerOver || undefined}
+      className="fr-float fr-drawer"
       style={{ position: "absolute", right: 12, top: 60, bottom: 0, ...(drawerOver ? { left: "calc(var(--fr-side) + 12px)", maxWidth: drawerWidth + 160, marginLeft: "auto", boxShadow: "0 12px 40px color-mix(in srgb, #000 35%, transparent)" } : { width: drawerWidth }), zIndex: 7, display: "flex", flexDirection: "column", gap: 12, minHeight: 0, padding: "12px 14px 0", borderRadius: "var(--radius-lg) var(--radius-lg) 0 0" }}
     >
       <div

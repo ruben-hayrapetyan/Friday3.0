@@ -186,3 +186,28 @@ describe("a block's one-line rows", () => {
     for (const row of rows) expect(row).toMatch(/overflow: "hidden".*textOverflow: "ellipsis"|textOverflow: "ellipsis".*overflow: "hidden"/)
   })
 })
+
+// 24 Dec, the audit: the toasts stood over the ✕ of a to-do's details and of the drawer, their Undo right on it: a
+// click to close the panel took back the change just made in it. They stand beside what's open at the right, or at the
+// foot where it fills the page. (Which it is, the page says: todo/TodoPage.narrow.test.tsx, todo/DrawerFrame.test.tsx.)
+describe("the toasts beside what's open at the right (glass box)", () => {
+  const px = (value: string) => Number(/(\d+)px/.exec(value)?.[1])
+  const foot = (selector: string) => {
+    const at = css.search(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\.fr-toasts[^{]*\\{[^}]*top: auto`))
+    expect(at, `${selector}: at the foot`).toBeGreaterThan(-1)
+    return css.slice(at, css.indexOf("}", at))
+  }
+  it("a to-do's details beside the list: clear of the panel's width and margin", () => {
+    const wide = px(/data-open=[^\n]*minmax\(0,1fr\) (\d+px)/.exec(read("todo/TodoPage.tsx"))?.[1] ?? "")
+    expect(wide).toBe(400)
+    expect(px(rule('body:has(.fr-todo-split[data-open="beside"]) .fr-toasts').right)).toBeGreaterThanOrEqual(wide + 12 + 8)
+  })
+  it("the drawer beside the calendar: clear of it, however wide you've made it, and of a block's card over it", () => {
+    const { right } = rule("body:has(.fr-drawer:not([data-over])) .fr-toasts")
+    expect(right).toContain("var(--fr-drawer-room")
+    expect(px(right)).toBe(px(rule("body:has(.fr-block-card) .fr-toasts").right))
+  })
+  it("at the foot, above the Now bar, once the details, the drawer or a card fill the page", () => {
+    for (const what of ['body:has(.fr-todo-split[data-open="alone"])', "body:has(.fr-drawer[data-over])", "body:has(.fr-block-card)"]) expect(foot(what)).toContain("var(--fr-dock")
+  })
+})
