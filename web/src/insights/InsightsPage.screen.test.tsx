@@ -11,6 +11,13 @@ const day = (offset: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 const tabs = () => screen.getByRole("group", { name: "Insights" })
+/** Once the plan has everything asked of it: until then what's late, and the weeks ahead, are the plan's before it (24 Dec:
+ * on a busy machine the check that nothing's late read the last test's late work). */
+const planned = () =>
+  waitFor(async () => {
+    const s = await friday.q<{ plan_generation: number | null; generation: number }>("status")
+    expect(s.plan_generation ?? -1).toBeGreaterThanOrEqual(s.generation)
+  }, { timeout: 60_000, interval: 500 })
 
 describe("Insights → Trends", () => {
   it("opens on the last four weeks in three numbers", async () => {
@@ -113,8 +120,9 @@ describe("Insights → Trends", () => {
     // and work that can wait, which Friday puts in a later week with room
     await friday.c("add", { title: "Side project", duration_min: 5 * 60 })
     type Week = { start: string; hours: number; capacity: number }
-    await waitFor(async () => expect((await friday.q<Week[]>("load", { weeks: "8" })).some((w) => w.hours > w.capacity + 0.5)).toBe(true), { timeout: 60_000, interval: 1000 })
-    await waitFor(async () => expect((await friday.q<{ late_items: unknown[] }>("status")).late_items).toEqual([]))
+    await planned()
+    expect((await friday.q<Week[]>("load", { weeks: "8" })).some((w) => w.hours > w.capacity + 0.5)).toBe(true)
+    expect((await friday.q<{ late_items: unknown[] }>("status")).late_items).toEqual([])
     const full = (await friday.q<Week[]>("load", { weeks: "8" })).find((w) => w.hours > w.capacity + 0.5) as Week
     // the shared sample's own work in that week, due later, could wait: it's locked where the plan has it, "fixed in
     // place", so all of it is due that week or fixed, as this test says (28 Nov: its 15-minute remainders, saved as
@@ -129,7 +137,7 @@ describe("Insights → Trends", () => {
         const b = blocks.find((x) => x.item_id === o.steps[0].input.id)
         if (b) await friday.c("pin", { id: b.item_id, start: b.start, from_start: b.start, from_end: b.end })
       }
-      await waitFor(async () => { const s = await friday.q<{ plan_generation: number | null; generation: number }>("status"); expect((s.plan_generation ?? -1) >= s.generation).toBe(true) }, { timeout: 60_000, interval: 500 })
+      await planned()
     }
     expect((await friday.q<{ options: unknown[] }>("lighten", { start: full.start, days: "7" })).options).toEqual([])
     await waitFor(async () => expect((await friday.q<{ late_items: unknown[] }>("status")).late_items).toEqual([]))
@@ -143,11 +151,12 @@ describe("Insights → Trends", () => {
     expect(screen.queryByRole("button", { name: "Lighten that week" })).toBeNull()
   })
 
-  it("says how many things will be late when the week holds more than can be done", { timeout: 90_000 }, async () => {
+  it("says how many things will be late when the week holds more than can be done", { timeout: 120_000 }, async () => {
     await friday.c("add", { title: "Enormous project", preset: "Assignment", duration_min: 60 * 60, due: `${day(5)}T23:00` })
     type Week = { hours: number; capacity: number }
-    await waitFor(async () => expect((await friday.q<{ late_items: unknown[] }>("status")).late_items.length).toBeGreaterThan(0), { timeout: 60_000, interval: 1000 })
-    await waitFor(async () => expect((await friday.q<Week[]>("load", { weeks: "8" })).some((w) => w.hours > w.capacity + 0.5)).toBe(true), { timeout: 60_000, interval: 1000 })
+    await planned()
+    expect((await friday.q<{ late_items: unknown[] }>("status")).late_items.length).toBeGreaterThan(0)
+    expect((await friday.q<Week[]>("load", { weeks: "8" })).some((w) => w.hours > w.capacity + 0.5)).toBe(true)
     const { user } = await openFriday("/insights?tab=trends")
     const over = await screen.findByText(/’s week: [\d.]+ h planned, [\d.]+ h past your usual [\d.]+ h\. (1 thing|\d+ things) will be late\.$/)
     await user.click(within(over.parentElement as HTMLElement).getByRole("button", { name: "Lighten that week" }))
