@@ -61,6 +61,13 @@ CLOCK_TIMES = re.compile(
 ORDINAL = re.compile(r"(\d)(?:st|nd|rd|th)\b")
 YEAR_FIRST = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})(?=\b|t)")
 SLASHED = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?\b")
+# "Chapters 3/4", "problems 1/2, 3/4", "1/2 page": numbers of things, not days (24 Dec, the audit: "Chapters 3/4 due
+# Friday" was no word for that Friday)
+_PAIR = r"\d{1,2}/\d{1,2}\b"
+PAIRS_OF_THINGS = re.compile(
+    r"\b(?:chapters?|ch|sections?|sec|problems?|exercises?|pages?|pp|parts?|labs?|units?)\b\.?\s*"
+    rf"{_PAIR}(?:\s*(?:,|and|&)\s*{_PAIR})*|\b{_PAIR}\s+pages?\b"
+)
 MONTH_FIRST = re.compile(
     rf"{_MONTH}\s+(\d{{1,2}}\b(?:\s*(?:-|,|and|&|to|through)\s*\d{{1,2}}\b)*)(?:,?\s*(\d{{4}})\b)?"
 )
@@ -173,7 +180,7 @@ def names_the_day(words: str, day: date) -> bool | None:
     said = ORDINAL.sub(r"\1", re.sub(r"[‐-―]", "-", words.lower()))
     said = CLOCK_TIMES.sub(" ", said)
     dates: set[tuple[int | None, int, int]] = {(int(y), int(m), int(d)) for y, m, d in YEAR_FIRST.findall(said)}
-    said = YEAR_FIRST.sub(" ", said)
+    said = PAIRS_OF_THINGS.sub(" ", YEAR_FIRST.sub(" ", said))
     for a, b, y in SLASHED.findall(said):
         year = int(y) + (2000 if len(y) == 2 else 0) if y else None
         dates |= {(year, int(a), int(b)), (year, int(b), int(a))}  # 10/2, or 2/10 where the day comes first
