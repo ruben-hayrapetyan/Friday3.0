@@ -296,6 +296,17 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
     }
 
+    func testTheNowBarsButtonsHaveAThumbsRoom() {
+        // 24 Dec, the audit: only their icons answered, 12 points apart: Pause's neighbor marks it done
+        let pause = app.buttons["Pause the timer"].firstMatch, done = app.buttons["Stop the timer and mark it done"].firstMatch
+        XCTAssert(pause.waitForExistence(timeout: 5))
+        for button in [pause, done] {
+            XCTAssert(button.frame.width >= 44 && button.frame.height >= 44, "\(button.label): \(button.frame)")
+        }
+        XCTAssertFalse(pause.frame.insetBy(dx: 0.5, dy: 0).intersects(done.frame), "each its own")
+        shot("now-bar")
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")

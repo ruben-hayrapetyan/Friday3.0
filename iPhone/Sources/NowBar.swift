@@ -105,9 +105,9 @@ struct NowBar: View {
             .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
             .accessibilityValue(detail(state, now: now, today: today, ran: ran))
             .accessibilityHint("Opens it: the timer, and how much is done")
-            controls(state)
+            HStack(spacing: 0) { controls(state) }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14).padding(.trailing, 4)  // less at this end: a button's room reaches past its icon
         .frame(maxHeight: .infinity)
     }
 
@@ -143,18 +143,23 @@ struct NowBar: View {
     private func controls(_ state: Day.Now) -> some View {
         switch state {
         case .timing(let itemId, _, _, _):  // the one shown, by its id (23 Dec, the audit: the Mac's may be another by now)
-            Button { Task { await phone.stop(itemId, done: false) } } label: { Image(systemName: "pause.fill") }
+            Button { Task { await phone.stop(itemId, done: false) } } label: { icon("pause.fill") }
                 .accessibilityLabel("Pause the timer")
-            Button { Task { await phone.stop(itemId, done: true) } } label: { Image(systemName: "checkmark") }
+            Button { Task { await phone.stop(itemId, done: true) } } label: { icon("checkmark") }
                 .accessibilityLabel("Stop the timer and mark it done")
         case .on(let block) where block.isWork:
-            Button { Task { await phone.start(block.itemId, block.title) } } label: { Image(systemName: "play.fill") }
+            Button { Task { await phone.start(block.itemId, block.title) } } label: { icon("play.fill") }
                 .accessibilityLabel("Start the timer")
-            Button { Task { await phone.done(block.itemId) } } label: { Image(systemName: "checkmark") }
+            Button { Task { await phone.done(block.itemId) } } label: { icon("checkmark") }
                 .accessibilityLabel("Mark it done")
         default:
             EmptyView()
         }
+    }
+
+    /// A button's icon, with a thumb's room (24 Dec, the audit: only the icon answered, 12 points from the next).
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
 
     private func title(_ state: Day.Now, today: String) -> String {
