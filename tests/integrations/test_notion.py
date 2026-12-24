@@ -328,6 +328,30 @@ def test_a_page_moved_to_a_list_that_is_off_leaves_and_comes_back_when_it_is_swi
     assert world.item("Plan launch")["id"] == mine and world.ticked_off() == []
 
 
+def test_finished_in_notion_while_its_list_was_off_it_is_finished_here_once_it_is_on(world: World) -> None:
+    """24 Dec, the audit: only what was finished after the list was on again was ticked off; the rest stayed open and
+    planned for good."""
+    rent = world.fake.add("Pay rent", "2026-10-22")
+    paint = world.fake.add("Buy paint", "2026-10-23")
+    source = world.connect()
+    world.sync()
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=False, keep=True)
+    world.h.finish(world.fake, rent)
+    world.sync()
+    assert len(world.items()) == 2 and world.ticked_off() == []
+    out = world.app.full("integration_list_set", payload={"id": source, "list": "ds-tasks", "on": True},
+                         provisional=False)  # fmt: skip
+    world.app.do("undo", command_id=out.command_id)  # off again: still nothing said of it
+    world.sync()
+    assert len(world.items()) == 2
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=True)
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Buy paint"], "finished there while its list was off, still planned"
+    world.h.finish(world.fake, paint)
+    world.sync()
+    assert world.items() == []
+
+
 def test_a_list_removed_with_its_to_dos_and_switched_on_again_offers_them_again(world: World) -> None:
     """24 Dec, the audit: they were set aside as things you had deleted."""
     world.fake.add("Pay rent", "2026-10-22")

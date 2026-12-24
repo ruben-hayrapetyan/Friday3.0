@@ -299,6 +299,12 @@ def integration_list_set(ctx: Ctx, inp: ListSetInput) -> Connected:
         name = next((t.name for t in connector.lists() if t.id == inp.list), None)
         if name is not None:
             config["list_names"] = (config.get("list_names") or {}) | {inp.list: name}
+    if inp.on and not caps.off_removes:
+        # Kept in step again, so what was finished there meanwhile is finished here (24 Dec, the audit: it stayed
+        # planned for good). Not part of an undo: with its list off, the sync leaves it alone.
+        for r in of_list(ctx, inp.id, inp.list, within, "= 'ignored'"):
+            if made_items(ctx.conn, int(r["id"])):
+                ctx.conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])
     if inp.on and caps.off_removes:
         back = [i for i, external in sync.brought_from(ctx.conn, inp.id, held) if external in (within or set())]
         for item in back:
@@ -356,10 +362,12 @@ def in_list(list_id: str | None, within: set[str] | None) -> tuple[str, list[Any
     return " AND r.external_id LIKE ?", [f"{list_id}/%" if list_id else "%"]
 
 
-def of_list(ctx: Ctx, source_id: int, list_id: str, within: set[str] | None) -> list[dict]:
-    """What one of its lists brought, still kept in step."""
+def of_list(
+    ctx: Ctx, source_id: int, list_id: str, within: set[str] | None, status: str = "!= 'ignored'"
+) -> list[dict]:
+    """What one of its lists brought, still kept in step (or, `status`, no longer)."""
     where, values = in_list(list_id, within)
-    return rows(ctx.conn, f"SELECT r.id FROM raw_inputs r WHERE r.source_id = ? AND r.status != 'ignored'{where}",
+    return rows(ctx.conn, f"SELECT r.id FROM raw_inputs r WHERE r.source_id = ? AND r.status {status}{where}",
                 [source_id, *values])  # fmt: skip
 
 
