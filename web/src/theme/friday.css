@@ -118,6 +118,14 @@ body {
   border-radius: var(--radius-lg);
   box-shadow: var(--fr-float-sh);
 }
+/* A panel lighter than a card (look.ts panels: Tonal and Flat in the dark): its quiet grays and its red as easy to read
+   as they are on the page (24 Dec, the audit: 3.8 to 1). */
+[data-panels="lifted"] .fr-float {
+  --color-neutral-400: color-mix(in oklch, var(--color-text) 71%, var(--color-bg));
+  --color-neutral-500: color-mix(in oklch, var(--color-text) 67%, var(--color-bg));
+  --color-neutral-600: color-mix(in oklch, var(--color-text) 53%, var(--color-bg));
+  --fr-due: color-mix(in srgb, var(--fr-now) 80%, var(--color-text));
+}
 .fr-menu {
   position: relative;
   display: inline-block;

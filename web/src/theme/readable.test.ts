@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { contrast, mix, rgb } from "./contrast"
 import { PIGMENTS, UNMARKED, WORK_PIGMENTS } from "@/lib/pigments"
-import { accentHex, areaHex, DEFAULT_LOOK, NEUTRAL, NOW, PAPER } from "./look"
+import { accentHex, areaHex, DEFAULT_LOOK, type Look, NEUTRAL, NOW, PAPER, panels, WARN } from "./look"
 import { AUTO_HUES } from "./LookProvider"
 import { type Kind, skin } from "./skin"
 
@@ -166,6 +166,60 @@ describe("red words on a red wash, on a card (a day's deadlines, a due or late t
     const late = sources["../todo/TodoPage.tsx"].split("function LateTag")[1].split("\n}")[0]
     expect(late).toContain("fr-tag due")
     expect(late).not.toContain("--fr-now")
+  })
+})
+
+// 24 Dec, the audit: "review first" and the amber notes were 3.8:1 on the light page, under the 4.5 every word keeps
+describe("amber words on an amber wash, on the page and on a card", () => {
+  const washes = Object.entries(sources).flatMap(([path, text]) =>
+    [...text.matchAll(/color-mix\(in (?:srgb|oklab), var\(--fr-(mark|warn)\) (\d+)%/g)].map((m) => ({ path, paint: m[1], share: Number(m[2]) })),
+  )
+  const under = washes.filter((w) => w.share < 25) // more than that is a line or a fill, never under words
+  it("finds them", () => {
+    expect(under.length).toBeGreaterThanOrEqual(8)
+    expect(under.map((w) => w.path)).toEqual(expect.arrayContaining(["../theme/friday.css", "../plan/PlanPage.tsx", "../todo/TodoPage.tsx"]))
+  })
+  for (const light of [true, false])
+    it(`${light ? "light" : "dark"}: at least 4.5:1, and with no wash`, () => {
+      const [page, card] = light ? PAPER.light : PAPER.dark
+      const warn = rgb(light ? WARN.light : WARN.dark)
+      const mark = rgb(light ? "#b08423" : "#d8a94a")
+      const faint = [{ path: "no wash", paint: "mark", share: 0 }, ...under].flatMap((w) =>
+        [page, card].flatMap((under) => {
+          const reads = contrast(warn, over({ color: w.paint === "warn" ? warn : mark, alpha: w.share / 100 }, rgb(under)))
+          return reads < 4.5 ? [`${w.path} ${w.share}% on ${under}: ${reads.toFixed(2)}`] : []
+        }),
+      )
+      expect(faint).toEqual([])
+    })
+})
+
+// 24 Dec, the audit: in the dark, on panels lifted off the page (Tonal, Flat), the notes on a block's card were 4.1:1
+// and 3.8:1, and late in red 4.2:1: the grays were worked out for the page and cards alone
+describe("words on a floating panel, whichever way it's drawn", () => {
+  const css = sources["../theme/friday.css"]
+  const lifted = css.slice(css.indexOf('\n[data-panels="lifted"] .fr-float')).split("}")[0]
+  const share = (name: string) => Number(new RegExp(`--${name}: color-mix\\(in \\w+, var\\(--(?:color-text|fr-now)\\) (\\d+)%`).exec(lifted)?.[1])
+  for (const light of [true, false])
+    for (const chrome of ["Outline", "Shadow", "Tonal", "Flat"] as Look["chrome"][])
+      it(`${light ? "light" : "dark"}, ${chrome}: grays at least 4.5:1 (600, for icons, 3:1), and red`, () => {
+        const [page, , text] = light ? PAPER.light : PAPER.dark
+        const p = panels({ ...DEFAULT_LOOK, chrome }, light)
+        const panel = painted(p.bg, light).color
+        const gray = (n: keyof typeof NEUTRAL) => mix(text, page, p.lifted && n >= 400 && n <= 600 ? share(`color-neutral-${n}`) : NEUTRAL[n]) as Rgb
+        for (const n of [100, 200, 300, 400, 500] as const) expect(contrast(gray(n), panel), `${n}`).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(gray(600), panel)).toBeGreaterThanOrEqual(3)
+        expect([100, 200, 300, 400, 500, 600].map((n) => contrast(gray(n as keyof typeof NEUTRAL), panel))).toEqual([100, 200, 300, 400, 500, 600].map((n) => contrast(gray(n as keyof typeof NEUTRAL), panel)).sort((a, b) => b - a))
+        const red = rgb(light ? NOW.light : NOW.dark) as Rgb
+        const words = p.lifted ? over({ color: red, alpha: share("fr-due") / 100 }, rgb(text) as Rgb) : red
+        expect(contrast(words, panel), "red").toBeGreaterThanOrEqual(4.5)
+        if (p.lifted) expect(contrast(words, over({ color: red, alpha: 0.08 }, panel)), "a due tag").toBeGreaterThanOrEqual(4.5)
+        expect(contrast(rgb(light ? WARN.light : WARN.dark), panel), "amber").toBeGreaterThanOrEqual(4.5)
+      })
+  it("only where the panel is lighter than a card, so the others look as they did", () => {
+    const way = (chrome: Look["chrome"], light: boolean) => panels({ ...DEFAULT_LOOK, chrome }, light).lifted
+    expect([way("Tonal", false), way("Flat", false)]).toEqual([true, true])
+    expect([way("Outline", false), way("Shadow", false), way("Tonal", true), way("Flat", true)]).toEqual([false, false, false, false])
   })
 })
 
