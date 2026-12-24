@@ -1,7 +1,11 @@
 """The Rust search gives exactly what the numba one does: the same random draws, moves, totals and plans, step by step
 (change 1, 25 Dec: the same Friday in a browser and on a phone, whose plan may not differ by a minute)."""
 
+import os
+import subprocess
+import sys
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,12 +15,13 @@ from friday.engine import chain, kernel, least
 from friday.engine.chain import TO_THE_END
 from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import prepare_start
+from friday.engine.explain import per_rule, why_not
 from friday.engine.kernel import N_MOVES, State, item_violations, move_cumulative, new_state, protected_items
 from friday.engine.moves import add_dependents, touched_items
 from friday.engine.problem import Problem
 from friday.engine.remake import propose
 from friday.engine.scheduler import schedule
-from tests.engine import rust_search as rust
+from tests.engine import rust_search
 from tests.engine.configs import fast
 from tests.engine.golden import problem, read
 from tests.engine.instances import VARIANTS, variant
@@ -26,6 +31,8 @@ from tests.engine.test_kernel import GOLDEN
 
 MADE_UP = [f"made-up-{seed}" for seed in range(12)]
 WEEKS = [*GOLDEN, *VARIANTS, *MADE_UP]
+ROOT = Path(__file__).resolve().parents[2]
+rust = rust_search.rust()
 CUMULATIVE = move_cumulative(DEFAULT_MOVE_WEIGHTS)
 
 
@@ -203,12 +210,46 @@ def test_friday_makes_the_same_plan_with_either(seed: int, monkeypatch: pytest.M
     p = made_up_week(seed)
     config = fast(steps=4000, seed=seed, fallback=False)
     theirs = schedule(p, config)
-    swapped = rust.in_place_of_numba(monkeypatch)
+    swapped = rust_search.in_place_of_numba(monkeypatch)
     assert {"friday.engine.sampler.run_chain", "friday.engine.repair.run_chain", "friday.engine.least.cheapest"} <= set(
         swapped
     )
     mine = schedule(p, config)
     assert mine.plan == theirs.plan and mine.evaluation.rule_totals == theirs.evaluation.rule_totals
+
+
+WITHOUT_NUMBA = """
+import sys
+for gone in ("numba", "llvmlite", "ortools", "pandas"):
+    sys.modules[gone] = None  # importing it fails, as in a browser
+from tests.engine.test_rust_search import what_friday_says
+print(what_friday_says())
+"""
+
+
+def what_friday_says() -> list:
+    """Plans of a few made-up weeks, what each rule makes of them, and what moving their first block would cost."""
+    said = []
+    for seed in range(6):
+        p = made_up_week(seed)
+        result = schedule(p, fast(steps=3000, seed=seed, fallback=False))
+        c = compile_problem(p)
+        said.append((result.stage_values, sorted(result.plan.items()), per_rule(c, result.owner)))
+        for key, slots in result.plan.items():
+            if slots and not p.items[key].locked:
+                said.append(why_not(c, result.owner, slots[0]))
+                break
+    return said
+
+
+def test_friday_plans_the_same_with_no_numba_at_all() -> None:
+    """The whole of it, in a Python of its own where numba can't be loaded: the big searches by Rust, the small helpers
+    beside them in plain Python."""
+    env = os.environ | {"FRIDAY_SEARCH_LIB": str(rust_search.library())}
+    said = subprocess.run([sys.executable, "-W", "error::RuntimeWarning", "-c", WITHOUT_NUMBA], capture_output=True,
+                          text=True, cwd=ROOT, env=env, check=False)  # fmt: skip
+    assert said.returncode == 0, said.stderr[-2000:]
+    assert said.stdout.strip() == str(what_friday_says())
 
 
 def test_the_least_lateness_there_could_be_is_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
