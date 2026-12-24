@@ -27,7 +27,7 @@ import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
 import { useNameClicks } from "./nameClicks"
 import { SortPicker } from "./SortPicker"
-import { ExpiresMark } from "./TodoPage"
+import { ExpiresMark, SendingRow } from "./TodoPage"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
 
 /** The drawer's frame: over the calendar's right side, below the title row, resized by its left edge. */
@@ -84,7 +84,7 @@ export function Drawer() {
   // planned one after another; onto a day, all due that day.
   const [picked, setPicked] = useState<number[]>([])
   const [anchor, setAnchor] = useState<number | null>(null)
-  const order = groups.flatMap((g) => g.items.map((i) => i.id))
+  const order = groups.flatMap((g) => g.items.map((i) => i.id)).filter((id) => id > 0) // not one still being added
   const pickedItems = items.filter((i) => picked.includes(i.id))
   const choose = (id: number, e: React.MouseEvent | React.KeyboardEvent) => {
     const toggle = e.metaKey || e.ctrlKey
@@ -146,7 +146,7 @@ export function Drawer() {
                 {g.items.length}
               </span>
             </div>
-            {g.items.map((i, n) => (
+            {g.items.map((i, n) => i.id < 0 ? <SendingRow key={i.id} item={i} /> : (
               <div key={i.id} style={{ display: "contents" }}>
                 {by !== "Due" && i.parent_id != null && g.items[n - 1]?.parent_id !== i.parent_id && <StepsHeading step={i} />}
                 <Row item={i} late={g.late?.get(i.id)} overdueBy={g.overdue && i.due ? overdueBy(i.due, now) : undefined} picked={picked.includes(i.id)} together={picked.includes(i.id) && pickedItems.length > 1 ? pickedItems : null} onClick={(e) => choose(i.id, e)} />

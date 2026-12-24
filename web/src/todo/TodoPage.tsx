@@ -344,7 +344,7 @@ function SectionRule({ name, items }: { name: string; items: Item[] | null }) {
 /** A to-do added a moment ago, shown at once until Friday has read it (18 Dec, "every action instant"; now/instant.ts
  * addedStandIn): as the box read it, being added. It can't be opened, ticked or dragged until it's real; then the
  * row Friday made takes its place. */
-function SendingRow({ item }: { item: Item }) {
+export function SendingRow({ item }: { item: Item }) {
   return (
     <div data-todo-row={item.id} aria-disabled="true" className="fr-todo-line" style={{ display: "grid", gridTemplateColumns: "24px minmax(0,1fr) auto", alignItems: "center", gap: 8, minHeight: 28, padding: "0 4px", opacity: 0.6, cursor: "default" }}>
       <span />

@@ -67,3 +67,43 @@ describe("a line Friday can't read whole", () => {
     expect(toast.textContent).not.toContain("assumed")
   })
 })
+
+describe("a line still being added", () => {
+  const held = () => {
+    let go = () => {}
+    const add = () => new Promise((ok) => (go = () => ok({ command_id: 1, generation: 2, result: { item: todo(3, "wash car"), occurrences: 0, warnings: [] } })))
+    return { add, answer: () => act(async () => go()) }
+  }
+  // its row was a to-do like any other: its box, its name and a drag each asked Friday about one it didn't have
+  it("is a gray row that can't be ticked, opened, renamed or picked", async () => {
+    const { add } = held()
+    const { user, line, asked } = drawer([todo(1, "Milk"), todo(2, "Eggs")], "When", { parse: { fields: { title: "wash car" }, spans: [], warnings: [] }, add })
+    await screen.findByText("Milk")
+    await user.type(line(), "wash car{Enter}")
+    const adding = await screen.findByText("Adding…")
+    const sent = adding.closest("[data-todo-row]") as HTMLElement
+    expect(sent.textContent).toContain("wash car")
+    expect(sent.getAttribute("aria-disabled")).toBe("true")
+    expect(sent.querySelector("button, input")).toBeNull()
+    fireEvent.click(sent)
+    fireEvent.click(sent, { metaKey: true })
+    await wait(RENAME_WAIT_MS + 50)
+    expect(where()).toBe("/")
+    expect(picked()).toBe("none")
+    fireEvent.click(row("Milk"), { metaKey: true })
+    fireEvent.click(row("Eggs"), { shiftKey: true })
+    expect(picked()).toBe("2 tasks picked") // the run is of those there are
+    expect(asked.filter((a) => a.name !== "add").some((a) => Number(a.body.id) < 0)).toBe(false)
+  })
+
+  // by due, a line with one showed nothing until Friday had answered
+  it("shows under its due at once, by the name Friday reads", async () => {
+    const { add } = held()
+    const { user, line } = drawer([todo(1, "Milk", { due: "2026-12-24T12:00" })], "Due", { parse: { fields: { title: "wash car", due_local: "2026-12-24T23:59" }, spans: [], warnings: [] }, add })
+    await screen.findByText("Milk")
+    await user.type(line(), "wash car due tomorrow{Enter}")
+    const adding = await screen.findByText("Adding…")
+    expect(adding.closest("[data-todo-row]")?.textContent).toBe("wash carAdding…")
+    expect(line().value).toBe("")
+  })
+})
