@@ -24,6 +24,10 @@ JOBS_OWN = {
     "suggestions": ("input",),  # lastread.now_has
 }
 
+# In the settings of a to-do service, what only its reads write: whether it was ever read, what went wrong, what they
+# learned of its lists (24 Dec, the audit: how its to-dos arrive couldn't be undone once it had been read).
+READS_OWN = ("synced", "problem", "unsure", "teams")
+
 # Tables without an `id` column, keyed by these columns instead.
 TABLE_KEYS = {
     "blocks": ("plan_id", "item_id", "start_utc"),
@@ -247,9 +251,13 @@ class Writer:
                 if again := read_again(change, now):
                     found.append(again)
                 continue
-            if table == "kv" and key["key"] in SHARED and now is not None and now != change.get("after"):
-                found.append({"op": "update", "table": table, "key": key, "before": less(change, now), "after": now})
-                continue
+            if shared(change) and now is not None and now != change.get("after"):
+                own = with_its_part_back(change, now)
+                if own is not None:  # else it's refused below: that part was changed again since
+                    found.append({"op": "update", "table": table, "key": key, "before": own, "after": now})
+                    continue
+            if table == "sources" and now is not None:
+                change = change | {s: as_read_since(change[s], now) for s in ("before", "after") if change.get(s)}
             columns = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             left = final[row_of(change)].get("after")
             if now is not None and left is not None and (table != "series" or now["external_id"]):
@@ -288,7 +296,7 @@ def one_each(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     first: dict[str, Any] = {}
     kept = []
     for change in changes:
-        if change["table"] != "kv" or change["key"]["key"] not in SHARED or change["op"] == "delete":
+        if not shared(change) or change["op"] == "delete":
             kept.append(change)
         elif row_of(change) in first:
             first[row_of(change)]["after"] = change["after"]
@@ -311,17 +319,56 @@ def dropped(change: dict[str, Any], going: Set[tuple[str, Any]]) -> dict[str, An
     return change | {"op": "update", "before": made | out}
 
 
-# Lists several commands and the calendar's write job add to, in one row: undone, a change takes its own part back.
-SHARED = {"friday_only_events"}
+# Rows several commands, and some of Friday's jobs, each keep a part of their own in: undone, a change takes back its
+# own and leaves the rest (24 Dec, the audit: "They're different" said of two pairs, the first's Undo was refused).
+SHARED = {"friday_only_events", "events_kept", "events_through", "events_going", "events_you_go_to",
+          "event_holds_loose", "not_duplicates"}  # lists  # fmt: skip
+ENTRIES = {"project_rest", "series_calendars", "event_holds", "event_ratings", "event_categories", "agent_tokens"}
+# where a job may change your part too: then it stays as the job left it
+JOBS_CHANGE = {"friday_only_events", "event_ratings"}
 
 
-def less(change: dict[str, Any], now: Row) -> Row:
-    """A shared list with what a change added taken out and what it took out put back."""
-    before, after, held = (
-        json.loads((row or {}).get("value") or "[]") or [] for row in (change.get("before"), change.get("after"), now)
-    )
-    back = [i for i in before if i not in after and i not in held]
-    return now | {"value": json.dumps([i for i in held if i in before or i not in after] + back)}
+def shared(change: dict[str, Any]) -> bool:
+    return change["table"] == "kv" and change["key"]["key"] in SHARED | ENTRIES
+
+
+def parts(row: Row | None) -> dict[str, Any]:
+    """A shared row's parts: a dict's entries, or a list's, each under its own words."""
+    held = json.loads((row or {}).get("value") or "null") or {}
+    return held if isinstance(held, dict) else {json.dumps(i): i for i in held}
+
+
+def with_its_part_back(change: dict[str, Any], now: Row) -> Row | None:
+    """A shared row with what a change added taken out and what it took out or changed put back; None when that very
+    part was changed again since."""
+    before, after, held = (parts(row) for row in (change.get("before"), change.get("after"), now))
+    key = change["key"]["key"]
+    for part in [*before, *(p for p in after if p not in before)]:
+        if part in before and part in after and before[part] == after[part]:
+            continue
+        if (part in held) != (part in after) or without_use(held.get(part)) != without_use(after.get(part)):
+            if key in JOBS_CHANGE:
+                continue
+            return None
+        if part in before:
+            held[part] = before[part]
+        else:
+            del held[part]
+    return now | {"value": json.dumps(held if key in ENTRIES else list(held.values()))}
+
+
+def without_use(part: Any) -> Any:
+    """An assistant's token but for when it was last used, which each request notes."""
+    return {k: v for k, v in part.items() if k != "last_used"} if isinstance(part, dict) else part
+
+
+def as_read_since(row: Row, now: Row) -> Row:
+    """A source as it was, with what its reads have noted in its settings since (READS_OWN)."""
+    had, has = json.loads(row.get("config") or "{}"), json.loads(now.get("config") or "{}")
+    if all(had.get(k) == has.get(k) for k in READS_OWN):
+        return row
+    kept = {k: v for k, v in had.items() if k not in READS_OWN} | {k: has[k] for k in READS_OWN if k in has}
+    return row | {"config": now["config"] if kept == has else json.dumps(kept)}
 
 
 def note_to_read(change: dict[str, Any]) -> bool:

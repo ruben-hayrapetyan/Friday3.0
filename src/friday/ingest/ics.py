@@ -176,7 +176,7 @@ def event(component: Any, tz: str, moved: Iterable[date] = ()) -> Event | None:
     said: dict[str, Any] = {
         "every": every,
         "location": where,
-        "alert_min": alarm_minutes(component, start_raw.dt),
+        "alert_min": alarm_minutes(component, start_raw.dt, tz),
         "free": str(component.get("TRANSP", "")).upper() == "TRANSPARENT",
         "zone": zone if every else None,
     }
@@ -202,10 +202,12 @@ def zone_of(start: date, tz: str) -> str | None:
     return name if name is not None and name != tz and name in zone_names() else None
 
 
-def alarm_minutes(component: Any, start: Any) -> int | None:
+def alarm_minutes(component: Any, start: Any, tz: str) -> int | None:
     """An event's alert, its alarm nearest it, minutes before it starts (21 Dec, as the Mac's and Google's): a TRIGGER
-    before its start ("-PT15M"), at it, or at a moment (VALUE=DATE-TIME); an all-day one's counts from its midnight.
-    None: no alarm."""
+    before its start ("-PT15M"), at it, or at a moment (VALUE=DATE-TIME); an all-day one's counts from its midnight in
+    your zone, below 0 on the day itself (-540: 9am; 24 Dec, the audit: it read "On the day at 12am"). None: no
+    alarm."""
+    whole_day = not isinstance(start, datetime)
     found = []
     for alarm in component.walk("VALARM"):
         trigger = alarm.get("TRIGGER")
@@ -213,13 +215,12 @@ def alarm_minutes(component: Any, start: Any) -> int | None:
         if isinstance(at, timedelta):
             before = -at
         elif isinstance(at, datetime):
-            begins = start if isinstance(start, datetime) else datetime.combine(start, datetime.min.time(), at.tzinfo)
-            if begins.tzinfo is None and at.tzinfo is not None:
-                begins = begins.replace(tzinfo=at.tzinfo)
-            before = begins - at
+            begins = datetime.combine(start, datetime.min.time()) if whole_day else start
+            zone = begins.tzinfo or ZoneInfo(tz)  # one with none is on your clock
+            before = begins.replace(tzinfo=zone) - (at if at.tzinfo else at.replace(tzinfo=zone))
         else:
             continue
-        found.append(max(0, int(before.total_seconds() // 60)))
+        found.append(max(1 - 24 * 60 if whole_day else 0, int(before.total_seconds() // 60)))
     return min(found, default=None)
 
 

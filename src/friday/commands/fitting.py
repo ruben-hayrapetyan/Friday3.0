@@ -3,8 +3,8 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
 
 - The quick answer (well under a second) runs the deadline check, every hard due on the time left after events and
   sleep, before the change and with it: what could no longer be done by its due, and how much free time a new task
-  has before it must start. It's the best case (work packed into every free minute), so "late" is certain and
-  "fits" means it can.
+  has before it must start. It's the best case (`best_case`: work packed into every free minute), so "late" is certain
+  and "fits" means it can.
 - The exact one plans the week as a replan would, without the change and with it, side by side (the engine and
   CP-SAT run outside Python's lock): what would end later past its due, whether it fits only by working later at
   night, and how many blocks would move. Planned at the same moment from the same plan, the two differ only by the
@@ -15,7 +15,7 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
 import time
 from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from friday.api.commands import FitInput
@@ -23,7 +23,7 @@ from friday.api.views import FitLate, FitOut, FitTime
 from friday.commands.registry import Ctx, query, tried
 from friday.core.items import Item
 from friday.core.time import format_local, parse_utc, to_local
-from friday.engine.executor import ExecutorInput, Interval, edf, slack, subtract
+from friday.engine.executor import ExecutorInput, Interval, merge, slack, subtract
 from friday.engine.problem import Problem
 from friday.planner.assemble import AssembledPlan
 from friday.planner.build import build_problem, firmness_of, id_of, key_of
@@ -35,6 +35,7 @@ from friday.planner.snapshot import Snapshot, read_snapshot, take_snapshot
 TIGHT_MIN = 120  # a new task with less free time than this before it must start fits only just
 STEP_MIN = 30  # other times for an event are tried this far apart, up to half a day either way
 SHOWN = 3
+LATER_H = 0.05  # hours a finish moves past its due before it counts as later
 
 
 @query("fit")
@@ -85,17 +86,52 @@ def over_caps(problem: Problem, new: set[str]) -> bool:
     return False
 
 
-def late_minutes(ex: ExecutorInput, free: list[Interval] | None = None) -> dict[str, int]:
-    """Each hard due's minutes late in the best case: every free minute used, earliest due first."""
-    result = edf(ex.jobs, ex.free if free is None else free)
-    return {j.key: max(0, result.finish[j.key] - j.due) for j in ex.jobs}
+@dataclass(frozen=True)
+class BestCase:
+    short: dict[str, int]  # each hard due's minutes of work that don't fit before it (all of them, once it's past)
+    late: dict[str, int]  # how many minutes after its due it would end
 
 
-def short_minutes(ex: ExecutorInput) -> dict[str, int]:
-    """Each hard due's minutes of work that don't fit before it, in that best case."""
-    result = edf(ex.jobs, ex.free)
-    done = {j.key: sum(max(0, min(hi, j.due) - lo) for lo, hi in result.pieces[j.key]) for j in ex.jobs}
-    return {j.key: max(0, j.minutes - done[j.key]) for j in ex.jobs}
+def best_case(ex: ExecutorInput, free: list[Interval] | None = None) -> BestCase:
+    """Every free minute used, the earliest due first, and what can't be done by its due left until the rest is in,
+    as the plan leaves it (24 Dec, the audit: by the earliest due alone, work already overdue took every free minute
+    before today's, and a dinner that left the time for it "would leave Problem set 1 h short of its due")."""
+    left = merge(ex.free if free is None else free)
+    jobs = sorted(ex.jobs, key=lambda j: (j.due, -j.importance, j.order))
+    short, late = {}, {}
+    for j in jobs:
+        left, _, short[j.key] = filled(left, j.release, j.due, j.minutes)
+    end = left[-1][1] if left else 0
+    for j in jobs:
+        if not short[j.key]:
+            late[j.key] = 0
+            continue
+        left, last, over = filled(left, max(j.release, j.due), max(end, j.due), short[j.key])
+        late[j.key] = (max(end, j.due) + over if over else last) - j.due
+    return BestCase(short, late)
+
+
+def filled(free: list[Interval], lo: int, hi: int, minutes: int) -> tuple[list[Interval], int, int]:
+    """The first `minutes` of the free time between `lo` and `hi`, taken: what's free then, when they end, and how many
+    didn't fit."""
+    left: list[Interval] = []
+    last = lo
+    for a, b in free:
+        start, last_free = max(a, lo), min(b, hi)
+        if not minutes or start >= last_free:
+            left.append((a, b))
+            continue
+        last = min(last_free, start + minutes)
+        minutes -= last - start
+        left += [(x, y) for x, y in ((a, start), (last, b)) if x < y]
+    return left, last, minutes
+
+
+def shorter(was: BestCase, now: BestCase) -> dict[str, int]:
+    """What a change leaves shorter of its due than it was, and by how many minutes: the one quick check, Fit's and
+    What if's."""
+    more = {k: m - was.short.get(k, 0) for k, m in now.short.items()}
+    return {k: m for k, m in more.items() if m > 5}
 
 
 def hours(minutes: float) -> str:
@@ -187,19 +223,26 @@ def late_words(later: list[FitLate], slipped: list[str]) -> str:
     return listed(later) + (f"; and {said_past(slipped)}" if slipped else "")
 
 
+def nothing_later(was: dict[str, Any], now: dict[str, Any], over: float = LATER_H) -> str:
+    """A change that makes no due ahead later, by the two plans' reports; work already overdue that ends later still is
+    said (24 Dec), or the calendar beside the words would show it."""
+    old = late_hours(was)
+    if any(h > old.get(i, 0.0) + over for i, h in late_hours(now).items()):
+        return "Fits: no deadline ahead gets later, but overdue work does"
+    return "Fits: nothing gets later"
+
+
 def moving(moved: int) -> str:
     return f", {moved} block{' moves' if moved == 1 else 's move'}" if moved else ""
 
 
 def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
-    base, (ex, problem) = deadlines(before), deadlines_and_problem(after)
-    was, now = late_minutes(base), late_minutes(ex)
-    was_short, short = short_minutes(base), short_minutes(ex)
+    (ex, problem), was = deadlines_and_problem(after), best_case(deadlines(before))
+    now = best_case(ex)
     later = worst_first(
-        FitLate(item_id=id_of(k), title=titles.get(id_of(k), k), before_h=round(was.get(k, 0) / 60, 2),
-                after_h=round(m / 60, 2), short_h=round((short[k] - was_short.get(k, 0)) / 60, 2))
-        for k, m in now.items()
-        if m > was.get(k, 0) + 5 and short[k] > was_short.get(k, 0)
+        FitLate(item_id=id_of(k), title=titles.get(id_of(k), k), before_h=round(was.late.get(k, 0) / 60, 2),
+                after_h=round(now.late[k] / 60, 2), short_h=round(more / 60, 2))
+        for k, more in shorter(was, now).items()
     )  # fmt: skip
     room = slack(ex)
     known = {i.id for i in before.items}
@@ -225,7 +268,9 @@ def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
 def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
     with ThreadPoolExecutor(2) as pool:
         without, plan = pool.map(lambda snapshot: plan_snapshot(snapshot, warm=True), (before, after))
-    later = later_by(without.report, plan.report, titles, 0.05)
+    # dues ahead, as What if's answer (24 Dec, the audit: of work already overdue it said "would make Old essay finish
+    # 14 h 30 min later past its due", late wherever it goes, while What if said the same dinner fits)
+    later = later_by(without.report, plan.report, titles, LATER_H, only=dues_ahead(after, "hard"))
     slipped = sorted(titles.get(i, f"T{i}") for i in soft_past(after, plan) - soft_past(before, without))
     blocks = lambda assembled: {(b.item_id, b.start_utc, b.end_utc) for b in assembled.blocks}  # noqa: E731
     known = {i.id for i in before.items}
@@ -236,7 +281,8 @@ def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
     if later_nights:
         return FitOut(verdict="tight", said="Fits, but only with later nights than you have now", exact=True,
                       later_nights=True, moved=moved)  # fmt: skip
-    return FitOut(verdict="fits", said="Fits: nothing gets later" + moving(moved), exact=True, moved=moved)
+    said = nothing_later(without.report, plan.report) + moving(moved)
+    return FitOut(verdict="fits", said=said, exact=True, moved=moved)
 
 
 def worst_first(found) -> list[FitLate]:  # noqa: ANN001
@@ -252,21 +298,21 @@ def moved_event(before: Snapshot, after: Snapshot) -> Item | None:
 
 
 def other_times(ctx: Ctx, before: Snapshot, event: Item) -> list[FitTime]:
-    """The event at nearby times where nothing gets later than without it: half an hour apart on its day, nearest
+    """The event at nearby times that leave no due shorter than without it: half an hour apart on its day, nearest
     first, then the same time on the next three days; never over another event or your sleep, nor in the past. An
     event moved from its place leaves that free (23 Dec, the audit: its old time counted as busy beside its new one)."""
     base = deadlines(replace(before, items=[i for i in before.items if i.id != event.id]))
     start, end = parse_utc(event.start_utc), parse_utc(event.end_utc)  # type: ignore[arg-type]
     if end - start > 12 * 60:
         return []
-    was = sum(late_minutes(deadlines(before)).values())
+    was = sum(best_case(deadlines(before)).short.values())
     shifts = sorted(range(-24 * STEP_MIN, 24 * STEP_MIN + 1, STEP_MIN), key=abs)[1:] + [d * 1440 for d in (1, 2, 3)]
     out: list[FitTime] = []
     for shift in shifts:
         lo, hi = start + shift, end + shift
         if lo < base.now or not any(a <= lo and hi <= b for a, b in base.free):
             continue
-        if sum(late_minutes(base, subtract(base.free, [(lo, hi)])).values()) <= was:
+        if sum(best_case(base, subtract(base.free, [(lo, hi)])).short.values()) <= was:
             out.append(FitTime(start=format_local(to_local(lo, ctx.tz)), end=format_local(to_local(hi, ctx.tz))))
             if len(out) == SHOWN:
                 break

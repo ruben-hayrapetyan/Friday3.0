@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -34,6 +36,22 @@ def test_schema_creates_every_table(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in rows(conn, "SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert names == TABLES
     assert schema_version(conn) == 58
+
+
+def test_a_change_waits_its_turn_on_a_busy_computer(tmp_path: Path) -> None:
+    """24 Dec, the whole suite on a busy machine: forty changes sent at once, and an edit that had waited five seconds
+    for the ones before it was answered "Something went wrong inside Friday (OperationalError)", and lost."""
+    first, second = connect(tmp_path / "friday.db"), connect(tmp_path / "friday.db")
+    first.execute("BEGIN IMMEDIATE")
+    let_go = threading.Timer(6, lambda: first.execute("COMMIT"))
+    let_go.start()
+    began = time.monotonic()
+    try:
+        db.begin_write(second, "edit")
+    finally:
+        let_go.join()
+    assert time.monotonic() - began > 5
+    second.execute("COMMIT")
 
 
 def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:

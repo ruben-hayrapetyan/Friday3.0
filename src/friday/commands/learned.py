@@ -21,6 +21,7 @@ from friday.core.vacations import break_dates
 from friday.learn.energy import Seen, prices
 from friday.planner.snapshot import pace_periods
 from friday.planner.store import kv_get, load_settings
+from friday.planner.timed import is_sitting
 
 
 def default_pace_days(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) -> Any:
@@ -76,7 +77,7 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
         "AND start_utc >= ?",
         [user_id, format_utc(began)],
     ):
-        if r["source"] == "timer" and r["start_utc"]:
+        if is_sitting(r):  # logged too: the Review doesn't ask about what you logged (24 Dec)
             sessions.setdefault(r["item_id"], []).append(
                 (parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["minutes"])
             )

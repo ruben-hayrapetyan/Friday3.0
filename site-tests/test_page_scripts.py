@@ -15,6 +15,7 @@ MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHT
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Mobile Safari"
 LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
+WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
 OK = {"body": {"state": "ok", "name": "Ana", "hours": 23, "serial": "7F3A"}}
 YOURS = {"body": {"state": "yours", "name": "Ana", "downloads": {"mac": "0.9.1", "linux": "0.9.1"}}}
 
@@ -74,27 +75,30 @@ def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) ->
 
 
 def shown_on(system: str | None, selector_class: str) -> bool:
-    """Whether the stylesheet shows .on-phone or .on-computer to this computer (`data-system`)."""
+    """Whether the stylesheet shows .on-mac or .off-mac to this one (`data-system`, none on a Mac)."""
     hidden = [s for s, body in css_rules("join.css") if selector_class in s and re.search(r"display:\s*none", body)]
     assert hidden
-    phone = '[data-system="phone"]'
-    return not any((f":not({phone})" in s) != (system == "phone") for s in hidden if phone in s)
+    away = "[data-system]"
+    assert all(away in s for s in hidden)
+    return not any((f":not({away})" in s) != (system is not None) for s in hidden)
 
 
 @pytest.mark.parametrize(("agent", "platform", "touch", "system"), [
     (IPHONE, "iPhone", 5, "phone"), (ANDROID, "Linux armv81", 5, "phone"), (MAC, "MacIntel", 5, "phone"),  # an iPad
-    (MAC, "MacIntel", 0, None), (LINUX, "Linux x86_64", 0, "linux"),
+    (MAC, "MacIntel", 0, None), (LINUX, "Linux x86_64", 0, "linux"), (WINDOWS, "Win32", 0, "other"),
+    (WINDOWS, "Win32", 10, "other"),  # with a touch screen
 ])  # fmt: skip
-def test_a_phone_isnt_offered_to_join_this_mac(
+def test_only_a_mac_is_offered_to_join_as_this_mac(
     tmp_path: Path, agent: str, platform: str, touch: int, system: str | None
 ) -> None:
-    """It opened Friday for iPhone on today, or nothing, with a pass used up and the Mac not joined."""
-    steps = [OPENED, {"see": "[$('main').getAttribute('data-system'), !!$('#join-mac').closest('.on-computer'), "
-                             "!!$('#mac-form').closest('.on-computer'), words($('#get-mac .on-phone'))]"}]  # fmt: skip
+    """It opened Friday for iPhone on today, or nothing, with a pass used up and the Mac not joined. 24 Dec, the audit:
+    Windows and Linux were still offered it, with a Mac's download; a phone alone had been told."""
+    steps = [OPENED, {"see": "[$('main').getAttribute('data-system'), !!$('#join-mac').closest('.on-mac'), "
+                             "!!$('#mac-form').closest('.on-mac'), words($('#get-mac .off-mac'))]"}]  # fmt: skip
     seen = invite(tmp_path, steps, {"/test/invite": [YOURS]}, agent=agent, platform=platform, touch=touch)[0]
     assert seen[:3] == [system, True, True] and "Open this link on your Mac" in seen[3]
-    assert shown_on(system, ".on-computer") is (system != "phone")
-    assert shown_on(system, ".on-phone") is (system == "phone")
+    assert shown_on(system, ".on-mac") is (system is None)
+    assert shown_on(system, ".off-mac") is (system is not None)
 
 
 def test_what_is_hidden_is_hidden_whatever_its_layout() -> None:
@@ -201,6 +205,24 @@ def test_a_message_that_wasnt_sent_yet_is_in_the_form_again(tmp_path: Path) -> N
     assert run(tmp_path, "contact-sent.html", ["site.js"], [{"see": "stored"}], stored=left)[0] == {}
     assert run(tmp_path, "contact-wait.html", ["site.js"], [{"see": "stored"}], stored=left)[0] == left
     assert run(tmp_path, "contact.html", ["site.js"], [{"see": form}])[0] == ["", "", "problem", "", ""]
+
+
+def test_coming_back_to_the_form_counts_the_time_before(tmp_path: Path) -> None:
+    """24 Dec, the audit: "Not sent yet" leads back to the form with the message in it, and pressing Send at once was a
+    message sent within seconds: taken for a bot's and dropped, with "Thanks, it's sent"."""
+    spent = "$('[name=\"spent\"]').value"
+    again = [{"wait": 900}, {"submit": "form.contact"}, {"see": spent}, {"see": "stored"}]
+    first = run(tmp_path, "contact.html", ["site.js"], [*write(), {"wait": 40_000}, *again[1:]])
+    assert 40_000 <= int(first[-2]) < 40_100
+    second = run(tmp_path, "contact.html", ["site.js"], again, stored=first[-1])
+    assert 40_900 <= int(second[-2]) < 41_100
+    third = run(tmp_path, "contact.html", ["site.js"], again, stored=second[-1])
+    assert 41_800 <= int(third[-2]) < 42_100  # and again: all of it
+    # written as before, and what was kept before this has no time in it
+    old = {"contact": json.dumps(WRITTEN | {"kind": "idea"})}
+    assert 900 <= int(run(tmp_path, "contact.html", ["site.js"], again, stored=old)[-2]) < 1000
+    # a first visit's quick message is still a bot's, and so is one after a message that was sent
+    assert int(run(tmp_path, "contact.html", ["site.js"], again)[-2]) < 1000
 
 
 def test_a_browser_that_keeps_nothing_still_sends(tmp_path: Path) -> None:

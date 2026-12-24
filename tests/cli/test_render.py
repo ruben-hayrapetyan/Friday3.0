@@ -3,6 +3,7 @@ that can't move, moved and removed blocks, a repeated command, a server not set 
 of its own."""
 
 import json
+from datetime import datetime
 
 import pytest
 
@@ -192,3 +193,67 @@ def test_a_day_with_no_time_known_isnt_given_one() -> None:
     assert finishes("2026-11-19").endswith("on track, finishes Thu, Nov 19")
     assert finishes("2026-11-19T00:00").endswith("finishes Thu, Nov 19, 12am")  # midnight, when it's known to be
     assert finishes("2026-11-19T14:30").endswith("finishes Thu, Nov 19, 2:30pm")
+
+
+# 24 Dec, the second audit
+
+
+def now_until(monkeypatch: pytest.MonkeyPatch, clock: str, end: str) -> str:
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: object = None) -> datetime:
+            return datetime.fromisoformat(clock)
+
+    monkeypatch.setattr(render, "datetime", Clock)
+    current = {"title": "Essay", "start": "2026-10-19T09:00", "end": end}
+    return render.now({"current": current, "gap_minutes": 0, "next": None, "swaps": [], "alerts": [], "fits": []})[0]
+
+
+def test_time_left_is_never_below_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It said "-1:59 left" of work timed past its length."""
+    assert now_until(monkeypatch, "2026-10-19T10:30:20", "2026-10-19T10:30").endswith("9am-10:30am  past its time")
+    assert now_until(monkeypatch, "2026-10-19T10:29:30", "2026-10-19T10:30").endswith("0:00 left")
+    assert now_until(monkeypatch, "2026-10-19T09:15", "2026-10-19T10:30").endswith("1:15 left")
+
+
+def test_what_is_next_on_another_day_says_which() -> None:
+    """Tomorrow's first block read as this morning's."""
+    answer = {"current": None, "gap_minutes": 0, "swaps": [], "alerts": [], "fits": []}
+
+    def next_at(day: str) -> str:
+        block = {"title": "Reading", "start": f"{day}T09:00", "end": f"{day}T10:00"}
+        return render.now(answer | {"next": block})[0]
+
+    assert next_at("2026-10-19") == "Next  Reading  9am-10am"  # today
+    assert next_at("2026-10-20") == "Next  Reading  Tue 9am-10am"
+    assert next_at("2026-11-02") == "Next  Reading  Mon, Nov 2, 9am-10am"
+
+
+def test_a_block_weeks_away_says_its_date_wherever_its_named() -> None:
+    far, moved = ("2026-11-09T19:00", "2026-11-09T20:00"), ("2026-11-10T19:00", "2026-11-10T20:00")
+    block = {"title": "essay", "start": far[0], "end": far[1], "key": "T4@2026-11-09T19:00", "item_id": 4}
+    none = {"moved": [], "added": [], "removed": [], "inputs": [], "notices": []}
+    assert render.changes(none | {"added": [block]}) == ["Added    essay  Mon, Nov 9, 7pm-8pm"]
+    assert render.changes(none | {"removed": [block]}) == ["Removed  essay  Mon, Nov 9, 7pm-8pm"]
+    both = {"title": "essay", "before": [far], "after": [moved]}
+    assert render.changes(none | {"moved": [both]}) == ["Moved    essay  Mon, Nov 9, 7pm-8pm -> Tue, Nov 10, 7pm-8pm"]
+    item = {"id": 4, "title": "essay", "when": "window", "remaining_min": 60, "status": "todo"}
+    said = render.item_detail({"item": item, "blocks": [block], "progress": [], "depends_on": []})
+    assert "  planned  Mon, Nov 9, 7pm-8pm" in said[1]
+    assert render.ghost_line("add", {"result": {"item": item}, "provisional": [block]}) == [
+        "Probably Mon, Nov 9, 7pm-8pm (planning…)"
+    ]
+
+
+def test_triage_names_what_doesnt_fit_though_nothing_is_late() -> None:
+    """`friday now` said "Doesn't fit before its due: Bio reading" and `friday triage` "Nothing is late."."""
+    after = {"item_id": 4, "title": "Bio reading", "due": "2026-10-19T13:00", "hours": 20.5, "waits_for": None}
+    unplanned = after | {"title": "Essay", "hours": 0, "planned": False, "waits_for": "Outline"}
+    option = {"action": "Skip Poker night", "late_hours_saved": 2, "side_effects": []}
+    assert render.triage({"late": {}, "slipping": [after, unplanned], "options": [option]}) == [
+        "! Bio reading: planned 20.5 h after its due",
+        "! Essay: doesn't fit before its due (waits for Outline)",
+        "Skip Poker night  saves 2 h",
+    ]
+    assert render.triage({"late": {"Lab": 3}, "slipping": [], "options": []}) == ["! Lab: 3 h late"]
+    assert render.triage({"late": {}, "slipping": [], "options": []}) == ["Nothing is late."]

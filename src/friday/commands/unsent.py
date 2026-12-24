@@ -162,13 +162,7 @@ def left_alone(job: dict[str, Any], before: str) -> bool:
 
 
 def waiting_line(titles: list[str], error: str) -> str:
-    them = "them" if len(titles) > 1 else "it"
-    if OFFLINE.search(error) or NO_ANSWER.search(error):
-        why = f"Friday can't reach the internet. It sends {them} once you're back online."
-    elif SIGN_IN_GONE.search(error):
-        why = f"Google wants you to sign in again. Connect it again in Settings → Integrations and Friday sends {them}."
-    else:
-        why = as_reason(error)
+    why = why_waiting(error, "them" if len(titles) > 1 else "it")
     return f"{whose_change(titles)}n't in Google yet: {why}"
 
 
@@ -177,3 +171,13 @@ def whose_change(titles: list[str]) -> str:
     if len(titles) == 1:
         return f"Your change to {titles[0]} is"
     return f"Your changes to {titles[0]} and {len(titles) - 1} more are"
+
+
+def why_waiting(error: str, them: str) -> str:
+    """What keeps `them` from Google, and what sends them after all."""
+    again = "Connect it again in Settings → Integrations and Friday sends"
+    if OFFLINE.search(error) or NO_ANSWER.search(error):
+        return f"Friday can't reach the internet. It sends {them} once you're back online."
+    if SIGN_IN_GONE.search(error):
+        return f"Google wants you to sign in again. {again} {them}."
+    return as_reason(error)

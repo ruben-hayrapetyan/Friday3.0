@@ -12,7 +12,7 @@ from typing import Any
 
 from friday.commands import changed_there, copies, duplicates, feeds
 from friday.commands.inbox import record_spend, spend, with_end
-from friday.commands.lastread import input_moment, keep_times, last_read, now_has, times_kept
+from friday.commands.lastread import input_moment, keep_times, last_read, now_has, same_event, times_kept
 from friday.commands.registry import run
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -375,6 +375,12 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         return int(seen["id"]) if seen["status"] == "new" else None
     if seen and seen["status"] == "extracted" and only_restamped(conn, seen, f):
         conn.execute("UPDATE raw_inputs SET content_hash = ? WHERE id = ?", [f.content_hash, seen["id"]])
+        return None
+    # written another way; one whose hash was emptied is to be read again though it says the same
+    if seen and seen["status"] == "extracted" and seen["content_hash"] and same_event(seen["content"], f.text):
+        conn.execute(
+            "UPDATE raw_inputs SET content = ?, content_hash = ? WHERE id = ?", [f.text, f.content_hash, seen["id"]]
+        )
         return None
     if seen:
         keep_times(conn, seen["id"])  # those you took from it, as its new ones may wait in the Inbox (lastread.py)

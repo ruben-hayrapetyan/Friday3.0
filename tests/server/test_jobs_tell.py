@@ -184,3 +184,53 @@ def test_a_zone_friday_toml_sets_is_asked_for_once_not_every_minute(
     for _ in range(3):
         passed(app, tmp_path)
     assert asked.count("settings_set") == 1 and zone(app) == "America/New_York"
+
+
+# The banners (24 Dec, the second audit: set and cleared by three jobs without a word to the open page, one came late
+# and stayed in the Plan page's red pill after the trouble was over)
+
+
+def told(app: App, tmp_path: Path) -> list[str]:
+    """A minute later: what the page was told of its status."""
+    app.now_utc += 1
+    hub = Recorder()
+    run_due(app.conn, app.now_utc, hub, None, tmp_path / "backups")  # type: ignore[arg-type]
+    return [e for e in hub.events if e == "status.changed"]
+
+
+def raising(error: Exception) -> Any:
+    def job(*args: Any, **kwargs: Any) -> Any:
+        raise error
+
+    return job
+
+
+def test_a_failing_publish_is_told_as_it_comes_and_as_it_goes(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settled(app, tmp_path)
+    monkeypatch.setattr(jobs, "publish_plan", raising(RuntimeError("calendar not found")))
+    assert told(app, tmp_path) == ["status.changed"]  # the job raises too: told all the same
+    assert told(app, tmp_path) == []  # the same trouble again isn't news
+    monkeypatch.setattr(jobs, "publish_plan", lambda *args: False)
+    assert told(app, tmp_path) == ["status.changed"] and told(app, tmp_path) == []
+
+
+def test_a_change_waiting_for_google_is_told_as_it_comes_and_as_it_goes(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settled(app, tmp_path)
+    monkeypatch.setattr(jobs, "waiting_writes", lambda *args: ["Your change to Dentist isn't in Google yet: …"])
+    assert told(app, tmp_path) == ["status.changed"] and told(app, tmp_path) == []
+    monkeypatch.setattr(jobs, "waiting_writes", lambda *args: [])
+    assert told(app, tmp_path) == ["status.changed"] and told(app, tmp_path) == []
+
+
+def test_a_settings_file_that_cant_be_used_is_told_as_it_comes_and_as_it_goes(
+    app: App, tmp_path: Path, no_personal_config: Path
+) -> None:
+    settled(app, tmp_path)
+    (no_personal_config / "friday.toml").write_text("[planner\n")
+    assert told(app, tmp_path) == ["status.changed"] and told(app, tmp_path) == []
+    (no_personal_config / "friday.toml").unlink()
+    assert told(app, tmp_path) == ["status.changed"] and told(app, tmp_path) == []

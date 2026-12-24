@@ -192,9 +192,12 @@ def skips_moved(rule: str, by: timedelta) -> str:
 def local_until(part: str) -> str:
     """An end written in UTC (`UNTIL=20261210T150000Z`, as Google, Canvas and Outlook write it) as the end of that day,
     in the local times the rule's start is in: dateutil refuses UTC against a local start, and the repeat never came
-    in (audit, 8 Nov). Repeats here are at most daily, so the end of that day keeps its last time and adds none."""
-    if part.upper().startswith("UNTIL=") and part.upper().endswith("Z"):
-        return f"UNTIL={part.split('=', 1)[1][:8]}T235959"
+    in (audit, 8 Nov). Repeats here are at most daily, so the end of that day keeps its last time and adds none. An
+    end that's only a date (`UNTIL=20261204`, the usual way in a feed) is that day too: dateutil takes it for the
+    midnight the day begins at (24 Dec, the audit: "until Dec 4", and nothing due on Dec 4)."""
+    name, _, until = part.upper().partition("=")
+    if name == "UNTIL" and (until.endswith("Z") or (len(until) == 8 and until.isdecimal())):
+        return f"UNTIL={until[:8]}T235959"
     return part
 
 

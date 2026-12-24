@@ -14,7 +14,7 @@ only offered. Pure.
 import math
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 
 COURSE = re.compile(r"\b[a-z]{2,5}\s?\d{4}\b")
@@ -146,11 +146,12 @@ class Clues:
         scored.sort(key=lambda s: (-s[0], s[1].title))
         return scored[:3]
 
-    def examples(self, per: int = 3) -> dict[str, list[str]]:
-        """A few of your events in each category, as Claude is shown what each has meant for you."""
+    def examples(self, per: int = 3, unsaid: Collection[str] = ()) -> dict[str, list[str]]:
+        """A few of your events in each category, as Claude is shown what each has meant for you; none whose title's key
+        is `unsaid`."""
         out: dict[str, list[str]] = defaultdict(list)
         for k in sorted(self.known, key=lambda k: k.title):
-            if len(out[k.category]) < per:
+            if k.key not in unsaid and len(out[k.category]) < per:
                 out[k.category].append(k.title)
         return dict(out)
 

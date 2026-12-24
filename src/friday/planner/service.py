@@ -28,6 +28,7 @@ from friday.planner.prepare import awake_all, away, build_input
 from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, read_snapshot, take_snapshot
 from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
+from friday.planner.timed import is_sitting
 
 MAX_PIN_CHECKS = 10
 # A lock is asked about once keeping it makes work this late or more (27 Oct: asked over a minute, "+0.02 h").
@@ -231,10 +232,7 @@ def timed(snapshot: Snapshot, block: PlannedBlock) -> bool:
     if any(t[0] == block.item_id for t in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else []))):
         return True
     return any(
-        r["source"] == "timer"
-        and r["start_utc"]
-        and parse_utc(r["start_utc"]) < block.end_utc
-        and parse_utc(r["end_utc"]) > block.start_utc
+        is_sitting(r) and parse_utc(r["start_utc"]) < block.end_utc and parse_utc(r["end_utc"]) > block.start_utc
         for r in snapshot.progress.get(block.item_id, ())
     )
 

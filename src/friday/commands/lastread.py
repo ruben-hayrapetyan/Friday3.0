@@ -128,3 +128,26 @@ def input_moment(content: str | None, side: str, tz: str) -> int | None:
     except (ValueError, TypeError, AttributeError):
         pass
     return None
+
+
+def same_event(before: str | None, now: str | None) -> bool:
+    """Whether two readings of a calendar's event say the same of it, however each writes its times: "2pm in New York"
+    is "11am in Los Angeles", and whose clock it's in isn't a change (24 Dec, the audit: compared as text, every timed
+    event counted as changed when the Mac flew, or when the Mac app began to say a repeat's time zone)."""
+    was = by_moments(before)
+    return was is not None and was == by_moments(now)
+
+
+def by_moments(content: str | None) -> dict[str, Any] | None:
+    """What a calendar's event says, its times as moments, without its repeat's rule, which isn't compared either
+    (`ics.google_event`); None for anything else."""
+    try:
+        said = dict(json.loads(content or ""))
+        for side in ("start", "end"):
+            at = said[side]
+            if "dateTime" in at and (moment := datetime.fromisoformat(at["dateTime"])).tzinfo is not None:
+                said[side] = moment.timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+    said.pop("recurrence", None)
+    return said

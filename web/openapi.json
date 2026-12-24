@@ -85,7 +85,7 @@
   },
   "/api/c/ai_key_set": {
    "post": {
-    "summary": "Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone (28 Oct: connect the AI in",
+    "summary": "Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone; an empty key forgets it.",
     "operationId": "ai_key_set",
     "parameters": [
      {
@@ -227,7 +227,7 @@
   },
   "/api/c/archived_restore": {
    "post": {
-    "summary": "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived",
+    "summary": "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived again; planned as late work.",
     "operationId": "archived_restore",
     "parameters": [
      {
@@ -653,7 +653,7 @@
   },
   "/api/c/batch_accept": {
    "post": {
-    "summary": "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so",
+    "summary": "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so prep can come before them.",
     "operationId": "batch_accept",
     "parameters": [
      {
@@ -795,7 +795,7 @@
   },
   "/api/c/calendar_set": {
    "post": {
-    "summary": "Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or",
+    "summary": "Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or through the inbox.",
     "operationId": "calendar_set",
     "parameters": [
      {
@@ -866,7 +866,7 @@
   },
   "/api/c/category_merge": {
    "post": {
-    "summary": "One category folded into another (31 Oct: \"remove campus events as a category ... classify all of them under",
+    "summary": "One category folded into another: its words join the other's, the events Claude put in it move with them (a meal's is asked again), and it's gone.",
     "operationId": "category_merge",
     "parameters": [
      {
@@ -1008,7 +1008,7 @@
   },
   "/api/c/close_day": {
    "post": {
-    "summary": "Write `assumed` progress for a past day's unreviewed blocks (\u00a78). The nightly job runs this with no day: every",
+    "summary": "Write `assumed` progress for a past day's unreviewed blocks (\u00a78).",
     "operationId": "close_day",
     "parameters": [
      {
@@ -1157,7 +1157,7 @@
   },
   "/api/c/conflict_resolve": {
    "post": {
-    "summary": "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked",
+    "summary": "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes.",
     "operationId": "conflict_resolve",
     "parameters": [
      {
@@ -1441,7 +1441,7 @@
   },
   "/api/c/document_retry": {
    "post": {
-    "summary": "Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude",
+    "summary": "Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude command); it's read within a minute, into the inbox.",
     "operationId": "document_retry",
     "parameters": [
      {
@@ -1583,7 +1583,7 @@
   },
   "/api/c/drop": {
    "post": {
-    "summary": "Drop an item; a timer on it stops (its time kept), and any other goes on.",
+    "summary": "Drop an item and what goes with it (a project's steps, an exam's prep).",
     "operationId": "drop",
     "parameters": [
      {
@@ -1796,7 +1796,7 @@
   },
   "/api/c/event_calendar": {
    "post": {
-    "summary": "Move an event to another calendar, or keep it only in Friday (`calendar` \"\"); a repeat of Friday's own from this",
+    "summary": "Move an event to another calendar, or keep it only in Friday (`calendar` \"\"); a repeat of Friday's own from this time on.",
     "operationId": "event_calendar",
     "parameters": [
      {
@@ -1867,7 +1867,7 @@
   },
   "/api/c/event_category": {
    "post": {
-    "summary": "The category you choose for an event, for every event with its title: it comes before your words, Claude's",
+    "summary": "The category you choose for an event, for every event with its title: it comes before your words, Claude's and the clues', and the events most like it follow it (commands/categories.py).",
     "operationId": "event_category",
     "parameters": [
      {
@@ -1938,7 +1938,7 @@
   },
   "/api/c/event_choice": {
    "post": {
-    "summary": "What you'll do in an event's time (12 Nov: \"the work through it button should not be the same as the skip",
+    "summary": "What you'll do in an event's time: go, and work keeps off it; work through it, there but working, so Friday plans work in its time and the event is drawn as it is; or skip it, not going, crossed out with its time free.",
     "operationId": "event_choice",
     "parameters": [
      {
@@ -2080,7 +2080,7 @@
   },
   "/api/c/event_hold": {
    "post": {
-    "summary": "An event whose time is for a task: the planner puts the task there, from the start for as long as it has",
+    "summary": "An event whose time is for a task: the planner puts the task there, from the start for as long as it has left, and keeps other work off all of it (planner/holds.py).",
     "operationId": "event_hold",
     "parameters": [
      {
@@ -2151,7 +2151,7 @@
   },
   "/api/c/event_keep": {
    "post": {
-    "summary": "Go to an optional event this time (gym on Thursday): work keeps off it as off any event. `going` false",
+    "summary": "Go to an optional event this time (gym on Thursday): work keeps off it as off any event.",
     "operationId": "event_keep",
     "parameters": [
      {
@@ -2293,7 +2293,7 @@
   },
   "/api/c/events_to_calendar": {
    "post": {
-    "summary": "Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so",
+    "summary": "Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so your calendar has what Friday has: those made before a calendar was chosen for new events, and every time of a repeat made here.",
     "operationId": "events_to_calendar",
     "parameters": [
      {
@@ -2371,7 +2371,7 @@
   },
   "/api/c/gmail_app_set": {
    "post": {
-    "summary": "gmail_app_set",
+    "summary": "Connect a Gmail mailbox with an app password, to read its mail for things to do.",
     "operationId": "gmail_app_set",
     "parameters": [
      {
@@ -2513,7 +2513,7 @@
   },
   "/api/c/google_client_save": {
    "post": {
-    "summary": "Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file`",
+    "summary": "Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file` points, for Connect and `fridayd google-login`.",
     "operationId": "google_client_save",
     "parameters": [
      {
@@ -2584,7 +2584,7 @@
   },
   "/api/c/google_connect": {
    "post": {
-    "summary": "Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail",
+    "summary": "Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail when Gmail is on.",
     "operationId": "google_connect",
     "parameters": [
      {
@@ -2662,7 +2662,7 @@
   },
   "/api/c/google_connect_cancel": {
    "post": {
-    "summary": "Cancel a sign-in waiting on Google's page, so you can start again (with another account, say). Google's page,",
+    "summary": "Cancel a sign-in waiting on Google's page, so you can start again (with another account, say).",
     "operationId": "google_connect_cancel",
     "parameters": [
      {
@@ -2740,7 +2740,7 @@
   },
   "/api/c/google_remove": {
    "post": {
-    "summary": "Remove a Google account: its token is deleted and Friday stops reading its calendars and mail. What they",
+    "summary": "Remove a Google account: its token is deleted and Friday stops reading its calendars and mail.",
     "operationId": "google_remove",
     "parameters": [
      {
@@ -2811,7 +2811,7 @@
   },
   "/api/c/google_tasks_connect": {
    "post": {
-    "summary": "Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding",
+    "summary": "Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding Friday's Google sign-in instead of a token.",
     "operationId": "google_tasks_connect",
     "parameters": [
      {
@@ -3038,7 +3038,7 @@
   },
   "/api/c/integration_connect": {
    "post": {
-    "summary": "integration_connect",
+    "summary": "Connect Todoist, Notion or another service, to read its work into Friday.",
     "operationId": "integration_connect",
     "parameters": [
      {
@@ -3109,7 +3109,7 @@
   },
   "/api/c/integration_disconnect": {
    "post": {
-    "summary": "integration_disconnect",
+    "summary": "Disconnect a service; its work stays in Friday, or goes with it.",
     "operationId": "integration_disconnect",
     "parameters": [
      {
@@ -3180,7 +3180,7 @@
   },
   "/api/c/integration_list_set": {
    "post": {
-    "summary": "Read one of its lists, or not. Off, its to-dos are no longer kept in step: kept as they are, or dropped.",
+    "summary": "Read one of its lists, or not.",
     "operationId": "integration_list_set",
     "parameters": [
      {
@@ -3251,7 +3251,7 @@
   },
   "/api/c/integration_set": {
    "post": {
-    "summary": "integration_set",
+    "summary": "Choose whether a connected service's work goes straight in or waits in the Inbox.",
     "operationId": "integration_set",
     "parameters": [
      {
@@ -3322,7 +3322,7 @@
   },
   "/api/c/integration_sign_in": {
    "post": {
-    "summary": "The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow",
+    "summary": "The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow Friday, and the page sends you back here (/oauth/callback), which connects it.",
     "operationId": "integration_sign_in",
     "parameters": [
      {
@@ -4046,7 +4046,7 @@
   },
   "/api/c/local_model_use": {
    "post": {
-    "summary": "Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it. The model you",
+    "summary": "Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it.",
     "operationId": "local_model_use",
     "parameters": [
      {
@@ -4188,7 +4188,7 @@
   },
   "/api/c/log": {
    "post": {
-    "summary": "Record past work on an item, or something that happened (made a fixed item). It must have ended by now: work",
+    "summary": "Record past work on an item, or something that happened (made a fixed item).",
     "operationId": "log",
     "parameters": [
      {
@@ -4259,7 +4259,7 @@
   },
   "/api/c/mac_plan_report": {
    "post": {
-    "summary": "Why the Mac app can't keep the \"Friday\" calendar, or that it can: Settings \u2192 Integrations says it by the switch",
+    "summary": "Why the Mac app can't keep the \"Friday\" calendar, or that it can: Settings \u2192 Integrations says it by the switch.",
     "operationId": "mac_plan_report",
     "parameters": [
      {
@@ -4479,7 +4479,7 @@
   },
   "/api/c/mac_written": {
    "post": {
-    "summary": "What the Mac app made of a change: done, with the event as it now is; or why not, tried again",
+    "summary": "What the Mac app made of a change: done, with the event as it now is; or why not, tried again up to five times (then the status line says so).",
     "operationId": "mac_written",
     "parameters": [
      {
@@ -4550,7 +4550,7 @@
   },
   "/api/c/mail_app_forget": {
    "post": {
-    "summary": "mail_app_forget",
+    "summary": "Forget a mailbox connected here (any but Gmail), and stop reading it.",
     "operationId": "mail_app_forget",
     "parameters": [
      {
@@ -4621,7 +4621,7 @@
   },
   "/api/c/mail_app_set": {
    "post": {
-    "summary": "mail_app_set",
+    "summary": "Connect an iCloud, Yahoo, Fastmail or other mailbox with an app password, to read its mail for things to do.",
     "operationId": "mail_app_set",
     "parameters": [
      {
@@ -4692,7 +4692,7 @@
   },
   "/api/c/mail_retry": {
    "post": {
-    "summary": "Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing",
+    "summary": "Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing found in it.",
     "operationId": "mail_retry",
     "parameters": [
      {
@@ -4763,7 +4763,7 @@
   },
   "/api/c/materialize": {
    "post": {
-    "summary": "Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing",
+    "summary": "Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing projects whose pause has run out, and moving repeats left at a day start you changed before they followed it.",
     "operationId": "materialize",
     "parameters": [
      {
@@ -5132,7 +5132,7 @@
   },
   "/api/c/meal_remove": {
    "post": {
-    "summary": "A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that",
+    "summary": "A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that day still says you had it or skipped it.",
     "operationId": "meal_remove",
     "parameters": [
      {
@@ -6509,7 +6509,7 @@
   },
   "/api/c/phone_link_report": {
    "post": {
-    "summary": "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked",
+    "summary": "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked through iCloud, not linked and why, or a round that didn't go through and why.",
     "operationId": "phone_link_report",
     "parameters": [
      {
@@ -6729,7 +6729,7 @@
   },
   "/api/c/pin": {
    "post": {
-    "summary": "Place an item at a time; `locked` holds it there, `preferred` asks for it. Replaces the pins it overlaps.",
+    "summary": "Place an item at a time; `locked` holds it there, `preferred` asks for it.",
     "operationId": "pin",
     "parameters": [
      {
@@ -6942,7 +6942,7 @@
   },
   "/api/c/project_delete": {
    "post": {
-    "summary": "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays",
+    "summary": "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays in your history, and Undo brings it back.",
     "operationId": "project_delete",
     "parameters": [
      {
@@ -7517,7 +7517,7 @@
   },
   "/api/c/repeat": {
    "post": {
-    "summary": "Make something you have repeat from its own date and time (\"Salsa every Friday\", for this Friday's Salsa);",
+    "summary": "Make something you have repeat from its own date and time (\"Salsa every Friday\", for this Friday's Salsa); it stays the first time, with what you've done on it.",
     "operationId": "repeat",
     "parameters": [
      {
@@ -7808,7 +7808,7 @@
   },
   "/api/c/report": {
    "post": {
-    "summary": "Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for",
+    "summary": "Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for `diagnose` to list next to what the server did.",
     "operationId": "report",
     "parameters": [
      {
@@ -7879,7 +7879,7 @@
   },
   "/api/c/resolve": {
    "post": {
-    "summary": "Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold",
+    "summary": "Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold lets work in (Hold it brings it back); Friday replans.",
     "operationId": "resolve",
     "parameters": [
      {
@@ -8248,7 +8248,7 @@
   },
   "/api/c/rule_add": {
    "post": {
-    "summary": "Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day",
+    "summary": "Add a rule in your words; Friday plans with it from now.",
     "operationId": "rule_add",
     "parameters": [
      {
@@ -8326,7 +8326,7 @@
   },
   "/api/c/rule_edit": {
    "post": {
-    "summary": "Change a rule where it stands (14 Nov: deleting one and adding it again lost its place and its history): your",
+    "summary": "Change a rule where it stands: your words and their reading, or a built-in rule's number, and its strength.",
     "operationId": "rule_edit",
     "parameters": [
      {
@@ -8681,7 +8681,7 @@
   },
   "/api/c/series_delete": {
    "post": {
-    "summary": "Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from",
+    "summary": "Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from its first undone time on, every later year or week included.",
     "operationId": "series_delete",
     "parameters": [
      {
@@ -8752,7 +8752,7 @@
   },
   "/api/c/series_edit": {
    "post": {
-    "summary": "Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only.",
+    "summary": "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported calendar repeat's tag and kind only.",
     "operationId": "series_edit",
     "parameters": [
      {
@@ -8823,7 +8823,7 @@
   },
   "/api/c/series_end": {
    "post": {
-    "summary": "When a repeat stops (4 Dec, the user: \"add functionality for making a repeat have a stop date\"; for repeating",
+    "summary": "When a repeat stops.",
     "operationId": "series_end",
     "parameters": [
      {
@@ -8894,7 +8894,7 @@
   },
   "/api/c/series_resume": {
    "post": {
-    "summary": "Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the",
+    "summary": "Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the next sync, which reads them again).",
     "operationId": "series_resume",
     "parameters": [
      {
@@ -9178,7 +9178,7 @@
   },
   "/api/c/settle": {
    "post": {
-    "summary": "Settle one of the past blocks the plan still holds (today's, or a missed one from the day before) before the",
+    "summary": "Settle one of the past blocks the plan still holds (today's, or a missed one from the day before) before the review (\"did you finish it?\"); the review keeps the answer.",
     "operationId": "settle",
     "parameters": [
      {
@@ -9398,7 +9398,7 @@
   },
   "/api/c/shove": {
    "post": {
-    "summary": "Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. Nothing is made later without your say.",
+    "summary": "Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`.",
     "operationId": "shove",
     "parameters": [
      {
@@ -9540,7 +9540,7 @@
   },
   "/api/c/sitting_edit": {
    "post": {
-    "summary": "Change when a timed sitting began and ended (28 Oct: \"what if i forgot to turn the timer off\"): the time",
+    "summary": "Change when a timed sitting began and ended: the time counted as done, and what Friday learns of how long that takes, are the corrected time.",
     "operationId": "sitting_edit",
     "parameters": [
      {
@@ -10179,7 +10179,7 @@
   },
   "/api/c/start": {
    "post": {
-    "summary": "Start the timer on an item. The plan is left as it is; the session is recorded when you stop (\u00a78 rule 2).",
+    "summary": "Start the timer on an item.",
     "operationId": "start",
     "parameters": [
      {
@@ -10250,7 +10250,7 @@
   },
   "/api/c/started_at": {
    "post": {
-    "summary": "Say when you really started what's being timed, as \"Forgot to stop?\" says when you stopped (8 Dec, the user:",
+    "summary": "Say when you really started what's being timed, as \"Forgot to stop?\" says when you stopped: earlier, when you began before pressing Start; later, when you pressed it before you began.",
     "operationId": "started_at",
     "parameters": [
      {
@@ -10321,7 +10321,7 @@
   },
   "/api/c/step_any_time": {
    "post": {
-    "summary": "A project's step done any time, alongside the others, or after the step above it as steps are (17 Nov, your",
+    "summary": "A project's step done any time, alongside the others, or after the step above it as steps are.",
     "operationId": "step_any_time",
     "parameters": [
      {
@@ -10392,7 +10392,7 @@
   },
   "/api/c/step_waits": {
    "post": {
-    "summary": "What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several,",
+    "summary": "What a project's step waits for: any of the steps above it, or none.",
     "operationId": "step_waits",
     "parameters": [
      {
@@ -10463,7 +10463,7 @@
   },
   "/api/c/stop": {
    "post": {
-    "summary": "Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with",
+    "summary": "Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with `at`, as of when you really stopped.",
     "operationId": "stop",
     "parameters": [
      {
@@ -10612,7 +10612,7 @@
   },
   "/api/c/suggestion_accept": {
    "post": {
-    "summary": "Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited,",
+    "summary": "Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited, or, for an event that was cancelled, dropped.",
     "operationId": "suggestion_accept",
     "parameters": [
      {
@@ -10754,7 +10754,7 @@
   },
   "/api/c/suggestion_restore": {
    "post": {
-    "summary": "Ask about a suggestion set aside as a duplicate after all (\"Add anyway\"): back in the inbox, never set aside",
+    "summary": "Ask about a suggestion set aside as a duplicate after all (\"Add anyway\"): back in the inbox, never set aside again.",
     "operationId": "suggestion_restore",
     "parameters": [
      {
@@ -10974,7 +10974,7 @@
   },
   "/api/c/template_save": {
    "post": {
-    "summary": "Save a project's children, in order, as a template; each step's share is its part of the hours. A step you",
+    "summary": "Save a project's children, in order, as a template; each step's share is its part of the hours.",
     "operationId": "template_save",
     "parameters": [
      {
@@ -11116,7 +11116,7 @@
   },
   "/api/c/tip_shown": {
    "post": {
-    "summary": "A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day. Closed",
+    "summary": "A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day.",
     "operationId": "tip_shown",
     "parameters": [
      {
@@ -11329,7 +11329,7 @@
   },
   "/api/c/tour_offered": {
    "post": {
-    "summary": "The tour was offered: it opens by itself once, after setup, and never again on its own (31 Oct: \"make sure",
+    "summary": "The tour was offered: it opens by itself once, after setup, and never again on its own; the ? opens it whenever you want it.",
     "operationId": "tour_offered",
     "parameters": [
      {
@@ -11478,7 +11478,7 @@
   },
   "/api/c/undo": {
    "post": {
-    "summary": "Undo a command. Undo is itself a command, so it can be undone.",
+    "summary": "Undo a command.",
     "operationId": "undo",
     "parameters": [
      {
@@ -11698,7 +11698,7 @@
   },
   "/api/c/update_check": {
    "post": {
-    "summary": "Look for a newer Friday now (Settings \u2192 Updates). Returns at once; `update_status` says how it went.",
+    "summary": "Look for a newer Friday now (Settings \u2192 Updates).",
     "operationId": "update_check",
     "parameters": [
      {
@@ -11854,7 +11854,7 @@
   },
   "/api/c/update_start": {
    "post": {
-    "summary": "Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you",
+    "summary": "Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you quit, as Settings says (H146).",
     "operationId": "update_start",
     "parameters": [
      {
@@ -12010,7 +12010,7 @@
   },
   "/api/c/update_test_invite": {
    "post": {
-    "summary": "Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings \u2192",
+    "summary": "Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings \u2192 Updates: the site swaps it, once, for this device's own key, kept here and sent with each look from then on.",
     "operationId": "update_test_invite",
     "parameters": [
      {
@@ -12081,7 +12081,7 @@
   },
   "/api/c/update_test_join": {
    "post": {
-    "summary": "Become a test user with the code you were given (H224): kept, and checked with the site now; from then on",
+    "summary": "Become a test user with the code you were given (H224): kept, and checked with the site now; from then on Friday is offered the versions released to test users.",
     "operationId": "update_test_join",
     "parameters": [
      {
@@ -12152,7 +12152,7 @@
   },
   "/api/c/update_test_leave": {
    "post": {
-    "summary": "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
+    "summary": "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions.",
     "operationId": "update_test_leave",
     "parameters": [
      {
@@ -12301,7 +12301,7 @@
   },
   "/api/c/vacation_delete": {
    "post": {
-    "summary": "Delete a break: its days are planned as usual again. What you ticked stays done.",
+    "summary": "Delete a break: its days are planned as usual again.",
     "operationId": "vacation_delete",
     "parameters": [
      {
@@ -12443,7 +12443,7 @@
   },
   "/api/c/vacation_tick": {
    "post": {
-    "summary": "Tick a thing off a break day's list, or untick it. Ticked, a thing whose work is all on that day is done; a",
+    "summary": "Tick a thing off a break day's list, or untick it.",
     "operationId": "vacation_tick",
     "parameters": [
      {
@@ -12795,7 +12795,7 @@
   },
   "/api/q/ai_models": {
    "get": {
-    "summary": "The models a provider offers, to choose from: the service's own list once its key is in (names change too",
+    "summary": "The models a provider offers, to choose from: the service's own list once its key is in (names change too often to guess), or what Ollama has on this Mac.",
     "operationId": "ai_models",
     "parameters": [
      {
@@ -13051,7 +13051,7 @@
   },
   "/api/q/diagnose": {
    "get": {
-    "summary": "The last hours in order: each command, each plan with its reason, time and how today's work was cut into",
+    "summary": "The last hours in order: each command, each plan with its reason, time and how today's work was cut into pieces, jobs that failed, and what the app reported.",
     "operationId": "diagnose",
     "parameters": [
      {
@@ -13291,7 +13291,7 @@
   },
   "/api/q/fit": {
    "post": {
-    "summary": "Do I have time for this? A change tried on a copy of your plan, never kept.",
+    "summary": "Do I have time for this?",
     "operationId": "fit",
     "requestBody": {
      "content": {
@@ -13417,7 +13417,7 @@
   },
   "/api/q/google_calendars": {
    "get": {
-    "summary": "Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account",
+    "summary": "Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account it's read through.",
     "operationId": "google_calendars",
     "responses": {
      "200": {
@@ -13439,7 +13439,7 @@
   },
   "/api/q/google_connect_status": {
    "get": {
-    "summary": "How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events,",
+    "summary": "How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events, for each account.",
     "operationId": "google_connect_status",
     "responses": {
      "200": {
@@ -13457,7 +13457,7 @@
   },
   "/api/q/inbox": {
    "get": {
-    "summary": "Pending suggestions, the newest reads first and each read's in date order, with where each came from; the",
+    "summary": "Pending suggestions, the newest reads first and each read's in date order, with where each came from; the sources and today's AI spend.",
     "operationId": "inbox",
     "responses": {
      "200": {
@@ -13517,7 +13517,7 @@
   },
   "/api/q/integration_lists": {
    "get": {
-    "summary": "The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple",
+    "summary": "The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple Reminders': as the Mac app last sent them).",
     "operationId": "integration_lists",
     "parameters": [
      {
@@ -13761,7 +13761,7 @@
   },
   "/api/q/lighten": {
    "get": {
-    "summary": "Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan,",
+    "summary": "Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan, none making anything late: flexible work there, started after it.",
     "operationId": "lighten",
     "parameters": [
      {
@@ -13858,7 +13858,7 @@
   },
   "/api/q/local_models": {
    "get": {
-    "summary": "The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download",
+    "summary": "The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download under way, and the one Friday reads with.",
     "operationId": "local_models",
     "responses": {
      "200": {
@@ -13976,7 +13976,7 @@
   },
   "/api/q/mac_writes": {
    "get": {
-    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
+    "summary": "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete.",
     "operationId": "mac_writes",
     "responses": {
      "200": {
@@ -13998,7 +13998,7 @@
   },
   "/api/q/mail_app_accounts": {
    "get": {
-    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
+    "summary": "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and why it can't be now; never their passwords or tokens.",
     "operationId": "mail_app_accounts",
     "responses": {
      "200": {
@@ -14066,7 +14066,7 @@
   },
   "/api/q/meals": {
    "get": {
-    "summary": "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer",
+    "summary": "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer now or the one you're eating; and from the last eight weeks, what Friday learned and the routines worth changing.",
     "operationId": "meals",
     "parameters": [
      {
@@ -14108,7 +14108,7 @@
   },
   "/api/q/notifications": {
    "get": {
-    "summary": "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the",
+    "summary": "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the Inbox.",
     "operationId": "notifications",
     "responses": {
      "200": {
@@ -14166,7 +14166,7 @@
   },
   "/api/q/other_way": {
    "get": {
-    "summary": "One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the",
+    "summary": "One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the app asks for them one at a time and keeps the first two unlike each other.",
     "operationId": "other_way",
     "parameters": [
      {
@@ -14280,7 +14280,7 @@
   },
   "/api/q/phone_snapshot": {
    "get": {
-    "summary": "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open",
+    "summary": "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open to-dos, the Inbox with its count, and the timer.",
     "operationId": "phone_snapshot",
     "responses": {
      "200": {
@@ -14298,7 +14298,7 @@
   },
   "/api/q/phone_status": {
    "get": {
-    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's",
+    "summary": "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's link through iCloud is going, as the Mac app last said; or, until a phone has linked, where to get the app (a test user's Friday on a Mac only, until it's offered to everyone).",
     "operationId": "phone_status",
     "responses": {
      "200": {
@@ -14433,7 +14433,7 @@
   },
   "/api/q/problems": {
    "get": {
-    "summary": "What went wrong in the last days, newest first, in words with its detail (Settings \u2192 Advanced \u2192 Diagnose, which",
+    "summary": "What went wrong in the last days, newest first, in words with its detail: what Friday couldn't read or plan, errors on your screen, and jobs that failed.",
     "operationId": "problems",
     "parameters": [
      {
@@ -14692,7 +14692,7 @@
   },
   "/api/q/rule_clashes": {
    "get": {
-    "summary": "The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still",
+    "summary": "The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still violated, both rules are still yours and on, and you haven't said which wins.",
     "operationId": "rule_clashes",
     "responses": {
      "200": {
@@ -14945,7 +14945,7 @@
   },
   "/api/q/shortcuts_taken": {
    "get": {
-    "summary": "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of",
+    "summary": "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of ones changed or switched off since.",
     "operationId": "shortcuts_taken",
     "responses": {
      "200": {
@@ -15045,7 +15045,7 @@
   },
   "/api/q/suggestion_effect": {
    "get": {
-    "summary": "For a waiting suggestion of an event (at `start`\u2013`end` when you've edited its time): what accepting it would",
+    "summary": "For a waiting suggestion of an event (at `start`\u2013`end` when you've edited its time): what accepting it would clash with, take the time of, and make later.",
     "operationId": "suggestion_effect",
     "parameters": [
      {
@@ -15210,7 +15210,7 @@
   },
   "/api/q/update_status": {
    "get": {
-    "summary": "Friday's version, whether a newer one is out with what each newer version changes, and how an update is",
+    "summary": "Friday's version, whether a newer one is out with what each newer version changes, and how an update is going; what changed in the version you now have, until you've seen it.",
     "operationId": "update_status",
     "responses": {
      "200": {
@@ -15228,7 +15228,7 @@
   },
   "/api/q/vacation_day": {
    "get": {
-    "summary": "A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you",
+    "summary": "A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you ticked off it.",
     "operationId": "vacation_day",
     "parameters": [
      {
@@ -15286,7 +15286,7 @@
   },
   "/api/q/week_review": {
    "get": {
-    "summary": "The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves",
+    "summary": "The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves made.",
     "operationId": "week_review",
     "parameters": [
      {
@@ -15370,7 +15370,7 @@
   },
   "/api/q/whatif_ready": {
    "get": {
-    "summary": "The plan without your changes, made as What if opens: the first change tried then plans once, not twice (20",
+    "summary": "The plan without your changes, made as What if opens: the first change tried then plans once, not twice.",
     "operationId": "whatif_ready",
     "responses": {
      "200": {
@@ -32493,6 +32493,22 @@
       "type": "array",
       "title": "Jobs",
       "default": []
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "denied",
+         "missing",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
      }
     },
     "additionalProperties": false,
@@ -37439,7 +37455,7 @@
       "title": "Weekend Free"
      },
      "finish_early_days": {
-      "type": "integer",
+      "type": "number",
       "maximum": 60.0,
       "minimum": 0.0,
       "title": "Finish Early Days"

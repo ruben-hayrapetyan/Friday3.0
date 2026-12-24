@@ -212,10 +212,11 @@ extension Snapshot {
     }
 
     /// What the Inbox says under your questions: the suggestions waiting on the Mac, where they're answered (23 Dec, the
-    /// audit: the phone told you of a new one, then said "Nothing waiting.").
+    /// audit: the phone told you of a new one, then said "Nothing waiting."). With none, only that nothing's asked here:
+    /// the Mac's Inbox holds more the phone doesn't hear of, a day's gap or two copies of a to-do (24 Dec, the audit).
     var inboxWords: String? {
         switch suggestions ?? 0 {
-        case 0: return decisions.isEmpty ? "Nothing waiting." : nil
+        case 0: return decisions.isEmpty ? "No questions for you here. Anything else is in Friday's Inbox on your Mac." : nil
         case 1: return "1 suggestion waits in Friday's Inbox on your Mac."
         case let n: return "\(n) suggestions wait in Friday's Inbox on your Mac."
         }

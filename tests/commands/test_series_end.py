@@ -106,6 +106,43 @@ def test_not_before_it_starts(app: App) -> None:
         app.do("series_end", id=series, last_id=stranger["id"])
 
 
+# 24 Dec, the audit: "Before your next break" offered a break already over, and the end it sent, ten days ago, took
+# every time still to come.
+
+
+@pytest.mark.parametrize("calendar", [False, True])
+@pytest.mark.parametrize("end", [{"last": "2026-10-30"}, {"times": 2}])
+def test_an_end_that_is_over_never_takes_the_times_to_come(app: App, calendar: bool, end: dict) -> None:
+    series = lecture(app, calendar=calendar)
+    app.at("2026-11-02T09:00")
+    before, row = days(app), series_row(app, series)
+    with pytest.raises(FieldError, match="CS 2112 Lecture has times still to come") as said:
+        app.do("series_end", id=series, **end)
+    assert "Nov 2" in str(said.value) and "Make this the last one" in str(said.value)  # and how to end it
+    assert (days(app), series_row(app, series)) == (before, row)
+
+
+def test_today_is_the_earliest_day_it_can_end_by_hand(app: App) -> None:
+    series = lecture(app)
+    app.at("2026-11-02T09:00").do("series_end", id=series, last="2026-11-02")
+    assert days(app)[-1] == "2026-10-29"  # nothing on the day itself: none are left
+
+
+def test_one_of_its_past_times_can_be_made_the_last(app: App) -> None:
+    """Said of one time ("Make this the last one"), it's plainly what was asked."""
+    series = lecture(app)
+    third = next(i for i in app.table("items") if i["title"] == TITLE and i["occurrence_date"] == "2026-10-27")
+    app.at("2026-11-02T09:00").do("series_end", id=series, last_id=third["id"])
+    assert days(app) == ["2026-10-20", "2026-10-22", "2026-10-27"]
+
+
+def test_a_repeat_with_none_to_come_can_be_given_an_earlier_end(app: App) -> None:
+    series = lecture(app)
+    app.do("series_end", id=series, last="2026-10-29")
+    app.at("2026-11-02T09:00").do("series_end", id=series, last="2026-10-27")
+    assert days(app)[-1] == "2026-10-27"
+
+
 def test_once_ended_it_leaves_settings_repeating(app: App) -> None:
     series = lecture(app)
     app.do("series_end", id=series, last="2026-10-22")

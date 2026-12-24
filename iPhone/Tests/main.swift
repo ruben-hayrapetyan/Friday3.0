@@ -3729,7 +3729,10 @@ await test("the Inbox says what waits in the Mac's, as its alert did (23 Dec, th
             json["suggestions"] = n.map { $0 as Any } ?? NSNull()
         }).inboxWords
     }
-    check(inbox(false, 0) == "Nothing waiting." && inbox(false, nil) == "Nothing waiting.", "none")
+    // 24 Dec, the audit: with a gap in the day or two copies waiting on the Mac it said "Nothing waiting." too: it can't
+    // know, so it says only what it does
+    let none = "No questions for you here. Anything else is in Friday's Inbox on your Mac."
+    check(inbox(false, 0) == none && inbox(false, nil) == none, "\(inbox(false, 0) ?? "-")")
     check(inbox(false, 1) == "1 suggestion waits in Friday's Inbox on your Mac.", "\(inbox(false, 1) ?? "-")")
     check(inbox(false, 3) == "3 suggestions wait in Friday's Inbox on your Mac.", "\(inbox(false, 3) ?? "-")")
     check(inbox(true, 2) == "2 suggestions wait in Friday's Inbox on your Mac.", "under your questions too")

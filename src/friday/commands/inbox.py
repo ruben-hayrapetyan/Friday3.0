@@ -413,6 +413,7 @@ def apply(
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
+    no_tag = fields.get("area") == ""
     if fields.get("area") is None:  # "CS 2110 A5" goes under the CS 2110 tag, once there is one; "" is No tag, picked
         tags = list(area_names(ctx.conn, ctx.user_id).values())
         found = course_tag(str(fields.get("title", "")), tags)
@@ -427,7 +428,7 @@ def apply(
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
     made = add(ctx, given, zone=fields.get("zone"))
     if made.item and repeating:
-        attach_to_series(ctx, made.item.id, suggestion["batch"])
+        attach_to_series(ctx, made.item.id, suggestion["batch"], no_tag=no_tag)
     if made.item is None and made.series_id is not None:  # a repeat: tied to its first time, so a later reading finds
         first = one(  # what it made (audit: a moved or removed repeat in the feed was made again beside it)
             ctx.conn, "SELECT id FROM items WHERE series_id = ? ORDER BY start_utc, id LIMIT 1", [made.series_id]

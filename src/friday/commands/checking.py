@@ -16,9 +16,8 @@ from typing import Any
 from friday.api.commands import Changed, ItemIds, MergeInput, ReviewedInput
 from friday.api.types import Empty
 from friday.api.views import DuplicateGroup, DuplicatesOut, ToReviewOut
-from friday.commands.archive import stop_timer_on
 from friday.commands.fields import item_out, require_item
-from friday.commands.items import set_status
+from friday.commands.items import set_status, stop_timer_on
 from friday.commands.project_steps import keep_rest, let_rest_go
 from friday.commands.registry import Ctx, command, query
 from friday.core.db import rows
@@ -165,7 +164,7 @@ def move_timer(ctx: Ctx, item_id: int, keep: int) -> None:
     if timer is None:
         return
     if ctx.db.fetch("timer", key | {"item_id": keep}) is not None:
-        stop_timer_on(ctx, [item_id])
+        stop_timer_on(ctx, item_id)
         return
     ctx.db.delete("timer", key)
     ctx.db.insert("timer", {"item_id": keep, "start_utc": timer["start_utc"]})
@@ -241,8 +240,8 @@ def reviewed(ctx: Ctx, inp: ReviewedInput) -> Changed:
     left = [i for i in ids if i not in inp.ids]
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "to_review"}, {"value": json.dumps(left)})
     if not inp.keep:
-        stop_timer_on(ctx, inp.ids)
         for item_id in inp.ids:
+            stop_timer_on(ctx, item_id)
             set_status(ctx, item_id, "dropped")
     n = len(inp.ids)
     return Changed(message=f"{'Kept' if inp.keep else 'Removed'} {n} task{'' if n == 1 else 's'}")
