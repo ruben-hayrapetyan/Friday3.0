@@ -4356,5 +4356,12 @@ await test("Due lists every deadline of the week, a long-term one's too (24 Dec,
     check(list([]).todoEmpty(due, today: today, now: now).title == "Nothing to do", "none at all")
 }
 
+await test("a finished to-do's row isn't overdue, and has nothing left (24 Dec, the audit)") {
+    let late = Snapshot.Todo(id: 1, title: "Essay", preset: "Assignment", due: "2026-10-19T14:00", status: "done", remainingMin: 120)
+    let done = Lists.row(late, done: true, now: "2026-10-19T15:00"), open = Lists.row(late, done: false, now: "2026-10-19T15:00")
+    check(done.overdue == false && done.left == nil, "done: \(done)")
+    check(open.overdue && open.left == 120, "open: \(open)")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

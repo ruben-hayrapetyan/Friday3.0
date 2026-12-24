@@ -112,6 +112,12 @@ enum Lists {
         return (now.split(whereSeparator: \.isNewline).joined(separator: " "), false)
     }
 
+    /// Whether a to-do's row says it's overdue, in red, and how much is left: neither once it's done, as the Mac's (24 Dec,
+    /// the audit: a ticked one read "due 2pm" in red, with "2h" left).
+    static func row(_ t: Snapshot.Todo, done: Bool, now: String) -> (overdue: Bool, left: Int?) {
+        done ? (false, nil) : (t.due.map { $0 < now } ?? false, t.remainingMin)
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 
