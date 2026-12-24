@@ -37,16 +37,19 @@ def is_calendar(conn: sqlite3.Connection, raw_id: int | None) -> bool:
     return found is not None and found["kind"] in CALENDAR_KINDS
 
 
-def other_copy(conn: sqlite3.Connection, item_id: int, besides: int = 0) -> dict[str, Any] | None:
-    """A copy of the event still on a calendar Friday reads (not the source `besides`): the suggestion that ties it
-    to the event, with its input's id and its source. The one it's read from first, then a calendar before a link."""
+def other_copy(
+    conn: sqlite3.Connection, item_id: int, besides: int = 0, gone: Collection[int] = ()
+) -> dict[str, Any] | None:
+    """A copy of the event still on a calendar Friday reads (not the source `besides`, nor an input that's `gone`): the
+    suggestion that ties it to the event, with its input's id and its source. The one it's read from first, then a
+    calendar before a link."""
     return one(
         conn,
         f"SELECT s.*, src.name, src.trusted FROM {ON_CALENDARS} WHERE src.enabled = 1 AND src.id != ? "
-        "AND r.status != 'ignored' AND s.command != 'drop' AND ((s.status = 'accepted' AND s.item_id = ?) "
-        "OR (s.status = 'superseded' AND s.duplicate_of = ?)) "
+        f"AND r.status != 'ignored' AND r.id NOT IN ({marks(gone)}) AND s.command != 'drop' "
+        "AND ((s.status = 'accepted' AND s.item_id = ?) OR (s.status = 'superseded' AND s.duplicate_of = ?)) "
         "ORDER BY s.status = 'accepted' DESC, src.kind = 'ics', s.id DESC LIMIT 1",
-        [besides, item_id, item_id],
+        [besides, *gone, item_id, item_id],
     )
 
 

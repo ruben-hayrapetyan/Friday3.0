@@ -179,7 +179,9 @@ def gone(
     reading began; one made or moved since isn't in it, and isn't gone.
     Gone means missing from what was read: an event that ended before the window's `since` was only left out by
     the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
-    the user had moved to Sunday)."""
+    the user had moved to Sunday); so was one that starts at `until` or later, which is looked at once its week is read
+    (24 Dec, the audit: one made here for February and deleted there stayed for good). Each is done with on its own, and
+    only then: Friday quit, or one that fails, leaves the rest to the next reading."""
     made = 0
     tz = settings["time"].timezone
     missing = [
@@ -188,20 +190,26 @@ def gone(
         if r["external_id"] not in seen
         and (known is None or known.get(r["id"]) == r["external_id"])
         and (since is None or (ended := input_moment(r["content"], "end", tz)) is None or ended > since)
+        and (until is None or (starts := input_moment(r["content"], "start", tz)) is None or starts < until)
     ]
-    for raw_id in missing:  # all of them first, so none is taken for another's copy
+    for raw_id in missing:
         conn.execute(
             "UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id]
         )
-        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [raw_id])
     for raw_id in missing:
-        # Everything it made that's still ahead: an exam and the prep you accepted for it go together.
-        items = made_items(conn, raw_id, now_utc)
-        copy = next((c for i in items if (c := copies.other_copy(conn, i["id"]))), None)
-        if copy is not None:
-            made += hand_over(conn, settings, now_utc, user_id, raw_id, [i["id"] for i in items], copy)
-        elif drops := ahead_drops(items, now_utc, until):
-            made += suggest(conn, settings, now_utc, user_id, raw_id, drops, bool(source["trusted"]), source["name"])
+        try:
+            # Everything it made that's still ahead: an exam and the prep you accepted for it go together.
+            items = made_items(conn, raw_id, now_utc)
+            copy = next((c for i in items if (c := copies.other_copy(conn, i["id"], gone=missing))), None)
+            if copy is not None:
+                made += hand_over(conn, settings, now_utc, user_id, raw_id, [i["id"] for i in items], copy)
+            elif drops := ahead_drops(items, now_utc, until):
+                trusted = bool(source["trusted"])
+                made += suggest(conn, settings, now_utc, user_id, raw_id, drops, trusted, source["name"])
+        except Exception:
+            log.exception("%s: one of the events gone from it couldn't be taken out", source["name"])
+            continue
+        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [raw_id])
     return made
 
 

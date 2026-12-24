@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.commands.eventwrites import write_events
 from friday.commands.fetching import sync
 from friday.commands.lastread import input_moment
 from friday.commands.suggesting import gone
@@ -194,3 +195,66 @@ class TestInputEnd:
     @pytest.mark.parametrize("content", ["not json", "{}", "[]", '{"end": "soon"}', '{"end": {"dateTime": "x"}}'])
     def test_otherwise_none(self, content: str) -> None:
         assert input_moment(content, "end", TZ) is None
+
+
+# Past the weeks a calendar is read (24 Dec, the audit)
+
+
+def made_far_ahead(app: App, trusted: bool, start: str = "2027-02-10T14:00") -> FakeGoogle:
+    """An event made here for a calendar that's read 12 weeks ahead, and read again since."""
+    calendar = {"read": ["Work"], "trusted": ["Work"] if trusted else []}
+    google = FakeGoogle({"Work@group": []})
+    app.do("settings_set", key="gcal", value=calendar)
+    sync(app.conn, app.now_utc, google=google)
+    app.do("settings_set", key="gcal", value=calendar | {"new_events_to": "Work@group"})
+    app.do("add", title="Conference", when="fixed", start=start, end=start[:11] + "18:00")
+    write_events(app.conn, app.now_utc, google=google)
+    sync(app.conn, app.now_utc + 60, google=google)
+    assert len(google.calendars_by_id["Work@group"]) == 1 and set(todos(app)) == {"Conference"}
+    return google
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_made_here_far_ahead_and_deleted_there_it_goes_once_its_week_is_read(app: App, trusted: bool) -> None:
+    google = made_far_ahead(app, trusted)
+    google.calendars_by_id["Work@group"].clear()
+    app.at("2026-10-20T09:00")
+    sync(app.conn, app.now_utc, google=google)
+    assert set(todos(app)) == {"Conference"}  # its week isn't read yet: nothing says it's gone
+    app.at("2026-12-15T09:00")
+    sync(app.conn, app.now_utc, google=google)
+    asked = [s["command"] for s in app.do("inbox")["suggestions"]]
+    assert (set(todos(app)), asked) == ((set(), []) if trusted else ({"Conference"}, ["drop"]))
+
+
+def test_still_there_it_stays_and_a_change_reaches_it(app: App) -> None:
+    google = made_far_ahead(app, trusted=True)
+    app.do("edit", id=todos(app)["Conference"]["id"], title="Conference (Boston)")
+    write_events(app.conn, app.now_utc, google=google)
+    app.at("2026-12-15T09:00")
+    sync(app.conn, app.now_utc, google=google)
+    assert set(todos(app)) == {"Conference (Boston)"} and app.do("inbox")["suggestions"] == []
+    assert [e["summary"] for e in google.calendars_by_id["Work@group"]] == ["Conference (Boston)"]
+
+
+def test_on_the_mac_far_ahead_too(app: App) -> None:
+    """The Mac app reads a year; Friday makes its own weeks' events its own."""
+    writable = HOME | {"writable": True}
+    app.do("mac_sync", calendars=[writable], events=[], since="2026-10-18T00:00:00-04:00", until=FAR)
+    sync(app.conn, app.now_utc)
+    app.do("settings_set", key="gcal", value={"new_events_to": "home"})
+    app.do("add", title="Conference", when="fixed", start="2027-02-10T14:00", end="2027-02-10T18:00")
+    (job,) = app.do("mac_writes")
+    its = {"id": "c1", "calendar": "home", "title": "Conference", "start": job["start"], "end": job["end"]}
+    app.do("mac_written", id=job["id"], ok=True, event=its)
+    post_year(app, [its], writable)
+    post_year(app, [], writable)
+    assert set(todos(app)) == {"Conference"}
+    app.at("2027-01-05T09:00")
+    post_year(app, [], writable, since="2027-01-04T00:00:00-05:00")
+    assert todos(app) == {}
+
+
+def post_year(app: App, events: list[dict], calendar: dict, since: str = "2026-10-18T00:00:00-04:00") -> None:
+    app.do("mac_sync", calendars=[calendar], events=events, since=since, until="2027-10-18T00:00:00-04:00")
+    sync(app.conn, app.now_utc + 1)

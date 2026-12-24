@@ -33,7 +33,7 @@ def add_item(conn: sqlite3.Connection, **changes: object) -> int:
 def test_schema_creates_every_table(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in rows(conn, "SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert names == TABLES
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
 
 
 def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
@@ -46,7 +46,7 @@ def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
 
 def test_reconnecting_does_not_migrate_twice(tmp_path: Path) -> None:
     connect(tmp_path / "friday.db").close()
-    assert schema_version(connect(tmp_path / "friday.db")) == 57
+    assert schema_version(connect(tmp_path / "friday.db")) == 58
 
 
 def test_wal_and_foreign_keys_are_on(conn: sqlite3.Connection) -> None:
@@ -142,7 +142,7 @@ def test_rebuilding_the_log_keeps_undone_links_on_an_existing_database(tmp_path:
     old.execute("UPDATE command_log SET undone_by = 2 WHERE id = 1")
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
     assert one(conn, "SELECT undone_by FROM command_log WHERE id = 1")["undone_by"] == 2
     conn.execute(
         "INSERT INTO command_log (at_utc, actor, command, input, result) VALUES ('x', 'sync:Canvas', 'add', '{}', '{}')"
@@ -231,7 +231,7 @@ def test_migration_6_rereads_waiting_events_fixes_unacceptable_suggestions_and_c
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
     assert one(conn, "SELECT content_hash FROM raw_inputs WHERE id = 1")["content_hash"] == ""
     found = {r["id"]: (r["status"], json.loads(r["input"])) for r in rows(conn, "SELECT * FROM suggestions")}
     assert found[2] == ("pending", {"title": "Meet advisor", "preset": "Errand"})
@@ -494,7 +494,7 @@ def test_migration_50_lets_a_write_move_an_event_and_keeps_every_write_waiting_o
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
     was = "id, user_id, item_id, op, calendar_id, rule, queued_utc, tries, error, done_utc"
     kept = [tuple(r) for r in conn.execute(f"SELECT {was} FROM event_writes ORDER BY id")]
     written = (1, 1, item, "save", "Work@group", None, "2026-12-10T14:00Z", 0, None, "2026-12-10T14:01Z")
@@ -525,7 +525,7 @@ def test_migration_54_forgets_the_shares_kinds_were_planned_at_and_nothing_else(
         old.execute("INSERT INTO kv (user_id, key, value) VALUES (1, ?, ?)", [key, value])
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
     assert {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM kv")} == kept
 
 
@@ -562,7 +562,7 @@ def test_a_migration_another_friday_ran_meanwhile_isnt_run_again(
 
     monkeypatch.setattr(Path, "read_text", other_first)
     conn = connect(path)
-    assert schema_version(conn) == 57
+    assert schema_version(conn) == 58
     ran = [r["name"] for r in rows(conn, "SELECT name FROM schema_migrations")]
     assert len(ran) == len(set(ran)) == len(list(db.MIGRATIONS.glob("*.sql")))
 
@@ -595,7 +595,7 @@ def test_an_old_database_opened_twice_at_once_notes_what_it_ran_once(
         return real(conn)
 
     monkeypatch.setattr(db, "transaction", other_first)
-    assert schema_version(connect(path)) == 57
+    assert schema_version(connect(path)) == 58
 
 
 def test_a_number_of_a_change_to_a_calendar_is_never_given_twice(conn: sqlite3.Connection) -> None:
@@ -605,3 +605,41 @@ def test_a_number_of_a_change_to_a_calendar_is_never_given_twice(conn: sqlite3.C
     first = conn.execute(queue, [item]).lastrowid
     conn.execute("DELETE FROM event_writes")
     assert conn.execute(queue, [item]).lastrowid == (first or 0) + 1
+
+
+def test_migration_58_reads_an_event_far_ahead_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """24 Dec, the audit: one made here past the weeks a calendar is read had been set aside as gone from it."""
+    path, every = tmp_path / "old.db", db.MIGRATIONS
+    before = tmp_path / "before"
+    before.mkdir()
+    for file in every.glob("*.sql"):
+        if db.number_of(file) < 58:
+            (before / file.name).write_text(file.read_text())
+    monkeypatch.setattr(db, "MIGRATIONS", before)
+    old = connect(path)
+    kinds = {"gcal": 0, "ics": 0}
+    for kind in kinds:
+        source = "INSERT INTO sources (user_id, kind, name) VALUES (1, ?, ?)"
+        kinds[kind] = old.execute(source, [kind, kind]).lastrowid or 0
+
+    def event(name: str, starts: str, kind: str = "gcal", item: str = "todo", tied: str = "accepted") -> int:
+        its = add_item(old, title=name, when_kind="fixed", status=item, start_utc=starts, end_utc=starts)
+        raw = old.execute("INSERT INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, title, "
+                          "content, status) VALUES (1, ?, ?, ?, '', ?, '{}', 'ignored')",
+                          [kinds[kind], name, NOW, name]).lastrowid  # fmt: skip
+        suggested = "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, item_id) "
+        old.execute(f"{suggested} VALUES (1, ?, 'add', '{{}}', ?, ?, ?)", [raw, tied, NOW, its])
+        return raw or 0
+
+    event("Conference", "2999-02-10T14:00Z")
+    event("Last year's", "2020-02-10T14:00Z")
+    event("A link's", "2999-02-10T14:00Z", kind="ics")
+    event("Deleted here", "2999-02-10T14:00Z", item="dropped")
+    event("Let go of", "2999-02-10T14:00Z", tied="superseded")
+    asked = event("Kept when asked", "2999-02-10T14:00Z")
+    old.execute("INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc) "
+                "VALUES (1, ?, 'drop', '{}', 'rejected', ?)", [asked, NOW])  # fmt: skip
+    old.close()
+    monkeypatch.setattr(db, "MIGRATIONS", every)
+    found = rows(connect(path), "SELECT title FROM raw_inputs WHERE status = 'extracted'")
+    assert [r["title"] for r in found] == ["Conference"]
