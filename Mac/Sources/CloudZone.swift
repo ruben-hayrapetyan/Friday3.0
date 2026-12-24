@@ -54,6 +54,15 @@ final class CloudStore: RecordStore {
 
     func gone(_ error: Error) -> Bool { CloudStore.gone(error) }
 
+    func refuses(_ error: Error) -> Bool { CloudStore.refuses(error) }
+
+    /// Whether iCloud won't take this record, however often it's asked: what's wrong is in it. Anything else may go yet.
+    static func refuses(_ error: Error) -> Bool {
+        guard let code = (error as? CKError)?.code else { return false }
+        return [.invalidArguments, .limitExceeded, .serverRejectedRequest, .permissionFailure, .constraintViolation,
+                .incompatibleVersion].contains(code)
+    }
+
     /// Whether iCloud says the zone isn't there: Friday's data deleted in iCloud's settings.
     static func gone(_ error: Error) -> Bool {
         [.zoneNotFound, .userDeletedZone].contains((error as? CKError)?.code)

@@ -2000,6 +2000,19 @@ test("what's asked before the page has loaded waits for it, in order, once (23 D
     check(asked.now(.today) == [.today], "from then on, at once")
 }
 
+test("cloud store: which of iCloud's refusals are of the record itself (24 Dec, the audit)") {
+    // anything but offline or busy was taken for one: a change lost on the way let the next go before it
+    for code in [CKError.Code.invalidArguments, .limitExceeded, .serverRejectedRequest, .permissionFailure, .constraintViolation,
+                 .incompatibleVersion] {
+        check(CloudStore.refuses(CKError(code)), "\(code.rawValue): never taken")
+    }
+    for code in [CKError.Code.networkFailure, .quotaExceeded, .zoneNotFound, .userDeletedZone, .internalError, .serverResponseLost,
+                 .accountTemporarilyUnavailable, .notAuthenticated, .zoneBusy, .partialFailure] {
+        check(!CloudStore.refuses(CKError(code)), "\(code.rawValue): may go yet")
+    }
+    check(!CloudStore.refuses(URLError(.timedOut)), "nor out of reach")
+}
+
 calendarTests()
 planCalendarTests()
 reminderAndThingsTests()

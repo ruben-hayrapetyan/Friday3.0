@@ -32,12 +32,18 @@ final class MemoryZone: RecordStore {
     var refusing: Set<String> = []  // tokens refused, as iCloud refuses one from its other side or an older zone
     var asked: [String?] = []  // the token each read asked with
     var never: Set<String> = []  // commands (by name) iCloud won't take, however often they're asked
+    var failing: [Error] = []  // the next saves' errors, one each; then they go in
     struct Refused: Error {}
+    struct Lost: Error {}  // passing or not, iCloud can't say ("server response lost")
+    struct Gone: Error {}  // the zone isn't there: the save after makes it again
 
-    func passing(_ error: Error) -> Bool { !(error is Refused) }
+    func passing(_ error: Error) -> Bool { !(error is Refused || error is Lost || error is Gone) }
+    func gone(_ error: Error) -> Bool { error is Gone }
+    func refuses(_ error: Error) -> Bool { error is Refused }
 
     func save(_ record: LinkRecord) async throws {
         if offline { throw URLError(.notConnectedToInternet) }
+        if !failing.isEmpty { throw failing.removeFirst() }
         if never.contains(record.fields["name"] ?? "") { throw Refused() }
         change += 1
         records[record.name] = (record, change)
@@ -3973,6 +3979,32 @@ await test("a refusal read while Friday was closed is said when it opens (24 Dec
     kept["refused"] = nil
     let old = try JSONDecoder().decode(Kept.self, from: JSONSerialization.data(withJSONObject: kept))
     check(old.snapshot != nil && old.refused == nil, "an older kept file still reads")
+}
+
+await test("a change iCloud lost for now isn't overtaken by the next (24 Dec, the audit)") {
+    // anything but "offline" or "busy" was taken for iCloud refusing that change for good: the Start's save was lost,
+    // the Pause after it went, and the Mac paused nothing, then started a timer that ran on
+    let (phone, zone) = await linked()
+    zone.offline = true
+    await phone.start(5, "Call the bank")
+    zone.offline = false
+    zone.failing = [MemoryZone.Lost()]
+    await phone.stop(5, done: false)
+    check(zone.commands.isEmpty && phone.unsent != nil, "the next waits too: \(zone.inOrder.map { $0.fields["name"] ?? "" })")
+    await phone.refresh()
+    check(zone.inOrder.map { $0.fields["name"] } == ["start", "stop"] && phone.unsent == nil, "in the order tapped: \(zone.inOrder.map { $0.fields["name"] ?? "" })")
+    // the zone gone (Friday's data deleted in iCloud's settings): the save after makes it again, so the same change goes
+    let (second, made) = await linked()
+    made.offline = true
+    await second.start(5, "Call the bank")
+    made.offline = false
+    made.failing = [MemoryZone.Gone()]
+    await second.stop(5, done: false)
+    check(made.inOrder.map { $0.fields["name"] } == ["start", "stop"], "asked once more at once: \(made.inOrder.map { $0.fields["name"] ?? "" })")
+    check(second.unsent == nil, "nothing to say: \(second.unsent ?? "")")
+    made.failing = [MemoryZone.Gone(), MemoryZone.Gone(), MemoryZone.Gone()]
+    await second.add("Milk")
+    check(made.failing.count == 1 && made.commands.count == 2, "once more, never over and over")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

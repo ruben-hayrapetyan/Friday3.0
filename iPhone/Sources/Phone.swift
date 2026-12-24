@@ -294,11 +294,13 @@ final class Phone: ObservableObject {
         await going.value
     }
 
-    /// What can't go now (offline, iCloud full) stops the rest too, for the next round; what iCloud never takes is passed
-    /// over. Either says why.
+    /// What can't go now stops the rest too, for the next round: offline, iCloud full, or lost on the way (24 Dec, the
+    /// audit: a Start lost so was overtaken by its Pause). Only what iCloud never takes is passed over. Either says why. A
+    /// zone found gone is made again by the next save, so the same one is asked once more.
     private func sendAll() async {
         var refused: Set<String> = []
         var why: String?
+        var again = false
         while let change = sent.first(where: { !$0.saved && !refused.contains($0.id) }) {
             do {
                 try await store.save(record(of: change))
@@ -308,8 +310,12 @@ final class Phone: ObservableObject {
                 }
                 remember()
             } catch {
+                if store.gone(error), !again {
+                    again = true
+                    continue
+                }
                 why = store.words(for: error)
-                if store.passing(error) { break }
+                guard store.refuses(error) else { break }
                 refused.insert(change.id)
             }
         }
