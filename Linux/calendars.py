@@ -195,15 +195,17 @@ def accounts_service(folders: list[Path]) -> bool:
 
 class Memory:
     """Kept beside Friday's data, for when Friday starts again: the events made for Friday whose answer it hasn't
-    had yet, so a change asked for again never makes one twice; and the calendars it has been sent."""
+    had yet, so a change asked for again never makes one twice; the descriptions of those taken off a calendar to live
+    elsewhere, until it has them; and the calendars it has been sent."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
         try:
             kept = json.loads(path.read_text())
             self._made, self.seen = dict(kept["made"]), dict(kept["seen"])
+            self._left = dict(kept.get("left", {}))
         except (OSError, ValueError, KeyError, TypeError):
-            self._made, self.seen = {}, {}
+            self._made, self.seen, self._left = {}, {}, {}
         self.had: set[str] = set()  # the calendars some event has been read from since Friday started
 
     def save(self) -> None:
@@ -211,7 +213,7 @@ class Memory:
         with contextlib.suppress(OSError):
             new.unlink()
         with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
-            json.dump({"made": self._made, "seen": self.seen}, out)
+            json.dump({"made": self._made, "seen": self.seen, "left": self._left}, out)
         new.replace(self.path)
 
     def make(self, job: int, calendar_id: str, uid: str) -> None:
@@ -223,8 +225,18 @@ class Memory:
         kept = self._made.get(str(job))
         return (kept[0], kept[1]) if kept else None
 
+    def leave(self, job: int, notes: str) -> None:
+        """Written down before the event is taken off its calendar."""
+        self._left[str(job)] = notes
+        self.save()
+
+    def left(self, job: int) -> dict[str, str]:
+        notes = self._left.get(str(job))
+        return {"notes": notes} if notes else {}
+
     def answered(self, job: int) -> None:
-        if self._made.pop(str(job), None) is not None:
+        kept = [notes.pop(str(job), None) for notes in (self._made, self._left)]
+        if any(kept):
             self.save()
 
     def believe(self, readings: list[Reading], now: float) -> tuple[list[dict[str, Any]], list[Event]]:
@@ -696,15 +708,26 @@ class Desktop:
                 if self.offline(source, client):
                     return None
                 if job["op"] in ("delete", "delete_from"):
-                    return {"id": job["id"], "ok": True}  # gone already
+                    return {"id": job["id"], "ok": True, **memory.left(job["id"])}  # gone already
                 # Friday makes it again, for a change (commands/mac.remake)
                 return {**no(job, "The event isn't on that calendar any more"), "gone": True}
+            if job.get("moving"):
+                return self.send_off(job, client, found, memory)
             return getattr(self, "do_" + job["op"])(job, source, client, found)
         except self.GLib.Error as error:
             if client is None or self.offline(source, client):
                 log(f"{source.get_display_name()} can't take a change now: {error.message}")
                 return None
             return no(job, error.message)
+
+    def send_off(self, job: dict[str, Any], client: Any, found: Found, memory: Memory) -> dict[str, Any]:
+        """Taken off this calendar to be made elsewhere, or kept only in Friday (`moving`): its description goes along
+        in the answer, since Friday never reads one from here (24 Dec, the audit: a meeting's link went with it).
+        Written down first, for when the answer is lost and the event gone."""
+        if notes := found.comp.get_description():
+            memory.leave(job["id"], notes)
+        self.remove(client, found)
+        return {"id": job["id"], "ok": True, **memory.left(job["id"])}
 
     def do_save(self, job: dict[str, Any], source: Any, client: Any, found: Found) -> dict[str, Any]:
         if self.change(client, found.comp, job):

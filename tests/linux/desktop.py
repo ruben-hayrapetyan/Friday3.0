@@ -549,7 +549,7 @@ def test_moved_to_another_calendar(me: Person) -> None:
         f"DTSTART;TZID=America/New_York:{ical(on(5, 9))}",
         "DURATION:PT2H",
         "SUMMARY:Hike",
-        "DESCRIPTION:Bring water",
+        "DESCRIPTION:Bring water\\, and shoes\\nhttps://example.com/x",
         "BEGIN:VALARM",
         "ACTION:DISPLAY",
         "TRIGGER:-PT45M",
@@ -569,7 +569,13 @@ def test_moved_to_another_calendar(me: Person) -> None:
     back = {"op": "move", "calendar": "family", "event": moved["event"]["id"], "to": "work"}
     (made,) = jobs(me, reader.Memory(HOME / "back.json"), back)
     assert made["ok"] and len(me.called("work", "Hike")) == 1 and not me.called("family", "Hike"), made
-    me.delete("work", "trip-uid")
+    # taken off to live only in Friday: its description comes along (24 Dec, the audit: it was lost)
+    off = {"op": "delete", "moving": True, "calendar": "work", "event": made["event"]["id"]}
+    memory = reader.Memory(HOME / "off.json")
+    (gone,) = jobs(me, memory, off)
+    held("with its description", gone["notes"], "Bring water, and shoes\nhttps://example.com/x")
+    held("off the calendar", me.called("work", "Hike"), [])
+    held("its answer lost", jobs(me, reader.Memory(HOME / "off.json"), off), [gone])
 
 
 def net(want: str) -> None:
