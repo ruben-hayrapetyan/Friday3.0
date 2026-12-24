@@ -66,6 +66,17 @@ class World:
     def writes(self) -> list[str]:
         return self.fake.writes()
 
+    def bring_in(self, arrival: str = "straight") -> None:
+        """Connected and read, what it brought accepted when the first read waits in the Inbox."""
+        self.connect(arrival)
+        self.sync()
+        if arrival == "inbox_first":
+            for batch in {s["batch"] for s in self.app.table("suggestions") if s["status"] == "pending"}:
+                self.app.do("batch_accept", batch=batch)
+
+    def ticked_off(self) -> list[int]:
+        return [c["item_id"] for c in self.app.table("completions")]
+
     def did(self, command: str, title: str) -> int:
         """A command on the to-do of that title, as you do it; its number, to undo it."""
         found = next(i for i in self.app.table("items") if i["title"] == title)
@@ -77,6 +88,24 @@ class World:
         """What its box in Settings shows."""
         (found,) = [c for c in self.app.do("integrations") if c["id"] == self.source_id]
         return found
+
+    @contextmanager
+    def while_adding(self, nth: int, do: Callable[[], Any]) -> Iterator[None]:
+        """`do` happens while the next read is being brought in, once its `nth` to-do is in."""
+        adding, count = sync.accept_trusted, 0
+
+        def accept(*args: Any) -> None:
+            nonlocal count
+            adding(*args)
+            count += 1
+            if count == nth:
+                do()
+
+        sync.accept_trusted = accept
+        try:
+            yield
+        finally:
+            sync.accept_trusted = adding
 
     @contextmanager
     def while_reading(self, do: Callable[[], Any]) -> Iterator[None]:
@@ -250,6 +279,160 @@ def check_a_due_taken_away_there_is_taken_away_here(w: World) -> None:
     w.h.rename(w.fake, task, "Renew my passport")
     w.sync()
     assert w.item("Renew my passport")["due"] == "2026-10-30T17:00", "a new title there took the due you gave it"
+
+
+# Moved to another list there, or given to someone else: no longer where it was read, and not done
+
+
+@pytest.mark.parametrize("arrival", ["straight", "inbox_first"])
+def check_one_moved_to_another_list_there_is_the_same_open_to_do(w: World, arrival: str) -> None:
+    """24 Dec, the audit: these services' ids say the list too, so a task filed from the Inbox into a list was missing
+    from the read, and Friday ticked it off for good. Then a done or a reopen went to the list it had left."""
+    if w.h.refile is None:
+        pytest.skip("its ids don't change with its list")
+    task = w.h.add(w.fake, "Lab report", THU)
+    w.h.add(w.fake, "Stays put", THU)
+    w.bring_in(arrival)
+    mine = w.item("Lab report")["id"]
+    task = w.h.refile(w.fake, task)
+    for _ in range(2):
+        w.sync()
+        assert w.item("Lab report")["id"] == mine and len(w.items()) == 2, (
+            "moved to another list there, ticked off here"
+        )
+        assert w.ticked_off() == [] and w.app.do("inbox")["suggestions"] == []
+    w.did("done", "Lab report")
+    w.send()
+    assert w.h.is_done(w.fake, task) and w.box()["last_error"] is None, w.box()["last_error"]
+    w.sync()
+    w.did("reopen", "Lab report")
+    w.send()
+    assert not w.h.is_done(w.fake, task) and w.box()["last_error"] is None, w.box()["last_error"]
+    w.sync()
+    assert w.item("Lab report")["id"] == mine
+    w.h.finish(w.fake, task)  # and finished in its new list, it's finished here
+    w.sync()
+    assert mine in w.ticked_off() and [i["title"] for i in w.items()] == ["Stays put"]
+
+
+def check_one_moved_there_that_you_renamed_here_is_still_the_same(w: World) -> None:
+    """Beside the one above: under your own title it isn't told by its looks, so it came in a second time."""
+    if w.h.refile is None:
+        pytest.skip("its ids don't change with its list")
+    task = w.h.add(w.fake, "Lab report", THU)
+    w.bring_in()
+    mine = w.item("Lab report")["id"]
+    w.app.do("edit", id=mine, title="Chem write-up")
+    w.h.refile(w.fake, task)
+    w.sync()
+    assert [i["id"] for i in w.items()] == [mine] and w.ticked_off() == []
+
+
+def check_two_alike_moved_there_are_not_ticked_off(w: World) -> None:
+    """Which became which can't be told when a service gives both new ids; neither was done."""
+    if w.h.refile is None:
+        pytest.skip("its ids don't change with its list")
+    both = [w.h.add(w.fake, "Buy milk", THU) for _ in range(2)]
+    w.bring_in()
+    here = [i["id"] for i in w.items()]
+    both = [w.h.refile(w.fake, task) for task in both]
+    for _ in range(2):
+        w.sync()
+        assert [i["id"] for i in w.items()] == here and w.ticked_off() == []
+    w.did("done", "Buy milk")
+    w.send()
+    assert all(w.h.is_done(w.fake, task) for task in both) and w.box()["last_error"] is None, w.box()["last_error"]
+
+
+def check_a_tick_waiting_to_go_follows_it_to_its_new_list(w: World) -> None:
+    if w.h.refile is None:
+        pytest.skip("its ids don't change with its list")
+    task = w.h.add(w.fake, "Lab report", THU)
+    w.bring_in()
+    w.did("done", "Lab report")
+    w.fake.fail_next(503)
+    w.send()
+    task = w.h.refile(w.fake, task)
+    w.sync()
+    w.send()
+    assert w.h.is_done(w.fake, task) and w.box()["last_error"] is None, w.box()["last_error"]
+
+
+@pytest.mark.parametrize("arrival", ["straight", "inbox_first"])
+def check_one_no_longer_yours_there_leaves_your_plan_and_isnt_done(w: World, arrival: str) -> None:
+    """24 Dec, the audit: an issue given to a teammate, a card you were taken off, a list you archived: it was missing
+    from what's yours, so Friday recorded it as finished by you. Todoist's stayed planned, and ticking it here closed
+    the teammate's task."""
+    if w.h.give_away is None:
+        pytest.skip("nothing there is ever out of its read and still open")
+    task = w.h.add(w.fake, "Fix the checkout", THU)
+    w.h.add(w.fake, "Still mine", THU)
+    w.bring_in(arrival)
+    mine = w.item("Fix the checkout")["id"]
+    w.h.give_away(w.fake, task)
+    assert w.sync() > 0, "it left, and the pass said nothing changed"
+    assert w.sync() == 0
+    assert [i["title"] for i in w.items()] == ["Still mine"] and w.box()["made"] == 1
+    assert w.ticked_off() == [], "someone else's now, and counted as finished by you"
+    w.send()
+    assert w.writes() == [] and not w.h.is_done(w.fake, task)
+    w.h.give_back(w.fake, task)  # yours again: the same to-do, back in the plan
+    w.sync()
+    assert w.item("Fix the checkout")["id"] == mine and len(w.items()) == 2
+    w.h.finish(w.fake, task)
+    w.sync()
+    assert w.ticked_off() == [mine]
+
+
+def check_one_waiting_in_the_inbox_goes_when_it_is_no_longer_yours(w: World) -> None:
+    if w.h.give_away is None:
+        pytest.skip("nothing there is ever out of its read and still open")
+    task = w.h.add(w.fake, "Fix the checkout", THU)
+    w.connect("inbox")
+    w.sync()
+    w.h.give_away(w.fake, task)
+    w.sync()
+    assert w.app.do("inbox")["suggestions"] == [] and w.items() == []
+    w.h.give_back(w.fake, task)
+    w.sync()
+    assert [s["input"]["title"] for s in w.app.do("inbox")["suggestions"]] == ["Fix the checkout"]
+
+
+@pytest.mark.parametrize("failure", [429, 503])
+def check_when_it_cant_say_whether_one_was_finished_nothing_changes(w: World, failure: int) -> None:
+    """Asked about one missing from the read, the service was busy: it's asked again at the next read."""
+    if w.h.give_away is None or w.h.kind == "todoist":
+        pytest.skip("its read says it all")
+    tasks = [w.h.add(w.fake, title, THU) for title in ("Finished", "Given away")]
+    w.bring_in()
+    w.h.finish(w.fake, tasks[0])
+    w.h.give_away(w.fake, tasks[1])
+    with w.while_reading(lambda: w.fake.fail_next(failure, 2)):
+        w.sync()
+    w.fake.failures.clear()
+    assert len(w.items()) == 2 and w.ticked_off() == [] and w.box()["last_error"] is None
+    w.sync()
+    assert w.items() == [] and len(w.ticked_off()) == 1
+
+
+def check_one_deleted_there_is_done_here_as_before(w: World) -> None:
+    """Beside those: gone altogether is as good as done (your answer, 10 Nov)."""
+    if w.h.on_mac or w.h.kind == "canvas":
+        pytest.skip("its fake has nothing to delete")
+    task = w.h.add(w.fake, "Old idea", THU)
+    w.bring_in()
+    delete(w, task)
+    w.sync()
+    assert w.items() == [] and len(w.ticked_off()) == 1
+
+
+def delete(w: World, task: str) -> None:
+    """Deleted there: gone from the fake; Notion keeps a page in its trash."""
+    if w.h.kind == "notion":
+        w.fake.pages[task]["in_trash"] = True
+        return
+    kept = next(v for k in ("tasks", "cards", "issues", "items") if isinstance(v := getattr(w.fake, k, None), dict))
+    del kept[task]
 
 
 # Going back

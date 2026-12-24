@@ -5,8 +5,8 @@ Atlassian Cloud address, so your token is never sent anywhere else.
 What comes in is the open issues assigned to you (JQL `assignee = currentUser() AND statusCategory != Done`, by the
 enhanced search, GET search/jql, pages of 100 by nextPageToken; a token Jira hands back twice stops the paging, which
 developers report it can), as Work tasks, each with its key and project. Jira's due date is a day. Done here takes the
-issue through its first transition into a Done-category status; opened again, into a To Do-category one (Jira's
-workflows differ by project, so Friday asks which transitions it has). One done in Jira is done here."""
+issue through its first transition into a Done-category status; opened again, through the first into a To Do-category one (Jira's
+workflows differ by project, so Friday asks which transitions it has). One done in Jira is done here; one given to someone else leaves Friday, not done."""
 
 import base64
 import os
@@ -81,6 +81,10 @@ class Jira:
             where = "Done" if op == "done" else "To Do"
             raise ConnectorError("answer", f"Jira's workflow has no step from this issue's status to {where}")
         self.http.call("POST", f"/issue/{external_id}/transitions", json={"transition": {"id": moves[0]["id"]}})
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        issue = self.http.one(f"/issue/{external_id}", params={"fields": "status"})
+        return issue is not None and category(issue) != "done"
 
 
 def category(issue: dict[str, Any]) -> str | None:

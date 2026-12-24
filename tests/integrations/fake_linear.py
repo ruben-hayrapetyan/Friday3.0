@@ -1,5 +1,6 @@
 """A stand-in for Linear's GraphQL API (https://api.linear.app/graphql), the operations Friday sends, as Linear's
-schema has them: Me (viewer), Mine (viewer.assignedIssues with a state-type filter, first/after, pageInfo), States
+schema has them: Me (viewer), Issue (one issue's state),
+Mine (viewer.assignedIssues with a state-type filter, first/after, pageInfo), States
 (issue.team.states: id, name, type, position) and Move (issueUpdate stateId → success). A personal key comes bare in
 the Authorization header; a refused one is HTTP 400 with an AUTHENTICATION_ERROR, as Linear answers. Issues: `id`,
 `identifier` (ENG-12), `title`, `description`, `dueDate` (a day), `url`, `state` {type}, `team` {name}, `assignee`."""
@@ -76,6 +77,12 @@ class FakeLinear(FakeService):
             nodes = [{k: v for k, v in i.items() if k != "assignee"} for i in mine[start : start + size]]
             info = {"hasNextPage": more, "endCursor": str(start + size) if more else None}
             return ok({"viewer": {"assignedIssues": {"nodes": nodes, "pageInfo": info}}})
+        if op == "Issue":
+            issue = self.issues.get(given["id"])
+            if issue is None:  # an id Linear doesn't know is an error, not a null
+                said = {"message": "Entity not found: Issue", "extensions": {"code": "INPUT_ERROR"}}
+                return httpx.Response(200, json={"errors": [said], "data": None})
+            return ok({"issue": {"state": {"type": issue["state"]["type"]}}})
         if op == "States":
             issue = self.issues.get(given["id"])
             return ok({"issue": {"team": {"states": {"nodes": STATES}}} if issue else None})
@@ -104,6 +111,8 @@ HARNESS = Harness(
     finish=lambda fake, issue: _set_state(fake, issue, "st-done"),
     open_again=lambda fake, issue: _set_state(fake, issue, "st-todo"),
     is_done=lambda fake, issue: fake.issues[issue]["state"]["type"] == "completed",
+    give_away=lambda fake, issue: fake.issues[issue].update(assignee="u-sam"),
+    give_back=lambda fake, issue: fake.issues[issue].update(assignee=ME),
     two_way=True,
     lengths=False,
     times=False,

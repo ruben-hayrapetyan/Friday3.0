@@ -294,3 +294,35 @@ def test_a_list_switched_off_while_notion_is_read_keeps_its_to_dos(world: World)
     world.sync()
     world.sync()
     assert {i["title"] for i in world.items()} == {"Write", "Plan launch"}
+
+
+def test_a_page_given_to_someone_else_in_a_team_list_leaves_and_isnt_done(world: World) -> None:
+    """24 Dec, the audit: a team's list is read for your pages only, so one given to a teammate counted as finished."""
+    page = world.fake.add("Mine", "2026-10-23", source="ds-team", people=[ME])
+    source = world.connect()
+    world.app.do("integration_list_set", id=source, list="ds-team", on=True)
+    world.sync()
+    mine = world.item("Mine")["id"]
+    column = world.fake.pages[page]["properties"]["Assignee"]
+    column["people"] = [{"object": "user", "id": "u-sam"}]
+    world.sync()
+    assert world.items() == [] and world.ticked_off() == [] and world.writes() == []
+    column["people"] = [{"object": "user", "id": ME}]
+    world.sync()
+    assert [i["id"] for i in world.items()] == [mine]
+
+
+def test_a_page_moved_to_a_list_that_is_off_leaves_and_comes_back_when_it_is_switched_on(world: World) -> None:
+    world.fake.add("Write", "2026-10-22")
+    page = world.fake.add("Plan launch", "2026-10-23")
+    source = world.connect()
+    world.app.do("integration_list_set", id=source, list="ds-projects", on=False)
+    world.sync()
+    mine = world.item("Plan launch")["id"]
+    there = world.fake.pages.pop(world.fake.add("Plan launch", "2026-10-23", source="ds-projects"))
+    world.fake.pages[page] |= {"parent": there["parent"], "properties": there["properties"]}  # Notion fits it in
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Write"] and world.ticked_off() == []
+    world.app.do("integration_list_set", id=source, list="ds-projects", on=True)
+    world.sync()
+    assert world.item("Plan launch")["id"] == mine and world.ticked_off() == []

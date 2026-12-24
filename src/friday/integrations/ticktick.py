@@ -8,7 +8,8 @@ TickTick's sign-in lasts about six months and can't be renewed: its box says to 
 What comes in is the open tasks of your Inbox and every open list (GET project, then each one's data). A due is the
 moment TickTick keeps, or for an all-day task its day in the task's own time zone. Done here completes it (POST
 …/complete), opened again sets it back to normal (POST task/{id}, status 0); completed or deleted there is done
-here. A task is known as "<list id>/<task id>"."""
+here. One in a list you archived is neither (24 Dec, the audit): it leaves Friday until it's in an open list again. A
+task is known as "<list id>/<task id>"."""
 
 import os
 from datetime import datetime
@@ -41,7 +42,7 @@ PROVIDER = Provider(
 class TickTick:
     kind: ClassVar[str] = "ticktick"
     name: ClassVar[str] = "TickTick"
-    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False)
+    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False, list_in_id=True)
     provider: ClassVar[Provider] = PROVIDER
 
     def __init__(self, token: str, config: dict[str, Any] | None = None, transport: Transport = None):
@@ -52,11 +53,13 @@ class TickTick:
             return {"Authorization": f"Bearer {self.session.access()}"}
 
         self.http = Http(self.name, base, {}, transport, fresh=bearer)
+        self.archived: list[str] = []  # your closed lists, as last read
 
     def projects(self) -> list[dict[str, Any]]:
         found = self.http.json("GET", "/project")
         if not isinstance(found, list):
             raise ConnectorError("answer", "TickTick's lists came back in a shape Friday doesn't know")
+        self.archived = [str(p["id"]) for p in found if isinstance(p, dict) and p.get("closed")]
         return [p for p in found if isinstance(p, dict) and not p.get("closed")]
 
     def check(self) -> str:
@@ -84,6 +87,15 @@ class TickTick:
     def unsaid(self, missing: set[str]) -> set[str]:
         """Notes brought in before they were left out: not done."""
         return {i for i in missing if i in self.notes or i.split("/", 1)[0] in self.notes}
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        """In a list you archived (with it, or moved there): asked of the list it was in, then of each archived one."""
+        project, task_id = external_id.split("/", 1)
+        for where in dict.fromkeys([project, *self.archived]):
+            task = self.http.one(f"/project/{where}/task/{task_id}")
+            if task is not None:
+                return isinstance(task, dict) and task.get("status", 0) == 0
+        return False
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         project, task = external_id.split("/", 1)

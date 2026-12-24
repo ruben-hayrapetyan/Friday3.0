@@ -1,5 +1,6 @@
 """A stand-in for TickTick's Open API (https://api.ticktick.com/open/v1), the parts Friday uses, as TickTick's
-reference has them: GET project, GET project/{id}/data (`inbox` for the Inbox: `project`, `tasks`, `columns`), POST
+reference has them: GET project, GET project/{id}/data (`inbox` for the Inbox: `project`, `tasks`, `columns`), GET
+project/{id}/task/{id} (one task, completed or in a closed list too), POST
 project/{id}/task/{id}/complete, POST task/{id} (`id`, `projectId` required; `status` 0 normal, 2 completed, -1
 abandoned). Tasks: `id`, `projectId`, `title`, `content`, `dueDate` ("2026-10-23T21:00:00+0000"), `isAllDay`,
 `timeZone`, `status`. Its Bearer token is the one TickTick's sign-in gives, which lasts about six months."""
@@ -62,6 +63,11 @@ class FakeTickTick(FakeService):
             wanted = INBOX_ID if parts[1] == "inbox" else parts[1]
             tasks = [t for t in self.tasks.values() if t["projectId"] == wanted and t["status"] == 0]
             return httpx.Response(200, json={"project": {"id": wanted}, "tasks": tasks, "columns": []})
+        if method == "GET" and len(parts) == 4 and parts[0] == "project" and parts[2] == "task":
+            task = self.tasks.get(parts[3])
+            if task is None or task["projectId"] != parts[1]:
+                return httpx.Response(404, json={"errorMessage": "task not found"})
+            return httpx.Response(200, json=task)
         if method == "POST" and len(parts) == 5 and parts[0] == "project" and parts[4] == "complete":
             task = self.tasks.get(parts[3])
             if task is None or task["projectId"] != parts[1]:
@@ -77,6 +83,11 @@ class FakeTickTick(FakeService):
         return httpx.Response(404, json={"errorMessage": f"No {method} {path}"})
 
 
+def _refile(fake: FakeTickTick, task: str) -> str:
+    fake.tasks[task]["projectId"] = "p-work"
+    return task
+
+
 HARNESS = Harness(
     kind="ticktick",
     token=json.dumps({"access_token": ACCESS, "expires_at": 4_102_444_800}),  # no refresh token: TickTick gives none
@@ -89,4 +100,7 @@ HARNESS = Harness(
     is_done=lambda fake, task: fake.tasks[task]["status"] == 2,
     two_way=True,
     lengths=False,
+    refile=_refile,
+    give_away=lambda fake, task: fake.tasks[task].update(projectId="p-old"),  # into a list you archived
+    give_back=lambda fake, task: fake.tasks[task].update(projectId=INBOX_ID),
 )

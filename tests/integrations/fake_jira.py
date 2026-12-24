@@ -1,6 +1,7 @@
 """A stand-in for Jira Cloud's REST API v3 at a site (https://acme.atlassian.net/rest/api/3), the parts Friday uses,
 as Atlassian's reference has them: GET myself, GET search/jql (jql, fields, maxResults, nextPageToken; `isLast`),
-GET and POST issue/{id}/transitions. Basic auth: your email and API token. Issues: `id`, `key`, `fields` {summary,
+GET issue/{id} (fields), GET and POST issue/{id}/transitions. Basic auth: your email and API token.
+Issues: `id`, `key`, `fields` {summary,
 duedate (a day), status {name, statusCategory {key: new | indeterminate | done}}, project {key, name}}. The workflow:
 To Do → In Progress → Done, and Done → Reopened (a To Do-category status), as a simple Jira project has it."""
 
@@ -77,13 +78,17 @@ class FakeJira(FakeService):
                 body["isLast"] = False
             return httpx.Response(200, json=body)
         parts = path.strip("/").split("/")
-        if len(parts) == 3 and parts[0] == "issue" and parts[2] == "transitions":
+        if len(parts) >= 2 and parts[0] == "issue" and parts[2:] in ([], ["transitions"]):
             issue = self.issues.get(parts[1])
             if issue is None:
                 return httpx.Response(
                     404, json={"errorMessages": ["Issue does not exist or you do not have permission"]}
                 )
-            moves = MOVES[issue["status"]]
+            if len(parts) == 2:
+                shown = self.shown(issue)
+                wanted_fields = {k: shown["fields"][k] for k in params["fields"].split(",")}
+                return httpx.Response(200, json=shown | {"fields": wanted_fields})
+            moves = self.moves[issue["status"]]
             if method == "GET":
                 return httpx.Response(200, json={"transitions": [{"id": t, "name": n, "to": STATUSES[to]}
                                                                  for t, n, to in moves]})  # fmt: skip
@@ -106,6 +111,8 @@ HARNESS = Harness(
     finish=lambda fake, issue: fake.issues[issue].update(status="done"),
     open_again=lambda fake, issue: fake.issues[issue].update(status="todo"),
     is_done=lambda fake, issue: fake.issues[issue]["status"] == "done",
+    give_away=lambda fake, issue: fake.issues[issue].update(assignee="557058:sam"),
+    give_back=lambda fake, issue: fake.issues[issue].update(assignee=ME),
     two_way=True,
     lengths=False,
     times=False,

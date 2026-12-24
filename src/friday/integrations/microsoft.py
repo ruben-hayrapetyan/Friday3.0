@@ -34,7 +34,7 @@ TODO = Provider(
 class MicrosoftTodo:
     kind: ClassVar[str] = "microsoft_todo"
     name: ClassVar[str] = "Microsoft To Do"
-    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False)
+    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False, list_in_id=True)
     provider: ClassVar[Provider] = TODO
     here: Here | None = None
 

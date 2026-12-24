@@ -135,7 +135,7 @@ def test_a_task_given_to_someone_else_in_a_shared_project_isnt_yours() -> None:
     fake.tasks[theirs]["responsible_uid"] = "99"
     c = connector(fake)
     assert {r.title for r in c.read()} == {"No one's yet", "Yours"}
-    assert c.unsaid({theirs, "gone"}) == {theirs}, "given to someone else, it was taken as done"
+    assert c.held_back() == {theirs}, "given to someone else, it was taken as done"  # and out of your plan (24 Dec)
 
 
 def test_when_todoist_wont_say_who_you_are_every_task_comes_in_as_before() -> None:
