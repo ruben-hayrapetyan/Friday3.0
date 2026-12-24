@@ -7,7 +7,6 @@ has a switch for each; one switched off asks the same of what that list brought 
 import json
 import re
 import sqlite3
-import time
 from typing import Any
 
 from friday.api.commands import (
@@ -33,7 +32,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.integrations import oauth, outlook, sync
 from friday.integrations.base import ConnectorError
-from friday.planner.store import kv_get, kv_set, load_settings
+from friday.planner.store import kv_get, kv_set
 
 
 @command("integration_connect", logged=False)  # a token is never logged
@@ -201,10 +200,6 @@ def signed_in(conn: sqlite3.Connection, state: str, code: str | None, error: str
     user_id = int(pending.fields.get("_user", 1))
     if getattr(connector, "mail", False):  # a mailbox (Outlook): read as the others are, a mail source of its own
         outlook.keep(account, token)
-        if not load_settings(conn, user_id)["gmail"].enabled:  # the mail settings every mailbox shares
-            gmail = load_settings(conn, user_id)["gmail"].model_dump() | {"enabled": True}
-            run(conn, "settings_set", {"key": "gmail", "value": gmail}, now_utc=int(time.time() // 60),
-                actor="you", user_id=user_id, provisional=False)  # fmt: skip
         switch_on(conn, user_id, "mail", account)
         kv_set(conn, "sync_now", True, user_id)
         conn.commit()
