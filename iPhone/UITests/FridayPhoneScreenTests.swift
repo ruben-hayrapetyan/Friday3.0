@@ -317,10 +317,30 @@ final class FridayPhoneScreenTests: XCTestCase {
         app.buttons["List"].tap()
         let time = app.staticTexts["4:40–5:10pm"], title = app.staticTexts["Advising appointment"]
         // so large, the afternoon stands below the screen: scrolled to, as you would
-        for _ in 0..<8 where !(time.exists && title.exists) { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         shot("list-large")
+        let days = app.collectionViews.firstMatch  // the List's own
+        for _ in 0..<8 where !(time.exists && title.exists) { days.swipeUp(velocity: .slow) }
+        shot("list-large-advising")
         XCTAssert(time.waitForExistence(timeout: 5) && title.exists, "\(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+    }
+
+    func testTheNowBarsWordsFitItAtEveryTextSize() {
+        // 24 Dec: iOS keeps the bar's height as text grows, and its two lines were cut through, top and bottom
+        let given = app.launchArguments
+        for size in ["XXL", "XXXL", "AccessibilityL", "AccessibilityXXXL"] {
+            app.terminate()
+            app.launchArguments = given + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            let title = app.staticTexts["now.title"], detail = app.staticTexts["now.detail"]
+            XCTAssert(title.waitForExistence(timeout: 30) && detail.exists, size)
+            XCTAssertGreaterThan(title.frame.height, 20, "\(size): larger than its ordinary size still")
+            shot("now-bar-\(size)")
+            let pause = app.buttons["Pause the timer"].firstMatch.frame, tabs = app.tabBars.firstMatch.frame
+            XCTAssertLessThanOrEqual(detail.frame.maxY - title.frame.minY, 48, "\(size): the bar's height")
+            XCTAssertLessThan(detail.frame.maxY, tabs.minY, "\(size): over the tabs")
+            XCTAssertEqual((title.frame.minY + detail.frame.maxY) / 2, pause.midY, accuracy: 2, "\(size): in the bar's middle")
+        }
     }
 
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
