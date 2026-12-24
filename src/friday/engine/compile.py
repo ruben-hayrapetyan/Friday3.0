@@ -15,9 +15,10 @@ import numpy as np
 from friday.engine.checker import lag_slot
 from friday.engine.problem import STAGES, Plan, Problem
 from friday.engine.pwl import hinge_coefficient
-from friday.engine.rules import BuildContext, price_row
+from friday.engine.rules import BuildContext, Rule, price_row
 
 AMOUNT_KIND = {"fixed": 0, "elastic": 1, "target": 2, "open": 3}
+LATENESS = frozenset({"late_work", "late_tasks"})  # the deadlines rules that count how late work is
 NO_LIMIT = 10**6
 
 
@@ -54,9 +55,10 @@ class Model(NamedTuple):
     dep_lag: np.ndarray  # [deps, S+1] the slot each start reads its source's progress before (W8)
     dependents_ptr: np.ndarray  # [I+1] CSR: the items waiting on each item
     dependents: np.ndarray
-    price: np.ndarray  # [3, I, S+1] per stage
-    over_cost: np.ndarray  # [3, I] per unplaced unit
+    price: np.ndarray  # [4, I, S+1] per stage, and the deadlines stage's that isn't lateness (LATENESS)
+    over_cost: np.ndarray  # [4, I] per unplaced unit
     m_stage: np.ndarray  # [M]
+    m_besides_late: np.ndarray  # [M] bool: in the deadlines stage, and not lateness
     m_const: np.ndarray  # [M]
     h_ptr: np.ndarray  # [M+1] hinges per measure
     h_dir: np.ndarray  # 0 above, 1 below
@@ -127,9 +129,9 @@ def compile_problem(problem: Problem) -> Compiled:
         len(keys), grid.S, grid.n_days, measures["M"], measures["G"],
         grid.units.astype(np.int64), grid.day.astype(np.int64), np.array(problem.day_caps, dtype=np.int64),
         *items, *deps, prices["price"], prices["over_cost"],
-        *(measures[k] for k in ("m_stage", "m_const", "h_ptr", "h_dir", "h_theta", "h_coef", "x_ptr", "x_m",
-                                "x_c", "st_ptr", "st_m", "st_c", "ov_ptr", "ov_m", "ov_c", "ag_ptr", "ag_g",
-                                "any_ptr", "any_m", "any_c")),
+        *(measures[k] for k in ("m_stage", "m_besides_late", "m_const", "h_ptr", "h_dir", "h_theta", "h_coef",
+                                "x_ptr", "x_m", "x_c", "st_ptr", "st_m", "st_c", "ov_ptr", "ov_m", "ov_c",
+                                "ag_ptr", "ag_g", "any_ptr", "any_m", "any_c")),
         len(rule_names), prices["rule_price"], prices["rule_over"], measures["m_rule"],
     )  # fmt: skip
     return Compiled(problem, model, keys, rule_names)
@@ -221,11 +223,16 @@ def dependency_arrays(problem: Problem, keys: tuple[str, ...], index: dict[str, 
     return ptr, sources, required, lags, dependents_ptr, dependents
 
 
+def besides_late(rule: Rule) -> bool:
+    """A deadlines rule that isn't lateness itself: a weekly share, a pin's hold, a rule you made a must."""
+    return rule.stage == "deadlines" and rule.type not in LATENESS
+
+
 def price_arrays(problem: Problem, keys: tuple[str, ...], index: dict[str, int],
                  rule_names: tuple[str, ...]) -> dict[str, np.ndarray]:  # fmt: skip
     S, n, n_rules = problem.grid.S, len(keys), len(rule_names)
-    price = np.zeros((3, n, S + 1), dtype=np.int64)
-    over_cost = np.zeros((3, n), dtype=np.int64)
+    price = np.zeros((4, n, S + 1), dtype=np.int64)
+    over_cost = np.zeros((4, n), dtype=np.int64)
     rule_price = np.zeros((n_rules, n, S + 1), dtype=np.int64)
     rule_over = np.zeros((n_rules, n), dtype=np.int64)
     rule_index = {name: r for r, name in enumerate(rule_names)}
@@ -237,10 +244,11 @@ def price_arrays(problem: Problem, keys: tuple[str, ...], index: dict[str, int],
             if not rule.applies(it):
                 continue
             row, i = price_row(problem, rule, it), index[it.key]
-            price[stage, i] += row
+            rows = [stage, 3] if besides_late(rule) else [stage]
+            price[rows, i] += row
             rule_price[rule_index[rule.name], i, :S] += row[:S]
             if it.amount == "fixed":
-                over_cost[stage, i] += row[S]
+                over_cost[rows, i] += row[S]
                 rule_over[rule_index[rule.name], i] += row[S]
     price[:, :, S] = 0  # the overflow price lives in over_cost
     return {"price": price, "over_cost": over_cost, "rule_price": rule_price, "rule_over": rule_over}
@@ -250,7 +258,7 @@ def measure_arrays(problem: Problem, index: dict[str, int], rule_names: tuple[st
     ctx = BuildContext(problem)
     width = problem.grid.S + 1
     rule_index = {name: r for r, name in enumerate(rule_names)}
-    stage, const, rule_of = [], [], []
+    stage, besides, const, rule_of = [], [], [], []
     h_ptr, h_dir, h_theta, h_coef = [0], [], [], []
     xs, starts, overs, any_entries = [], [], [], []
     group_index: dict[str, int] = {}
@@ -269,6 +277,7 @@ def measure_arrays(problem: Problem, index: dict[str, int], rule_names: tuple[st
             else:
                 raise NotImplementedError(f"the kernel has no {kind} variable ({rule.name})")
         stage.append(STAGES.index(rule.stage))
+        besides.append(besides_late(rule))
         rule_of.append(rule_index[rule.name])
         const.append(m.expr.const)
         for h in m.curve:
@@ -286,7 +295,8 @@ def measure_arrays(problem: Problem, index: dict[str, int], rule_names: tuple[st
     any_ptr, any_m, any_c = csr(len(group_index), any_entries)
     ag_ptr, ag_g, _ = csr(n_items * width, members)
     return {
-        "M": len(pending), "G": len(group_index), "m_stage": as_array(stage), "m_const": as_array(const),
+        "M": len(pending), "G": len(group_index), "m_stage": as_array(stage),
+        "m_besides_late": np.array(besides, dtype=bool), "m_const": as_array(const),
         "m_rule": as_array(rule_of), "h_ptr": as_array(h_ptr), "h_dir": as_array(h_dir),
         "h_theta": as_array(h_theta), "h_coef": as_array(h_coef), "x_ptr": x_ptr, "x_m": x_m, "x_c": x_c,
         "st_ptr": st_ptr, "st_m": st_m, "st_c": st_c, "ov_ptr": ov_ptr, "ov_m": ov_m, "ov_c": ov_c,

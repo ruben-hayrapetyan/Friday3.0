@@ -2,6 +2,9 @@
 
 Moves only use slots an item may take (W2, and W9 for protected items) and never move a locked slot (W3).
 Whether a move breaks W4–W8 is decided after it is applied, by re-counting the touched items' violations.
+
+`set_owner` is built into this file's compiled code (kernel.py's note): as of its last change it also keeps
+`besides_late` (24 Dec).
 """
 
 import numpy as np
