@@ -163,3 +163,21 @@ def test_one_you_opened_again_yourself_is_kept_to_the_length_left(app: App) -> N
     app.do("reopen", id=done)
     step(app, made, "Polish", 60)
     assert rests(app, made) == [(300, "todo")]
+
+
+@pytest.mark.parametrize(("timed", "minutes"), [(5, 15), (20, 30), (30, 30), (75, 75)])
+def test_a_more_on_step_with_a_little_time_in_it_can_still_be_edited(app: App, timed: int, minutes: int) -> None:
+    """24 Dec, the audit: five minutes in, then its steps covering the rest, left "More on Thesis" with no length at
+    all; and its smallest piece was longer than it, so a note or a due given to it was refused."""
+    made = project(app, 300)
+    step(app, made, "Read", 120)
+    more = more_on(app, made)
+    app.do("start", id=more)
+    app.at(f"2026-10-19T{9 + timed // 60:02d}:{timed % 60:02d}").do("stop")
+    step(app, made, "Write", 180)
+    assert rest(app, made) == {"title": "More on Thesis", "minutes": minutes, "status": "todo"}
+    app.do("edit", id=more, notes="the last bits")
+    app.do("edit", id=more, due="2026-11-19T17:00")
+    assert app.do("item", id=more)["item"]["notes"] == "the last bits"
+    app.do("done", id=more)
+    assert rest(app, made)["status"] == "done"  # type: ignore[index]
