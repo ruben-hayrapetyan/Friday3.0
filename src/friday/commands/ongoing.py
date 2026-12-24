@@ -29,7 +29,7 @@ from friday.core.items import FieldError
 from friday.core.pace import budget_factor, dials_on, priority_weight
 from friday.core.recurrence import rule_parts
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
-from friday.planner.ongoing import ONGOING, ongoing_options
+from friday.planner.ongoing import ONGOING, asked_minutes, ongoing_options
 from friday.planner.prepare import progress_minutes
 from friday.planner.progress import minutes_by_item
 from friday.planner.snapshot import pace_periods, read_snapshot
@@ -252,7 +252,7 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
             return OngoingWeek(
                 start=ctx.local(r["release_utc"]) or "",
                 end=ctx.local(r["due_utc"]) or "",
-                target_min=(r["target_units"] or 0) * UNIT_MIN + extra,
+                target_min=(r["target_units"] or 0) * UNIT_MIN + extra if now else asked_minutes(r),
                 carried_min=extra,
                 done_min=max(done.get(r["id"], 0), (counted if now else so_far).get(r["id"], 0)),
                 planned_min=planned.get(r["id"], 0) if now else 0,

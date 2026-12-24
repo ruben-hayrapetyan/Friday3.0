@@ -391,3 +391,32 @@ def test_its_hours_are_planned_whenever_you_sleep(tmp_path: Path, bed: str, wake
         b for b in app.do("plan", start="2026-10-20T21:15", end="2026-10-26T04:00")["blocks"] if b["item_id"] == item
     ]
     assert blocks, f"asleep {bed}-{wake}: no time for it this week"
+
+
+# A week that began partway (24 Dec, the audit: started on a Sunday evening at 7 hours a week, Monday's week asked for
+# half of all 7 on top of its own, though "the rest of this week counts pro rata" and only that evening was left)
+
+
+@pytest.mark.parametrize(
+    "made, asked",
+    [("2026-11-15T18:00", 60), ("2026-11-13T09:00", 180), ("2026-11-09T09:00", 420)],
+    ids=["Sunday evening", "Friday", "Monday"],
+)
+def test_a_first_week_carries_only_what_was_left_of_it(tmp_path: Path, made: str, asked: int) -> None:
+    app = new_app(tmp_path, now=made, horizon_days=14)
+    series = guitar(app, hours=7, carry=1)
+    app.at("2026-11-16T09:00").do("materialize")
+    first, second = weeks(app, series)[:2]
+    assert carried_minutes(app.conn, app.now_utc) == {second["id"]: asked}
+    [card] = app.do("ongoing_projects")
+    assert (card["week"]["carried_min"], card["week"]["target_min"]) == (asked, 420 + asked)
+    assert [(w["target_min"], w["done_min"]) for w in card["past"]] == [(asked, 0)]
+
+
+def test_hours_done_in_a_first_week_count_toward_what_was_left_of_it(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-11-13T09:00", horizon_days=14)  # Friday: 3 of the 7 hours
+    series = guitar(app, hours=7, carry=1)
+    first = weeks(app, series)[0]["id"]
+    app.at("2026-11-14T15:00").do("log", id=first, start="2026-11-14T12:00", end="2026-11-14T14:00")
+    app.at("2026-11-16T09:00").do("materialize")
+    assert list(carried_minutes(app.conn, app.now_utc).values()) == [60]

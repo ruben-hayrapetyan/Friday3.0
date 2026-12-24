@@ -4,6 +4,7 @@ reads of them: a short week's carry-over into the next (the item's `neglect_carr
 short by) and their priority (how much of a pace's push or cut each takes, `core/pace.budget_factor`). Only repeats
 made as ongoing projects carry or weigh: a Goal repeat made otherwise plans as it always did."""
 
+import math
 import sqlite3
 from collections.abc import Mapping
 from typing import Any
@@ -36,8 +37,8 @@ def carried_minutes(
         return {}
     found = rows(
         conn,
-        f"SELECT id, series_id, due_utc, target_units, neglect_carry, status FROM items WHERE user_id = ? "
-        f"AND amount = 'target' AND series_id IN ({', '.join('?' * len(ongoing))}) "
+        f"SELECT id, series_id, release_utc, due_utc, created_utc, target_units, neglect_carry, status FROM items "
+        f"WHERE user_id = ? AND amount = 'target' AND series_id IN ({', '.join('?' * len(ongoing))}) "
         f"ORDER BY series_id, occurrence_date, id",
         [user_id, *sorted(ongoing)],
     )
@@ -49,10 +50,23 @@ def carried_minutes(
             continue
         if last["status"] not in ("todo", "done") or last["due_utc"] is None or parse_utc(last["due_utc"]) > now_utc:
             continue
-        short = (last["target_units"] or 0) * UNIT_MIN - done.get(last["id"], 0)
+        short = asked_minutes(last) - done.get(last["id"], 0)
         if short > 0:
             out[item["id"]] = round(item["neglect_carry"] * short)
     return out
+
+
+def asked_minutes(week: Mapping[str, Any]) -> int:
+    """The minutes a week asked for: its hours, or in one that began partway through, those of the days left of it when
+    you made it, that day too ("the rest of this week counts pro rata"; 24 Dec, the audit: an ongoing project started on
+    a Sunday evening at 7 hours a week carried half of all 7 into Monday's)."""
+    hours = (week["target_units"] or 0) * UNIT_MIN
+    if not (week["release_utc"] and week["due_utc"] and week["created_utc"]):
+        return hours
+    release, due = parse_utc(week["release_utc"]), parse_utc(week["due_utc"])
+    days = round((due - release) / 1440)
+    left = math.ceil((due - max(release, parse_utc(week["created_utc"]))) / 1440)
+    return round(hours * max(0, min(left, days)) / days) if days > 0 else hours
 
 
 def priorities(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, float]:
