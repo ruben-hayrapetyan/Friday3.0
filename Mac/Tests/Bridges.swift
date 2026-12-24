@@ -191,6 +191,57 @@ func calendarTests() {
         }
     }
 
+    test("calendars or reminders allowed later are read afresh, not from a store that knew of none (24 Dec)") {
+        onMain {
+            var status = EKAuthorizationStatus.denied, resets = 0, asked = 0, may = false
+            let access = StoreAccess(status: { status }, ask: { asked += 1; return false }, reset: { resets += 1 })
+            may = await access.allowed()
+            check(!may && access.refused && resets == 0, "refused")
+            status = .fullAccess
+            may = await access.allowed()
+            check(may && !access.refused && resets == 1, "allowed in System Settings: read afresh")
+            may = await access.allowed()
+            check(may && resets == 1, "once")
+            status = .denied
+            may = await access.allowed()
+            check(!may && access.refused, "switched off again")
+            status = .fullAccess
+            may = await access.allowed()
+            check(may && resets == 2, "and on: afresh again")
+            check(asked == 0, "macOS isn't asked what it has answered")
+
+            var answer = false
+            status = .notDetermined
+            let new = StoreAccess(status: { status }, ask: { asked += 1; return answer }, reset: { resets += 1 })
+            may = await new.allowed()
+            check(!may && new.refused && asked == 1, "asked, and you said no")
+            may = await new.allowed()
+            check(!may && new.refused && asked == 1, "once a launch")
+            answer = true
+            let other = StoreAccess(status: { status }, ask: { asked += 1; return answer }, reset: { resets += 1 })
+            may = await other.allowed()
+            check(may && !other.refused && resets == 2, "a yes: nothing to read afresh")
+        }
+        for bridge in ["CalendarBridge", "RemindersBridge"] {
+            let source = (try? String(contentsOfFile: "Sources/\(bridge).swift", encoding: .utf8)) ?? ""
+            check(source.contains("reset: { [store] in store.reset() })") && source.contains("await access.allowed()"), "\(bridge) goes by it")
+        }
+    }
+
+    test("a change to a calendar that isn't on this Mac for now waits for it (24 Dec)") {
+        // its account signed out for a moment: a delete was answered "gone already", and the event stayed there for good
+        let jobs = ["save", "delete", "delete_from", "move", "create", "repeat", "end_repeat"].enumerated().flatMap { n, op in
+            [["id": n, "op": op, "calendar": "home", "event": "ABC@1792764000"], ["id": n + 100, "op": op, "calendar": "away", "event": "ABC@1792764000"]]
+        } as [[String: Any]]
+        let ids = { (has: @escaping (String) -> Bool) in MacWriter.ready(jobs, has: has).compactMap { $0["id"] as? Int } }
+        check(ids { $0 == "home" } == Array(0 ... 6), "every kind of change, and not answered: \(ids { $0 == "home" })")
+        check(ids { _ in true } == jobs.compactMap { $0["id"] as? Int }, "back: made, in the order asked")
+        check(ids { _ in false }.isEmpty, "calendars kept back by macOS: all wait")
+        check(MacWriter.ready([["id": 7, "op": "save"]], has: { _ in false }).count == 1, "one that names none is answered, as before")
+        let source = (try? String(contentsOfFile: "Sources/CalendarBridge.swift", encoding: .utf8)) ?? ""
+        check(source.contains("for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil })"), "asked of the Mac")
+    }
+
     test("a reading and Friday's changes take turns (23 Dec)") {
         onMain {
             let turns = InTurn()
@@ -239,6 +290,56 @@ func planCalendarTests() {
         check((try? PlanCalendar.first(of: [String]()) { _ in }) == .some(nil), "no account at all")
     }
 
+    test("a block on the plan's calendar says which it is, and whose plan (24 Dec)") {
+        let event = madeUp(EKEventStore(), "Essay", Date(), Date().addingTimeInterval(3600))
+        for key in ["T4@2026-10-23T14:00:00Z", "break:3"] {
+            event.url = URL(string: PlanCalendar.link(key, mac: "mac-1a2b3c4d"))
+            let read = PlanCalendar.block(event.url?.absoluteString)
+            check(read?.key == key && read?.mac == "mac-1a2b3c4d", "\(String(describing: read))")
+            check(MacPayload.event(event) == nil, "and is never read back as your time")
+        }
+        let before = PlanCalendar.block("friday-block:T4@2026-10-23T14:00:00Z")
+        check(before?.key == "T4@2026-10-23T14:00:00Z" && before?.mac == nil, "one from before they said")
+        check(PlanCalendar.block("https://example.com/mac-1a2b3c4d") == nil && PlanCalendar.block(nil) == nil, "any other link")
+        // which is how a calendar of its own is known, whatever its id is now: one taken for it is removed with the switch
+        let mine = PlanCalendar.link("a", mac: "mac-1"), other = PlanCalendar.link("a", mac: "mac-2")
+        check(PlanCalendar.ours([mine, mine], mac: "mac-1") && PlanCalendar.ours([mine, "friday-block:old"], mac: "mac-1"), "its own")
+        check(!PlanCalendar.ours([other], mac: "mac-1"), "another Mac's, in the same iCloud")
+        check(!PlanCalendar.ours([mine, nil], mac: "mac-1") && !PlanCalendar.ours([mine, "https://example.com"], mac: "mac-1"),
+              "your own calendar called Friday, a block dragged to it: yours")
+        check(!PlanCalendar.ours(["friday-block:old"], mac: "mac-1") && !PlanCalendar.ours([], mac: "mac-1"), "nobody's it can tell")
+        let start = Date(timeIntervalSince1970: 1_792_764_000), end = Date(timeIntervalSince1970: 1_792_767_600)
+        let wanted = [PlanCalendar.Wanted(key: "a", title: "Essay", start: start, end: end)]
+        let have = { (mine: Bool) in [PlanCalendar.Have(key: "a", title: "Essay", start: start, end: end, id: "1", mine: mine)] }
+        check(PlanCalendar.changes(have: have(false), wanted: wanted).change.count == 1, "it's made to say whose it is")
+        check(PlanCalendar.changes(have: have(true), wanted: wanted).change.isEmpty, "once")
+    }
+
+    test("the plan waits for its calendar's account, and knows its calendar when it's back (24 Dec)") {
+        // iCloud signed out for a while: a second "Friday" was made elsewhere, and the iPhone's kept the old plan for good
+        let away = { (id: String?, name: String?, places: [Place]) in PlanCalendar.away(id: id, name: name, places: places) }
+        let empty = Place(id: "i2", title: "iCloud", kind: .calDAV, isDefault: false, holds: false)
+        let again = Place(id: "i2", title: "iCloud", kind: .calDAV, isDefault: false)
+        check(!away("i", "iCloud", [icloud, local]), "there")
+        check(away("i", "iCloud", [google, local]) && away("i", nil, [google, local]), "signed out")
+        check(away("i", "iCloud", [empty, local]), "signed in again, its calendars still to come")
+        check(!away("i", "iCloud", [again, local]), "back under another id: by its name")
+        check(!away("l", "On My Mac", [Place(id: "l", title: "On My Mac", kind: .local, isDefault: true, holds: false)]),
+              "you deleted it from this Mac itself: not away")
+        check(!away(nil, nil, []), "never made")
+
+        let home = PlanCalendar.home(known:mine:away:)
+        check(home("a", [], false) == .keep("a") && home("a", ["b"], true) == .keep("a"), "known by its id")
+        check(home(nil, [], true) == .wait, "its account away: none made elsewhere")
+        check(home(nil, ["b"], false) == .keep("b"), "back under another id: the same one, by its blocks")
+        check(home(nil, ["b"], true) == .keep("b"), "there after all")
+        check(home(nil, [], false) == .make, "none yet, or you deleted it: made")
+        check(CalendarBridge.away("iCloud").hasPrefix("Your “Friday” calendar is in iCloud, which isn't on this Mac for now."),
+              CalendarBridge.away("iCloud"))
+        check(CalendarBridge.away(nil).hasPrefix("Your “Friday” calendar is in an account that isn't on this Mac for now."), CalendarBridge.away(nil))
+        check(CalendarBridge.away("iCloud").count < 300, "short enough for the server to take")
+    }
+
     test("the plan's calendar is forgotten only once it's gone (23 Dec)") {
         let forgets = PlanCalendar.forgets(found:removed:accountThere:)
         check(forgets(true, true, true), "removed")
@@ -259,6 +360,30 @@ func reminderAndThingsTests() {
         check(RemindersPayload.body(found: nil, lists: [home]) == nil, "nothing came back: nothing to say")
         check((RemindersPayload.body(found: [], lists: [home])?["reminders"] as? [Any])?.isEmpty == true, "none open: said")
         check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
+    }
+
+    test("a timed reminder says whose clock its due is on (24 Dec)") {
+        // due 5pm in New York, read in Vienna: "17:00", six hours early
+        let due = { (zone: String?, hour: Int?) in
+            RemindersPayload.due(DateComponents(timeZone: zone.flatMap(TimeZone.init(identifier:)), year: 2026, month: 11, day: 20, hour: hour, minute: hour.map { _ in 5 }))
+        }
+        check(due("America/New_York", 17) == "2026-11-20T17:05:00-05:00", "\(due("America/New_York", 17) ?? "none")")
+        check(due("Europe/Vienna", 9) == "2026-11-20T09:05:00+01:00" && due("UTC", 9) == "2026-11-20T09:05:00+00:00", "anywhere")
+        check(due(nil, 17) == "2026-11-20T17:05", "5pm wherever you are: as it was")
+        check(due("Asia/Tokyo", nil) == "2026-11-20", "a whole day is that day")
+        let summer = DateComponents(timeZone: TimeZone(identifier: "America/New_York"), year: 2026, month: 7, day: 1, hour: 17)
+        check(RemindersPayload.due(summer) == "2026-07-01T17:00:00-04:00", "that day's offset, not today's")
+    }
+
+    test("why Reminders or Things can't be read is said whenever its box doesn't (24 Dec)") {
+        // disconnected and connected again, macOS still refusing: "Reading for the first time…" for up to ten minutes
+        check(MacAppBox.lacks("denied", ["wanted": true]) && MacAppBox.lacks("denied", ["problem": NSNull()]), "cleared: said again, at once")
+        check(!MacAppBox.lacks("denied", ["problem": "denied"]), "said: not again")
+        check(MacAppBox.lacks("denied", ["problem": "missing"]), "something else now: said")
+        for bridge in ["RemindersBridge", "ThingsBridge"] {
+            let source = (try? String(contentsOfFile: "Sources/\(bridge).swift", encoding: .utf8)) ?? ""
+            check(source.contains("MacAppBox.lacks(") && !source.contains("lastDenied") && !source.contains("lastSaid"), "\(bridge) goes by it")
+        }
     }
 
     test("Things is asked for its to-dos directly, by its lists' names or their ids (23 Dec)") {

@@ -32350,6 +32350,22 @@
       "type": "array",
       "title": "Jobs",
       "default": []
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "denied",
+         "missing",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
      }
     },
     "additionalProperties": false,

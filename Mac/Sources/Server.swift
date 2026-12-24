@@ -26,6 +26,7 @@ final class Server: ObservableObject {
     private var process: Process?
     private var log = ""
     private var restarts: [Date] = []
+    private var watching: Task<Void, Never>?  // a server this app didn't start, looked at now and then
     private var heldBy: String?  // what held the port when Friday last had to move or couldn't start: "Anki"
 
     /// Where `fridayd` may be: what you chose in Settings, then the usual places.
@@ -142,7 +143,7 @@ final class Server: ObservableObject {
                                      exists: (String) -> Bool, last: String? = nil,
                                      written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher? {
         let place = dataPlace(home: home, exists: exists, last: last, written: written)
-        if let chosen, !chosen.isEmpty, isExecutable(chosen) {
+        if let chosen = typed(chosen), isExecutable(chosen) {
             return Launcher(executable: URL(fileURLWithPath: chosen), settings: place)
         }
         if let bundled { return bundledLauncher(bundled, home: home, exists: exists, last: last, written: written, app: app) }
@@ -150,12 +151,32 @@ final class Server: ObservableObject {
             .map { Launcher(executable: $0, settings: place) }
     }
 
+    /// The path of your own server as you typed it, a ~ read as your home folder; nil for none.
+    nonisolated static func typed(_ path: String?) -> String? {
+        guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
+        return (path as NSString).expandingTildeInPath
+    }
+
+    /// A file that can be run: a folder can be "executable" too.
+    nonisolated static func isProgram(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && !folder.boolValue
+            && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    /// What the Mac app's settings say under that path (24 Dec, the audit: one with nothing there was left aside without
+    /// a word, and a right one didn't say when it counts).
+    nonisolated static func pathWords(_ path: String?) -> String {
+        guard let path = typed(path) else { return "Friday's server. Left empty, the one inside this app." }
+        return isProgram(path) ? "Friday's server, from the next time Friday starts it."
+                               : "There's no program there, so Friday uses its own."
+    }
+
     var launcher: Launcher? {
         let files = FileManager.default
-        let isExecutable: (String) -> Bool = { files.isExecutableFile(atPath: $0) }
         return Self.launcher(chosen: UserDefaults.standard.string(forKey: "fridaydPath"),
-                             bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: isExecutable),
-                             home: files.homeDirectoryForCurrentUser, isExecutable: isExecutable,
+                             bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: Self.isProgram),
+                             home: files.homeDirectoryForCurrentUser, isExecutable: Self.isProgram,
                              exists: { files.fileExists(atPath: $0) },
                              last: UserDefaults.standard.string(forKey: Self.dataKey), written: Self.written, app: ThisApp.running)
     }
@@ -179,7 +200,7 @@ final class Server: ObservableObject {
         if case .failed = state { state = .starting }
         if let found = await Self.status() {
             guard let stale = Self.leftover(found, mine: ThisApp.running?.build) else {
-                await setUp()
+                await setUp(found)
                 return
             }
             let port = Self.port  // until it's free, a few seconds at most
@@ -224,15 +245,15 @@ final class Server: ObservableObject {
         }
         for tick in 0 ..< 120 {
             slow = tick >= 16  // its first start compiles the scheduler: up to a minute
-            if await Self.status() != nil {
-                await setUp()
+            if let found = await Self.status() {
+                await setUp(found)
                 return
             }
             if !started.isRunning {
                 // The Friday you just quit can take a few seconds to let go of the port; wait for it, then start.
                 if log.contains("already in use"), attempt < 20 {
                     try? await Task.sleep(for: .seconds(1))
-                    if await Self.status() != nil { return await setUp() }
+                    if let found = await Self.status() { return await setUp(found) }
                     log = ""
                     return await ensureRunning(attempt: attempt + 1)
                 }
@@ -264,6 +285,35 @@ final class Server: ObservableObject {
         log = ""
         state = .starting
         Task { await ensureRunning() }
+    }
+
+    /// A server this app didn't start (another copy of Friday's, or `fridayd` run by hand) can't tell it that it has
+    /// stopped, so it's looked at while Friday uses it, and one is started when it's gone (24 Dec, the audit: opened from
+    /// the disk image and from Applications too, quitting the first left the other at "Reconnecting to Friday…").
+    private func watch() {
+        guard process == nil, watching == nil else { return }
+        watching = Task {
+            let gone = await Self.gone(using: { self.state == .ready && self.process == nil },
+                                       answers: { await Self.status() != nil }, isFree: { TestUser.isFree(Self.port) },
+                                       pause: { try? await Task.sleep(for: .seconds(5)) })
+            watching = nil
+            guard gone else { return }
+            state = .starting
+            await ensureRunning()
+        }
+    }
+
+    /// Whether the server stopped, two looks in a row, while it was in use. Its port has to be free too: one only slow
+    /// to answer still has it, and would be stopped to make room.
+    nonisolated static func gone(using: () async -> Bool, answers: () async -> Bool, isFree: () -> Bool,
+                                 pause: () async -> Void) async -> Bool {
+        var missed = 0
+        while await using() {
+            await pause()
+            missed = await answers() || !isFree() ? 0 : missed + 1
+            if missed == 2 { return await using() }
+        }
+        return false
     }
 
     nonisolated static let restartWindow: TimeInterval = 300
@@ -341,31 +391,57 @@ final class Server: ObservableObject {
         await Self.post("settings_set", ["key": "server", "value": server])
     }
 
-    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
-    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
-    /// Friday with no user.
-    private func setUp() async {
-        if let status = await Self.status(), status["ready"] as? Bool == false, let launcher {
-            let init_ = Process()
-            init_.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            Self.prepare(init_, launcher, ["init", "--timezone", TimeZone.current.identifier, "--bedtime", "23:30", "--wake", "07:30"])
-            let code: Int32 = await withCheckedContinuation { done in
-                init_.terminationHandler = { done.resume(returning: $0.terminationStatus) }
-                do { try init_.run() } catch {
-                    init_.terminationHandler = nil
-                    done.resume(returning: -1)
-                }
+    /// Friday opens on its server, set up first when it's new; `found`, what it last answered. A setup that didn't take
+    /// says so with Try again, rather than opening onto a Friday with no user.
+    private func setUp(_ found: [String: Any]? = nil) async {
+        let failed = await Self.firstStart(found, ask: { await Self.status() },
+                                           pause: { try? await Task.sleep(for: .seconds(1)) }, begin: { await self.begin() })
+        slow = false
+        if let failed {
+            state = .failed("Friday couldn't set itself up for its first start. Press Try again; if it keeps "
+                + "happening, write to friday_support@friday-scheduler.com (it ended with code \(failed)).")
+            return
+        }
+        state = .ready
+        watch()
+        await tellServerItsPort()
+    }
+
+    /// Whether the server is new, and then set up (`begin`, its exit code): the code of a setup that didn't take. One
+    /// that doesn't say is asked for some seconds more (24 Dec, the audit: a single look unanswered on a busy Mac left a
+    /// first start at "Friday is getting ready…", with no button). Never answered, it isn't taken for new: its page opens
+    /// and asks for itself.
+    nonisolated static func firstStart(_ found: [String: Any]?, ask: () async -> [String: Any]?, pause: () async -> Void,
+                                       begin: () async -> Int32) async -> Int32? {
+        func ready() async -> Bool? {
+            for _ in 0 ..< 5 {
+                if let said = await ask() { return said["ready"] as? Bool }
+                await pause()
             }
-            if code != 0, await Self.status()?["ready"] as? Bool == false {
-                slow = false
-                state = .failed("Friday couldn't set itself up for its first start. Press Try again; if it keeps "
-                    + "happening, write to friday_support@friday-scheduler.com (it ended with code \(code)).")
-                return
+            return nil
+        }
+        let known = found?["ready"] as? Bool
+        let isReady = known == nil ? await ready() : known
+        guard isReady == false else { return nil }
+        let code = await begin()
+        if code == 0 { return nil }
+        return await ready() == true ? nil : code
+    }
+
+    /// `fridayd init` with your time zone and personal's sleep times. Waited for off the main thread (the window kept
+    /// drawing).
+    private func begin() async -> Int32 {
+        guard let launcher else { return 0 }
+        let init_ = Process()
+        init_.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        Self.prepare(init_, launcher, ["init", "--timezone", TimeZone.current.identifier, "--bedtime", "23:30", "--wake", "07:30"])
+        return await withCheckedContinuation { done in
+            init_.terminationHandler = { done.resume(returning: $0.terminationStatus) }
+            do { try init_.run() } catch {
+                init_.terminationHandler = nil
+                done.resume(returning: -1)
             }
         }
-        slow = false
-        state = .ready
-        await tellServerItsPort()
     }
 
     /// `fridayd` with `subcommand`, run as `launcher` says: as it is for you; for Friday Test, in its user's folder
