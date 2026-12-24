@@ -553,6 +553,13 @@ struct EventDraft: Equatable {
         if let row { every = repeatChoices[row].value }
     }
 
+    /// Why its times can't be saved, said under them (24 Dec, the audit: Add only went gray); all day, the day in Ends is the
+    /// one before its midnight.
+    var wrongTimes: String? {
+        if end > start { return nil }
+        return end == start && !allDay ? "It ends as it starts." : "It ends before it starts."
+    }
+
     var valid: Bool { !title.trimmingCharacters(in: .whitespaces).isEmpty && end > start }
 
     /// What `add` is sent: an event at its time; all day, one that keeps no time from work (as the pane sends it).

@@ -4398,6 +4398,17 @@ await test("a new event after 11pm starts at midnight, not in the past (24 Dec, 
     check(EventDraft.on("2026-11-01", now: "2026-10-31T23:40").start == "2026-11-01T09:00", "another day: 9am")
 }
 
+await test("an event that ends before it starts says why it can't be saved (24 Dec, the audit)") {
+    let wrong = { (start: String, end: String) in EventDraft(title: "Lab", start: start, end: end).wrongTimes }
+    check(wrong("2026-10-19T14:00", "2026-10-19T13:00") == "It ends before it starts.", wrong("2026-10-19T14:00", "2026-10-19T13:00") ?? "nil")
+    check(wrong("2026-10-19T14:00", "2026-10-19T14:00") == "It ends as it starts.", wrong("2026-10-19T14:00", "2026-10-19T14:00") ?? "nil")
+    check(wrong("2026-10-19T14:00", "2026-10-19T15:00") == nil, "right: nothing")
+    var whole = EventDraft(title: "Trip", allDay: true, start: "2026-10-19T00:00", end: "2026-10-19T00:00")
+    check(whole.wrongTimes == "It ends before it starts.", "all day, Ends set to the day before: \(whole.wrongTimes ?? "nil")")
+    whole.end = "2026-10-20T00:00"
+    check(whole.wrongTimes == nil, "one day: right")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!

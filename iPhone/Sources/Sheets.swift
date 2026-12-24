@@ -128,6 +128,9 @@ struct EventSheet: View {
                                displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
                     DatePicker("Ends", selection: moment(\.end, zone: zone, moves: false),
                                displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                    if let wrong = draft.wrongTimes {
+                        Text(wrong).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("event.wrong")
+                    }
                     if s.alerts == true {  // its alert, as Calendar's row (21 Dec, approved: UI/goals-4-2/notifications.html)
                         Picker("Alert", selection: $draft.alert) {
                             ForEach(EventDraft.alertChoices(draft.alert, allDay: draft.allDay), id: \.self) { minutes in
