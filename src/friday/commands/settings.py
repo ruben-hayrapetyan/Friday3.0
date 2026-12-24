@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -291,17 +292,34 @@ def pace_save(ctx: Ctx, inp: PaceSaveInput) -> Changed:
     """Create or change a saved pace; dials left out keep the pace's values, or the dials in effect now."""
     paces = dict(ctx.settings["paces"])
     name = next((p for p in paces if p.lower() == inp.name.lower()), inp.name)
-    base = paces.get(name) or dials_now(ctx, list(pace_periods(ctx.conn, ctx.user_id)))
+    periods = list(pace_periods(ctx.conn, ctx.user_id))
+    was = paces.get(name)
+    base = was or dials_now(ctx, periods)
     try:
         paces[name] = adjust_dials(base, **given_dials(inp))
     except ValueError as error:
         raise FieldError("dials", str(error)) from error
     write_setting(ctx, "paces", {k: v.model_dump() for k, v in paces.items()})
     d = paces[name]
+    after = [p for period in periods for p in at_new_dials(period, name, was, d, ctx.today)]
+    if after != periods:
+        write_periods(ctx, after)
+        loosen_next_replan(ctx, ctx.settings["pace"].switch_stability)  # as switching to it does
     return Changed(
         message=f"Saved pace {name}: capacity {d.capacity:g} · rest {d.rest:g} · spread {d.spread:g} · "
         f"growth {d.growth:g}"
     )
+
+
+def at_new_dials(period: PacePeriod, name: str, was: Dials | None, now: Dials, today: date) -> list[PacePeriod]:
+    """A period at a saved pace whose dials changed, at the new ones from today on (24 Dec, the audit: a period keeps
+    dials of its own, so changing the pace you were on changed nothing, and called it Custom). Days gone stay as they
+    were, and so does a period at dials you set by hand."""
+    over = period.end_date is not None and period.end_date < today
+    if period.pace_name != name or period.dials != was or over or was == now:
+        return [period]
+    gone = [replace(period, end_date=today - timedelta(days=1))] if period.start_date < today else []
+    return [*gone, replace(period, dials=now, start_date=max(period.start_date, today))]
 
 
 @command("pace_delete", affects_plan=True)  # days that used it go back to the default
