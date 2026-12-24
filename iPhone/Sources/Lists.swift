@@ -257,7 +257,9 @@ extension Snapshot {
         // what To-do lists (todoList: Short term, meals and habits left to the calendar); a project made of steps is
         // its steps, never a to-do itself (web/src/lib/todo.ts withoutStepProjects)
         let keep = { (t: Todo) in !parents.contains(t.id) && Day.matches(t, query) && !(view.hideOverdue && overdue(t)) }
-        let found = todoList.filter(keep)
+        // what's hidden is left out first: a repeat is then listed at its next time that shows (24 Dec, the audit: last
+        // week's problem set, overdue and hidden, hid this week's)
+        let found = listing(openTodos.filter(keep))
         let sending = found.filter { $0.id < 0 }
         let listed = found.filter { $0.id >= 0 }  // a repeat once, at its next time (web/src/lib/todo.ts nextOccurrences)
         var out: [(name: String, todos: [Todo], red: Bool)] = sending.isEmpty ? [] : [("", sending, false)]

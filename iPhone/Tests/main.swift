@@ -4324,5 +4324,23 @@ await test("a break that leaves sleep out says so on the sleep card (24 Dec, the
     check(on(true).sleepQuiet(at: "2026-10-19T14:00").hasSuffix("again this evening."), "a break that keeps your sleep: asked")
 }
 
+await test("Hide overdue leaves a repeat's coming time (24 Dec, the audit)") {
+    // last week's problem set still open hid this week's with it: only one time of a repeat is listed, the overdue one
+    let hw = { (id: Int, due: String) -> [String: Any] in
+        ["id": id, "title": "Problem set", "preset": "Assignment", "due": due, "firmness": "hard", "series_id": 7] }
+    let s = snapshotOf(changed { json in
+        json["todos"] = [hw(11, "2026-10-16T17:00"), hw(12, "2026-10-23T17:00")]
+        json["next"] = [String: Any]()
+    })
+    let now = "2026-10-19T09:00", today = "2026-10-19"
+    for group in ["When", "Tag", "Kind", "Due"] {
+        var view = ListView(group: group)
+        let rows = { (view: ListView) in s.todoGroups(view, today: today, now: now).flatMap(\.todos).map(\.id) }
+        check(rows(view) == (group == "Due" ? [11, 12] : [11]), "\(group), all: \(rows(view))")
+        view.hideOverdue = true
+        check(rows(view) == [12], "\(group), overdue hidden: this week's: \(rows(view))")
+    }
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

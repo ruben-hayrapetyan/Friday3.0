@@ -476,12 +476,15 @@ struct Snapshot: Decodable, Equatable {
     /// To-do as the Mac's To-do page lists it (web/src/lib/todo.ts), its Short term list: a repeat once, its next time,
     /// in the order work happens, by next block, then due; what you just added here, still on its way to the Mac,
     /// first. Meals and habits are left to Today and the week, where they happen (as the Mac's Due list leaves them).
-    var todoList: [Todo] {
+    var todoList: [Todo] { listing(openTodos) }
+
+    /// The same, of these open to-dos.
+    func listing(_ open: [Todo]) -> [Todo] {
         let next = nextStarts  // the Mac's, past the week too
         let key = { (t: Todo) in next[t.id] ?? t.release ?? t.due ?? "" }
         var rows: [Todo] = []
         var bySeries: [Int: Todo] = [:]
-        for todo in openTodos where todo.longTerm != true && todo.preset != "Routine" && todo.preset != "Habit" {
+        for todo in open where todo.longTerm != true && todo.preset != "Routine" && todo.preset != "Habit" {
             guard let series = todo.seriesId else { rows.append(todo); continue }
             if let kept = bySeries[series], key(kept) <= key(todo) { continue }
             bySeries[series] = todo
