@@ -114,7 +114,11 @@ final class Place {
 func onMain<T>(_ work: @escaping @MainActor () async -> T) -> T {
     var done: T?
     Task { @MainActor in done = await work() }
-    while done == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    let until = Date().addingTimeInterval(60)
+    while done == nil {
+        if Date() > until { print("  ✘ still going after a minute"); exit(1) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
     return done!
 }
 

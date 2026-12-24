@@ -6,6 +6,7 @@ stapled, and leaves it waiting with its notes, candidate.json last."""
 
 import hashlib
 import json
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,7 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     shutil.copy2(REPO / "scripts" / "set_version.py", repo / "scripts")
     shutil.copytree(REPO / "Mac" / "entitlements", repo / "Mac" / "entitlements")
     shutil.copy2(REPO / "Mac" / "sign.sh", repo / "Mac")
+    shutil.copy2(REPO / "Mac" / "try.sh", repo / "Mac")
     (repo / "VERSION").write_text("0.1.0\n")
     # every file that names the version (H174), as small as set_version needs them
     for name, package in (("", "friday"),):  # the hub numbers its own, in Friday-admin (C80)
@@ -56,8 +58,18 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     git(repo, "config", "user.email", "t@t")
     app = tmp_path / "Friday.app" / "Contents"
     app.mkdir(parents=True)
-    (app / "Info.plist").write_text("<plist/>")
+    (app / "Info.plist").write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "14.0"}))
     (app / "MacOS").mkdir()
+    # its program: it writes down what it was tried on, and starts unless wont-start says otherwise
+    (app / "MacOS" / "Friday").write_text(f"""#!/bin/bash
+echo "$* ${{FRIDAY_DATA_DIR:-as it opens}} in $(cd "$(dirname "$0")/../.." && pwd)" >> "{tmp_path}/tried.txt"
+[ -f "{tmp_path}/wont-start" ] || exit 0
+echo "friday: the server stopped: ImportError" >&2; exit "$(cat "{tmp_path}/wont-start")"
+""")
+    (app / "MacOS" / "Friday").chmod(0o755)
+    knows = app / "Resources" / "friday" / "python" / "lib" / "python3.12" / "site-packages" / "friday" / "server"
+    knows.mkdir(parents=True)
+    (knows / "tryout.py").write_text("")
     laptop = tmp_path / "laptop"
     laptop.mkdir()
     bin_ = tmp_path / "bin"
@@ -152,6 +164,62 @@ def test_a_prepared_version_waits_on_the_laptop_with_its_notes_and_checksum(setu
     assert json.loads((repo / "web" / "package.json").read_text())["version"] == "0.2.0"  # npm takes three numbers
     assert not git(repo, "status", "--porcelain")
     assert image[-512:-508] == b"koly"  # a real disk image (UDIF), not a copy of the folder
+
+
+def tried(setup: dict[str, Path]) -> list[str]:
+    file = setup["tmp"] / "tried.txt"
+    return file.read_text().splitlines() if file.exists() else []
+
+
+def still_attached(setup: dict[str, Path]) -> bool:
+    """Whether the disk image it was tried from is attached still, opened or not (another run's may be)."""
+    folder = tried(setup)[0].split(" in ")[1].removesuffix("/mounted/Friday.app")
+    return folder.removeprefix("/private") in subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
+
+
+# 25 Dec, the user: "there shouldn't be a version that doesn't start on a mac unless the mac itself doesn't have up to
+# date software"
+def test_the_app_is_tried_from_its_disk_image_before_apple_or_anyone_gets_it(setup: dict[str, Path]) -> None:
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 0 and "It starts on a new user's data" in done.stdout, done.stdout + done.stderr
+    (only,) = tried(setup)
+    assert not still_attached(setup)
+    assert only.startswith("--try ") and only.endswith("/mounted/Friday.app"), only
+    assert "/new in " in only and "this Mac's data" not in done.stdout, "there's no Friday here but the one tried"
+    candidate = json.loads((setup["laptop"] / "friday-releases/candidates/0.2.0.0/candidate.json").read_text())
+    assert candidate["minimum_macos"] == "14.0"  # the hub tells each Mac, and an older one isn't offered it
+
+
+@pytest.mark.parametrize("folder", [".local/share/friday", "Library/Application Support/Friday"])
+def test_its_tried_on_this_macs_data_too(setup: dict[str, Path], folder: str) -> None:
+    (setup["laptop"] / folder).mkdir(parents=True)
+    (setup["laptop"] / folder / "friday.db").write_text("yours")
+    done = prepare(setup, "0.2.0.0", extra={"FRIDAY_DATA_DIR": "/somewhere", "FRIDAY_CONFIG": "/else"})
+    assert done.returncode == 0 and "It starts on a copy of this Mac's data" in done.stdout, done.stderr
+    assert [line.split(" in ")[0] for line in tried(setup)][1:] == ["--try as it opens"], "as the app finds it"
+
+
+@pytest.mark.parametrize(("ends", "said"), [("1", "doesn't start on"), ("3", "couldn't be tried on")])
+def test_one_that_doesnt_start_is_never_sent(setup: dict[str, Path], ends: str, said: str) -> None:
+    (setup["tmp"] / "wont-start").write_text(ends)
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and said in done.stderr and "ImportError" in done.stderr, done.stderr
+    assert "this Friday doesn't start on this Mac" in done.stderr
+    assert not any("notarytool submit" in call for call in apple_calls(setup)), "Apple was never asked"
+    assert not (setup["laptop"] / "friday-releases").exists()
+    assert not still_attached(setup), "and its disk image let go of"
+
+
+def test_one_that_cant_be_tried_or_wont_say_its_macos_is_never_sent(setup: dict[str, Path]) -> None:
+    knows = next((setup["app"] / "Contents").rglob("tryout.py"))
+    knows.unlink()
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and "nothing to try it with" in done.stderr and not tried(setup), done.stderr
+    knows.write_text("")
+    (setup["app"] / "Contents" / "Info.plist").write_bytes(plistlib.dumps({}))
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and "doesn't say which macOS it needs" in done.stderr, done.stderr
+    assert not (setup["laptop"] / "friday-releases").exists()
 
 
 @pytest.mark.parametrize(("version", "notes", "said"), [

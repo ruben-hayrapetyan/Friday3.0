@@ -199,6 +199,8 @@ echo "==> Built $APP"
 if $OPEN; then open "$APP"; fi
 
 if $INSTALL; then
+  echo "==> Trying it before it takes the place of yours"
+  ./try.sh "$APP" || { echo "Not installed: your Friday is as it was." >&2; exit 1; }
   echo "==> Installing to /Applications"
   osascript -e 'tell application id "com.rubenhayrapetyan.friday" to quit' 2>/dev/null || true
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true

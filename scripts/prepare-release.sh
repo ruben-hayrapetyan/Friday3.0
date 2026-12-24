@@ -1,7 +1,8 @@
 #!/bin/bash
 # Prepares a version of Friday for release: sets the version (VERSION and the
 # same number in pyproject.toml, web/package.json and uv.lock) and commits it, builds the Mac app (without Google's
-# client, C77), signs it with your Developer ID, makes the disk image, has Apple notarize it and staples the ticket
+# client, C77), signs it with your Developer ID, makes the disk image, tries the app in it here (25 Dec: one that doesn't
+# start is never sent; Mac/try.sh), has Apple notarize it and staples the ticket
 # to it (C88), and uploads it with its draft notes to the laptop. There it waits in
 # the admin hub for you to edit and approve the notes and press
 # Release to test users or Release to everyone (H224–H227). Nothing is released here.
@@ -71,7 +72,18 @@ stop_linux() {  # remote-run itself, so it stops the build on debian and removes
   for _ in {1..30}; do kill -0 "$LINUX_PID" 2>/dev/null || return 0; sleep 1; done
   kill "$LINUX_PID" 2>/dev/null || true
 }
-trap 'stop_linux; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
+DISK=""  # the disk image's, while it's open
+let_go() {  # by its disk: by its folder, a busy Mac could close the folder and keep the disk attached (25 Dec)
+  local wait
+  [ -n "$DISK" ] || return 0
+  for wait in 0 1 2 4; do
+    sleep "$wait"
+    if hdiutil detach -quiet "$DISK"; then DISK=""; return; fi
+  done
+  hdiutil detach -quiet -force "$DISK" || echo "    Still attached: hdiutil detach $DISK" >&2
+  DISK=""
+}
+trap 'stop_linux; let_go; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
@@ -238,6 +250,15 @@ DMG="$WORK/$FILE_NAME.dmg"
 hdiutil create -quiet -volname "$VOLUME" -srcfolder "$WORK/stage" -format ULFO -ov "$DMG"
 codesign --sign "$IDENTITY" --timestamp "$DMG" || die "the disk image couldn't be signed"
 
+echo "==> Trying it, from the disk image, before anyone gets it"
+mkdir "$WORK/mounted"
+DISK="$(hdiutil attach -nobrowse -readonly -mountpoint "$WORK/mounted" "$DMG" | awk '/^\/dev\/disk/ && !d { d = $1 } END { print d }')" \
+  || die "the disk image doesn't open"
+STARTS=true
+Mac/try.sh "$WORK/mounted/Friday.app" || STARTS=false
+let_go
+$STARTS || die "this Friday doesn't start on this Mac, so it wouldn't on theirs (above)"
+
 echo "==> Notarizing (Apple checks it; usually a few minutes)"
 # notarytool says Accepted or Invalid and exits 0 either way: the status is read, and Apple's reasons shown if not
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json" \
@@ -284,17 +305,23 @@ if $LINUX; then
   fi
 fi
 
-python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \
+python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" \
+  "$WORK/stage/Friday.app/Contents/Info.plist" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \
   > "$WORK/candidate.json" <<'PY'
-import hashlib, json, sys
+import hashlib, json, plistlib, sys
 from datetime import datetime
 from pathlib import Path
-notes, version, sha, size, commit, with_, train, same, *linux_files = sys.argv[1:]
+notes, version, sha, size, commit, with_, train, same, plist, *linux_files = sys.argv[1:]
+# the macOS it needs, as the app itself says: Friday on an older one isn't offered it, and says so (25 Dec)
+needs = plistlib.loads(Path(plist).read_bytes()).get("LSMinimumSystemVersion")
+if not needs:
+    sys.exit("Not prepared: the app doesn't say which macOS it needs")
 files = {kind: Path(path) for kind, path in (f.split(" ", 1) for f in linux_files)}
 said = {k: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size} for k, p in files.items()}
 linux = {**said.pop("tar.gz"), **said} if said else {}  # its download, and everyone's packages under their kind
 print(json.dumps({"version": version, "prepared": datetime.now().isoformat(timespec="seconds"), "sha256": sha,
-                  "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False}
+                  "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False,
+                  "minimum_macos": needs}
                  | ({"with": with_} if with_ else {}) | ({"same_as_with": True} if same else {})
                  | ({"train": train} if train else {})
                  | ({"linux": linux} if linux else {}), indent=2))
