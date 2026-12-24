@@ -45,16 +45,18 @@ def profile(conn: sqlite3.Connection, user_id: int, status: str | None = None) -
 
 def answered(
     conn: sqlite3.Connection, user_id: int, drag_weight: float, since: str = ""
-) -> tuple[list[Comparison], list[tuple]]:
-    """Every answered comparison and drag as (winner, loser), and their template hours; those answered after `since`."""
-    out, extras = [], []
+) -> tuple[list[Comparison], list[tuple], list[str]]:
+    """Every answered comparison and drag as (winner, loser), their template hours and when each was asked; those
+    answered after `since`."""
+    out, extras, asked = [], [], []
     found = "SELECT * FROM comparisons WHERE user_id = ? AND answer IN ('a', 'b') AND answered_utc > ? ORDER BY id"
     for r in rows(conn, found, [user_id, since]):
         a, b = json.loads(r["features_a"]), json.loads(r["features_b"])
         win, lose = (a, b) if r["answer"] == "a" else (b, a)
         out.append(Comparison(win["rules"], lose["rules"], drag_weight if r["source"] == "drag" else 1.0))
         extras.append((win.get("templates", {}), lose.get("templates", {})))
-    return out, extras
+        asked.append(r["asked_utc"])
+    return out, extras, asked
 
 
 def weights_since(conn: sqlite3.Connection, user_id: int) -> str:
@@ -80,7 +82,7 @@ def prepare_questions(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, 
     today_count = sum(1 for r in asked if r["asked_utc"] >= start)
     this_week = sum(1 for r in asked if r["asked_utc"] >= format_utc(now_utc - 7 * 1440))
     room = min(learn.questions_per_day - today_count, learn.questions_per_week - this_week)
-    found, _ = answered(conn, user_id, learn.drag_weight, weights_since(conn, user_id))
+    found, *_ = answered(conn, user_id, learn.drag_weight, weights_since(conn, user_id))
     rules = learnable(settings)
     if room <= 0 or (noise(found, rules) > NOISY and not anyway):
         return 0
@@ -144,7 +146,7 @@ def refit(ctx: Ctx) -> int | None:
     if learn.weights == "off":
         return None
     rules = learnable(ctx.settings)
-    found, extras = answered(ctx.conn, ctx.user_id, learn.drag_weight, weights_since(ctx.conn, ctx.user_id))
+    found, extras, asked = answered(ctx.conn, ctx.user_id, learn.drag_weight, weights_since(ctx.conn, ctx.user_id))
     last = profile(ctx.conn, ctx.user_id)
     evidence = {"comparisons": sum(c.weight == 1.0 for c in found), "drags": sum(c.weight != 1.0 for c in found)}
     if last and last["evidence"] and {k: last["evidence"].get(k) for k in evidence} == evidence:
@@ -178,7 +180,7 @@ def refit(ctx: Ctx) -> int | None:
             "created_utc": ctx.now_text,
             "theta": json.dumps(theta),
             "answer_noise": noise(found, rules),
-            "state": json.dumps(state(ctx, found, rules)),
+            "state": json.dumps(state(ctx, found, asked, rules)),
             "proposals": json.dumps(proposals),
             "wall_decisions": json.dumps(walls),
             "evidence": json.dumps(evidence | {"changes": changes}),
@@ -233,18 +235,14 @@ def forbidden_work(ctx: Ctx, walls: dict[str, Any]) -> str | None:
     return None
 
 
-def state(ctx: Ctx, found: list[Comparison], rules: tuple[str, ...]) -> dict[str, Any] | None:
-    """With state inference on: this week's units and whether the gate is open (§21.3)."""
+def state(ctx: Ctx, found: list[Comparison], asked: list[str], rules: tuple[str, ...]) -> dict[str, Any] | None:
+    """With state inference on: this week's units and whether the gate is open (§21.3). `asked`: when each of `found`
+    was (24 Dec, the audit: read apart from them, those from before a reset too, every review after it failed)."""
     if ctx.settings["learn"].state_inference != "on":
         return None
     weeks: dict[int, list[int]] = defaultdict(list)
-    found_rows = rows(
-        ctx.conn,
-        "SELECT asked_utc FROM comparisons WHERE user_id = ? AND answer IN ('a', 'b') ORDER BY id",
-        [ctx.user_id],
-    )
-    for n, r in enumerate(found_rows):
-        weeks[parse_utc(r["asked_utc"]) // (7 * 1440)].append(n)
+    for n, at in enumerate(asked):
+        weeks[parse_utc(at) // (7 * 1440)].append(n)
     model = StateModel(rules)
     for week_no in sorted(weeks):
         picked = [found[n] for n in weeks[week_no]]

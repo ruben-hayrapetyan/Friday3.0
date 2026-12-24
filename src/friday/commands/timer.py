@@ -17,7 +17,7 @@ from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import EPOCH, clock_time, format_utc, parse_local, parse_utc, to_utc
-from friday.planner.timed import background_ids, sittings_between, timed_over
+from friday.planner.timed import background_ids, recorded_spans, sittings_between, timed_over, uncovered
 
 
 def write_progress(
@@ -41,6 +41,23 @@ def write_progress(
             "created_utc": ctx.now_text,
         },
     )
+
+
+def record_work(ctx: Ctx, item_id: int, start: int, end: int, source: str) -> int:
+    """Time worked on an item, timed, logged or said in a review: what of it isn't recorded already, in place of what
+    the night assumed there. Returns the minutes that adds. One rule for them all, so a minute worked is counted once,
+    however Friday hears of it (24 Dec, the audit: hours logged twice, or timed on the Mac and then come from the
+    phone, were added up)."""
+    had = recorded_spans(rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? AND start_utc < ? AND end_utc > ?",
+                              [item_id, format_utc(end), format_utc(start)]))  # fmt: skip
+    timer = running(ctx, item_id)
+    if timer is not None:  # what it has so far is recorded when it stops
+        had.append((parse_utc(timer["start_utc"]), ctx.now_utc))
+    new = uncovered(start, end, had)
+    for lo, hi in new:
+        write_progress(ctx, item_id, hi - lo, source, lo, hi)
+    drop_assumed(ctx, start, end)
+    return sum(hi - lo for lo, hi in new)
 
 
 def drop_assumed(ctx: Ctx, lo: int, hi: int, all_of_it: bool = False) -> None:
@@ -239,7 +256,8 @@ def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) ->
     earlier than now, as seconds since 1970 (28 Oct: a timer left running counted, and taught Friday, hours you didn't
     work). To the second, so a Start taken back within its minute ends with nothing counted (23 Dec, the audit: it was
     refused as not after the start, and the timer went on); before the start, it was started again since, and goes
-    on."""
+    on. Before it by no more than a tap may be late, it's that Start's own (24 Dec, the audit: a Start 50 seconds late
+    counts from when it came, and its Pause, tapped before that, was refused)."""
     timer = running(ctx, item_id)
     if timer is None:
         said = "No timer running" if item_id is None else f"T{item_id} isn't being timed"
@@ -247,24 +265,59 @@ def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) ->
     seconds = elapsed_seconds(ctx, timer)
     start = parse_utc(timer["start_utc"])
     if at is not None:
-        if at < begun_seconds(timer):
+        if at < begun_seconds(timer) - TAP_LATE_S:
             raise FieldError("at", f"must be after you started, at {clock_time(ctx.local(timer['start_utc']))}")
-        seconds = min(seconds, int(at - begun_seconds(timer)))
+        seconds = max(0, min(seconds, int(at - begun_seconds(timer))))
     minutes = round(seconds / 60)
     shortest = ctx.settings["planner"].shortest_sitting_min
-    counts = seconds >= shortest * 60  # 4 min 40 s is under five, though it rounds to it
-    if counts:
-        write_progress(ctx, timer["item_id"], minutes, "timer", start, start + minutes)
+    before = same_sitting(ctx, timer["item_id"], start)
+    # 4 min 40 s is under five, though it rounds to it
+    counts = seconds + 60 * sum(r["minutes"] for r in before) >= shortest * 60
     ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]})
-    if counts:
-        drop_assumed(ctx, start, start + minutes)
+    recorded = record_work(ctx, timer["item_id"], start, start + minutes, "timer") if counts else 0
+    if not counts:
+        for r in before:
+            ctx.db.delete("progress", {"id": r["id"]})
     title = shown(ctx, require_item(ctx, timer["item_id"]))
     said = f"{minutes} min" if counts else f"{ran(seconds)}, too short to count (under {shortest} min)"
     return TimerOut(
         item_id=timer["item_id"],
         title=title,
         started=ctx.local(timer["start_utc"]),
-        minutes=minutes if counts else 0,  # what was recorded
+        minutes=recorded,
         elapsed_s=seconds,
         message=f"Stopped {title} after {said}",
     )
+
+
+def same_sitting(ctx: Ctx, item_id: int, start: int) -> list[dict[str, Any]]:
+    """The earlier parts of the sitting an item's timer is in, which was cut each time a progress bar was moved
+    (`count_so_far`): its records that run up to `start`, one after another. Start pressed again begins another."""
+    out: list[dict[str, Any]] = []
+    while (
+        row := one(
+            ctx.conn,
+            "SELECT p.* FROM progress p JOIN progress moved ON moved.user_id = p.user_id AND moved.source = 'slider' "
+            "AND moved.created_utc = p.end_utc WHERE p.user_id = ? AND p.item_id = ? AND p.source = 'timer' "
+            "AND p.end_utc = ? AND p.start_utc < p.end_utc",
+            [ctx.user_id, item_id, format_utc(start)],
+        )
+    ) is not None:
+        out.append(row)
+        start = parse_utc(row["start_utc"])
+    return out
+
+
+def count_so_far(ctx: Ctx, item_id: int) -> None:
+    """What's timed of an item so far recorded now, its timer going on from here: before its progress bar moves, which
+    says the total as of then (24 Dec, the audit: half done set at 9:58 and Pause at 10 counted the hour before it
+    again, and the rest of the essay left the plan). The timers started after it are cut with it, so the one started
+    last is still the timer."""
+    going = all_running(ctx)
+    first = next((n for n, t in enumerate(going) if t["item_id"] == item_id), len(going))
+    if first == len(going) or parse_utc(going[first]["start_utc"]) >= ctx.now_utc:
+        return
+    for timer in going[first:]:
+        ctx.db.delete("timer", {"user_id": ctx.user_id, "item_id": timer["item_id"]})
+        record_work(ctx, timer["item_id"], parse_utc(timer["start_utc"]), ctx.now_utc, "timer")
+        ctx.db.insert("timer", {"item_id": timer["item_id"], "start_utc": started_text(ctx)})

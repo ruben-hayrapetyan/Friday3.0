@@ -837,7 +837,10 @@ def series_spacing(ctx: Ctx, inp: SeriesSpacingInput) -> SeriesOut:
 @command("series_stop", affects_plan=True)
 def series_stop(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     """Stop a series; its undone future occurrences go (an imported calendar repeat stops coming in too)."""
+    from friday.commands.ongoing import no_day_to_resume  # ongoing projects are made of repeats, so it imports this
+
     found = load_series(ctx, inp.id)
+    no_day_to_resume(ctx, inp.id)
     from_day = week_under_way(ctx, found)
     undone = todo_ids(ctx, inp.id, from_day)
     ctx.db.update("series", {"id": inp.id}, {"active": 0, "updated_utc": ctx.now_text})
@@ -1056,6 +1059,8 @@ def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar
     """A repeat's times from `from_day` on deleted and the repeat ended the day before, so they don't come back; on a
     calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar
     unless you said to delete it there too (`from_calendar`)."""
+    from friday.commands.ongoing import forget, has_weeks_left  # made of repeats, so it imports this
+
     said_day = day_words(from_day)
     if found["external_id"]:
         remove_future_occurrences(ctx, found["id"], from_day, from_calendar=False, keep_changed=False)
@@ -1068,6 +1073,8 @@ def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar
     ctx.db.update(
         "series", {"id": found["id"]}, {"rrule": ending_before(found["rrule"], from_day), "updated_utc": ctx.now_text}
     )
+    if not has_weeks_left(ctx, found["id"]):
+        forget(ctx, {found["id"]})  # nothing of it still to come: no ongoing project any more (24 Dec, the audit)
     return Changed(message=f"{title} deleted from {said_day} on; the times before it stay")
 
 
@@ -1180,7 +1187,10 @@ def materialize_all(ctx: Ctx, inp: Empty) -> Changed:
 def series_resume(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     """Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the
     next sync, which reads them again)."""
+    from friday.commands.ongoing import no_day_to_resume  # ongoing projects are made of repeats, so it imports this
+
     found = load_series(ctx, inp.id)
+    no_day_to_resume(ctx, inp.id)
     if found["active"]:  # running already: the times you dropped stay dropped (audit, 12 Nov: they came back)
         return series_out(ctx, inp.id)
     ctx.db.update("series", {"id": inp.id}, {"active": 1, "stopped_items": "[]", "updated_utc": ctx.now_text})
