@@ -106,6 +106,12 @@ class Connector(Protocol):
 Transport = httpx.BaseTransport | None  # a fake service, in tests
 
 
+def signed_out(name: str) -> ConnectorError:
+    """A sign-in the service no longer takes, or won't renew (24 Dec, the audit: "make a new token and paste it again",
+    over a Sign in button; or the service's own "AADSTS70000: …")."""
+    return ConnectorError("token", f"{name}'s sign-in ran out or was taken back: press Sign in again")
+
+
 @dataclass
 class Http:
     """A service's API: its address, your token as it wants it, and failures said plainly."""
@@ -116,6 +122,7 @@ class Http:
     transport: Transport = None
     sent: list[str] = field(default_factory=list)  # method and path of each request, for the contract
     fresh: Callable[[], dict[str, str]] | None = None  # headers made for each request (a signed-in service's token)
+    signs_in: bool = False  # connected by signing in on the service's page (integrations/oauth.py): no token to paste
 
     def client(self) -> httpx.Client:
         headers = self.headers | (self.fresh() if self.fresh else {})
@@ -135,6 +142,8 @@ class Http:
         if answer.status_code in allow:
             return answer
         if answer.status_code in (401, 407):
+            if self.signs_in:
+                raise signed_out(self.name)
             raise ConnectorError("token", f"{self.name} didn't accept the token: make a new one and paste it again")
         if answer.status_code == 403:
             raise ConnectorError("access", f"{self.name} refused: the token can't see this (check its permissions)")

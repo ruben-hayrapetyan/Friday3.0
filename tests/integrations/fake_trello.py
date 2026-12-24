@@ -84,6 +84,7 @@ HARNESS = Harness(
     is_done=lambda fake, card: fake.cards[card]["dueComplete"],
     two_way=True,
     lengths=False,
+    token_word="sign",
     give_away=lambda fake, card: fake.cards[card].update(idMembers=[]),
     give_back=lambda fake, card: fake.cards[card].update(idMembers=[ME]),
 )

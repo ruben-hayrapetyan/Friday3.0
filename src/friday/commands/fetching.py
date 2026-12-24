@@ -592,11 +592,16 @@ def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:
     for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read")."""
     found = rows(
         conn,
-        "SELECT name, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? ORDER BY id",
+        "SELECT kind, name, config, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? "
+        "ORDER BY id",
         [user_id, FAILURES_FOR_BANNER],
     )
     away = [r["name"] for r in found if is_offline(r["last_error"])]
-    said = [f"{r['name']} can't be read: {why(r['last_error'])}" for r in found if not is_offline(r["last_error"])]
+    said = [
+        f"{r['name']} can't be read: {why(r['last_error'], r['kind'] in GOOGLES)}"
+        for r in found
+        if not is_offline(r["last_error"])
+    ]
     return ([offline_words(away)] if away else []) + said
 
 
@@ -614,8 +619,11 @@ def offline_words(names: list[str]) -> str:
     )
 
 
-def why(error: str | None) -> str:
-    if error and SIGN_IN_GONE.search(error):
+GOOGLES = ("gmail", "gcal", "google_tasks")  # sources read with Google's sign-in
+
+
+def why(error: str | None, googles: bool = True) -> str:
+    if googles and error and SIGN_IN_GONE.search(error):
         return "Google's sign-in for it expired or was taken back. Connect it again in Settings → Integrations."
     if is_offline(error):
         return "Friday can't reach the internet. It reads again once you're back online."

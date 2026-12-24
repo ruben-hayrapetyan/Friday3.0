@@ -45,7 +45,7 @@ class Trello:
         def bearer() -> dict[str, str]:
             return {"Authorization": f"Bearer {self.session.access()}"}
 
-        self.http = Http(self.name, base, {}, transport, fresh=bearer)
+        self.http = Http(self.name, base, {}, transport, fresh=bearer, signs_in=True)
 
     def check(self) -> str:
         me = self.http.json("GET", "/members/me", params={"fields": "username,fullName"})

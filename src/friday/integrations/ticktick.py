@@ -52,7 +52,7 @@ class TickTick:
         def bearer() -> dict[str, str]:
             return {"Authorization": f"Bearer {self.session.access()}"}
 
-        self.http = Http(self.name, base, {}, transport, fresh=bearer)
+        self.http = Http(self.name, base, {}, transport, fresh=bearer, signs_in=True)
         self.archived: list[str] = []  # your closed lists, as last read
 
     def projects(self) -> list[dict[str, Any]]:

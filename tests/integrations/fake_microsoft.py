@@ -160,5 +160,6 @@ HARNESS = Harness(
     two_way=True,
     lengths=False,
     times=False,
+    token_word="sign",
     refile=_refile,
 )

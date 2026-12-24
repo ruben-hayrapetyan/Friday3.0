@@ -694,6 +694,20 @@ def check_a_failure_is_said_in_words_and_loses_nothing(w: World, failure: str) -
     assert not (w.source() or {})["last_error"], "the error stayed after a good read"
 
 
+def check_a_sign_in_taken_back_asks_you_to_sign_in_never_for_a_token(w: World) -> None:
+    """24 Dec, the audit: "make a new one and paste it again" over a Sign in button, with nowhere to paste it."""
+    if not hasattr(sync.CONNECTORS[w.h.kind], "provider"):
+        pytest.skip("connected by a token, or on the Mac")
+    w.h.add(w.fake, "Task", THU)
+    w.connect()
+    w.sync()
+    w.fake.fail_next(401)
+    w.sync()
+    said = (w.source() or {})["last_error"] or ""
+    assert said.endswith("'s sign-in ran out or was taken back: press Sign in again"), said
+    assert w.box()["needs_sign_in"] and w.box()["signs_in"]
+
+
 def check_the_token_is_never_kept_outside_its_secret(w: World) -> None:
     if w.h.on_mac:
         pytest.skip("no token")

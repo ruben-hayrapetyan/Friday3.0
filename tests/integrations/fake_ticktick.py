@@ -100,6 +100,7 @@ HARNESS = Harness(
     is_done=lambda fake, task: fake.tasks[task]["status"] == 2,
     two_way=True,
     lengths=False,
+    token_word="sign",
     refile=_refile,
     give_away=lambda fake, task: fake.tasks[task].update(projectId="p-old"),  # into a list you archived
     give_back=lambda fake, task: fake.tasks[task].update(projectId=INBOX_ID),
