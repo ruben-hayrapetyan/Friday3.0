@@ -7,9 +7,9 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } fr
 import { DragProvider } from "@/components/calendar/useDrag"
 import { SelectionMenu } from "@/components/calendar/SelectionMenu"
 import { AskClaudeDialog } from "@/dialogs/AskClaude"
-import { BriefDialog, briefDue, ChangesDialog, TriageDialog, useBriefSwitch } from "@/dialogs/Dialogs"
+import { BriefDialog, ChangesDialog, TriageDialog } from "@/dialogs/Dialogs"
 import { useDecisionsTitle } from "@/inbox/Decisions"
-import { SetupDialog, useSetup } from "@/dialogs/Setup"
+import { SetupDialog } from "@/dialogs/Setup"
 import { useToast } from "@/components/Toasts"
 import { runUpdateAct } from "@/updates/updates"
 import { useNow, useStatus } from "@/hooks/queries"
@@ -39,6 +39,7 @@ import { draftAt, EventPane } from "./EventPane"
 import { TodoPage } from "@/todo/TodoPage"
 import { nextHour, placeAfter, useHost } from "./host"
 import { SIDEBAR } from "./layout"
+import { useOpening } from "./opening"
 import { useShell } from "./ShellContext"
 import { HelpOverlay } from "./HelpOverlay"
 import { ProTip } from "./ProTip"
@@ -69,20 +70,7 @@ export function Shell() {
   useHostActions()
   useTriageLink()
   useDecisionsTitle()
-  const setupData = useSetup().data
-  const setupDone = setupData?.done
-  const toured = setupData?.toured
-  const [briefOn] = useBriefSwitch()
-  // The day the morning brief was decided for: the quests wait for it, so a reload doesn't show the two at once (the
-  // quests' check ran first, with nothing open yet); the brief comes first and the quests come back when it closes.
-  const [briefDecided, setBriefDecided] = useState<string | null>(null)
-  useEffect(() => {
-    if (setupDone === false && dialog !== "setup") setDialog("setup") // the first time Friday opens: a few questions before anything else, and back if anything took its place
-    else if (setupDone && toured !== undefined && briefOn !== undefined && briefDecided !== today) {
-      if (toured && briefOn && briefDue(today)) setDialog("brief") // not on top of the first quests
-      setBriefDecided(today)
-    }
-  }, [today, setDialog, setupDone, toured, briefOn, dialog, briefDecided])
+  const { setupDone, toured, briefDecided, onUpdates } = useOpening()
   useEffect(() => setNavOpen(false), [location.pathname, setNavOpen]) // a page picked from the slid-out sidebar
   const narrow = layout.mode === "narrow"
   const w = useWhatIf()
@@ -163,7 +151,7 @@ export function Shell() {
       {dialog === "setup" && <SetupDialog only={setupDone === false ? null : setupStep} onClose={() => setDialog(null)} />}
       {breakEdit && <BreakDialog edit={breakEdit} onClose={() => setBreakEdit(null)} />}
       <SpanOffer />
-      <UpdateDialogs />
+      <UpdateDialogs onShown={onUpdates} />
       {tour && dialog !== "setup" && <Tour />}
       <ProTip />
       {help && !tour && <HelpOverlay />}
