@@ -87,7 +87,8 @@ def test_what_you_learn_goes_to_the_meal_not_to_packing_it(app: App) -> None:
     routine(app, "Make lunch", "10:00", "11:00", minutes=15)
     routine(app, "Lunch", "11:30", "14:30")
     last_week(app, "lunch", "12:00", 45)
-    assert app.do("meals")["changes"] == [{"kind": "lunch", "planned_min": 30, "usual_min": 45, "new_min": 45}]
+    longer = {"kind": "lunch", "planned_min": 30, "usual_min": 45, "new_min": 45, "days": None}
+    assert app.do("meals")["changes"] == [longer]
     app.do("meal_use_length", kind="lunch")
     ideal = {r["title"]: r["ideal_units"] for r in app.table("items") if r["occurrence_date"] == "2026-10-19"}
     assert ideal == {"Make lunch": 1, "Lunch": 3}
