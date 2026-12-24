@@ -4,7 +4,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { onePage, refused } from "@/test/onePage"
+import { never, onePage, refused } from "@/test/onePage"
 import { MealLog } from "./MealLog"
 import { SleepLog } from "./SleepLog"
 
@@ -113,5 +113,21 @@ describe("sleep in Insights", () => {
     expect(new Set(cells.map(([line]) => line)).size).toBe(2)
     expect(place(/^8h 45m$/).gridRow).toBe("1") // how long, beside the night's name
     expect(within(row()).getByText("(timer)")).toBeTruthy()
+  })
+})
+
+// 24 Dec: Insights → Meals said "Off." for a moment, beside a switch that was on, before the settings had come.
+describe("whether it's tracked", () => {
+  it.each([["meals", <MealLog key="m" />], ["sleep", <SleepLog key="s" />]])("isn't said before your settings are read (%s)", async (_, log) => {
+    const { container, asked } = onePage(TODAY, log, { settings: () => never(), meals: () => never(), sleep: () => never() })
+    await waitFor(() => expect(asked.some((a) => a.name === "settings")).toBe(true))
+    expect(container.textContent).not.toMatch(/Off/)
+    expect(screen.queryByRole("switch")).toBeNull()
+  })
+
+  it.each([["meals", <MealLog key="m" />], ["sleep", <SleepLog key="s" />]])("is said, with its switch, once they are (%s)", async (_, log) => {
+    onePage(TODAY, log, { settings: { ...settings, meal_tracking: { on: false }, sleep_tracking: { on: false } }, meals: { on: false }, sleep: { on: false } })
+    expect(await screen.findByText(/^Off\. Turn it on/)).toBeTruthy()
+    expect(screen.getByRole("switch")).toBeTruthy()
   })
 })
