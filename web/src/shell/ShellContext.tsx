@@ -5,6 +5,7 @@ import { createContext, type Dispatch, type ReactNode, type SetStateAction, useC
 import type { Block, Schemas } from "@/api/client"
 import { unsaved } from "./eventDraft"
 import { drawerOver, type Layout, layoutFor, useWindowWidth } from "./layout"
+import { keep } from "@/lib/windowKeeps"
 
 export type Pop = "shove" | "pace" | null
 export type Dialog = "brief" | "changes" | "search" | "triage" | "ways" | "ask" | "setup" | "update" | null
@@ -146,11 +147,7 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   const setDrawerWidth = useCallback((width: number) => {
     const kept = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)))
     setWidth(kept)
-    try {
-      localStorage.setItem(WIDTH_KEY, String(kept))
-    } catch {
-      // private mode: the width lasts this visit
-    }
+    keep(WIDTH_KEY, String(kept))
   }, [])
   const width = useWindowWidth()
   const layout = useMemo(() => layoutFor(width), [width])

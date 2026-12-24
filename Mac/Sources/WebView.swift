@@ -32,6 +32,11 @@ final class Page: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate
     func load() {
         guard loaded != Server.base else { return }
         loaded = Server.base
+        let scripts = view.configuration.userContentController
+        scripts.removeAllUserScripts()
+        if let back = WindowKeeps.script(port: Server.port) {  // the window as it was, at a port it hasn't opened on
+            scripts.addUserScript(WKUserScript(source: back, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         view.load(URLRequest(url: Server.base))
     }
 

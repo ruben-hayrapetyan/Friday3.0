@@ -6,6 +6,8 @@
 // pages on it, color spent on content and never on chrome, one red kept for now and overdue. The accent is the ink
 // the chrome is written in; the hue picker changes that ink. v22's options stay, adapted: glow is dark-only and off.
 
+import { keep } from "@/lib/windowKeeps"
+
 export interface Look {
   theme: "Dark" | "Light" | "Match system"
   accentHue: number
@@ -104,11 +106,7 @@ export function loadLook(): Look {
 }
 
 export function saveLook(look: Look): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(look))
-  } catch {
-    // private mode: the look lasts this visit
-  }
+  keep(KEY, JSON.stringify(look))
 }
 
 export function isLight(look: Look): boolean {

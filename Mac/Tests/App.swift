@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import JavaScriptCore
 import ServiceManagement
 
 // The app around the page (23 Dec, the audit): which data it opens, its server started, stopped and moved, links that
@@ -463,6 +464,43 @@ func windowTests() {
         check(!menus.isEmpty && !menus.contains("Page.shared.send"), "every page action goes through the window being shown")
         check(source.contains("FridayMenus { app.show(then: $0) }"), "by the app's own show")
         check(menus.contains(#""Ask the AI…""#) && !menus.contains("Claude…"), "the AI you chose, whichever")
+    }
+
+    test("the window's look comes along when Friday's port moves (24 Dec, the user's answer)") {
+        let defaults = UserDefaults(suiteName: "friday-tests-window")!
+        defaults.removePersistentDomain(forName: "friday-tests-window")
+        // a page's storage at one address, and what the app's script leaves in it
+        let after = { (script: String?, before: [String: String]) -> [String: String] in
+            guard let script, let js = JSContext() else { return before }
+            js.setObject(before, forKeyedSubscript: "localStorage" as NSString)
+            js.evaluateScript("""
+            Object.defineProperty(localStorage, "setItem", { value: function (k, v) { this[k] = String(v) } });
+            Object.defineProperty(localStorage, "removeItem", { value: function (k) { delete this[k] } });
+            """)
+            js.evaluateScript(script)
+            return js.objectForKeyedSubscript("localStorage")?.toDictionary() as? [String: String] ?? [:]
+        }
+        let look = #"{"glow":"Today","dockStyle":"Minimal","said":"it's \"so\" </script>"}"#
+        check(WindowKeeps.script(port: 8765, defaults: defaults) == nil, "nothing kept yet")
+        check(!WindowKeeps.heard(["update": "none"], port: 8765, defaults: defaults), "something else the page says")
+        check(WindowKeeps.heard(["window": ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31",
+                                            "friday.googleTasksKey": "secret", "friday-ui": 7] as [String: Any]], port: 8765, defaults: defaults), "told")
+        check(WindowKeeps.script(port: 8765, defaults: defaults) == nil, "the same port: the page has them, never put back over what you change")
+        let moved = WindowKeeps.script(port: 8766, defaults: defaults)
+        check(moved?.contains("secret") == false && defaults.dictionary(forKey: WindowKeeps.defaultsKey)?.description.contains("secret") == false, "only its look is copied")
+        check(after(moved, [:]) == ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31"], "a new port: all of it")
+        let old = after(moved, ["friday-look-v8": "{}", "friday-split-day": "0.5", "friday-setup": "half", "friday-clock": "24h"])
+        check(old == ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31", "friday-setup": "half", "friday-clock": "24h"],
+              "a port opened long ago: the newest look, and what else that page keeps left alone: \(old)")
+        check(WindowKeeps.heard(["window": ["friday-drawer-width": "400"]], port: 8766, defaults: defaults), "and it goes on from there")
+        check(after(WindowKeeps.script(port: 8765, defaults: defaults), ["friday-drawer-width": "512", "friday-look-v8": look]) == ["friday-drawer-width": "400"], "back at the first port: as you left it at the second")
+        WindowKeeps.forget(defaults)
+        check(WindowKeeps.script(port: 8770, defaults: defaults) == nil, "a new test user starts afresh")
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? "", ear = (try? String(contentsOfFile: "Sources/Updater.swift", encoding: .utf8)) ?? ""
+        check(page.contains("WindowKeeps.script(port: Server.port)") && page.contains(".atDocumentStart"), "put back before the page starts")
+        check(ear.contains("controller.removeAllUserScripts()") && ear.contains("message.frameInfo.securityOrigin.port"), "once, and by the port the page was at")
+        let web = (try? String(contentsOfFile: "../web/src/lib/windowKeeps.ts", encoding: .utf8)) ?? ""
+        check(web.contains("^friday-(look-v8|drawer-width|drawer-view|ui|split-.+)$"), "the page keeps them under the names known here")
     }
 
     test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {

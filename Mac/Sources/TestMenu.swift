@@ -37,6 +37,7 @@ enum StartOver {
     /// Everything the window kept for the last user (looks, the tour seen, the website's cache), cleared before a new
     /// user's page loads: this app's own website data, Friday Test's id, not yours.
     static func forget() async {
+        WindowKeeps.forget()
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 
