@@ -128,6 +128,10 @@ def problem(fixture: dict[str, Any]) -> Problem:
             # The research scaled a goal by the days left of its week from its own now. Friday counts from the day the
             # goal was made (23 Dec, the audit: measures.window_share); made at that now, the two are the same.
             one.began_utc = grid.now
+            # And asked for the mean of the paces of the days with time for it; Friday, of all its days (24 Dec, the
+            # audit: measures.pace_of).
+            days = sorted({grid.slots[s].day for s in one.allowed}) or [0]
+            one.paces = (sum(day_scales[d].target_amount for d in days) / len(days),)
     for rule in built.rules:
         rule.prepare(built)
     return built
