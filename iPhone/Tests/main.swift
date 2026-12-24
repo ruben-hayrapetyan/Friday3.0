@@ -1885,6 +1885,47 @@ await test("timed: oldest first, in one minute what was started alongside first;
     check(bank.lengthAt == "2026-10-19T09:35", "its 15m ran out at 9:35: \(String(describing: bank.lengthAt))")
 }
 
+// 24 Dec, change 7: a length of Friday's grows with the work, so past the guess there's still some left, as the plan has
+// it: the phone said "4m over" and "nothing left" beside a plan with half an hour of it ahead.
+@MainActor func fridays(_ more: [String: Any] = [:]) -> [String: Any] {
+    changed { json in
+        json["todos"] = (json["todos"] as! [[String: Any]]).map { t in
+            guard t["id"] as? Int == 1 else { return t }
+            let said: [String: Any] = ["amount": "fixed", "length_by": "friday", "status": "todo", "done_min": 0, "timed_min": 0,
+                                       "remaining_min": 30, "duration_min": 30, "left_after": [30, 24, 18, 26, 31]]
+            return t.merging(said) { $1 }.merging(more) { $1 }
+        }
+    }
+}
+
+await test("timed: past a guess of Friday's something is still left, never over (24 Dec, change 7)") {
+    let essay = snapshotOf(fridays()).timed(at: at93947)[0]  // 39 minutes in, on a guess of 30
+    check(essay.doneMin == 39 && essay.leftMin == 30 && essay.overMin == 0, "about 23 left is 30m, as the plan says: \(essay)")
+    check(essay.lengthAt == "2026-10-19T10:09", "its length runs out 30 minutes from now: \(String(describing: essay.lengthAt))")
+    let old = snapshotOf(fridays(["left_after": NSNull()])).timed(at: at93947)[0]
+    check(old.leftMin == 15 && old.overMin == 0, "just started, before the Mac says: a quarter hour, never none")
+    let yours = snapshotOf(fridays(["length_by": "you", "left_after": NSNull()])).timed(at: at93947)[0]
+    check(yours.leftMin == 0 && yours.overMin == 9, "yours is over, as you typed it: \(yours)")
+}
+
+await test("Pause on a length of Friday's leaves what it said would be left (24 Dec, change 7)") {
+    let after = Phone.apply(.stopped(itemId: nil, done: false, at: "2026-10-19T10:00"), to: snapshotOf(fridays()), local: -1)
+    let essay = after.todos.first { $0.id == 1 }
+    check(essay?.doneMin == 60 && essay?.remainingMin == 30 && essay?.durationMin == 90, "31 left is 30m: \(String(describing: essay))")
+}
+
+await test("how far along: what you said is done, wherever it's drawn (24 Dec, change 7)") {
+    let half = snapshotOf(fridays(["share": 0.5, "done_min": 150, "timed_min": 150, "remaining_min": 120, "duration_min": 270,
+                                   "left_after": NSNull()])).todos.first { $0.id == 1 }
+    check(Day.taskLine(half) == Day.Line(share: 0.5, words: "50% done, about 2h left"), "\(Day.taskLine(half))")
+    check(Lists.progress(half!) == (0.5, "50% done"), "\(Lists.progress(half!))")
+    let timed = snapshotOf(fridays(["share": 0.5, "left_after": [30, 24, 18, 15, 15]])).timed(at: at93947)[0]
+    // 39 minutes in, about 16 of the 30 it had are left: half of the half you said was still to do
+    check(abs(timed.part - 0.73) < 0.001 && timed.progressWords == "73% done", "the sheet's ring, 39 minutes on: \(timed.part)")
+    let plain = snapshotOf(threeTimed).timed(at: at93947)[1]
+    check(plain.part == 0.325 && plain.progressWords == "39m of 2h done", "yours, as it was: \(plain.part)")
+}
+
 await test("timed: one just started reads 0:00, and the same as the Mac's after (24 Dec)") {
     let told = snapshotOf(changed { $0["timer"] = ["item_id": 1, "title": "History essay", "started": "2026-10-19T09:39",
                                                    "began": "2026-10-19T13:39:40Z", "minutes": 0, "elapsed_s": 0] })

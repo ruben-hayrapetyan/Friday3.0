@@ -56,7 +56,7 @@ struct NowBar: View {
                     place.nowOpen = true
                 } label: {
                     HStack(spacing: timed.count > 2 ? 7 : 9) {
-                        let share = t.lengthMin.map { min(1, Double(t.doneMin) / Double(max(1, $0))) } ?? 0
+                        let share = t.part
                         ZStack {
                             Circle().stroke(Look.accent.opacity(0.22), lineWidth: 3)
                             Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
@@ -76,7 +76,7 @@ struct NowBar: View {
                 }
                 .buttonStyle(Pressable())
                 .accessibilityLabel("Timing: \(t.title)")
-                .accessibilityValue(Words.dur(t.ranMin) + (t.lengthMin.map { " · \(Words.dur(t.doneMin)) of \(Words.dur($0)) done" } ?? ""))
+                .accessibilityValue(Words.dur(t.ranMin) + (t.lengthMin == nil ? "" : " · \(t.progressWords)"))
                 .accessibilityHint("Opens what you're timing")
                 .accessibilityIdentifier("now.part")
             }

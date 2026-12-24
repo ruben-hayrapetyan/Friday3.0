@@ -155,6 +155,14 @@ test("the menu bar timer's ring (21 Dec, approved: UI/goals-4-2/index.html): how
     check(MenuBarTimer.estimate(["amount": "open", "done_min": 30, "remaining_min": NSNull()]) == nil, "open-ended: none")
     check(MenuBarTimer.estimate(["amount": "estimate", "done_min": 0, "remaining_min": 0]) == nil, "no length: none")
     check(MenuBarTimer.estimate(nil) == nil, "not read: none")
+    // 24 Dec, change 7: past a guess of Friday's something is still left, so its ring isn't over (red) beside a plan
+    // with more of it ahead; 45 minutes in, 26 are left
+    let guessed: [String: Any] = ["amount": "fixed", "length_by": "friday", "status": "todo", "done_min": 0, "remaining_min": 30,
+                                  "left_after": [30, 24, 18, 26, 31]]
+    let status: [String: Any] = ["timer": ["item_id": 7, "title": "Essay", "elapsed_s": 2700]]
+    if case .show(let now) = MenuBarTimer.look(on: true, status: status, item: guessed, was: nil) {
+        check(now.length == 75, "45 minutes in and about 30 left: \(String(describing: now.length))")
+    } else { check(false, "shown") }
     check(MenuBarTimer.fraction(before: 30, seconds: 30 * 60, length: 120) == 0.5, "half, with what was done before")
     check(MenuBarTimer.fraction(before: 30, seconds: 120 * 60, length: 120)! > 1, "past it: more than all")
     check(MenuBarTimer.fraction(before: 30, seconds: 60, length: nil) == nil, "no estimate: no ring")
