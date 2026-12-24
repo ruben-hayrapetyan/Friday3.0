@@ -31,6 +31,7 @@ SAID = {"done": "Done with work", "bed": "Good night", "up": "Good morning", "re
 DONE_FROM_H = 4  # "Done with work" is offered from this many hours before your bedtime
 DONE_BY_H = 18  # and from 6pm at the latest, however late your bedtime (14 Nov: a late learned bedtime hid it)
 DONE_BED_H = 8  # "Going to bed" follows "Done with work" for this long
+DONE_UP_H = 4  # or, once this long past it, till your time to be up (an all-nighter done at 7 isn't up at 7:30)
 # The day turns an hour after "Going to bed" (4 Dec, the user: "you might have some people with really really bad sleep
 # schedules in which case you would probably want to just fix it to say 1 hour after they hit 'gone to bed'"): "I'm up"
 # is offered from then, whatever the hour (14 Nov: two hours)
@@ -309,11 +310,16 @@ def offer(ctx: Ctx, now: datetime, nights: dict, overrides: dict, morning_hours:
             return None  # just gone to bed
         if now < bed + timedelta(hours=UP_UNTIL_H):
             return "up"
-    # done with work and not yet to bed, that night (past 4am too: it's still the night before until noon)
+    # done with work and not yet to bed, that night (past 4am too: it's still the night before until noon), till you're
+    # up, or it's time to be and some hours since (24 Dec, the audit: "Heading to sleep?" all morning, to someone who
+    # had fallen asleep, or had said "I'm up"). The phone's says the same (iPhone/Sources/Lists.swift sleepTap)
     current = nights.get(night_of(now, ctx.day_start))
-    done = current.done if current is not None and current.bed is None else None
-    if done is not None and now < done.at.replace(tzinfo=None) + timedelta(hours=DONE_BED_H):
-        return "bed"
+    if current is not None and current.done is not None and current.bed is None:
+        done = current.done.at.replace(tzinfo=None)
+        _, wake, _ = night_times(ctx.settings, overrides, current.date, ctx.tz, ctx.day_start)
+        morning_come = now >= done + timedelta(hours=DONE_UP_H) and ctx.now_utc >= wake
+        if now < done + timedelta(hours=DONE_BED_H) and not morning_come and not any(u > done for u in ups):
+            return "bed"
     morning = nights.get(now.date() - timedelta(days=1))
     up = morning.up if morning else None
     if up is None and not asleep and turned(ctx, now, overrides) and now.hour < 15:

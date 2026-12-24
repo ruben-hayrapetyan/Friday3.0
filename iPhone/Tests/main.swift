@@ -4312,6 +4312,22 @@ await test("Forgot to stop: the first such time after you started (24 Dec, the a
     check(said("2026-10-20T23:30", "2026-10-19T22:00", "2026-10-20T08:00") == ("Yesterday, 11:30pm", true), "last night's")
 }
 
+await test("Forgot to go to bed: once it's morning, or you've said you're up, the sleep card stops asking (24 Dec, the audit)") {
+    // Done with work at 11:30pm, asleep without another tap: "Heading to sleep?" went on till 7:30am, after "I'm up" too
+    var s = snapshotOf(changed { $0["made"] = "2026-10-19T23:31"; $0["timer"] = NSNull() })  // up at 7:30am, by its days
+    s.sleep = Snapshot.Sleep(on: true, up: "2026-10-19T07:30", ready: "2026-10-19T08:30", done: "2026-10-19T22:30")
+    check(s.sleepTap(at: "2026-10-19T23:50") == "bed" && s.sleepTap(at: "2026-10-20T02:00") == "bed", "the night: still to bed")
+    s.sleep?.done = "2026-10-20T00:30"
+    check(s.sleepTap(at: "2026-10-20T07:20") == "bed", "before it's time to get up: as before")
+    check(s.sleepTap(at: "2026-10-20T07:40") == "up", "time to get up: \(s.sleepTap(at: "2026-10-20T07:40") ?? "nil")")
+    s.sleep?.up = "2026-10-20T06:45"
+    check(s.sleepTap(at: "2026-10-20T06:50") == "ready", "up already: \(s.sleepTap(at: "2026-10-20T06:50") ?? "nil")")
+    s.sleep?.up = "2026-10-19T07:30"
+    s.sleep?.done = "2026-10-20T07:00"  // a night of work: time to get up is no morning yet
+    check(s.sleepTap(at: "2026-10-20T07:40") == "bed", "worked till 7am: \(s.sleepTap(at: "2026-10-20T07:40") ?? "nil")")
+    check(s.sleepTap(at: "2026-10-20T11:30") == "up", "four hours on: up")
+}
+
 await test("a break that leaves sleep out says so on the sleep card (24 Dec, the audit)") {
     // it promised "Friday asks again this evening", and never does on those days
     let on = { (keep: Bool) in

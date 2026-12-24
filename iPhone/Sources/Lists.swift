@@ -196,7 +196,13 @@ extension Snapshot {
         let inBed = beds.max().flatMap { bed in ups.contains { $0 > bed } ? nil : bed }
         if let inBed, since(inBed) < 60 { return nil }
         if let inBed, since(inBed) < 20 * 60 { return "up" }
-        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }) { return "bed" }
+        // done with work: to bed next, till you're up, or it's time to be and four hours since (24 Dec, the audit: "Heading
+        // to sleep?" all morning, to someone who had fallen asleep, or had said "I'm up")
+        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }), !ups.contains(where: { $0 > done }) {
+            let night = done < "\(done.prefix(10))T12:00" ? Words.adding(-1, to: String(done.prefix(10))) : String(done.prefix(10))
+            let wake = days?.first { $0.date == night }?.wake
+            if since(done) < 4 * 60 || wake.map({ now < $0 }) ?? true { return "bed" }
+        }
         let up = ups.filter { $0.hasPrefix(today) }.max()
         if up == nil, inBed == nil, now < "\(today)T15:00" {  // no bed tapped: an hour past your bedtime, or as the day starts
             let late = bedtime(Words.adding(-1, to: today)).map { Words.shifted($0, by: 60) } ?? ""
