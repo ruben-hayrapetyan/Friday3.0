@@ -85,7 +85,11 @@ final class PhoneLink {
         return failure.map(LinkReport.failed) ?? .linked
     }
 
-    init(store: RecordStore, api: FridayAPI, mac: String) {
+    private let was: (mac: String, at: Date)?  // the Mac this one was set up from, and when (PhoneLinkService.movedFrom)
+    private var heardAgain = false
+    private var tried: [String: Int] = [:]  // how often each change tripped the server, by name (`run`)
+
+    init(store: RecordStore, api: FridayAPI, mac: String, was: (mac: String, at: Date)? = nil) {
         self.store = store
         self.api = api
         self.mac = mac
@@ -180,7 +184,13 @@ final class PhoneLink {
     /// Once the questions found so far are answered: for whoever ends after a round (the tests, tools/PhoneLinkRound).
     func answered() async { await asked.finish() }
 
-    /// What came of one change, as its Result record; nil when the server didn't answer.
+    /// How often a change that trips the server is asked before it's refused.
+    static let tries = 4
+    static let tripped = "Friday on your Mac couldn't do that just now. Try it again in a minute."
+
+    /// What came of one change, as its Result record; nil when the server didn't answer, or tripped (another write held
+    /// its data, say): asked again next round, the same once, a few times before it's refused, as the ones after it wait
+    /// (24 Dec, the audit: a moment's trouble undid what was done on the phone).
     func run(_ command: LinkRecord) async -> LinkRecord? {
         let id = LinkZone.id(of: command.name)
         let name = command.fields["name"] ?? ""
@@ -188,9 +198,13 @@ final class PhoneLink {
         // the zone its times are in comes in its input, where iCloud's schema takes it: no field of the command's own
         let zone = input.removeValue(forKey: "zone") as? String
         guard let reply = await api.send(name, input, once: id, zone: zone) else { return nil }
+        let trips = reply.status >= 500 ? (tried[id] ?? 0) + 1 : 0
+        tried[id] = trips == 0 || trips >= PhoneLink.tries ? nil : trips
+        if tried[id] != nil { return nil }
         let ok = reply.status == 200
-        var fields = ["ok": ok ? "true" : "false", "message": PhoneLink.words(of: reply.answer, ok: ok, command: name),
-                      "command": name]
+        // a trip's own words send you to a Settings page the phone doesn't have
+        let message = trips > 0 ? PhoneLink.tripped : PhoneLink.words(of: reply.answer, ok: ok, command: name)
+        var fields = ["ok": ok ? "true" : "false", "message": message, "command": name]
         if let answer = reply.answer as? [String: Any], let commandID = answer["command_id"] as? Int {
             fields["command_id"] = String(commandID)
         }
@@ -217,7 +231,7 @@ final class PhoneLink {
         guard let reply = await api.ask(name, PhoneLink.input(of: question)) else { return false }
         let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
             .flatMap(LinkZone.packed) : nil
-        let message = packed ?? PhoneLink.words(of: reply.answer, ok: false, command: name)
+        let message = packed ?? (reply.status >= 500 ? PhoneLink.tripped : PhoneLink.words(of: reply.answer, ok: false, command: name))
         let result = LinkRecord(type: "Result", name: "result/\(id)",
                                 fields: ["ok": packed != nil ? "true" : "false", "command": name, "message": message])
         guard (try? await store.save(result)) != nil else { return false }

@@ -1983,7 +1983,7 @@ test("phone link: a change this Friday doesn't know yet says to update it (23 De
     let unknown = ["detail": [["type": "extra_forbidden", "loc": ["body", "at"], "msg": "Extra inputs are not permitted"]]]
     let (link, store, friday) = linked()
     friday.answers["start"] = (422, unknown)
-    friday.answers["done"] = (500, nil)
+    friday.answers["done"] = (409, nil)  // (a 500 until 24 Dec: that one is asked again now)
     store.phoneSends("a", "start", #"{"id": 4, "at": "2026-10-20T20:10:00"}"#)
     store.phoneSends("b", "done", #"{"id": 4}"#)
     waited { await link.apply() }
@@ -2044,6 +2044,39 @@ test("phone link: a new Mac set up from an old one makes what waits for that one
     let unsure = PhoneLink(store: quiet, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
     waited { await unsure.round() }
     check(friday.sent.count == 2 && quiet.records["command/a-1@mac-old"] != nil, "not known when: left for it")
+}
+
+test("phone link: a server that trips for a moment is asked again, in order, and not for ever (24 Dec, the audit)") {
+    // another write held Friday's data for a few seconds: the phone's change was undone, with words about a Settings page
+    // the phone doesn't have
+    let (link, store, friday) = linked()
+    let tripped = ["message": "Something went wrong inside Friday (OperationalError). Try again; if it keeps happening, the details are in Settings → Advanced → Diagnose."]
+    friday.answers["done"] = (500, tripped)
+    store.phoneSends("a", "done", #"{"id": 4}"#)
+    store.phoneSends("b", "add", #"{"text": "Milk"}"#)
+    waited { await link.round() }
+    check(store.records["command/a"] != nil && store.records["result/a"] == nil && store.records["command/b"] != nil,
+          "left in the zone, the later one behind it")
+    friday.answers["done"] = nil
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a", "a", "b"], "asked again with the same key, then the next: \(friday.sent.map(\.once))")
+    check(store.records["result/a"]?.record.fields["ok"] == "true", "made")
+    // one that trips every time doesn't hold up the rest for good
+    friday.answers["drop"] = (500, tripped)
+    store.phoneSends("c", "drop", #"{"id": 5}"#)
+    store.phoneSends("d", "add", #"{"text": "Bread"}"#)
+    for _ in 1..<PhoneLink.tries { waited { await link.round() } }
+    check(store.records["result/c"] == nil, "still asked")
+    waited { await link.round() }
+    let said = store.records["result/c"]?.record.fields ?? [:]
+    check(said["ok"] == "false" && said["message"] == PhoneLink.tripped, "then refused: \(said)")
+    check(!PhoneLink.tripped.contains("Settings"), "in words the phone can use: \(PhoneLink.tripped)")
+    check(store.records["result/d"]?.record.fields["ok"] == "true", "and the next made")
+    // a question's too: whoever asks is waiting, so it's answered at once, in the same words
+    friday.replies["why_not"] = (500, tripped)
+    store.phoneSends("q", "why_not", #"{"key": "x"}"#)
+    waited { await link.round(); await link.answered() }
+    check(store.records["result/q"]?.record.fields["message"] == PhoneLink.tripped, "\(store.records["result/q"]?.record.fields ?? [:])")
 }
 
 test("cloud store: which of iCloud's refusals are of the record itself (24 Dec, the audit)") {
