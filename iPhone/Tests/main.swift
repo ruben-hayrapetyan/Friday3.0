@@ -4311,5 +4311,18 @@ await test("Forgot to stop: the first such time after you started (24 Dec, the a
     check(said("2026-10-20T23:30", "2026-10-19T22:00", "2026-10-20T08:00") == ("Yesterday, 11:30pm", true), "last night's")
 }
 
+await test("a break that leaves sleep out says so on the sleep card (24 Dec, the audit)") {
+    // it promised "Friday asks again this evening", and never does on those days
+    let on = { (keep: Bool) in
+        var s = onBreak(["2026-10-19"], keepSleep: keep)
+        s.sleep = Snapshot.Sleep(on: true, up: "2026-10-19T07:30", ready: "2026-10-19T08:30")
+        return s
+    }
+    check(on(false).sleepQuiet(at: "2026-10-19T14:00") == "Sleep isn't tracked on this break.", on(false).sleepQuiet(at: "2026-10-19T14:00"))
+    check(on(false).sleepQuiet(at: "2026-10-20T01:00") == "Sleep isn't tracked on this break.", "that night too")
+    check(on(false).sleepQuiet(at: "2026-10-20T14:00").hasSuffix("again this evening."), "back from it: asked")
+    check(on(true).sleepQuiet(at: "2026-10-19T14:00").hasSuffix("again this evening."), "a break that keeps your sleep: asked")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

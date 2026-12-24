@@ -208,7 +208,8 @@ extension Snapshot {
 
     /// What the card says with no tap to offer: when Friday asks next.
     func sleepQuiet(at now: String) -> String {
-        "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
+        if breakOn(words.planningDay(now))?.keepSleep == false { return "Sleep isn't tracked on this break." }
+        return "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
     }
 
     /// What the Inbox says under your questions: the suggestions waiting on the Mac, where they're answered (23 Dec, the
