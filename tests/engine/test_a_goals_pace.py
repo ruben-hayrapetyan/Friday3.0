@@ -41,7 +41,8 @@ def test_a_week_asks_for_the_same_amount_every_day_of_it(paces: list[DayScales],
     goal.progress = asked - 8  # two hours short of it: they're worth planning, and no more
     free = [s for s in goal.allowed if p.grid.units[s] == 1]
     cost = [evaluate(p, plan(item_1=free[:n])).stage_values["preferences"] for n in (0, 4, 8, 12)]
-    assert cost[0] > cost[1] > cost[2] == cost[3] == 0
+    assert cost[0] > cost[1] > cost[2] == 0
+    assert 0 < cost[3] < cost[1]  # an hour more than it asks for costs a hair, so it isn't kept (`beyond`)
 
 
 @pytest.mark.parametrize("day", range(7))
