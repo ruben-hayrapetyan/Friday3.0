@@ -137,10 +137,14 @@ def test_9_a_gap_too_short_for_a_sitting_fits_nothing(friday: Friday, world: dic
     assert answer.status_code == 422 and answer.json()["detail"][0]["loc"] == ["query", "minutes"]
 
 
-def test_10_the_soonest_due_fits_first(friday: Friday, world: dict[str, int]) -> None:
-    found = friday.q("fits", minutes=60)
-    assert found[0]["item_id"] == world["lab"]  # due two days before the essay
-    assert found[0]["slack_hours"] < found[1]["slack_hours"]
+def test_10_what_fits_is_cheapest_first_then_what_the_plan_does_soonest(friday: Friday, world: dict[str, int]) -> None:
+    """Not the soonest due: with both on time either way, the plan may do the essay before the lab (25 Dec)."""
+    found = {w["item_id"]: w for w in friday.q("fits", minutes=60)}
+    assert set(found) == {world["essay"], world["lab"]}
+    now = local(NOW)
+    ahead = {i: min(b["start"] for b in friday.q("item", id=i)["blocks"] if b["end"] > now) for i in found}
+    assert list(found) == sorted(found, key=lambda i: (found[i]["price"], ahead[i]))
+    assert found[world["lab"]]["slack_hours"] < found[world["essay"]]["slack_hours"]  # due two days before the essay
 
 
 def test_11_events_are_found_by_their_title_in_any_case_one_per_repeat(friday: Friday, world: dict[str, int]) -> None:
