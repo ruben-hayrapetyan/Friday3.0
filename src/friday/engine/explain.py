@@ -243,7 +243,7 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
         return "Before its release"
     if item.focus_utc is not None and start < item.focus_utc:
         return "Exam focus: it waits until the exam is over"
-    if item.window_is_hard and item.due_utc is not None and start >= item.due_utc:
+    if item.window_is_hard and item.own_due is not None and start >= item.own_due:
         return "Past its due"
     if item.cutoff_utc is not None and start >= item.cutoff_utc:
         return "Past the last day it can be done late"

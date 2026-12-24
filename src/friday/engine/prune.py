@@ -81,7 +81,7 @@ def prune(problem: Problem) -> None:
                 continue
             if not yours and item.focus_utc is not None and int(grid.start[s]) < item.focus_utc:
                 continue
-            if item.window_is_hard and item.due_utc is not None and int(grid.start[s]) >= item.due_utc:
+            if item.window_is_hard and item.own_due is not None and int(grid.start[s]) >= item.own_due:
                 continue
             if item.cutoff_utc is not None and int(grid.start[s]) >= item.cutoff_utc:
                 continue

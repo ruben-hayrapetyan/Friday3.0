@@ -26,10 +26,21 @@ def lateness_price(rule: Rule, item: Any, s: int, extra_hours: float) -> float:
     if item.due_utc is None:
         return 0.0
     if s == grid.S:
-        if item.due_utc <= grid.horizon_end:
-            return item.importance * (max(0.0, (grid.horizon_end - item.due_utc) / 60) + extra_hours)
-        return 0.0
-    return item.importance * max(0.0, (int(grid.end[s]) - item.due_utc) / 60)
+        due = item.own_due if item.own_due is not None else item.due_utc
+        extra = extra_hours if due <= grid.horizon_end else 0.0  # due after it: unplaced isn't late yet
+        return item.importance * (hours_late(item, grid.horizon_end) + extra)
+    return item.importance * hours_late(item, int(grid.end[s]))
+
+
+WANTED = 0.1  # what an hour past the lock that wants work sooner costs, of an hour past its own due
+
+
+def hours_late(item: Any, t: int) -> float:
+    """How late work ending at minute `t` is, in hours. Wanted by a lock before its own due (`EngineItem.own_due`), an
+    hour in between counts a tenth: it's done by the lock when there's room, and no other work is made late for it when
+    there isn't."""
+    own = item.own_due if item.own_due is not None else item.due_utc  # with no due of its own, the lock is its only one
+    return max(0, t - own) / 60 + WANTED * max(0, min(t, own) - item.due_utc) / 60
 
 
 @rule_type("late_work")
@@ -63,24 +74,24 @@ class LateTasks(Rule):
         square_hours: float = 96
 
     def applies_also(self, item):
-        return item.firmness == "hard" and item.due_utc is not None
+        return item.firmness == "hard" and item.own_due is not None
 
     def price(self, item, s):
-        if not self.p.square_hours or item.due_utc is None:
+        if not self.p.square_hours or item.own_due is None:
             return 0.0
         grid = self.problem.grid
-        if s == grid.S and item.due_utc > grid.horizon_end:
+        if s == grid.S and item.own_due > grid.horizon_end:
             return 0.0  # due after the horizon: unplaced isn't late yet
         end = grid.horizon_end + 48 * 60 if s == grid.S else int(grid.end[s])  # unplaced: the horizon and two days
-        hours = max(0.0, (end - item.due_utc) / 60)
+        hours = max(0.0, (end - item.own_due) / 60)
         return item.importance * hours * hours / self.p.square_hours
 
     def measures(self, ctx):
         grid = ctx.grid
         for item in self.scoped_items():
-            if item.due_utc > grid.horizon_end:
+            if item.own_due > grid.horizon_end:
                 continue
-            late = [(item.key, s) for s in item.allowed if int(grid.end[s]) > item.due_utc]
+            late = [(item.key, s) for s in item.allowed if int(grid.end[s]) > item.own_due]
             expr = ctx.any_of(f"lt:{self.name}:{item.key}", late)
             if not expr.is_const():
                 yield Measure(f"{item.key}", expr, "count", (Hinge("above", 0, item.importance * self.p.hours),))

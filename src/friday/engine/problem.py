@@ -67,7 +67,9 @@ class EngineItem:
     progress_by_week: dict[int, int] = field(default_factory=dict)
     release_utc: int | None = None  # None = now
     began_utc: int | None = None  # target: when the day you made it began; its time counts from there if that's later
-    due_utc: int | None = None
+    due_utc: int | None = None  # what the plan aims for: its due, or a lock on what waits for it when that's sooner
+    own_due_utc: int | None = None  # its due when a lock moved `due_utc` (None: it has none), read as `own_due`
+    due_by_lock: bool = False  # whether one did (planner/build.py due_by_locks)
     window_is_hard: bool = False
     cutoff_utc: int | None = None  # never planned at or after: late work's last chance ("done before sunday")
     shape: Literal["one_sitting", "split"] = "split"
@@ -112,6 +114,13 @@ class EngineItem:
     def starts_utc(self) -> int | None:
         """When Friday may start placing it: its release, or the end of the exam it waits behind. None = now."""
         return max((t for t in (self.release_utc, self.focus_utc) if t is not None), default=None)
+
+    @property
+    def own_due(self) -> int | None:
+        """The due it's late by, and never planned after when its window is hard. A lock on what waits for it only
+        wants it sooner (24 Dec, the audit: the lock's time was read as its due, so 12 hours of a study guide had "no
+        room" with three days free before the exam, and work done two days early was called 17 hours late)."""
+        return self.own_due_utc if self.due_by_lock else self.due_utc
 
     def yours(self, s: int) -> bool:
         """A slot you gave it yourself: dragged there, or its timer running."""

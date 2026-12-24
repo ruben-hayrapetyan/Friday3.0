@@ -434,7 +434,10 @@ def due_by_locks(inp: BuildInput, items: Mapping[str, EngineItem], now: int) -> 
             if dep.why in WAITS_ADDED or dep.required <= 0 or dep.key not in items:
                 continue
             source, by = items[dep.key], min(starts) - dep.lag_min
-            source.due_utc = min(source.due_utc, by) if source.due_utc is not None else by
+            if source.due_utc is None or by < source.due_utc:
+                if not source.due_by_lock:
+                    source.own_due_utc, source.due_by_lock = source.due_utc, True
+                source.due_utc = by
             begin = by - source.need * UNIT_MIN
             start_by[dep.key] = min(start_by.get(dep.key, begin), begin)
 

@@ -18,6 +18,11 @@ from friday.engine.rules.measures import course_groups, window_share_and_growth
 Hinge = tuple[str, float, float, str, float, int]  # direction, theta, slope, unit, mult, value
 
 
+def its_due(item: EngineItem) -> int | None:
+    """The due you gave it, not a lock's on what waits for it."""
+    return item.own_due_utc if item.due_by_lock else item.due_utc
+
+
 def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], float]:
     grid, kind, importance = p.grid, rule.type, item.importance
     if kind in ("late_work", "soft_late"):
@@ -26,10 +31,12 @@ def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], 
         def lateness(s: int) -> float:
             if item.due_utc is None:
                 return 0.0
-            if s == grid.S:
-                inside = item.due_utc <= grid.horizon_end
-                return importance * ((grid.horizon_end - item.due_utc) / 60 + extra) if inside else 0.0
-            return importance * max(0.0, (int(grid.end[s]) - item.due_utc) / 60)
+            # past its own due in full, and a tenth of each hour before that but past the lock that wants it sooner
+            # (24 Dec); with no due of its own, the lock's time is its due
+            own = its_due(item) or item.due_utc
+            t = grid.horizon_end if s == grid.S else int(grid.end[s])
+            hours = max(0, t - own) / 60 + 0.1 * max(0, min(t, own) - item.due_utc) / 60
+            return importance * (hours + (extra if s == grid.S and own <= grid.horizon_end else 0.0))
 
         return lateness
     if kind == "time_preference":
@@ -58,13 +65,14 @@ def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], 
     if kind == "unscheduled":
         return lambda s: rule.p.base * importance if s == grid.S else 0.0
     if kind == "late_tasks":
+        due = its_due(item)
 
         def squared(s: int) -> float:
-            assert item.due_utc is not None
-            if not rule.p.square_hours or (s == grid.S and item.due_utc > grid.horizon_end):
+            assert due is not None
+            if not rule.p.square_hours or (s == grid.S and due > grid.horizon_end):
                 return 0.0
             end = grid.horizon_end + 2880 if s == grid.S else int(grid.end[s])
-            return importance * max(0.0, (end - item.due_utc) / 60) ** 2 / rule.p.square_hours
+            return importance * max(0.0, (end - due) / 60) ** 2 / rule.p.square_hours
 
         return squared
     # late_night and after_event read per-night and per-event data the rule prepares; the formula is the rule's.
@@ -118,10 +126,11 @@ def late_task_counts(p: Problem, rule: Rule, items: list[EngineItem], X: dict[st
     """late_tasks' counts: each task with any work after its due (or left unplaced) costs `hours` of one unit's."""
     grid, hinges = p.grid, []
     for it in items:
-        assert it.due_utc is not None
-        if it.due_utc > grid.horizon_end:
+        due = its_due(it)
+        assert due is not None
+        if due > grid.horizon_end:
             continue
-        late_slots = [s for s in it.allowed if int(grid.end[s]) > it.due_utc]
+        late_slots = [s for s in it.allowed if int(grid.end[s]) > due]
         if late_slots:
             hinges.append(("above", 0, it.importance * rule.p.hours, "count", 1.0, int(any(X[it.key][late_slots]))))
         hinges.append(("above", 0, 4 * it.importance * rule.p.hours, "units", 1.0, over[it.key]))

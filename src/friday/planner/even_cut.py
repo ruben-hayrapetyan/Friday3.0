@@ -57,9 +57,9 @@ def preps(problem: Problem) -> list[EngineItem]:
     found = [
         i
         for i in problem.items.values()
-        if i.preset == PREP and i.amount == "fixed" and i.due_utc is not None and i.window_is_hard and i.need > 0
+        if i.preset == PREP and i.amount == "fixed" and i.own_due is not None and i.window_is_hard and i.need > 0
     ]
-    return sorted(found, key=lambda i: (i.due_utc, i.key))
+    return sorted(found, key=lambda i: (i.own_due, i.key))
 
 
 def room_before(due: int, days: Sequence[Any], caps: Sequence[int]) -> float:
@@ -73,8 +73,8 @@ def other_work_by(problem: Problem, due: int, mine: set[str]) -> int:
     return sum(
         i.need
         for i in problem.items.values()
-        if i.key not in mine and i.amount == "fixed" and i.firmness == "hard" and i.due_utc is not None
-        and i.due_utc <= due
+        if i.key not in mine and i.amount == "fixed" and i.firmness == "hard" and i.own_due is not None
+        and i.own_due <= due
     )  # fmt: skip
 
 
@@ -108,7 +108,7 @@ def shares_that_fit(problem: Problem, alloc: AllocatorInput) -> dict[str, float]
     found = preps(problem)
     keys = {i.key for i in found}
     caps = room_for_fixed(alloc)
-    free = [room_before(i.due_utc, alloc.days, caps) - other_work_by(problem, i.due_utc, keys) for i in found]
+    free = [room_before(i.own_due, alloc.days, caps) - other_work_by(problem, i.own_due, keys) for i in found]
     least = [yours(problem, i) for i in found]
     shares: dict[str, float] = {}
     given, start = 0.0, 0  # the units the exams before `start` keep

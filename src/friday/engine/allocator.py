@@ -141,7 +141,7 @@ def wall_of(item: EngineItem) -> int | None:
     """Where an item's work must stop, as the scheduler's slots stop (engine/prune.py): its cutoff (late work's last
     chance), and its due when it's never planned after it (a hard window: work pointless once late, an exam's prep).
     None: no wall, only prices for lateness."""
-    walls = [t for t in (item.cutoff_utc, item.due_utc if item.window_is_hard else None) if t is not None]
+    walls = [t for t in (item.cutoff_utc, item.own_due if item.window_is_hard else None) if t is not None]
     return min(walls) if walls else None
 
 
