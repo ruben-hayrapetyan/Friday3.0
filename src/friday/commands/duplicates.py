@@ -68,14 +68,17 @@ class Candidate:
 
 
 def candidates(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int) -> list[Candidate]:
-    """Your items a suggestion may repeat: open ones, and those finished, deleted or skipped lately."""
+    """Your items a suggestion may repeat: open ones, and those finished, deleted or skipped lately. Not one that you
+    had Friday take out with the to-do app it came from (integrations.removed_with_it), while it's out: you didn't
+    delete it (24 Dec, the audit: an app connected again, all it had brought was set aside as deleted)."""
     rules, left = settings["text"].rules(), copies.leavers(conn, user_id)
     since = format_utc(now_utc - REMEMBERED_DAYS * 1440)
     found = rows(
         conn,
         "SELECT id, title, when_kind, status, due_utc, start_utc FROM items WHERE user_id = ? AND parent_id IS NULL "
-        f"AND (status = 'todo' OR updated_utc >= ? OR id IN ({marks(left)}))",
-        [user_id, since, *left],
+        f"AND (status = 'todo' OR updated_utc >= ? OR id IN ({marks(left)})) AND NOT (status = 'dropped' AND id IN "
+        "(SELECT j.value FROM sources s, json_each(s.config, '$.removed') j WHERE s.user_id = ?))",
+        [user_id, since, *left, user_id],
     )
     return [
         Candidate(

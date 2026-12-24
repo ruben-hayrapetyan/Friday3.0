@@ -229,8 +229,10 @@ def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
         from friday.api.commands import ItemRef
         from friday.commands.items import drop  # in this command's own transaction, so one undo brings them back
 
-        for item in made(ctx, inp.id):
+        gone = made(ctx, inp.id)
+        for item in gone:
             drop(ctx, ItemRef(id=item))
+        config = removed_with_it(config, gone)
     # what it still offers in the Inbox goes with it, kept or removed (23 Dec, the audit: it stayed, from nowhere)
     let_go(ctx, rows(ctx.conn, "SELECT DISTINCT r.id FROM raw_inputs r JOIN suggestions s ON s.raw_input_id = r.id "
                      "WHERE r.source_id = ? AND s.status = 'pending'", [inp.id]))  # fmt: skip
@@ -240,6 +242,12 @@ def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
         ctx.db.update("source_writes", {"id": w["id"]}, {"done_utc": ctx.now_text})
     sync.forget_token(int(source["id"]))
     return connected(ctx, inp.id)
+
+
+def removed_with_it(config: dict[str, Any], items: list[int]) -> dict[str, Any]:
+    """A source's config with the items you had Friday take out as it, or one of its lists, went: not things you
+    deleted, so brought in again they're offered again (duplicates.candidates)."""
+    return config | {"removed": sorted({*(config.get("removed") or []), *items})} if items else config
 
 
 @query("integration_token_page")
@@ -304,6 +312,8 @@ def integration_list_set(ctx: Ctx, inp: ListSetInput) -> Connected:
                 drop(ctx, ItemRef(id=item))
             if caps.off_removes:
                 held |= set(gone)
+            else:
+                config = removed_with_it(config, gone)
         # let go: not taken as done when it isn't read (read again, switched back on, it's in step again)
         let_go(ctx, of_list(ctx, inp.id, inp.list, within))
     ctx.db.update("sources", {"id": inp.id}, {"config": json.dumps(sync.with_held(config, held))})

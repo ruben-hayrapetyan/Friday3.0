@@ -815,6 +815,39 @@ def check_disconnecting_takes_what_waits_in_the_inbox_with_it(w: World, keep: bo
     assert len(w.app.do("inbox")["suggestions"]) == 1, "connected again, it wasn't suggested afresh"
 
 
+def check_removed_with_its_to_dos_and_connected_again_they_are_offered_again(w: World) -> None:
+    """24 Dec, the audit: "its to-dos come to your Inbox within the minute", and none came: Friday took what its own
+    Disconnect had removed for things you had deleted, and set each aside."""
+    w.h.add(w.fake, "Read chapter 4", "2026-11-19")
+    w.h.add(w.fake, "Buy paper", None)
+    w.bring_in("inbox_first")
+    source = w.source_id
+    w.app.do("integration_disconnect", id=source, keep=False)
+    w.app.now_utc += 10 * 24 * 60
+    w.h.add(w.fake, "Since", "2026-11-20")
+    assert w.connect("inbox_first") == source
+    for _ in range(2):  # the next read, and what else runs meanwhile, leave them there
+        w.sync()
+        found = {s["input"]["title"] for s in w.app.do("inbox")["suggestions"]}
+        assert found == {"Read chapter 4", "Buy paper", "Since"}
+    assert w.app.do("inbox")["set_aside"] == []
+    for batch in {s["batch"] for s in w.app.table("suggestions") if s["status"] == "pending"}:
+        w.app.do("batch_accept", batch=batch)
+    assert {i["title"] for i in w.items()} == found
+
+
+def check_what_you_deleted_yourself_isnt_offered_when_it_is_connected_again(w: World) -> None:
+    """Beside the one above: yours stays deleted."""
+    w.h.add(w.fake, "Read chapter 4", THU)
+    w.h.add(w.fake, "Buy paper", THU)
+    w.bring_in()
+    w.did("drop", "Buy paper")
+    w.app.do("integration_disconnect", id=w.source_id, keep=False)
+    w.connect("inbox_first")
+    w.sync()
+    assert [s["input"]["title"] for s in w.app.do("inbox")["suggestions"]] == ["Read chapter 4"]
+
+
 def check_disconnected_while_its_to_dos_are_added_the_rest_dont_come(w: World) -> None:
     """24 Dec, the audit: Disconnect and Remove them pressed while a long first read was being added: those not added
     yet still went into the plan, from a service no longer connected, with no button left to remove them."""

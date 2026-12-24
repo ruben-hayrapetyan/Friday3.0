@@ -328,6 +328,20 @@ def test_a_page_moved_to_a_list_that_is_off_leaves_and_comes_back_when_it_is_swi
     assert world.item("Plan launch")["id"] == mine and world.ticked_off() == []
 
 
+def test_a_list_removed_with_its_to_dos_and_switched_on_again_offers_them_again(world: World) -> None:
+    """24 Dec, the audit: they were set aside as things you had deleted."""
+    world.fake.add("Pay rent", "2026-10-22")
+    world.fake.add("Plan launch", "2026-10-23", source="ds-projects", status=1)
+    source = world.connect()
+    world.sync()
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=False, keep=False)
+    world.sync()
+    assert [i["title"] for i in world.items()] == ["Plan launch"]
+    world.app.do("integration_list_set", id=source, list="ds-tasks", on=True)
+    world.sync()
+    assert {i["title"] for i in world.items()} == {"Pay rent", "Plan launch"}
+
+
 def test_a_list_switched_off_while_its_to_dos_are_added_brings_no_more(world: World) -> None:
     """24 Dec, the audit: the rest of a list switched off during a long first read still came in."""
     for n in range(4):
