@@ -40,10 +40,11 @@ from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
-from friday.commands.unsent import NEEDS_OK, failed_writes, waiting_writes
+from friday.commands.unsent import NEEDS_OK, QUIET_MIN, failed_writes, waiting_writes, why_waiting
 from friday.core.db import connect, one
 from friday.core.items import FieldError
 from friday.core.paths import config_path
+from friday.core.plain import SIGN_IN_GONE, kept, passing
 from friday.core.settings import VIEW_ONLY, minutes_of
 from friday.core.time import device_zone, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.integrations import sync as integrations
@@ -124,6 +125,7 @@ def run_due(
     for name, is_due, job in jobs:
         if name != "config" and (settings["time"].timezone is None or settings["sleep"] is None):
             break
+        banners = kv_get(conn, "server_problems", {}, user_id)
         try:  # whether it's due too: one raising there (a time that can't be read) stopped every job after it
             if not (is_due(last_run(conn, name, user_id), now_utc, settings) or asked(conn, name, user_id)):
                 continue
@@ -133,6 +135,10 @@ def run_due(
             log.exception("job %s", name)
             record(conn, name, now_utc, user_id, f"{type(error).__name__}: {error}")
         ran.append(name)
+        if kv_get(conn, "server_problems", {}, user_id) != banners:
+            # whichever job it was, raised or not (24 Dec, the second audit: three set or cleared one without a word,
+            # and the open page showed it late, or after it was over)
+            hub.publish("status.changed")
         if name == "config":
             settings = load_settings(conn, user_id)
     return ran
@@ -387,9 +393,28 @@ def publish(
     try:
         publish_plan(conn, now_utc, user_id, backups.parent)
     except Exception as error:
-        set_problem(conn, user_id, "publish", f"Publishing to Google Calendar failed: {error}"[:300])
+        set_problem(conn, user_id, "publish", unpublished(conn, error, now_utc, user_id))
         raise
+    if kv_get(conn, PUBLISH_FAILING, None, user_id) is not None:
+        kv_set(conn, PUBLISH_FAILING, None, user_id)
     set_problem(conn, user_id, "publish", None)
+
+
+PUBLISH_FAILING = "publish_failing"  # since when the plan couldn't be put on Google Calendar
+
+
+def unpublished(conn: sqlite3.Connection, error: Exception, now_utc: int, user_id: int) -> str | None:
+    """Why your plan isn't on Google Calendar, in words, as a change to an event that isn't there yet is said
+    (commands/unsent.py); None for what a few minutes may put right, till they've passed (24 Dec, the second audit:
+    the first plan made with the Wi-Fi off read "Publishing to Google Calendar failed: Unable to find the server at
+    www.googleapis.com"). Google's own words stay in `job_runs`, for Diagnose."""
+    since = kv_get(conn, PUBLISH_FAILING, None, user_id)
+    if since is None:
+        kv_set(conn, PUBLISH_FAILING, since := now_utc, user_id)
+    why = kept(error, "Google")
+    if passing(error) and not SIGN_IN_GONE.search(why) and now_utc - since < QUIET_MIN:
+        return None
+    return f"Your latest plan isn't on Google Calendar yet: {why_waiting(why, 'it')}"
 
 
 def send_event_writes(
