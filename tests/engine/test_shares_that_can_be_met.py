@@ -87,10 +87,87 @@ def test_what_waits_has_no_share_before_what_it_waits_for() -> None:
     then = work("then", 8, 24, depends_on=(DepSpec("first", 1.0, 0, 8, 0),))
     half = {2: 4.0, 9: 4.0}
     assert shares_of([then, first], {"first": half, "then": half}) == {"first": {0: 4, 1: 4}, "then": {1: 8}}
-    # The first isn't done inside the plan's days: nothing after it can be started in them.
-    assert shares_of([then, first], {"first": {9: 4.0}, "then": {9: 4.0}}) == {"first": {1: 4}}
+    # The first isn't done inside the plan's days, with all the time the two have there: nothing after it can start.
+    assert shares_of([then, first], {"first": {9: 2.0}, "then": {9: 2.0}}) == {"first": {1: 4}}
     done = work("then", 8, 24, depends_on=(DepSpec("first", 1.0, 0, 8, 8),))  # what it waits for is done
     assert shares_of([done, first], {"first": half, "then": half})["then"] == {0: 4, 1: 4}
+
+
+# What waits for work due after the plan's days (24 Dec, the audit: a 20-hour paper that waited for an hour's interview,
+# both due weeks away, was given a share and the interview none: no plan could meet it, nothing at all was planned, and
+# the plan read as late with nothing late)
+
+
+def paper_after(*sources: EngineItem, **waits: int) -> EngineItem:
+    """A 20 h paper due in the fourth week, waiting for all of each source."""
+    needs = tuple(DepSpec(s.key, 1.0, 0, waits.get(s.key, s.need), 0) for s in sources)
+    return work("paper", 80, 27, depends_on=needs)
+
+
+SOME = {2: 12.0, 9: 12.0}  # the paper's allocated time inside the plan's two weeks, 3 h a week
+
+
+def test_what_waits_gives_its_time_to_what_it_waits_for_first() -> None:
+    """The two together have the time the forecast gave them: the source as soon as it can be done, then the paper."""
+    interview = call()
+    assert shares_of([paper_after(interview), interview], {"call": {2: 0.6, 9: 0.6}, "paper": SOME}) == {
+        "call": {0: 4},
+        "paper": {0: 9, 1: 12},
+    }
+    book = work("book", 20, 24, min_chunk=2)
+    assert shares_of([paper_after(book), book], {"book": {2: 3.0, 9: 3.0}, "paper": SOME}) == {
+        "book": {0: 15, 1: 5},
+        "paper": {1: 10},
+    }
+
+
+def test_it_comes_in_the_first_week_with_time_for_it_and_what_waits_from_then() -> None:
+    interview = call()  # nothing of either in the first week: it's full
+    assert shares_of([paper_after(interview), interview], {"paper": {9: 24.0}}) == {"call": {1: 4}, "paper": {1: 20}}
+    book = work("book", 20, 24, min_chunk=2)
+    assert shares_of([paper_after(book), book], {"paper": {2: 6.0, 9: 18.0}}) == {
+        "book": {0: 6, 1: 14},
+        "paper": {1: 4},
+    }
+
+
+def test_what_waits_for_more_than_there_is_time_for_leaves_it_all_the_time() -> None:
+    book = work("book", 100, 24, min_chunk=2)
+    assert shares_of([paper_after(book), book], {"book": {2: 10.0, 9: 10.0}, "paper": SOME}) == {"book": {0: 22, 1: 22}}
+
+
+def test_what_waits_for_something_that_cant_be_had_in_time_has_no_share() -> None:
+    interview = work("call", 40, 24, shape="one_sitting")  # ten hours in one go, and a sliver of the forecast's time
+    placed = {"call": {9: 1.0}, "paper": {9: 6.0}}
+    assert shares_of([paper_after(interview), interview], placed) == {}
+
+
+def test_a_chain_is_followed_to_its_start() -> None:
+    first, then = call(), work("then", 4, 25, shape="one_sitting", depends_on=(DepSpec("call", 1.0, 0, 4, 0),))
+    assert shares_of([paper_after(then), then, first], {"paper": SOME}) == {
+        "call": {0: 4},
+        "then": {0: 4},
+        "paper": {0: 4, 1: 12},
+    }
+    assert shares_of([paper_after(then), then, first], {"paper": SOME, "then": {9: 4.0}}) == {
+        "call": {0: 4},
+        "then": {1: 4},
+        "paper": {1: 20},
+    }
+
+
+def test_two_that_wait_for_one_thing_both_give_to_it() -> None:
+    interview, talk = call(), work("talk", 40, 26, depends_on=(DepSpec("call", 1.0, 0, 4, 0),))
+    placed = {"paper": {2: 3.0, 9: 12.0}, "talk": {2: 6.0, 9: 6.0}}
+    got = shares_of([paper_after(interview), interview, talk], placed)
+    assert got["call"] == {0: 4}
+    assert sum(sum(weeks.values()) for weeks in got.values()) == 27
+
+
+def test_work_the_plan_has_anyway_needs_no_share() -> None:
+    soon, undated = work("soon", 4, 5), work("undated", 4)
+    for source in (soon, undated):
+        assert shares_of([paper_after(source), source], {"paper": SOME}) == {"paper": {0: 12, 1: 12}}
 
 
 # What you put on the calendar yourself
