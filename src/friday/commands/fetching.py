@@ -506,7 +506,13 @@ def extract_pending(
     command = AiCommand(conn, user_id)
     if kinds == ("upload",):  # what the command failed on waits behind everything else (commands/ai_command.py)
         pending = [r for r in pending if not command.failed_before(r["id"])]
-    if not pending or now_utc < command.next:
+    if not pending:
+        return 0
+    if now_utc < command.next:
+        # each good reading of a mailbox takes its error away; why its mail waits is said until it doesn't (24 Dec, the
+        # audit: signed out, the AI was named for ten minutes of each hour). One that can't be reached says that.
+        for source_id in {r["source_id"] for r in pending} if command.why else ():
+            conn.execute("UPDATE sources SET last_error = ? WHERE id = ? AND failures = 0", [command.why, source_id])
         return 0
     settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
     client = client or llm.client(settings["llm"])

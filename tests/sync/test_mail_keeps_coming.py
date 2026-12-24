@@ -561,6 +561,39 @@ class TestRemovedWhileItsMailWaited:
         assert len(ai.calls) == when and len(asked_about(app)) == when - 1  # the answer that came after, too late
 
 
+class TestWhyMailWaits:
+    """24 Dec, the audit: with the AI signed out, a mailbox said why its mail waits for ten minutes of each hour, and
+    looked fine for the rest: each good reading of the mailbox took the reason away."""
+
+    def why(self, app: App) -> str | None:
+        (source,) = [s for s in app.table("sources") if s["kind"] == "mail"]
+        return source["last_error"]
+
+    def test_the_mailbox_says_so_until_the_ai_answers(self, app: App, icloud: FakeMailServer) -> None:
+        add(icloud, "Lab 1")
+        for minute in range(150):
+            reading(app, minute, SignedOut())
+            assert "isn't signed in" in (self.why(app) or ""), minute
+        reading(app, 24 * 60)
+        assert rows_of(app)["Lab 1"][0] == "extracted" and self.why(app) is None
+        reading(app, 24 * 60 + 1)
+        assert self.why(app) is None
+
+    def test_one_that_cant_be_reached_keeps_its_own_reason(self, app: App, icloud: FakeMailServer) -> None:
+        add(icloud, "Lab 1")
+        reading(app, client=SignedOut())
+        app.conn.execute("UPDATE sources SET last_error = 'its own trouble', failures = 1 WHERE kind = 'mail'")
+        reading(app, 1, SignedOut())
+        assert self.why(app) == "its own trouble"
+
+    def test_with_nothing_waiting_a_mailbox_says_nothing_of_the_ai(self, app: App, icloud: FakeMailServer) -> None:
+        app.do("document_add", name="One", content="One is due Friday at 5pm.")
+        reading(app, client=SignedOut())
+        for minute in range(1, 40):
+            reading(app, minute, SignedOut())
+            assert self.why(app) is None, minute
+
+
 class TestReadItOnAMailboxNoLongerRead:
     """ "It's read on the next sync" was a promise nothing kept once the mailbox was removed."""
 
