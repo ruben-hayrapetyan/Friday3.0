@@ -66,7 +66,10 @@ const lateOptions = async () => {
   const day = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
   return {
     triage: {
-      late: { "Psychology research methods final paper draft": 2.5, "Problem set 7": 1 },
+      late_items: [
+        { item_id: 1, title: "Psychology research methods final paper draft", due: `${day}T23:59`, hours: 2.5 },
+        { item_id: 2, title: "Problem set 7", due: `${day}T12:00`, hours: 1 },
+      ],
       late_ids: [1, 2],
       options: [
         { action: "Work an hour more on Wed (3 h instead of 2 h)", steps: [], late_hours_saved: 1, side_effects: ["Wed: 3 h of work on your break"], skip_title: null },

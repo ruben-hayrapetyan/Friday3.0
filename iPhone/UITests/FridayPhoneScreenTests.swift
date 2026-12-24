@@ -137,11 +137,11 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(app.buttons["Forgot to stop?"].waitForExistence(timeout: 5))
         app.buttons["Forgot to stop?"].tap()
         XCTAssert(app.buttons["Stop then"].waitForExistence(timeout: 5) && app.buttons["Done then"].exists, "stopped or done, then")
-        // 23 Dec, the audit: a time later than now is yesterday's, before it started: said, and not to be saved
+        // a time later than now (11pm, at 2pm) hasn't come yet: said, and not to be saved
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "11")
         XCTAssert(app.staticTexts["fix.note"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["fix.note"].label, "You started at 1:30pm. Pick a time after that.")
-        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not before it started")
+        XCTAssertEqual(app.staticTexts["fix.note"].label, "It's only 2pm. Pick a time before that.")
+        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not after now")
         app.buttons["Cancel"].tap()
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
@@ -316,9 +316,31 @@ final class FridayPhoneScreenTests: XCTestCase {
         app.buttons["View"].tap()
         app.buttons["List"].tap()
         let time = app.staticTexts["4:40–5:10pm"], title = app.staticTexts["Advising appointment"]
-        XCTAssert(time.waitForExistence(timeout: 5) && title.exists)
-        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+        // so large, the afternoon stands below the screen: scrolled to, as you would
         shot("list-large")
+        let days = app.collectionViews.firstMatch  // the List's own
+        for _ in 0..<8 where !(time.exists && title.exists) { days.swipeUp(velocity: .slow) }
+        shot("list-large-advising")
+        XCTAssert(time.waitForExistence(timeout: 5) && title.exists, "\(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+    }
+
+    func testTheNowBarsWordsFitItAtEveryTextSize() {
+        // 24 Dec: iOS keeps the bar's height as text grows, and its two lines were cut through, top and bottom
+        let given = app.launchArguments
+        for size in ["XXL", "XXXL", "AccessibilityL", "AccessibilityXXXL"] {
+            app.terminate()
+            app.launchArguments = given + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            app.launch()
+            let title = app.staticTexts["now.title"], detail = app.staticTexts["now.detail"]
+            XCTAssert(title.waitForExistence(timeout: 30) && detail.exists, size)
+            XCTAssertGreaterThan(title.frame.height, 20, "\(size): larger than its ordinary size still")
+            shot("now-bar-\(size)")
+            let pause = app.buttons["Pause the timer"].firstMatch.frame, tabs = app.tabBars.firstMatch.frame
+            XCTAssertLessThanOrEqual(detail.frame.maxY - title.frame.minY, 48, "\(size): the bar's height")
+            XCTAssertLessThan(detail.frame.maxY, tabs.minY, "\(size): over the tabs")
+            XCTAssertEqual((title.frame.minY + detail.frame.maxY) / 2, pause.midY, accuracy: 2, "\(size): in the bar's middle")
+        }
     }
 
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {

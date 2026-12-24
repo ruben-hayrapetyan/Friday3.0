@@ -148,7 +148,7 @@ export function WhatIfPanel() {
       <div style={{ height: 2, borderRadius: 2, overflow: "hidden", background: trial.planning ? "color-mix(in srgb, var(--color-accent) 15%, transparent)" : "transparent" }}>
         {trial.planning && <div className="fr-progress" style={{ height: "100%", width: "40%", background: "var(--color-accent-300)" }} />}
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, overflowY: "auto", minHeight: 0, flex: 1, paddingBottom: 12 }}>
+      <div className="fr-scroll-column" style={{ display: "flex", flexDirection: "column", gap: 14, overflowY: "auto", minHeight: 0, flex: 1, paddingBottom: 12 }}>
         {!n && (
           <span style={{ fontSize: 13, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
             Try things as you normally would: drag a block, double-click to add an event, delete or move one from its drawer, add a to-do. Or type one below.

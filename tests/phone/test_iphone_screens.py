@@ -32,7 +32,7 @@ def test_the_calendars_day_is_set_one_way_so_today_stays_today() -> None:
             if file.name == "FridayPhoneApp.swift" and "samples.store?.made" in set_to:
                 continue  # the screen tests' own: a day on, while a finger holds a block
             assert set_to.startswith("nil"), f"{file.name}: place.day = {set_to}; use place.show(day, today:)"
-    assert "self.day = Day.keeping(day, today: today)" in piece("Sources/Screens.swift", "final class Place")
+    assert "self.day = Day.keeping(day, today: today)" in piece("Sources/Place.swift", "final class Place")
 
 
 def test_the_due_row_keeps_no_ticks_of_its_own() -> None:
@@ -191,10 +191,11 @@ def test_voiceovers_actions_on_a_to_do_are_its_swipes() -> None:
 
 def test_a_glances_tap_closes_what_covers_it() -> None:
     """The Now sheet, or a card, stayed over the day the widget asked for: Place holds what's open, and closes it."""
-    place = piece("Sources/Screens.swift", "final class Place")
-    for opened in ("nowOpen", "otherWays", "breakOpen", "block", "due", "todo"):
+    place = piece("Sources/Place.swift", "final class Place")
+    for opened in ("nowOpen", "otherWays", "choosing", "breakOpen", "block", "due", "todo"):
         assert re.search(rf"@Published var {opened}\b", place), opened
-    assert "(nowOpen, otherWays, breakOpen, block, due, todo) = (false, false, nil, nil, nil, nil)" in place
+    assert "(nowOpen, otherWays, choosing, breakOpen, due, todo) = (false, false, false, nil, nil, nil)" in place
+    assert "if !writing { block = nil }" in place  # the card an event is being edited from stays (24 Dec)
     assert "place.follow(link" in source("Sources/Screens.swift")
     for name, card in (("Calendar", "block"), ("Calendar", "due"), ("Todo", "todo")):
         assert f".sheet(item: $place.{card})" in source(f"Sources/{name}.swift"), f"{card}: a card of the view's own"

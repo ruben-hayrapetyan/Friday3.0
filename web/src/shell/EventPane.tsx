@@ -206,7 +206,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const setAllDay = (on: boolean) => set({ ...withAllDay(draft, on), ...alertSwitched(draft, on) })
   const alert = draft.alert === undefined ? firstAlert(draft.allDay) : draft.alert
   return (
-    <div
+    <div className="fr-scroll-column"
       onKeyDown={(e) => {
         if (e.key === "Escape") (e.stopPropagation(), asking ? (setAsking(false), setWhere(false)) : which ? setWhich(false) : close()) // the "which ones?" first
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save()

@@ -96,7 +96,7 @@ export default [
     },
   },
   {
-    name: "Delete all asks, then revokes every token and the page says nothing can get in",
+    name: "Delete all asks, then revokes every token and the page says there are none",
     async run({ open, click, has, until, q, expect }) {
       await open("/settings/tokens")
       const count = (await q("tokens")).length
@@ -104,7 +104,7 @@ export default [
       await click("Delete all")
       await has(`Delete all ${count}?`)
       await click("Delete")
-      await until(`document.body.innerText.includes("No tokens. Nothing outside this app can get in.")`, 15_000, "the empty list")
+      await until(`document.body.innerText.includes("No tokens yet.")`, 15_000, "the empty list")
       expect((await q("tokens")).length === 0, "the server still has tokens")
     },
   },

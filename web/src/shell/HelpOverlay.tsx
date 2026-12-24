@@ -227,7 +227,7 @@ export function HelpOverlay() {
         }}
       >
         <h2 style={{ margin: "0 4px", fontSize: 14, fontWeight: 600 }}>What's on this page</h2>
-        <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 2, overflowY: "auto" }}>
+        <ol className="fr-scroll-column" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 2, overflowY: "auto" }}>
           {marks.map((m) => (
             <li
               key={m.key}

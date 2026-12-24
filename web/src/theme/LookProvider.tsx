@@ -88,8 +88,10 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
   const [refused, setRefused] = useState(0) // a look that couldn't be saved comes off: what's kept is put back on
   const kept = settings?.look
   const loaded = !!settings
-  const none = useRef(false) // settings have come, and keep no look yet
-  none.current = loaded && !kept
+  // Settings keep no look yet, or haven't come to say so: a drag begun just before they came took its own first step for
+  // the look before it, and Undo went back to that (24 Dec)
+  const none = useRef(true)
+  none.current = !kept
   useEffect(() => {
     if (!loaded || resting.current) return
     if (kept) {

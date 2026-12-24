@@ -13,7 +13,7 @@ function says(effect) {
   if (!effect.event) return []
   const out = [...effect.clashes.map((c) => `Clashes with ${c.title}`), ...effect.later.map((l) => `${l.title} finishes about`)]
   if (effect.takes.length) out.push("Takes the time planned for", ...effect.takes.map((t) => t.title))
-  if (!out.length) out.push("Nothing else changes: the time is free and no work finishes later.")
+  if (!out.length) out.push("Nothing else changes.")
   return out
 }
 

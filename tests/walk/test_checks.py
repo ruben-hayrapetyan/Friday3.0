@@ -221,6 +221,19 @@ def test_a_button_scrolled_down_its_own_card_isnt_buried(page):
     assert page.call("buried", '[aria-label="card"]') == []
 
 
+@pytest.mark.parametrize("words", ["Research", "Research: Brightline all-hands talk"])
+def test_a_todos_row_is_pressed_on_its_title_with_its_projects_name_or_without(page, words):
+    # 24 Dec, Kira at a phone's width: a step's words go on with its project's, so the walk took the row's middle, its
+    # length, whose box opened in place of its details
+    page.show(f"""<div class=row title="Research: click for everything about it" style="width:340px">
+      <div style="height:20px"><span id=words>{words}</span></div>
+      <div style="height:20px"><span style="margin-left:20px">1h 15m</span></div></div>""")
+    row = page.call("row", ".row", 0)
+    assert row["title"] == "Research"
+    under = "return document.elementFromPoint(arguments[0], arguments[1]).id"
+    assert page.driver.execute_script(under, row["x"], row["y"]) == "words"
+
+
 def test_the_pages_error_boundary_is_an_error(page):
     page.show('<div role="alert"><span>Something on this page broke</span><code>x is undefined</code></div>')
     assert page.call("errors") == ["the page broke: x is undefined"]

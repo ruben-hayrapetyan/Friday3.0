@@ -69,7 +69,7 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
   return (
     <div
       ref={box}
-      className="fr-float"
+      className="fr-float fr-scroll-column"
       style={{ position: "fixed", zIndex: 50, width: 260, maxHeight: `calc(100vh - ${2 * MARGIN}px)`, overflowY: "auto", overscrollBehavior: "contain", padding: 8, display: "flex", flexDirection: "column", gap: 2, left: Math.min(selection.x, window.innerWidth - 270), top: Math.min(selection.y, window.innerHeight - 220) }}
     >
       <div className="tnum fr-kicker" style={{ padding: "2px 6px 6px" }}>

@@ -2,8 +2,6 @@
 // with what changed; Quit leaves your data; a version that changed while you read is refused and asked again. The
 // sample has accepted them, so the page is told they're needed (`answer`); what Accept sends goes to the real server.
 
-const latest = async (q, command) => (await q("log_list", { limit: 30 })).find((e) => e.command === command)
-
 export default [
   {
     name: "terms not yet accepted lock Friday on them; Accept sends the version read and opens Friday",
@@ -11,7 +9,6 @@ export default [
       const terms = await q("terms")
       expect(terms.needed === false && terms.accepted === terms.version, "the sample should have accepted the terms")
       await answer({ terms: { ...terms, accepted: null, needed: true } })
-      const before = (await latest(q, "terms_accept"))?.id ?? 0
       await open("/")
       await has("Before you start, read Friday's terms and accept them to use Friday.")
       await has("1. Agreeing to these terms")
@@ -22,11 +19,8 @@ export default [
       await click("Accept")
       await gone("Before you start, read Friday's terms")
       await until(`!!document.querySelector("nav, [data-tour]")`, 10_000, "the app after Accept")
-      let sent
-      for (let i = 0; i < 40 && !(sent = await latest(q, "terms_accept"))?.id; i++) await new Promise((r) => setTimeout(r, 250))
-      for (let i = 0; i < 40 && sent.id <= before; i++) (await new Promise((r) => setTimeout(r, 250)), (sent = await latest(q, "terms_accept")))
-      expect(sent.id > before, "Accept sent nothing to the server")
-      expect(sent.input.version === terms.version, `Accept sent version ${sent.input.version}, not ${terms.version}`)
+      // not in the log, as Undo mustn't take it back (24 Dec): the server's answer, refused for any version but its own
+      await until(`performance.getEntriesByType("resource").some((e) => new URL(e.name).pathname === "/api/c/terms_accept" && e.responseStatus === 200)`, 10_000, "the server taking the version read")
       expect((await q("terms")).needed === false, "the server still needs the terms accepted")
     },
   },
@@ -67,14 +61,11 @@ export default [
       const refused = await request("POST", "/api/c/terms_accept", { version: "2026-01-01" })
       expect(refused.status === 422 && refused.body.message.includes("changed while you were reading"), `the server took an old version: ${JSON.stringify(refused)}`)
       await answer({ terms: { ...terms, version: "2026-01-01", accepted: null, needed: true } })
-      const before = (await latest(q, "terms_accept"))?.id ?? 0
       await open("/")
       await click("Accept")
       await wait(1500)
       await has("Before you start, read Friday's terms") // read again: still asked
-      const after = (await latest(q, "terms_accept"))?.id ?? 0
-      expect(after === before, "an old version was recorded as accepted")
-      expect((await q("terms")).accepted === terms.version, "the real acceptance changed")
+      expect((await q("terms")).accepted === terms.version, "an old version was recorded as accepted")
     },
   },
 ]

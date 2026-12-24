@@ -136,7 +136,7 @@ function Section(props: { title: string; count: string; searching: boolean; open
           </>
         )}
       </div>
-      {props.open && <div style={{ maxHeight: 220, overflowY: "auto", display: "flex", flexDirection: "column", paddingLeft: 17 }}>{props.children}</div>}
+      {props.open && <div className="fr-scroll-column" style={{ maxHeight: 220, overflowY: "auto", display: "flex", flexDirection: "column", paddingLeft: 17 }}>{props.children}</div>}
     </div>
   )
 }
