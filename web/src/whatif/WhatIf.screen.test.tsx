@@ -183,8 +183,11 @@ describe("What if, pressed and typed as people do", () => {
     const { today } = await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })
     const day = addDays(today, 1)
     const made = await friday.c<{ result: { item: { id: number } } }>("add", { title: "Grant report", duration_min: 240, firmness: "hard", release: `${day}T04:00`, due: `${day}T23:00` })
-    // planned first: until it is, Friday can't say which of its hours to keep, and clears nothing (25 Dec)
-    await waitFor(async () => expect((await friday.q<{ blocks: { item_id: number }[] }>("plan", { start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00` })).blocks.map((b) => b.item_id)).toContain(made.result.item.id), { timeout: 60_000, interval: 500 })
+    // planned first, and not by the quick plan shown meanwhile, which can run past its due: until then Friday can't say
+    // which of its hours to keep, and clears nothing (25 Dec)
+    const planned = () => friday.q<{ provisional: boolean; blocks: { item_id: number }[] }>("plan", { start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00` })
+    const report = { provisional: false, blocks: expect.arrayContaining([expect.objectContaining({ item_id: made.result.item.id })]) }
+    await waitFor(async () => expect(await planned()).toMatchObject(report), { timeout: 60_000, interval: 500 })
     const { user } = await startWhatIf()
     const shove = async () => {
       await user.click(await screen.findByRole("button", { name: "Plan" }))
