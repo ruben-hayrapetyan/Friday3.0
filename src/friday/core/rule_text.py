@@ -808,6 +808,27 @@ def undated_said(text: str) -> str:
 SETTING_CLAUSE = r"^ ?(?:and )?(?:wake (?:me )?(?:up )?|get up|up|bedtime|bed|in bed|lights out)\b.*\d"
 
 
+REASON_FIRST = re.compile(r"^\s*(?:i|i'm|i've|my|we)\b(.*?)[,;]? so,? (?=(?:no|nothing|don't|never|keep|only)\b)")
+POINTS_BACK = r"\b(?:then|that|those|it|them|there|these|this)\b"
+
+
+def without_reason(text: str) -> str:
+    """ "I work out in the mornings so no work before 9" is its second half (24 Dec, the audit: the rule kept workouts
+    out of the mornings). Not when that half leans on the first: it says no time of its own or points back ("nothing
+    then"), or the first says which days or hours ("I have soccer on Tuesdays so no work after 5")."""
+    said = text.lower().replace("’", "'")
+    reason = REASON_FIRST.match(said)
+    if not reason or re.search(r"\d", reason[1]):
+        return text
+    rule = said[reason.end() :]
+    days = rf"\b(?:{DAY}|weekdays?|weekends?)\b"
+    if re.search(POINTS_BACK, rule) or (re.search(days, reason[1]) and not re.search(days, rule)):
+        return text
+    if not re.search(rf"{days}|\b{DAY_PART}\b|\d|\b(?:noon|midnight)\b", rule):
+        return text
+    return text[reason.end() :]
+
+
 def read(text: str) -> tuple[Reading | None, Strength]:
     """What a sentence asks for, and how strongly; None when the grammar can't read it, or when it says two rules
     (each half a rule of its own, and not the same one: "keep sunday free and go easy on saturday")."""
@@ -815,7 +836,7 @@ def read(text: str) -> tuple[Reading | None, Strength]:
 
     if (late := read_late_cutoff(text)) is not None:
         return late, "Always"  # never planned after that day: a wall, however it was said
-    text = undated_said(text)
+    text = without_reason(undated_said(text))
     found, strength = read_one(text)
     if found is None:
         return None, strength

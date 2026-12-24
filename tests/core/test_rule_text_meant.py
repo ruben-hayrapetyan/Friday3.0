@@ -527,6 +527,28 @@ def test_a_list_keeps_every_name_or_isnt_read(text: str, want: str | None) -> No
 @pytest.mark.parametrize(
     ("text", "want"),
     [
+        ("i work out in the mornings so no work before 9", "No work before 9am"),
+        ("i work out in the morning so nothing before 9am", "No work before 9am"),
+        ("i have practice in the morning so no work after 10", "No work after 10pm"),
+        ("i play soccer on weekends so no work on weekends", "No work on weekends"),
+        ("no work after 10 because i have practice in the morning", "No work after 10pm"),
+        # what follows "so" points back at the reason, which holds the rule
+        ("i get nothing done after midnight so don't plan anything then", "No work after midnight"),
+    ],
+)
+def test_a_reason_said_first_is_not_the_rule(text: str, want: str) -> None:
+    """The first kept workouts out of the very mornings they happen in, and work before 9 stayed."""
+    assert said(text) == want
+
+
+def test_a_reasons_days_are_not_lost_from_the_rule() -> None:
+    """ "So no work after 5" is about those Tuesdays: never every day."""
+    assert said("i have soccer on tuesdays so no work after 5pm") in ("No work after 5pm on Tue", None)
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
         ("no work from 9 until 11", "No work between 9am and 11am"),
         ("no work from 8 till 10", "No work between 8am and 10am"),
         ("nothing from 7 until 9", "No work between 7am and 9am"),
