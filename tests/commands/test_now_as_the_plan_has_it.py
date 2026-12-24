@@ -120,3 +120,37 @@ def test_what_fits_the_gap_says_how_much_of_it_a_goal_or_a_side_project_would_ta
     now = app.do("now")
     fits = {f["title"]: f["minutes"] for f in now["fits"]}
     assert now["gap_minutes"] == 120 and fits["Email"] == 30 and 0 < fits["Guitar"] <= 120
+
+
+# 24 Dec, the audit: the Now bar and the Linux tray against the Plan page and the phone, once more.
+
+
+def test_a_block_started_and_paused_is_one_block_on_now_as_in_the_plan(app: App) -> None:
+    """Start at 9:02 and Pause at 9:20 inside Essay's 9 to 11am: the bar said "Now 9am to 9:30am, then Essay 9:30am"."""
+    essay = app.do("add", title="Essay", duration_min=120, due="2026-10-19T13:00")["item"]["id"]
+    lab = app.do("add", title="Lab", duration_min=60, due="2026-10-19T17:00", after=[essay])["item"]["id"]
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:02").do("start", id=essay)
+    app.at("2026-10-19T09:20").do("stop", id=essay)
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:21")
+    shown = [b for b in app.do("plan")["blocks"] if b["end"] > "2026-10-19T09:21"]
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["current"]["end"]) == (essay, shown[0]["end"]) and shown[0][
+        "end"
+    ] > "2026-10-19T11"
+    assert (now["next"]["item_id"], now["next"]["start"], now["then_same"]) == (lab, shown[1]["start"], False)
+    details = [b for b in app.do("item", id=essay)["blocks"] if b["end"] > "2026-10-19T09:21"]
+    assert [b["end"] for b in details] == [shown[0]["end"]]
+    app.do("start", id=essay)  # gone on with: the same block still
+    assert app.do("now")["current"]["end"] == shown[0]["end"]
+
+
+def test_a_sitting_with_one_part_locked_is_one_block_on_now(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=120, due="2026-10-19T11:15")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:20")
+    assert app.do("plan")["blocks"][-1]["end"] == "2026-10-19T11:00"
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["current"]["end"], now["next"]) == (essay, "2026-10-19T11:00", None)

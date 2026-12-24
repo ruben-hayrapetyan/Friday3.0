@@ -2,7 +2,7 @@
 
 import json
 import os
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
@@ -58,7 +58,7 @@ from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.service import ahead
-from friday.planner.snapshot import pace_periods, take_snapshot, with_steps
+from friday.planner.snapshot import BlockRow, pace_periods, take_snapshot, with_steps
 from friday.planner.store import area_names, current_plan, generation, kv_get, settings_version
 from friday.planner.timed import OWN, background_ids, sittings_between, timed_over
 from friday.planner.views import Current, fits_view, now_view
@@ -140,11 +140,11 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
     begun = [b for b in snapshot.plan_blocks if b.start_utc < ctx.now_utc]
     going = [(b.item_id, b.start_utc, b.end_utc) for b in begun if b.end_utc > ctx.now_utc]
     coming = to_come(ctx, current_plan(ctx.conn, ctx.user_id), going)
-    planned = [
+    planned = joined(
         b
         for b in (snapshot.plan_blocks if coming is None else [*begun, *coming])
         if key_of(b.item_id) in state.problem.items and b.end_utc > ctx.now_utc and not away(b.start_utc)
-    ]
+    )
     covering = next((b for b in planned if b.start_utc <= ctx.now_utc), None)
     # A hidden calendar's events are never named (planner/hidden.py); one it counts as busy still ends the free time.
     events, walls = fixed_events(ctx)
@@ -214,6 +214,19 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
 
 def first_begun(events: list[dict[str, Any]], now_utc: int) -> dict[str, Any] | None:
     return next((e for e in events if parse_utc(e["start_utc"]) <= now_utc), None)
+
+
+def joined(blocks: Iterable[Any]) -> list[BlockRow]:
+    """A plan's blocks in order, one item's touching ones as one, as the calendar draws them (`coalesced`; 24 Dec, the
+    audit: essay from 9 to 11, begun and paused, was "Now until 9:30, then Essay 9:30")."""
+    out: list[BlockRow] = []
+    for b in sorted(blocks, key=lambda b: b.start_utc):
+        last = out[-1] if out else None
+        if last and (last.item_id, last.end_utc, last.tentative) == (b.item_id, b.start_utc, b.tentative):
+            out[-1] = BlockRow(b.item_id, last.start_utc, b.end_utc, b.tentative)
+        else:
+            out.append(BlockRow(b.item_id, b.start_utc, b.end_utc, b.tentative))
+    return out
 
 
 def takes_time(ctx: Ctx, event: dict[str, Any]) -> bool:
@@ -642,7 +655,8 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     now_local = ctx.local(ctx.now_text) or ""
     over = [b for b in blocks if b.end <= now_local]
     ahead = [b for b in blocks if b.end > now_local]
-    blocks = [*past_states(ctx, over), *ahead]
+    # one sitting is one block here too, as on the calendar (24 Dec, the audit)
+    blocks = coalesced([*past_states(ctx, over), *ahead])
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
         for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
