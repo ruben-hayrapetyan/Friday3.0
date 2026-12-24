@@ -23,7 +23,7 @@ export default [
 
       await open("/settings/integrations")
       await has("Friday keeps one from each night. A file you downloaded works too.")
-      await click("Restore…")
+      await click("Restore") // a name ending in "…" is a menu's button to `click`, and this one opens a box
       await has("Which one?")
       await click(capital(name))
       await has(`Go back to ${name}?`)

@@ -647,6 +647,7 @@ describe("sleep and meals, tracked", () => {
       () => {
         const found = document.querySelector<HTMLElement>('[data-block-key^="M"]')
         expect(found).not.toBeNull()
+        expect(found?.closest('[aria-busy="true"]'), "its days are still on their way: nothing there can be pressed yet").toBeNull()
         return found as HTMLElement
       },
       { timeout: 10_000 },
