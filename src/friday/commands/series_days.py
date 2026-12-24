@@ -28,7 +28,8 @@ from friday.core.recurrence import counted_on, ending_before, moved_rule, occurr
 from friday.core.time import format_local, format_utc, local_midnight, parse_local, parse_utc, to_local, to_utc
 from friday.planner.store import event_links
 
-COPIED = ("template", "rrule", "dtstart_local", "per_window", "release_offset_min", "due_offset_min", "zone")
+COPIED = ("template", "rrule", "dtstart_local", "per_window", "release_offset_min", "due_offset_min", "zone",
+          "min_gap_days")  # fmt: skip
 
 
 def moves_day(ctx: Ctx, item: Item, times: dict[str, str]) -> bool:
@@ -65,6 +66,11 @@ def move_from(ctx: Ctx, item: Item, times: dict[str, str], values: dict[str, Any
     if re.search(r"FREQ=(HOURLY|MINUTELY|SECONDLY)|BY(HOUR|MINUTE|SECOND)=", row["rrule"].upper()):
         raise FieldError("start", f"{item.title}'s times are part of how it repeats: change them one at a time")
     was, start, end = on_its_clock(ctx, row, item, times)
+    from_day = date.fromisoformat(item.occurrence_date)
+    if item.detached:
+        # One you had moved alone moves the repeat from the day it stands for, not the one it's on (24 Dec, the audit:
+        # a Wednesday's put on Thursday, then on Friday with the later ones, was refused as one "on set dates")
+        was = datetime.combine(from_day, was.time())
     length = (end - start) // timedelta(minutes=1)
     if length <= 0:
         raise FieldError("end", "the end comes before the start")
@@ -74,7 +80,6 @@ def move_from(ctx: Ctx, item: Item, times: dict[str, str], values: dict[str, Any
     if between_weeks(row["rrule"], was.date(), start.date()):
         raise FieldError("start", f"{item.title} is on other days of those weeks too, so it can't move to another week "
                                   "with them: change how it repeats in its drawer")  # fmt: skip
-    from_day = date.fromisoformat(item.occurrence_date)
     first = parse_local(row["dtstart_local"]).date()
     template = json.loads(row["template"]) | values | {"length_min": length}
     changed = {
@@ -183,7 +188,8 @@ def move_occurrences(
         day = kept[item_id][0]
         before = require_item(ctx, item_id)
         timing = timing_on(ctx, series, day.isoformat())
-        after = dataclasses.replace(before, **values, **timing, series_id=series_id, occurrence_date=day.isoformat())
+        own = {"series_id": series_id, "occurrence_date": day.isoformat(), "detached": False}
+        after = dataclasses.replace(before, **values, **timing, **own)
         validate(after)
         update_item(ctx, before, after)
         if item_id != item.id:  # the moved one is written once, at its exact times

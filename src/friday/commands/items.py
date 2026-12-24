@@ -501,6 +501,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     values |= of_yours(values, given)
     times = {k: v for k, v in values.items() if k in TIME_KEYS}
     values = without_times(values)
+    if item.when == "fixed" and None in times.values():
+        raise FieldError("start" if not times.get("start_utc", "kept") else "end", "say when it starts and ends")
     series = load_series(ctx, item.series_id)
     if times and item.occurrence_date and moves_day(ctx, item, times):
         return ItemResult(
@@ -514,6 +516,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
         from_date = own_day(ctx, series, date.fromisoformat(from_date)).isoformat()
     if times and item.occurrence_date:
         series = retimed(ctx, series, item, times)
+        if None in times.values():  # a due taken off: this one ends with its window too, as the later ones do
+            times |= {k: timing_on(ctx, series, item.occurrence_date).get(k) for k, v in times.items() if v is None}
     decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)
     if "duration_min" in given or any(getattr(decided, k) != getattr(item, k) for k in LENGTHS):
         values |= {k: getattr(decided, k) for k in LENGTHS}  # those made later as these (22 Dec)

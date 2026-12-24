@@ -1359,7 +1359,7 @@ VERBS = {
         commands.SeriesEditInput,
         True,
         True,
-        "Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only.",
+        "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported",
     ),
     "series_end": Verb(
         "POST",
