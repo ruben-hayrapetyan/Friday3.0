@@ -630,8 +630,11 @@ def test_a_new_install_forgets_a_version_put_back(root: Path, stops: list) -> No
 
 def comes_up(answers: Callable[[], bool] = lambda: True) -> threading.Thread:
     """This server starts (server/main.py), and what's done once it `answers` is under way."""
-    linux_app.came_up(answers, lambda: False, every=0.01)
-    return next(t for t in threading.enumerate() if t.name == "linux-came-up")
+    found = threading.Event()  # it answers once it's been found: on a quick computer it had come and gone by then
+    linux_app.came_up(lambda: found.is_set() and answers(), lambda: False, every=0.01)
+    asking = next(t for t in threading.enumerate() if t.name == "linux-came-up")
+    found.set()
+    return asking
 
 
 def test_once_it_answers_nothing_is_put_back_and_only_two_versions_stay(root: Path) -> None:
