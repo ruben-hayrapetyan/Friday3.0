@@ -639,6 +639,8 @@ class AfterEvent(Rule):
         spec = problem.grid.spec
         self.ends: dict[Any, list[int]] = {}
         for event in problem.fixed:
+            if event.skipped:
+                continue  # you're not there (24 Dec, the audit: gym "right after class" waited for one you're skipping)
             if scope is None or scope.matches(event, problem):
                 day = planning_date(event.start_utc, spec.timezone, spec.day_start)
                 self.ends.setdefault(day, []).append(event.blocked_hi)

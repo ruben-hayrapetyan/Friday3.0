@@ -390,6 +390,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         done_utc=snapshot.sleep.done_utc if snapshot.sleep else None,
         done_night=snapshot.sleep.done_night if snapshot.sleep else None,
         going=snapshot.going,
+        skipped=snapshot.skipped,
         hidden=snapshot.hidden,
     )
     if not originals:

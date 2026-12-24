@@ -171,6 +171,7 @@ class BuildInput:
     done_night: date | None = None  # the night that ended, by its evening (None: the first day's)
     end_utc: int | None = None  # truncates the grid (tests, brute force)
     going: frozenset[int] = frozenset()  # optional events you said you'd go to this time: they hold their time
+    skipped: frozenset[int] = frozenset()  # events you said you're skipping: their time is free, and you're not there
     hidden: frozenset[int] = frozenset()  # events of calendars you hid (planner/hidden.py): not named in the notes
     away: tuple[str, int, int] | None = None  # a nap or a snack now: no work from start to end (`prepare.away_hold`)
     paused_tags: Mapping[tuple[str, ...], Sequence[str]] = field(default_factory=dict)  # a break's tags: their days
@@ -353,7 +354,8 @@ def fixed_occurrences(inp: BuildInput, now: int, end: int) -> tuple[list[FixedOc
             continue
         skippable = item.blocks_time and not going_to(inp, item) and any(has_words(title, o) for o in optional)
         occ = FixedOcc(item.title, item.event_kind or "other", start, end_at, tuple(item.tags), before, after,
-                       item.blocks_time and not skippable, title, skippable, item.id in inp.hidden)  # fmt: skip
+                       item.blocks_time and not skippable, title, skippable, item.id in inp.hidden,
+                       item.id in inp.skipped)  # fmt: skip
         if (pin := held.get(item.id)) is not None:
             # no gap before it: the to-do is there already
             occ = replace(occ, buffer_before=0, held_by=key_of(pin.item_id), given=part_of(pin),

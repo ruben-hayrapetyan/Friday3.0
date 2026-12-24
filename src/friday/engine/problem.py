@@ -164,6 +164,7 @@ class FixedOcc:
     norm_title: str = ""
     skippable: bool = False  # optional (`skippable` rule): its time is priced, not walled off
     hidden: bool = False  # on a calendar you hid: planned around as it is, but never named in the plan's notes
+    skipped: bool = False  # you said you're not going: its time is free, and nothing waits for it (`after_event`)
     held_by: str | None = None  # the to-do its time is for ("Work through it", planner/holds.py), by item key
     given: tuple[int, int] = (0, 0)  # the part of it that to-do needs, in whole quarter hours
     loose: bool = False  # you let that to-do move when it made work late: its part is any work's
