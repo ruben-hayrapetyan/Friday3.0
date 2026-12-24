@@ -33,6 +33,7 @@ from friday.commands.timer import (
     MAX_AT_ONCE,
     all_running,
     begun_seconds,
+    came_late,
     count_so_far,
     done_said,
     drop_assumed,
@@ -95,13 +96,13 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
 def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     """Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).
     What was being timed stops, unless you start this `alongside` it: two things at once, each timed in full. Of
-    several being timed, started in place of one (`replaces`), only that one stops. A tap that came late (`at`) ends
-    it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the first task got every hour
-    until the Mac woke, on top of the second's); what was started after the tap goes on."""
+    several being timed, started in place of one (`replaces`), only that one stops. A phone's tap (`at`) ends it at the
+    tap too (23 Dec, the audit: switched on the phone while the Mac slept, the first task got every hour until the Mac
+    woke, on top of the second's); what was started after a tap that came late goes on."""
     item, begun = require_item(ctx, inp.id), start_said(ctx, inp.at)
-    kind = meal_of(ctx, item)
+    kind, late = meal_of(ctx, item), came_late(ctx, begun)
     # a tap from before the night, which skipped the meal as not eaten (24 Dec, the audit)
-    eaten_late = kind is not None and item.status == "skipped" and begun is not None
+    eaten_late = kind is not None and item.status == "skipped" and late
     if (item.status != "todo" and not eaten_late) or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
     if kind is not None:
@@ -121,7 +122,7 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     others = [t for t in all_running(ctx) if t["item_id"] != inp.id]
     beside = others
     if not inp.alongside:
-        beside = [t for t in others if after_the_tap(t) or inp.replaces not in (None, t["item_id"])]
+        beside = [t for t in others if (late and after_the_tap(t)) or inp.replaces not in (None, t["item_id"])]
     if len(beside) >= MAX_AT_ONCE:
         raise FieldError("alongside", f"{MAX_AT_ONCE} things are being timed already; stop one first")
     mine = running(ctx, inp.id)
@@ -132,6 +133,8 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     for other in others:
         if other not in beside:
             stop_timer(ctx, begun, other["item_id"])
+            # never before what it takes the place of (24 Dec): the Mac's clock, which began that, can be ahead
+            begun = begun and max(begun, begun_seconds(other))
     if item.certainty == "tentative":
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
     ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, begun)})

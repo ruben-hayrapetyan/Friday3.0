@@ -108,19 +108,33 @@ def begun_seconds(timer: dict[str, Any]) -> float:
     return (datetime.fromisoformat(timer["start_utc"]).replace(tzinfo=None) - EPOCH).total_seconds()
 
 
-TAP_LATE_S = 60  # a tap made this long before its command came counts from the tap
+TAP_LATE_S = 60  # a tap this long in coming came late: what was begun after it stands; and a time you chose is now
 TAP_AHEAD_S = 5 * 60  # a phone's clock may run this far ahead of this one: such a tap is now, not another hour's
 
 
 def tapped(ctx: Ctx, at: str | None) -> float | None:
-    """When a phone's tap was (`at`, local, to the second), as seconds since 1970: a minute or more before its command
-    came, from the tap, and within the minute None, for now (18 Dec). One that seems later than now is now (19 Dec: the
-    clocks differ, it wasn't tapped in the future). However long ago (23 Dec, the audit: with the Mac shut for a
-    weekend, everything tapped was refused as "more than a day ago", and a timer stopped on Friday ran until Monday)."""
+    """When a phone's tap was (`at`, local, to the second), as seconds since 1970; None for now. Always the tap's own
+    time (24 Dec, the user's answer; from 18 Dec one that came within the minute was from when it came). One that seems
+    later than now is now (19 Dec: the clocks differ, it wasn't tapped in the future). However long ago (23 Dec, the
+    audit: with the Mac shut for a weekend, everything tapped was refused as "more than a day ago", and a timer stopped
+    on Friday ran until Monday)."""
     if not at or chosen(at):
         return None
     when = tapped_seconds(ctx, at)
-    return None if now_seconds(ctx) - when < TAP_LATE_S else when
+    return when if when <= now_seconds(ctx) else None
+
+
+def came_late(ctx: Ctx, tap: float | None) -> bool:
+    """Whether a tap was a minute or more in coming (the Mac asleep, iCloud slow), so things may have happened since:
+    what was begun after it isn't what it was tapped on. Within the minute, what looks later is only the clocks."""
+    return tap is not None and now_seconds(ctx) - tap >= TAP_LATE_S
+
+
+def just_after(ctx: Ctx, moment: int, since: int) -> int:
+    """A tap's minute, for what was under way `since`: from up to a minute before it, a minute into it. The phone's
+    clock runs a little apart from the Mac's (24 Dec: counted from the tap, a meal ended or changed within its first
+    minute would be refused as before it, and a nap left running at Going to bed)."""
+    return min(ctx.now_utc, since + 1) if since - 1 <= moment <= since else moment
 
 
 def start_said(ctx: Ctx, at: str | None) -> float | None:
@@ -170,12 +184,13 @@ def chosen(at: str | None) -> bool:
     return at is not None and len(at) <= 16
 
 
-def moment_said(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    """When a meal, nap or sleep tap was, as UTC minutes: a phone's tap from then when it came a minute or more later,
-    else now (18 Dec); a time you chose as said, never later than now; none, now."""
+def moment_said(ctx: Ctx, local: str | None, field: str = "at", since: int | None = None) -> int:
+    """When a meal, nap or sleep tap was, as UTC minutes: a phone's tap, then (18 Dec); a time you chose as said, never
+    later than now; none, now. `since`: when what the tap ends began (`just_after`)."""
     if local and not chosen(local):
         when = tapped(ctx, local)
-        return ctx.now_utc if when is None else int(when // 60)
+        moment = ctx.now_utc if when is None else int(when // 60)
+        return moment if since is None else just_after(ctx, moment, since)
     moment = parse_utc(ctx.utc(local, field)) if local else ctx.now_utc
     if moment > ctx.now_utc + 5:
         raise FieldError(field, "that's later than now")
@@ -256,8 +271,8 @@ def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) ->
     earlier than now, as seconds since 1970 (28 Oct: a timer left running counted, and taught Friday, hours you didn't
     work). To the second, so a Start taken back within its minute ends with nothing counted (23 Dec, the audit: it was
     refused as not after the start, and the timer went on); before the start, it was started again since, and goes
-    on. Before it by no more than a tap may be late, it's that Start's own (24 Dec, the audit: a Start 50 seconds late
-    counts from when it came, and its Pause, tapped before that, was refused)."""
+    on. Before it by no more than a minute, it's that Start's own: the phone's clock runs a little apart from the
+    Mac's, where it may have been started (24 Dec, the audit: such a Pause was refused)."""
     timer = running(ctx, item_id)
     if timer is None:
         said = "No timer running" if item_id is None else f"T{item_id} isn't being timed"
