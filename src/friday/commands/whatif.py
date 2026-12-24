@@ -27,14 +27,14 @@ from friday.api.commands import RangeInput, WhatIfChange, WhatIfInput, WhatIfKee
 from friday.api.types import Empty
 from friday.api.views import FitLate, PlanOut, WhatIfChangeOut, WhatIfDay, WhatIfOut, WhatIfReadyOut
 from friday.commands.fitting import (
+    best_case,
     deadlines,
     dues_ahead,
     hours,
     late_hours,
-    late_minutes,
     late_words,
     later_by,
-    short_minutes,
+    shorter,
     soft_past,
 )
 from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, query, tried_many
@@ -245,14 +245,11 @@ def trial_plan(
 
 def newly_short(earlier: Snapshot, now: Snapshot, titles: dict[int | None, Item]) -> list[str]:
     """What one change leaves short of its due, on top of those before it, in the quick check: "Essay 2 h"."""
-    base, ex = deadlines(earlier), deadlines(now)
-    was_late, late = late_minutes(base), late_minutes(ex)
-    was_short, short = short_minutes(base), short_minutes(ex)
+    more = shorter(best_case(deadlines(earlier)), best_case(deadlines(now)))
     out = []
-    for key, minutes in sorted(short.items(), key=lambda kv: -kv[1] + was_short.get(kv[0], 0)):
-        if late[key] > was_late.get(key, 0) + 5 and minutes > was_short.get(key, 0):
-            item = titles.get(id_of(key))
-            out.append(f"{item.title if item else key} {hours(minutes - was_short.get(key, 0))}")
+    for key, minutes in sorted(more.items(), key=lambda kv: -kv[1]):
+        item = titles.get(id_of(key))
+        out.append(f"{item.title if item else key} {hours(minutes)}")
     return out
 
 

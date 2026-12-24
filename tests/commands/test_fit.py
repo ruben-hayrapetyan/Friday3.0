@@ -158,3 +158,69 @@ def test_a_moved_events_old_place_is_free_for_the_other_times_it_offers(app: App
     assert out["instead"][0] == {"start": "2026-10-19T17:00", "end": "2026-10-19T18:00"}
     there = app.do("fit", command="edit", input=moved | out["instead"][0])
     assert there["verdict"] != "late"
+
+
+# 24 Dec, the audit: work already overdue took every free minute before today's in the quick check, so a dinner that
+# left four hours for a three-hour problem set "would leave Problem set 1 h short of its due", "even with every free
+# minute". What can't be done by its due doesn't take time from what still can; the plan does it after.
+
+DINNER = {"title": "Dinner", "when": "fixed", "start": "2026-10-19T18:00", "end": "2026-10-19T19:00"}
+
+
+def said_by_all(app: App, change: dict) -> tuple[dict, dict, dict]:
+    """A change's quick answer, its exact one, and What if's."""
+    whatif.BEFORE.clear()
+    replan(app.conn, app.now_utc)
+    quick = app.do("fit", command="add", input=change)
+    exact = app.do("fit", command="add", input=change, exact=True)
+    tried = app.do("whatif", changes=[{"command": "add", "input": change}], start="2026-10-19T00:00",
+                   end="2026-11-02T00:00")  # fmt: skip
+    return quick, exact, tried
+
+
+def catching_up(tmp_path: Path) -> App:
+    """Monday 9am, class until 3pm: a five-hour essay was due yesterday, and three hours are due at 11pm tonight."""
+    app = new_app(tmp_path, now="2026-10-16T09:00")
+    app.do("add", title="Class", when="fixed", start="2026-10-19T09:00", end="2026-10-19T15:00")
+    app.do("add", title="Old essay", preset="Assignment", due="2026-10-18T18:00", duration_min=300)
+    app.do("add", title="Problem set", preset="Assignment", due="2026-10-19T23:00", duration_min=180)
+    return app.at("2026-10-19T09:00")
+
+
+def test_work_already_overdue_doesnt_make_todays_look_late(tmp_path: Path) -> None:
+    quick, exact, tried = said_by_all(catching_up(tmp_path), DINNER)
+    assert (quick["verdict"], quick["said"], quick["later"]) == ("fits", "Fits: no deadline gets later", [])
+    assert not exact["later"] and not tried["later"] and tried["changes"][0]["late"] == []
+
+
+def test_a_due_that_cant_be_met_takes_nothing_from_a_later_one(app: App) -> None:
+    """Nothing overdue: nine hours due tonight that can't fit, and three due tomorrow evening, which still do."""
+    busy(app, ("2026-10-19T09:00", "2026-10-19T15:00"), ("2026-10-20T07:30", "2026-10-20T15:00"))
+    app.do("add", title="Long essay", preset="Assignment", due="2026-10-19T23:00", duration_min=540)
+    app.do("add", title="Problem set", preset="Assignment", due="2026-10-20T23:00", duration_min=180)
+    tomorrow = DINNER | {"start": "2026-10-20T18:00", "end": "2026-10-20T19:00"}
+    quick, _, tried = said_by_all(app, tomorrow)
+    assert (quick["verdict"], quick["later"]) == ("fits", []) and tried["changes"][0]["late"] == []
+
+
+def test_what_it_really_leaves_short_is_still_said_beside_overdue_work(tmp_path: Path) -> None:
+    app = catching_up(tmp_path)
+    party = {"title": "Party", "when": "fixed", "start": "2026-10-19T17:00", "end": "2026-10-19T23:00"}
+    quick, _, tried = said_by_all(app, party)  # 3 to 5pm is left before 11pm, for three hours
+    assert quick["verdict"] == "late" and [x["title"] for x in quick["later"]] == ["Problem set"]
+    assert quick["said"] == "Would leave Problem set 1 h short of its due"
+    assert tried["changes"][0]["late"] == ["Problem set 1 h"]
+    # other times that leave it its three hours are offered: the overdue essay moving doesn't count against them
+    assert quick["instead"] and all(t["start"] >= "2026-10-20" for t in quick["instead"][-1:])
+
+
+def week_behind(tmp_path: Path) -> App:
+    """Three five-hour essays due yesterday, and four hours due each evening from Tuesday on."""
+    app = new_app(tmp_path, now="2026-10-16T09:00")
+    for day in range(19, 24):
+        app.do("add", title="Class", when="fixed", start=f"2026-10-{day}T10:00", end=f"2026-10-{day}T15:00")
+    for n in range(3):
+        app.do("add", title=f"Old essay {n}", preset="Assignment", due=f"2026-10-18T{18 + n}:00", duration_min=300)
+    for n in range(4):
+        app.do("add", title=f"PS {n}", preset="Assignment", due=f"2026-10-{20 + n}T23:00", duration_min=240)
+    return app.at("2026-10-19T09:00")
