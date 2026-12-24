@@ -14,6 +14,11 @@ from friday.planner.store import event_links, kv_get
 NEEDS_OK = "needs Google's OK"  # kept as a waiting change's error: the job asks for that by account (server/jobs.py)
 QUIET_MIN = 5  # a moment without Wi-Fi is nothing to say
 DELETES = ("delete", "delete_from")
+# What to do for a change the Mac app hasn't asked for: closed, not allowed, or its calendars not sent to Friday
+FOR_THE_MAC = (
+    "Open the Friday app. If it's open, let it use Calendars in System Settings → Privacy & Security, or switch on "
+    '"Send this Mac\'s calendars to Friday" in its settings.'
+)
 # As `plain` has said what passes by itself, in the errors kept by a Friday from before (`passed_by_itself`)
 PASSED = re.compile(
     r"didn't answer in time|couldn't be reached|asked Friday to slow down|had a problem on its side|"
@@ -116,24 +121,59 @@ def as_reason(error: str | None) -> str:
 
 
 def waiting_writes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> list[str]:
-    """The changes Google has yet to take, tried and waiting some minutes: a line for each reason, in words."""
+    """The changes Google has yet to take, tried and waiting some minutes: a line for each reason, in words; and the
+    Mac's, which its app hasn't asked for (24 Dec, the audit: they waited for good without a word)."""
     before = format_utc(now_utc - QUIET_MIN)
     by_reason: dict[str, dict[int, str]] = {}
     for job in for_google(conn, user_id):
         waits = job["tries"] < MAX_TRIES and job["error"] and job["error"] != NEEDS_OK and job["queued_utc"] <= before
         if waits and still_wanted(job):
             by_reason.setdefault(job["error"], {})[job["item_id"]] = job["title"]
-    return [waiting_line(list(titles.values()), error) for error, titles in by_reason.items()]
+    said = [waiting_line(list(titles.values()), error) for error, titles in by_reason.items()]
+    if left := {job["item_id"]: job["title"] for job in for_the_mac(conn, user_id) if left_alone(job, before)}:
+        said.append(f"{whose_change(list(left.values()))}n't on this Mac's calendar yet. {FOR_THE_MAC}")
+    return said
+
+
+def for_the_mac(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
+    """The changes the Mac app is to make, as `mac.mac_writes` hands them out, each with its event's `title`."""
+    links, mac = event_links(conn, user_id), mac_calendar_ids(conn, user_id)
+    out = []
+    for job in rows(
+        conn,
+        "SELECT w.*, i.title, i.status FROM event_writes w JOIN items i ON i.id = w.item_id "
+        "WHERE w.user_id = ? AND w.done_utc IS NULL ORDER BY w.id",
+        [user_id],
+    ):
+        link = links.get(job["item_id"])
+        if link is None:
+            its = job["calendar_id"] in mac and job["op"] in ("save", "move")
+        else:
+            its = link.kind == "mac" and not (job["op"] == "move" and job["calendar_id"] == link.calendar_id)
+        if its and still_wanted(job):
+            out.append(job)
+    return out
+
+
+def left_alone(job: dict[str, Any], before: str) -> bool:
+    """Whether a change has waited since `before` with nothing tried: one refused is asked again by itself
+    (`failed_writes` once it's given up), and one just taken is being made."""
+    return not job["error"] and not job["tries"] and max(job["queued_utc"], job["taken_utc"] or "") <= before
 
 
 def waiting_line(titles: list[str], error: str) -> str:
-    several = len(titles) > 1
-    whose = f"{titles[0]} and {len(titles) - 1} more" if several else titles[0]
-    them = "them" if several else "it"
+    them = "them" if len(titles) > 1 else "it"
     if OFFLINE.search(error) or NO_ANSWER.search(error):
         why = f"Friday can't reach the internet. It sends {them} once you're back online."
     elif SIGN_IN_GONE.search(error):
         why = f"Google wants you to sign in again. Connect it again in Settings → Integrations and Friday sends {them}."
     else:
         why = as_reason(error)
-    return f"Your change{'s' if several else ''} to {whose} {'are' if several else 'is'}n't in Google yet: {why}"
+    return f"{whose_change(titles)}n't in Google yet: {why}"
+
+
+def whose_change(titles: list[str]) -> str:
+    """ "Your change to Dentist is", "Your changes to Dentist and 2 more are"."""
+    if len(titles) == 1:
+        return f"Your change to {titles[0]} is"
+    return f"Your changes to {titles[0]} and {len(titles) - 1} more are"
