@@ -29,7 +29,13 @@ const REFRESH: Record<string, string[]> = {
 // had the page read some 35 things at once, and the next click waited behind them).
 const WORK = ["items", "item", "status", "now", "calendar", "vacation_day", "review", "week_review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "inbox", "to_review", "duplicates", "questions", "asks_later", "insights", "load", "triage", "brief", "why", "why_not", "rule_totals", "series_list", "log_list", "events", "changes"]
 const BY_COMMAND: Record<string, string[]> = Object.fromEntries([
-  ...["suggestion_accept", "suggestion_reject", "suggestion_restore", "batch_accept", "add", "edit", "done", "reopen", "drop", "start", "stop", "pin", "unpin", "skip", "settle", "depend", "undepend", "event_hold", "event_keep", "event_choice", "reorder", "progress", "log", "stuck", "sitting_edit", "sitting_delete", "review_task"].map((c) => [c, WORK]),
+  ...["suggestion_reject", "suggestion_restore", "done", "reopen", "drop", "stop", "pin", "unpin", "skip", "settle", "depend", "undepend", "event_hold", "event_keep", "event_choice", "reorder", "progress", "log", "stuck", "sitting_edit", "sitting_delete", "review_task"].map((c) => [c, WORK]),
+  // A tag these name is made when it's new: the tags too (24 Dec, the audit: "#biology" typed for the first time wore its
+  // kind's color, and no Tag menu had it, until something else had the page read everything).
+  ...["add", "edit", "suggestion_accept", "batch_accept"].map((c) => [c, [...WORK, "areas"]]),
+  // It ends another timer's sitting, which the calendar draws, and no plan.changed comes: a start changes none (24 Dec,
+  // the audit: the 40 minutes just worked were gone from the calendar). A meal's routine started is a meal eaten.
+  ["start", [...WORK, "plan", "meals"]],
   ...["meal_start", "meal_end", "meal_skip", "meal_log", "meal_edit", "meal_remove"].map((c) => [c, [...WORK, "meals"]]),
   ...["sleep_mark", "sleep_mark_edit", "sleep_mark_remove", "nap_start", "nap_end"].map((c) => [c, [...WORK, "sleep"]]),
 ])
@@ -88,9 +94,14 @@ function flush(client: QueryClient): void {
   gathered.delete(client)
   const all = pending.keys.has(EVERYTHING)
   // Ghosts are put there by hand (Other ways' preview): refetching them would only empty them.
-  const stale = { predicate: (q: Query) => q.queryKey[0] !== GHOSTS[0] && (all || pending.keys.has(String(q.queryKey[0]))) }
-  // A page's first read still on its way isn't asked again by that, and may answer from before the change: once it's
-  // in, it's asked again (24 Dec: the page kept the older answer until something else changed).
+  askAgain(client, (q) => q.queryKey[0] !== GHOSTS[0] && (all || pending.keys.has(String(q.queryKey[0]))))
+}
+
+/** Marks these queries stale and reads those on the page again. A page's first read still on its way isn't asked again
+ * by that, and may answer from before the change: once it's in, it's asked again (24 Dec: the page kept the older answer
+ * until something else changed). */
+function askAgain(client: QueryClient, predicate: (q: Query) => boolean): void {
+  const stale = { predicate }
   const first = client.getQueryCache().findAll({ ...stale, fetchStatus: "fetching" }).filter((q) => q.state.data === undefined)
   void client.invalidateQueries(stale)
   for (const q of first) void q.promise?.then(() => client.invalidateQueries({ queryKey: q.queryKey, exact: true }), () => undefined)
@@ -99,44 +110,63 @@ function flush(client: QueryClient): void {
 /** Events sent while the stream wasn't open are lost: once it's back, refresh everything; the first time it opens,
  * whatever was asked before it opened (8 Nov: Friday's update, found a second after launch, never popped up). */
 export function refreshMissed(client: QueryClient, dropped: boolean, opened: number): void {
-  if (dropped) {
-    void client.invalidateQueries()
-    return
-  }
-  void client.invalidateQueries({
-    predicate: (q) => q.queryKey[0] !== GHOSTS[0] && (q.state.fetchStatus === "fetching" || q.state.dataUpdatedAt < opened),
-  })
+  askAgain(client, (q) => dropped || (q.queryKey[0] !== GHOSTS[0] && (q.state.fetchStatus === "fetching" || q.state.dataUpdatedAt < opened)))
 }
+
+/** How long a tab is out of sight before it lets its live stream go. A browser allows six connections to one address,
+ * over all its tabs, and each stream holds one (24 Dec, the audit: with six tabs of Friday, none could load or save). */
+export const HIDDEN_MS = 60_000
+
+/** Friday's own window (the Mac app's, or the Linux one's): one page, which goes on hearing while it's hidden. */
+const ownWindow = () => !!(window as unknown as { webkit?: { messageHandlers?: { friday?: unknown } } }).webkit?.messageHandlers?.friday
 
 export function useServerEvents(): void {
   const client = useQueryClient()
   useEffect(() => {
-    const source = new EventSource("/events")
     let dropped = false
-    source.onerror = () => {
-      dropped = true
+    let source: EventSource | null = null
+    let leaving: ReturnType<typeof setTimeout> | undefined
+    const open = () => {
+      const mine = (source = new EventSource("/events"))
+      mine.onerror = () => {
+        dropped = true
+        streamLive = false
+      }
+      mine.onopen = () => {
+        refreshMissed(client, dropped, Date.now())
+        dropped = false
+        streamLive = true
+      }
+      for (const event of Object.keys(REFRESH)) {
+        mine.addEventListener(event, (e) => {
+          if (event === "plan.changed") setGhosts(client, [])
+          let command: string | undefined
+          try {
+            command = (JSON.parse((e as MessageEvent).data ?? "{}") as { command?: string }).command
+          } catch {
+            command = undefined
+          }
+          refresh(client, event, command)
+        })
+      }
+    }
+    const close = () => {
+      source?.close()
+      source = null
+      dropped = true // what's sent meanwhile is missed, as on a stream that dropped
       streamLive = false
     }
-    source.onopen = () => {
-      refreshMissed(client, dropped, Date.now())
-      dropped = false
-      streamLive = true
+    const seen = () => {
+      clearTimeout(leaving)
+      if (document.visibilityState === "hidden") leaving = ownWindow() ? undefined : setTimeout(close, HIDDEN_MS)
+      else if (!source) open()
     }
-    for (const event of Object.keys(REFRESH)) {
-      source.addEventListener(event, (e) => {
-        if (event === "plan.changed") setGhosts(client, [])
-        let command: string | undefined
-        try {
-          command = (JSON.parse((e as MessageEvent).data ?? "{}") as { command?: string }).command
-        } catch {
-          command = undefined
-        }
-        refresh(client, event, command)
-      })
-    }
+    open()
+    document.addEventListener("visibilitychange", seen)
     return () => {
-      streamLive = false
-      source.close()
+      document.removeEventListener("visibilitychange", seen)
+      clearTimeout(leaving)
+      close()
     }
   }, [client])
 }
