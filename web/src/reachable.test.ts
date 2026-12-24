@@ -36,6 +36,7 @@ export const BEHIND_THE_SCENES: Record<string, string> = {
   review_submit: "the Review answers task by task (review_task)",
   stats: "Insights shows the same from `insights`",
   checkin: "used only while state inference is on; no screen asks it yet",
+  step_any_time: "one step on its own, for an assistant or the CLI: the Inbox lets go all that waits at once (go_on_without, 23 Dec)",
   other_ways: "Other ways asks for one at a time (other_way) to show each as it comes; this is both, for the command line",
 }
 

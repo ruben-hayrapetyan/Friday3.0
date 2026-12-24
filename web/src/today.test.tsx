@@ -14,7 +14,7 @@ afterEach(() => {
 
 it("moves on to the next day without anything else changing", async () => {
   let serverToday = "2026-11-12"
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ today: serverToday, days: [] }), { headers: { "content-type": "application/json" } })))
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ today: serverToday, now: `${serverToday}T09:00`, days: [] }), { headers: { "content-type": "application/json" } })))
   vi.useFakeTimers({ shouldAdvanceTime: true })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
