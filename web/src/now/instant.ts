@@ -66,13 +66,30 @@ export function timerStarted(client: QueryClient, input: { id?: number; alongsid
 
 const MEALS = ["breakfast", "lunch", "dinner"] as const
 
-/** The meal an item is the routine for (Dinner's), when meals are tracked: as the server's `meal_of` reads it. */
+// A routine that gets a meal ready, by how its name starts, and how surely one named for a meal is the meal, nearest
+// first: commands/eating.py PREPARING and how_near.
+const PREPARING = /^\s*(?:pack|prep|prepare|make|cook|buy)(?:p?ing|ed)?\b/i
+const howNear = (title: string, meal: string) => (title.trim().toLowerCase() === meal ? 0 : PREPARING.test(title) ? 2 : 1)
+
+/** The planning day a moment is of, as Friday files it: the small hours are the night's before. */
+const planningDay = (at: string): string => fromMin(toMin(at) - dayStartMin()).slice(0, 10)
+
+/** The meal an item is the routine for (Dinner's), when meals are tracked: as the server's `meal_of` reads it, the one
+ * named nearest that day (24 Dec, the audit: Start on Pack lunch said "Eating lunch", with a Lunch that day too).
+ * Today's, Friday says itself. */
 export function mealRoutine(client: QueryClient, id: number): string | null {
-  if (!mealsNow(client)?.on) return null
+  const meals = mealsNow(client)
+  if (!meals?.on) return null
   const lists = client.getQueriesData<Schemas["ItemOut"][]>({ queryKey: ["items"] }).flatMap(([, d]) => (Array.isArray(d) ? d : []))
-  const item = lists.find((i) => i.id === id)
-  if (!item || item.preset !== "Routine" || item.series_id == null) return null
-  return MEALS.find((m) => item.title.toLowerCase().includes(m)) ?? null
+  const routines = lists.filter((i) => i.preset === "Routine" && i.series_id != null)
+  const day = (i: Schemas["ItemOut"]) => (i.due ?? i.release)?.slice(0, 10)
+  const item = routines.find((i) => i.id === id)
+  if (!item) return null
+  const said = day(item) === planningDay(fromMin(nowMin())) ? meals.routines : undefined
+  if (said && Object.keys(said).length) return MEALS.find((m) => said[m] === id) ?? null
+  const nearest = (m: string) =>
+    routines.filter((i) => day(i) === day(item) && i.title.toLowerCase().includes(m)).sort((a, b) => howNear(a.title, m) - howNear(b.title, m) || a.id - b.id)[0]
+  return MEALS.find((m) => nearest(m)?.id === id) ?? null
 }
 
 type Known = { title: string; area: string | null; preset: string | null; left: number | null; blocks: { start: string; end: string }[] }
@@ -132,8 +149,16 @@ export function stopped(s: Status, id: number | null): Status {
   return { ...s, timer: rest.length ? rest[rest.length - 1] : null, alongside: rest.slice(0, -1) }
 }
 
+/** Gone from the bar: a timer on it stops, and the one still going is what's on now (24 Dec, the audit: its row went on
+ * counting, or the bar said "Free until 4pm" beside the other). */
+function offTheBar(client: QueryClient, id: number | undefined): void {
+  const s = client.getQueryData<Status>(["status"])
+  if (id != null && s && [s.timer, ...(s.alongside ?? [])].some((t) => t?.item_id === id)) timerStopped(client, { id, done: true })
+  client.setQueryData<Now>(["now"], (n) => (n?.current && n.current.item_id === id ? { ...n, current: null } : n))
+}
+
 export function markedDone(client: QueryClient, input: { id?: number } | null): void {
-  client.setQueryData<Now>(["now"], (n) => n && (n.current?.item_id === input?.id ? { ...n, current: null } : n))
+  offTheBar(client, input?.id)
   statusSet(client, input?.id, "done")
 }
 
@@ -311,7 +336,7 @@ export function mealRemoved(client: QueryClient, input: { id?: number } | null):
 export function mealLogged(client: QueryClient, input: { kind?: string; start?: string; end?: string } | null): void {
   const { kind, start, end } = input ?? {}
   if (!kind || !start || !end) return
-  const date = start.slice(0, 10)
+  const date = planningDay(start) // 24 Dec, the audit: a snack at 1am showed under the day after, until Friday answered
   const meal = { id: -Date.now(), kind, date, start, end, minutes: span(start, end), skipped: false, nth: 1 } as Meal
   setMealsDays(client, (days) => {
     const had = days.some((d) => d.date === date)
@@ -336,7 +361,7 @@ export function napRemoved(client: QueryClient, input: { id?: number } | null): 
 export function napLogged(client: QueryClient, input: { start?: string; end?: string } | null): void {
   const { start, end } = input ?? {}
   if (!start || !end) return
-  const nap: Nap = { id: -Date.now(), date: start.slice(0, 10), start, end, minutes: span(start, end) }
+  const nap: Nap = { id: -Date.now(), date: planningDay(start), start, end, minutes: span(start, end) }
   setSleep(client, (s) => ({ ...s, naps: [nap, ...(s.naps ?? [])].sort((a, b) => b.start.localeCompare(a.start)) }))
 }
 
@@ -347,7 +372,7 @@ function slept(n: Night): number | null {
 }
 
 function setTap(client: QueryClient, id: number | undefined, at: string | null): void {
-  const fields = [["bed", "bed_id"], ["up", "up_id"], ["ready", "ready_id"]] as const
+  const fields = [["done", "done_id"], ["bed", "bed_id"], ["up", "up_id"], ["ready", "ready_id"]] as const
   const set = (n: Night): Night => {
     const field = fields.find(([, key]) => n[key] === id)
     if (!field) return n
@@ -645,8 +670,7 @@ export function deleted(client: QueryClient, input: { id?: number } | null): voi
   if (typeof id !== "number") return
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.filter((i) => i.id !== id) : list))
   client.setQueryData<Project[]>(["projects"], (list) => list?.map((p) => ({ ...p, children: p.children.filter((c) => c.id !== id) })))
-  client.setQueryData<Status>(["status"], (s) => (s && (s.timer?.item_id === id || s.alongside?.some((t) => t.item_id === id)) ? stopped(s, id) : s))
-  client.setQueryData<Now>(["now"], (n) => (n?.current?.item_id === id ? { ...n, current: null } : n))
+  offTheBar(client, id)
   pending.add((plan) => ({ ...plan, blocks: plan.blocks.filter((b) => b.item_id !== id), fixed: plan.fixed.filter((f) => f.id !== id) }))
 }
 
