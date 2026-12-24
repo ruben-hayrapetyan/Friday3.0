@@ -55,7 +55,7 @@ def ghost_line(name: str, response: dict[str, Any]) -> list[str]:
     item = (response["result"] or {}).get("item") if isinstance(response["result"], dict) else None
     if name != "add" or not item or not response.get("provisional"):
         return []
-    mine = [span(g["start"], g["end"]) for g in response["provisional"] if g["item_id"] == item["id"]]
+    mine = [span(g["start"], g["end"], today()) for g in response["provisional"] if g["item_id"] == item["id"]]
     return [f"Probably {', '.join(mine)} (planning…)"] if mine else []
 
 
@@ -207,7 +207,7 @@ def items(result: list[dict[str, Any]]) -> list[str]:
 def item_detail(result: dict[str, Any]) -> list[str]:
     item = result["item"]
     lines = table([item_row(item)])
-    lines += [f"  planned  {span(b['start'], b['end'])}   {short_key(b['key'])}" for b in result["blocks"]]
+    lines += [f"  planned  {span(b['start'], b['end'], today())}   {short_key(b['key'])}" for b in result["blocks"]]
     lines += [f"  done     {length(p['minutes'])} ({p['source']})" for p in result["progress"]]
     lines += [f"  after    T{d['depends_on_id']}" for d in result["depends_on"]]
     return lines
@@ -234,13 +234,17 @@ def now(result: dict[str, Any]) -> list[str]:
     rows = []
     if result["current"]:
         c = result["current"]
-        left = (moment(c["end"]) - datetime.now()).total_seconds() // 60
-        rows.append(["Now", c["title"], clock(c["start"], c["end"]), f"{int(left) // 60}:{int(left) % 60:02d} left"])
+        seconds = int((moment(c["end"]) - datetime.now()).total_seconds())
+        left = f"{seconds // 3600}:{seconds // 60 % 60:02d} left" if seconds > 0 else "past its time"
+        rows.append(["Now", c["title"], clock(c["start"], c["end"]), left])
     elif result["gap_minutes"]:
         rows.append(["Now", "free", length(result["gap_minutes"]), ""])
     if result["next"]:
         n = result["next"]
-        rows.append(["Next", n["title"], clock(n["start"], n["end"]), ""])
+        its = (
+            clock(n["start"], n["end"]) if moment(n["start"]).date() == today() else span(n["start"], n["end"], today())
+        )
+        rows.append(["Next", n["title"], its, ""])
     lines = table(rows) if rows else ["Nothing planned."]
     if result["swaps"]:
         lines.append("Safe to switch to:  " + " · ".join(s["title"] for s in result["swaps"]))
@@ -271,12 +275,13 @@ def why_not(result: dict[str, Any]) -> list[str]:
 
 
 def changes(result: dict[str, Any]) -> list[str]:
-    lines = [f"Added    {b['title']}  {span(b['start'], b['end'])}" for b in result["added"]]
+    day = today()  # a change weeks away says its date
+    lines = [f"Added    {b['title']}  {span(b['start'], b['end'], day)}" for b in result["added"]]
     for m in result["moved"]:
-        before = ", ".join(span(a, b) for a, b in m["before"])
-        after = ", ".join(span(a, b) for a, b in m["after"])
+        before = ", ".join(span(a, b, day) for a, b in m["before"])
+        after = ", ".join(span(a, b, day) for a, b in m["after"])
         lines.append(f"Moved    {m['title']}  {before} -> {after}")
-    lines += [f"Removed  {b['title']}  {span(b['start'], b['end'])}" for b in result["removed"]]
+    lines += [f"Removed  {b['title']}  {span(b['start'], b['end'], day)}" for b in result["removed"]]
     lines += [
         f"  because C{i['command_id']} {i['actor']} {i['command']}" for i in result["inputs"] if "command_id" in i
     ]
@@ -284,9 +289,14 @@ def changes(result: dict[str, Any]) -> list[str]:
 
 
 def triage(result: dict[str, Any]) -> list[str]:
-    if not result["late"]:
-        return ["Nothing is late."]
     lines = [f"! {title}: {hours:g} h late" for title, hours in result["late"].items()]
+    # what has no room before its due without counting as late (24 Dec, the audit: "Nothing is late.", of work `now`
+    # said doesn't fit)
+    for i in result.get("slipping") or []:
+        said = f"planned {i['hours']:g} h after its due" if i["hours"] else "doesn't fit before its due"
+        lines.append(f"! {i['title']}: {said}" + (f" (waits for {i['waits_for']})" if i.get("waits_for") else ""))
+    if not lines:
+        lines = ["Nothing is late."]
     rows = [
         [o["action"], f"saves {o['late_hours_saved']:g} h", "; ".join(o["side_effects"])] for o in result["options"]
     ]

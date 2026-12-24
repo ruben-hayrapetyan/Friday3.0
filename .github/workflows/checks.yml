@@ -1,7 +1,7 @@
 # The checks every pull request must pass before it can be merged (8 Nov: "various checks run on ppl's opened pull
 # requests"), and every push to main (23 Dec): what scripts/check.sh runs, on GitHub's Linux machines. Read-only: a
-# pull request from a fork gets a token that can't write anything, and its secrets are none. The Mac app's own tests
-# need a Mac and stay local; the system tests start real servers and take the longest, so they run here too but in
+# pull request from a fork gets a token that can't write anything, and its secrets are none. The Mac and iPhone apps' own
+# tests need a Mac and stay local; the system tests start real servers and take the longest, so they run here too but in
 # their own job.
 #
 # Each machine has four cores, and the Python tests are split over them (`-n 4`): one after another, the system tests
@@ -16,7 +16,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: checks-${{ github.event.pull_request.number || github.ref }}
+  # one group for each pull request, and for each push to main: GitHub drops what waits in a group when another comes
+  group: checks-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # each push to main says whether it was good
 jobs:
   python:

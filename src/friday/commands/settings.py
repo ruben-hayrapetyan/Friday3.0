@@ -23,7 +23,7 @@ from friday.core.dates import day_words, read_date
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.pace import Dials, PacePeriod, adjust_dials, dials_on, pace_label, switch_pace, week_differs
-from friday.core.settings import VIEW_ONLY, SleepDay, check_hhmm, to_json, validate_value
+from friday.core.settings import VIEW_ONLY, SleepDay, changed_in_part, check_hhmm, to_json, validate_value
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
 from friday.planner.snapshot import pace_periods
@@ -40,9 +40,8 @@ def write_setting(ctx: Ctx, key: str, value: Any, reshapes: bool = True) -> Any:
     # The default pace is a saved one (audit, 12 Nov: one that wasn't was a crash wherever a day's pace is read).
     # friday.toml may set both keys, in either order, so it isn't held to it one key at a time.
     default = parsed.default if key == "pace" else ctx.settings["pace"].default
-    paces = parsed if key == "paces" else ctx.settings["paces"]
-    if key in ("pace", "paces") and ctx.actor != "config" and default not in paces:
-        raise FieldError("value", f"the default pace, {default}, isn't one of your saved paces: {', '.join(paces)}")
+    if key in ("pace", "paces") and ctx.actor != "config":
+        check_default_pace(default, parsed if key == "paces" else ctx.settings["paces"])
     version = settings_version(ctx.conn, ctx.user_id) + 1
     ctx.db.upsert(
         "settings",
@@ -60,26 +59,30 @@ def write_setting(ctx: Ctx, key: str, value: Any, reshapes: bool = True) -> Any:
     return parsed
 
 
+def check_default_pace(default: str, paces: Mapping[str, Dials]) -> None:
+    if default not in paces:
+        raise FieldError("value", f"the default pace, {default}, isn't one of your saved paces: {', '.join(paces)}")
+
+
+# Settings a change to alters only what it names: "15 minutes after classes" leaves meetings and exams as they were,
+# "easier on Saturdays" the default pace, the AI's daily limit its provider (28 Oct), a day start the timezone (24 Dec).
+# As web/src/hooks/useCommand.ts SAVED_IN_PART shows them at once. Any other is the setting whole.
+IN_PART = {"event_kinds", "pace", "llm", "time"}
+
+
 @command("settings_set", affects_plan=True)
 def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     """Change one settings key (validated, versioned, undoable); a key `friday.toml` sets is changed there only."""
-    if ctx.actor != "config" and inp.key in kv_get(ctx.conn, "config_keys", [], ctx.user_id):
+    if ctx.actor != "config" and in_the_file(ctx, inp):
         raise FieldError("key", f"{inp.key} is set in friday.toml; change it there")
     all_day = ctx.settings["gcal"].include_all_day
     value = inp.value
-    if inp.key == "event_kinds" and isinstance(value, dict):
-        # Only the kinds given change ("15 minutes after classes" leaves meetings and exams as they were).
-        value = {k: v.model_dump() for k, v in ctx.settings["event_kinds"].items()} | value
-    if inp.key == "pace" and isinstance(value, dict):
-        value = ctx.settings["pace"].model_dump() | value  # "easier on Saturdays" keeps the default pace
-    if inp.key == "llm" and isinstance(value, dict):
-        # A change to the AI changes only what it names: the daily limit set alone keeps the provider (28 Oct). A
-        # different provider brings its own models and address, unless the change names them: Claude's don't run on
-        # OpenAI, and OpenAI isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
-        now = ctx.settings["llm"].model_dump()
-        if value.get("provider", now["provider"]) != now["provider"]:
-            del now["model"], now["small_model"], now["base_url"]
-        value = now | value
+    if inp.key in IN_PART:
+        value = changed_in_part(inp.key, ctx.settings[inp.key], value)
+    had_zone = ctx.settings["time"].timezone is not None
+    if inp.key == "time" and had_zone and isinstance(value, dict) and value["timezone"] is None:
+        raise FieldError("value", "timezone: Friday can't plan without one; name yours, like America/New_York")
+    if inp.key == "llm":
         AiCommand(ctx.conn, ctx.user_id).ask_now()  # what waits is read with the AI as it is now
     if inp.key == "sleep" and isinstance(value, dict) and ctx.settings["sleep"] is not None:
         # "bed by 11 on weeknights": the nights and times named change, the rest stay (27 Oct).
@@ -115,6 +118,17 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     if inp.key == "gcal" and validate_value("gcal", inp.value).include_all_day != all_day:
         reread_calendars(ctx)  # events seen before would otherwise keep the old reading
     return Changed(message=f"Saved {inp.key}")
+
+
+def in_the_file(ctx: Ctx, inp: SettingsSetInput) -> bool:
+    """Whether friday.toml sets what's being changed. Your timezone alone isn't its [time] table's unless that names
+    one: the first setup and your Mac's moves still set it (24 Dec, the second audit). A file read before 24 Dec
+    didn't say whether it did: it did if there is one."""
+    if inp.key not in kv_get(ctx.conn, "config_keys", [], ctx.user_id):
+        return False
+    only_the_zone = inp.key == "time" and isinstance(inp.value, dict) and set(inp.value) == {"timezone"}
+    there_is_one = ctx.settings["time"].timezone is not None
+    return not only_the_zone or kv_get(ctx.conn, "config_zone", there_is_one, ctx.user_id)
 
 
 def keep_whole_days(ctx: Ctx, old_zone: str, new_zone: str) -> None:

@@ -49,7 +49,10 @@ def test_a_failing_publish_is_said_recorded_and_the_other_jobs_still_run(
     monkeypatch.setattr(jobs, "publish_plan", publish_plan)
     ran = run_jobs(app, tmp_path)
     assert "publish" in ran and ran[-1] == "updates"
-    assert problems(app)["publish"] == "Publishing to Google Calendar failed: quota exceeded"
+    assert problems(app)["publish"] == (
+        "Your latest plan isn't on Google Calendar yet: Google failed in a way Friday didn't expect (RuntimeError: "
+        "quota exceeded). The details are in Settings → Advanced → Diagnose."
+    )
     run = job_run(app, "publish")
     assert run["last_status"] == "error" and run["last_error"] == "RuntimeError: quota exceeded"
     assert job_run(app, "event_writes")["last_status"] == "ok"
@@ -57,6 +60,63 @@ def test_a_failing_publish_is_said_recorded_and_the_other_jobs_still_run(
     app.at("2026-10-19T09:05")
     run_jobs(app, tmp_path)
     assert "publish" not in problems(app) and job_run(app, "publish")["last_status"] == "ok"
+
+
+class RefreshError(Exception):
+    """Google's, for a sign-in it no longer takes."""
+
+
+OFFLINE = OSError("Unable to find the server at www.googleapis.com")
+EXPIRED = RefreshError("invalid_grant: Token has been expired or revoked.", {"error": "invalid_grant"})
+
+
+def publishing(app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception | None, min: int = 1) -> Any:
+    """The banner a minute (or more) later, with publishing going this way."""
+
+    def publish_plan(*args: Any) -> bool:
+        if error is not None:
+            raise error
+        return True
+
+    monkeypatch.setattr(jobs, "publish_plan", publish_plan)
+    app.now_utc += min
+    run_jobs(app, tmp_path)
+    return problems(app).get("publish")
+
+
+def test_a_moment_without_internet_isnt_said_of_publishing_and_a_long_one_is_in_words(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 Dec, the second audit: the red pill read "Publishing to Google Calendar failed: Unable to find the server at
+    www.googleapis.com" at the first plan made with the Wi-Fi off."""
+    for _ in range(5):
+        assert publishing(app, tmp_path, monkeypatch, OFFLINE) is None
+    assert publishing(app, tmp_path, monkeypatch, OFFLINE) == (
+        "Your latest plan isn't on Google Calendar yet: Friday can't reach the internet. It sends it once you're back "
+        "online."
+    )
+    assert publishing(app, tmp_path, monkeypatch, None) is None
+    assert publishing(app, tmp_path, monkeypatch, OFFLINE, 60) is None  # another moment, counted from its own start
+
+
+def test_an_expired_sign_in_says_at_once_to_connect_again(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert publishing(app, tmp_path, monkeypatch, EXPIRED) == (
+        "Your latest plan isn't on Google Calendar yet: Google wants you to sign in again. Connect it again in "
+        "Settings → Integrations and Friday sends it."
+    )
+
+
+def test_google_slow_or_down_waits_too_and_is_said_without_its_code(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down = RuntimeError("<HttpError 503 when requesting https://www.googleapis.com/calendar/v3/x?key=1>")
+    down.status_code = 503  # type: ignore[attr-defined]
+    assert publishing(app, tmp_path, monkeypatch, down) is None
+    said = publishing(app, tmp_path, monkeypatch, down, 6)
+    assert "Google had a problem on its side (503)" in said and "http" not in said.lower()
+    assert "RuntimeError" in job_run(app, "publish")["last_error"]  # as Google said it, for Diagnose
 
 
 def test_a_changed_settings_file_tells_the_app(app: App, tmp_path: Path, no_personal_config: Path) -> None:

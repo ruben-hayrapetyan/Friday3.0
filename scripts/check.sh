@@ -10,5 +10,5 @@ uv run --no-project --with pytest pytest -q site-tests
 # the pnpm web/package.json names, through npx: a fresh machine set up as the README says has no pnpm of its own
 npx --yes pnpm@10.12.1 --dir web typecheck
 npx --yes pnpm@10.12.1 --dir web test
-# the Mac app, where there is a Swift compiler
-if command -v xcrun >/dev/null 2>&1; then Mac/test.sh; fi
+# the Mac app's and the iPhone app's own tests, where there is a Swift compiler
+if command -v xcrun >/dev/null 2>&1; then Mac/test.sh; iPhone/test.sh; fi
