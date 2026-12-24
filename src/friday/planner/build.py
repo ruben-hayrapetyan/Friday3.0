@@ -196,14 +196,16 @@ def build_problem(inp: BuildInput) -> Problem:
     if inp.away is not None:  # napping, or a snack: no work until it should be over
         fixed.append(FixedOcc(inp.away[0], "other", inp.away[1], inp.away[2], norm_title=inp.away[0].lower()))
     items = flexible_items(inp, grid, fixed_items)
-    meal_room(items, fixed, grid, [(p.item_id, p.start_utc, p.end_utc) for p in inp.pins if p.kind == "locked"])
+    asleep = nights(inp, grid.spec, grid.slots[0].date, grid.spec.horizon_days)
+    locked = [(p.item_id, p.start_utc, p.end_utc) for p in inp.pins if p.kind == "locked"]
+    meal_room(items, fixed, grid, locked, [night.core for night in asleep.values()])
     pins = pin_slots(inp, grid, items)
     scales = list(inp.day_scales) if inp.day_scales is not None else [DayScales()] * grid.n_days
     problem = Problem(
         grid=grid,
         items=items,
         fixed=fixed,
-        nights=nights(inp, grid.spec, grid.slots[0].date, grid.spec.horizon_days),
+        nights=asleep,
         day_caps=day_caps(inp, grid),
         rules=[],
         scales=scales,
@@ -791,14 +793,17 @@ def shortest_piece(item: Item, inp: BuildInput, progress: int) -> int:
 
 
 def meal_room(
-    items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid, locked: Sequence[tuple[int, int, int]] = ()
-) -> None:
+    items: Mapping[str, EngineItem], fixed: list[FixedOcc], grid: Grid, locked: Sequence[tuple[int, int, int]] = (),
+    asleep: Sequence[tuple[int, int]] = (),
+) -> None:  # fmt: skip
     """Each meal's window as the calendar leaves it: its own when events leave room for its minimum, else reaching
     up to MEAL_REACH_MIN either side (priced: `meal_window`), else none asked for that day (minimum 0), so a meal
     that can't be had doesn't count as late work the plan keeps trying to fix. Busy is what's fixed in time: an event
     you go to, and work locked in place (`locked`: item id, start, end), a task held in an event you work through among
-    it (3 Dec: that event left the window looking free, so the meal wasn't let out of it and was skipped)."""
-    events = [(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time]
+    it (3 Dec: that event left the window looking free, so the meal wasn't let out of it and was skipped), and the
+    hours you're asleep or getting ready (`asleep`; 24 Dec, the audit: with a class from just after waking, the hour
+    before it looked free, and breakfast was squeezed or skipped with the morning after the class open)."""
+    events = [(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time] + list(asleep)
     for item in items.values():
         if item.meal_window is None:
             continue
