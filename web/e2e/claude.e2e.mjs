@@ -1,6 +1,6 @@
 // Ask Claude (tests/features.toml: claude), from the plan's menu: what you want, asked (ask_claude), comes back as
 // changes to tick; nothing changes until Apply, Apply runs only those ticked, a change that can't be made can't be
-// ticked, and the toast's Undo takes them back. The demo's AI has nothing to propose, which the page says; for the
+// ticked, and the toast's Undo takes them back. The demo's AI answers no questions, which the page says; for the
 // proposals, the AI's answer is made up here (`stub`) and everything after it, applying and undoing, is the server's.
 
 const settle = async (check, what, ms = 20_000) => {
@@ -19,14 +19,14 @@ const openAsk = async ({ open, click, has }) => {
 
 export default [
   {
-    name: "asked something the AI has no change for, the page says so and nothing changes",
+    name: "asked something the demo's AI can't answer, the page says so and nothing changes",
     async run(t) {
       const { type, click, has, q, expect } = t
       const before = (await q("items", { status: "all" })).length
       await openAsk(t)
       await type("What you want", "Move my 5pm tomorrow to Thursday")
       await click("Ask")
-      await has("Claude had no changes to suggest for this. Try saying it another way.", "body", 60_000)
+      await has("The demo's stand-in AI can't answer questions. In your own Friday, the AI you choose would.", "body", 60_000)
       expect((await q("items", { status: "all" })).length === before, "asking changed the to-dos")
     },
   },
