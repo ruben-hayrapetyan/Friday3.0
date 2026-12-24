@@ -187,6 +187,7 @@ const STATES = [
   { name: "update popup test users", path: "/settings/updates", answer: () => ({ update_status: TESTER({ name: "Ana", known: true }) }), click: ["See what's new"] },
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
+  { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
 ]

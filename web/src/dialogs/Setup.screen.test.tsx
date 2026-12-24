@@ -157,7 +157,7 @@ describe("Setup, all of it again", () => {
     await next(user)
 
     await title("Here's your week.")
-    for (const [label, value] of [["Up", "8am"], ["Bed", "11pm"], ["Work", "7h, up to 16h"], ["Focus", "2h"], ["Done", "2 days early"], ["Evenings free", "from 7pm"], ["Weekends free", "none"], ["Morning brief", "no"], ["In school", "no"]])
+    for (const [label, value] of [["Up", "8am"], ["Bed", "11pm"], ["Work", "7h"], ["Heavy days", "up to 16h"], ["Focus", "2h"], ["Done", "2 days early"], ["Evenings free", "from 7pm"], ["Weekends free", "none"], ["Morning brief", "no"], ["In school", "no"]])
       expect(screen.getByRole("button", { name: `${label} ${value}` })).toBeTruthy()
     expect(screen.getByText("Weekdays")).toBeTruthy()
     expect(screen.getByText("Weekends")).toBeTruthy()
@@ -187,7 +187,8 @@ describe("Setup, all of it again", () => {
     expect(saved.answers).toMatchObject({ wake: "08:00", school: false })
   })
 
-  it("your answers at the end each go back to where they were asked", async () => {
+  // 24 Dec, the user's answer: that question's gold button goes straight back (it walked on through the whole week)
+  it("your answers at the end each go back to where they were asked, and straight back to your week", async () => {
     const { user } = await openFriday("/")
     await openSetup(user)
     const steps = Number(/of (\d+)/.exec(screen.getByRole("list", { name: /^Step/ }).getAttribute("aria-label")!)![1])
@@ -195,6 +196,8 @@ describe("Setup, all of it again", () => {
     await title("Here's your week.")
     await user.click(screen.getByRole("button", { name: /^Focus / }))
     expect(await title("How long can you work in one go?")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Back to your week" }))
+    await title("Here's your week.")
     await user.click(screen.getByRole("button", { name: "Close" }))
   })
 })

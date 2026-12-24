@@ -116,7 +116,8 @@ export function badgesOf(a: Answers): { label: string; value: string; step: stri
   return [
     { label: "Up", value: clockTime(a.wake), step: "wake" },
     { label: "Bed", value: clockTime(a.bedtime), step: "bed" },
-    { label: "Work", value: a.most_hours > a.normal_hours ? `${hoursLabel(a.normal_hours)}, up to ${hoursLabel(a.most_hours)}` : hoursLabel(a.normal_hours), step: "work" },
+    { label: "Work", value: hoursLabel(a.normal_hours), step: "work" },
+    { label: "Heavy days", value: `up to ${hoursLabel(a.most_hours)}`, step: "heavy" },
     { label: "Focus", value: hoursLabel(a.focus_hours), step: "focus" },
     { label: "Done", value: daysEarly(a.finish_early_days), step: "deadline" },
     { label: "Evenings free", value: free, step: "evening" },
@@ -124,6 +125,12 @@ export function badgesOf(a: Answers): { label: string; value: string; step: stri
     { label: "Morning brief", value: a.brief ? "yes" : "no", step: "brief" },
     { label: "In school", value: a.school === false ? "no" : "yes", step: "school" },
   ]
+}
+
+/** The question an answer changed at the end opens, asked before going back there: a normal day now past the most a
+ * heavy one could take (the most went up with it). */
+export function followUp(before: Answers, now: Answers): string | null {
+  return now.normal_hours > before.most_hours ? "heavy" : null
 }
 
 /** Your week in four numbers, for the reveal: sleep a night, work a week, hours kept yours, and done early. */
@@ -359,7 +366,7 @@ const STEPS: Record<string, Step> = {
     ),
     wide: true,
   },
-  reveal: { title: () => "Here's your week.", go: "Continue" },
+  reveal: { title: () => "Here's your week.", note: () => "Press an answer to change it.", go: "Continue" },
   start: { title: () => "Ready when you are.", note: () => "Your week is planned. Change anything here later in Settings.", go: "Start planning" },
 }
 
@@ -425,6 +432,8 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const [back, setBack] = useState(false)
   const [saving, setSaving] = useState(false)
   const [own, setOwn] = useState<Own>({ wake: false, bed: false })
+  // an answer pressed at the end (24 Dec): what the answers were, and the questions asked since; then straight back
+  const [visit, setVisit] = useState<{ before: Answers; asked: string[] } | null>(null)
   const [leaving, setLeaving] = useState(false) // closing, with answers changed: whether to save them
   const opened = useRef<Answers | null>(null) // the answers it opened with
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -460,9 +469,9 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const done = !!setup?.done
   const first = !!setup && !done && !only
   useEffect(() => {
-    if (first && draft && !saving) keep({ id, answers: draft })
+    if (first && draft && !saving) keep({ id: visit ? "reveal" : id, answers: draft })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, id, draft])
+  }, [first, id, draft, visit])
   // the walk goes where the question is, and shows the answers as they change
   useEffect(() => {
     if (world && draft) world.go(id, draft, back)
@@ -532,6 +541,19 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     setPos({ id: ids[i], n: i })
     if (draft) setDraft(settled(draft))
   }
+  /** From the last page to an answer's question, and back there: that question's gold button, Back and Return alike (24
+   * Dec, the user's answer: it walked on from there through every question after it). */
+  const change = (s: string) => {
+    if (draft) setVisit({ before: draft, asked: [s] })
+    to(ids.indexOf(s))
+  }
+  const home = () => {
+    if (!visit || !draft || stays()) return
+    const more = followUp(visit.before, settled(draft))
+    const ask = more && !visit.asked.includes(more) ? more : null
+    setVisit(ask ? { ...visit, asked: [...visit.asked, ask] } : null)
+    to(ids.indexOf(ask ?? "reveal"))
+  }
   /** Close, or Escape: a Setup gone through again asks about what you changed first (23 Dec, the audit: it was all
    * dropped without a word); the first time's Skip saves it, and one question has its own Cancel. */
   const leave = () => {
@@ -539,7 +561,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     if (only || !draft || !opened.current || sameAnswers(draft, opened.current)) return onClose()
     setLeaving(true)
   }
-  const next = () => (only && draft ? finish(draft) : id === "start" && draft ? finish(draft) : to(n + 1))
+  const next = () => (visit ? home() : only && draft ? finish(draft) : id === "start" && draft ? finish(draft) : to(n + 1))
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -562,7 +584,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     if (!only) return to(ids.indexOf("ai"))
     if (!stays()) (onClose(), navigate(CHOOSE_AI))
   }
-  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)), chooseAi, own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
+  const ctx: Ctx = { events: setup?.events ?? {}, go: change, chooseAi, own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
   const title = leaving ? "Save what you changed?" : id === "hello" && done ? "Fit Friday to your week again." : step.title(draft ?? ({} as Answers))
   const note = leaving ? undefined : id === "hello" && done ? "Your answers are filled in: change what's different." : draft ? step.note?.(draft) : undefined
   return (
@@ -623,7 +645,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
           ) : (
             <footer className="wk-foot">
               {n > 0 && (
-                <button type="button" className="wk-back" onClick={() => to(n - 1)} disabled={saving}>
+                <button type="button" className="wk-back" onClick={() => (visit ? home() : to(n - 1))} disabled={saving}>
                   Back
                 </button>
               )}
@@ -633,7 +655,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
                 </button>
               )}
               <button ref={go} type="button" className="wk-go" onClick={next} disabled={saving}>
-                {step.go ?? "Next stop"}
+                {visit ? "Back to your week" : (step.go ?? "Next stop")}
                 <i aria-hidden />
               </button>
             </footer>
