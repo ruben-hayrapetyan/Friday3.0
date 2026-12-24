@@ -94,6 +94,7 @@ describe("the page's head in a window of 720px", () => {
       expect(at?.textContent).toBeTruthy()
       return at as HTMLElement
     })
-    expect(note.style).toMatchObject({ minWidth: "0px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" })
+    const { minWidth, whiteSpace, overflow, textOverflow } = note.style
+    expect([parseFloat(minWidth), whiteSpace, overflow, textOverflow]).toEqual([0, "nowrap", "hidden", "ellipsis"])
   })
 })

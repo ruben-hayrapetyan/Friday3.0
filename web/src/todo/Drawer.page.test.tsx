@@ -118,6 +118,7 @@ describe("a row dragged and let go where it was", () => {
   }
   // the click that ends it opened the to-do on another page
   it("opens nothing, by its name or beside it", async () => {
+    vi.setSystemTime(new Date(2026, 11, 23, 14, 59)) // over a minute before the clicks of the tests after it
     drawer([todo(1, "Milk")])
     await screen.findByText("Milk")
     drag(screen.getByText("Milk"))
