@@ -395,7 +395,7 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
     steps = open_steps(inp, out)
     for engine_item in out.values():
         engine_item.depends_on = dependency_specs(id_of(engine_item.key), dependencies, out, steps)
-    hold_while_running(inp, out, dependencies, steps)
+    hold_while_running(inp, out, dependencies, steps, grid.now)
     due_by_locks(inp, out, grid.now)
     for item in inp.items:
         if (engine_item := out.get(key_of(item.id or 0))) is not None:
@@ -405,16 +405,17 @@ def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> di
 
 def hold_while_running(
     inp: BuildInput, items: Mapping[str, EngineItem], dependencies: Sequence[Dependency],
-    steps: Mapping[int, list[int]],
+    steps: Mapping[int, list[int]], now: int,
 ) -> None:  # fmt: skip
     """What waits for something that runs by itself starts once it's over, or the part it waits for is. Not started,
     that's the wait's lag (`dependency_specs`); started, it has left the plan, so here (23 Dec, the audit: clothes were
     folded at 9:45 with the laundry on until 11:20)."""
     if not inp.running:
         return
-    locked = {p.item_id for p in inp.pins if p.kind == "locked"}  # your lock stands, as it does over any wait
     for dep in dependencies:
-        waiting = items.get(key_of(dep.item_id)) if dep.item_id not in locked else None
+        # your lock stands, as it does over any wait, while it's ahead (24 Dec, the audit: one from noon, gone by, let
+        # the clothes be folded with the laundry still on)
+        waiting = items.get(key_of(dep.item_id)) if not locked_spans(inp, dep.item_id, now) else None
         for source in steps.get(dep.depends_on_id) or [dep.depends_on_id]:
             if waiting is not None and source in inp.running and source != dep.item_id:
                 began, length = inp.running[source]
@@ -1129,9 +1130,16 @@ def caps_on(inp: BuildInput, days: Sequence[date]) -> list[int]:
     caps = [round(cap_hours_on(inp.settings, inp.day_overrides, d) * 60 / UNIT_MIN) for d in days]
     if caps:
         beside = {i.id for i in (*inp.items, *inp.finished) if not counts_toward_most(i, inp)}
-        done = sum(units for item_id, units in inp.progress_today_units.items() if item_id not in beside)
+        done = sum(units for item_id, units in units_today(inp).items() if item_id not in beside)
         caps[0] = max(0, caps[0] - done)
     return caps
+
+
+def units_today(inp: BuildInput) -> dict[int, int]:
+    """What you've done today, by item id: of what runs by itself, the quarter hour it asked of you (24 Dec, the audit:
+    laundry timed for two and a half hours took that much of the day's most, and an essay due that night was late)."""
+    itself = {i.id for i in (*inp.items, *inp.finished) if i.background}
+    return {i: min(units, 1) if i in itself else units for i, units in inp.progress_today_units.items()}
 
 
 def counts_toward_most(item: Item, inp: BuildInput) -> bool:
@@ -1146,7 +1154,7 @@ def done_today(inp: BuildInput, grid: Grid, items: Mapping[str, EngineItem],
     known = {item.id: item for item in (*inp.finished, *inp.items) if item.when != "fixed"}
     by_id = {item.id: item for item in (*inp.finished, *inp.items)}
     out = []
-    for item_id, units in inp.progress_today_units.items():
+    for item_id, units in units_today(inp).items():
         if units > 0 and item_id in known:
             in_plan = items.get(key_of(item_id))
             out.append((in_plan or described(known[item_id], inp, grid, by_id, fixed), units))  # type: ignore[arg-type]

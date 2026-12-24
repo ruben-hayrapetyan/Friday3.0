@@ -140,7 +140,9 @@ def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]
         for b in assumed_blocks(snapshot)
     ]
     for item_id, since in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])):
-        extra.append((item_id, max(0, snapshot.now_utc - since), True))  # alongside too: its time is being done
+        # alongside too: its time is being done. One on since the evening before is that day's (24 Dec, the audit: left
+        # on overnight, at 8am it had used up the day's limit)
+        extra.append((item_id, max(0, snapshot.now_utc - since), day_of(snapshot, since) == this_day))
     for item_id, minutes, todays in extra:
         total[item_id] = total.get(item_id, 0) + minutes
         if todays:
@@ -302,14 +304,20 @@ def break_tags(snapshot: Snapshot) -> dict[tuple[str, ...], list[str]]:
 def running(snapshot: Snapshot, done: dict[int, int]) -> dict[int, tuple[int, int]]:
     """What runs by itself and has begun, not yet marked done: when it began, and how long it runs, in minutes. It's in
     no plan any more, but what waits for it still does until it's over (`build.hold_while_running`)."""
-    starts: list[tuple[int, int]] = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
-    starts += [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    timed += [
+        (item_id, parse_utc(r["start_utc"]))
+        for item_id, found in snapshot.progress.items()
+        for r in found
+        if r["start_utc"] and r["minutes"] > 0  # not a block you said you didn't do (24 Dec, the audit)
+    ]
+    assumed = [(b.item_id, b.start_utc) for b in assumed_blocks(snapshot)]
     out = {}
     for i in snapshot.items:
         if i.id is None or not i.background or not i.duration_units or done.get(i.id, 0) < UNIT_MIN:
             continue  # begun as the plan sees it: a quarter hour of it done, all it asks of you
-        began = [parse_utc(r["start_utc"]) for r in snapshot.progress.get(i.id, ()) if r["start_utc"]]
-        began += [start for item_id, start in starts if item_id == i.id]
+        # when you really started it, before when a plan had it
+        began = [t for of, t in timed if of == i.id] or [t for of, t in assumed if of == i.id]
         if began:
             out[i.id] = (min(began), i.duration_units * UNIT_MIN)
     return out
