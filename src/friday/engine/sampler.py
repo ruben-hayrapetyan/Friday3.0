@@ -237,8 +237,21 @@ def anneal(
             outcomes = list(pool.map(run, range(total)))
     else:
         outcomes = [run(index) for index in range(total)]
-    least = min(outcomes, key=lambda o: (o.stage_values[0], o.besides_late))
-    return sorted(outcomes, key=lambda o: (not as_little_late(o, least), o.stage_values[1:], o.stage_values, o.index))
+    return best_first(outcomes)
+
+
+def best_first(outcomes: list[ChainOutcome]) -> list[ChainOutcome]:
+    least = least_late(outcomes)
+    return sorted(outcomes, key=lambda o: (rank(o, least), o.index))
+
+
+def least_late(outcomes: list[ChainOutcome]) -> ChainOutcome:
+    return min(outcomes, key=lambda o: (o.stage_values[0], o.besides_late))
+
+
+def rank(o: ChainOutcome, least: ChainOutcome) -> tuple[bool, tuple[int, ...], tuple[int, ...]]:
+    """How good a chain's plan is, lower better, beside the least late there is."""
+    return not as_little_late(o, least), o.stage_values[1:], o.stage_values
 
 
 def as_little_late(o: ChainOutcome, least: ChainOutcome) -> bool:

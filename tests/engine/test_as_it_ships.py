@@ -25,7 +25,7 @@ BEFORE = {
 
 def test_what_it_searches_with() -> None:
     made = scheduler_config(DEFAULTS)
-    assert (made.sampler.chains, made.starts, made.repair_steps) == (8, 4, 50_000)
+    assert (made.sampler.chains, made.starts, made.rounds, made.repair_steps) == (8, 4, 8, 50_000)
     assert [scheduler.step_budget(made, n, warm) for n in (5, 500) for warm in (False, True)] == [100_000] * 4
     big = made.sampler.move_weights["remake"], made.mending["remake"], made.settling["remake"]
     assert big == (0.3, 1.0, 0.05)

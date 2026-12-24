@@ -4,10 +4,10 @@
 
 A way is a name and what it changes from the planner as it ships (`before`: as it was before change 6): remake (its
 weight), mend (its weight while a start is repaired), sit (its weight while a plan settles round one-sitting work),
-steps (a chain's, or by how many to-dos the week has: [[most, cold, warm], ...]), chains, starts, fallback, repair
-(steps), without (steps of the scheduler left out, by name). Each week is planned in a process of its own on one
-thread, so the seconds are what one core takes. `--dragged`: planned again after one block of the plan was dragged a
-day later, as when you do it on the calendar.
+steps (a chain's, or by how many to-dos the week has: [[most, cold, warm], ...]), chains, starts, rounds (at most),
+fallback, repair (steps), without (steps of the scheduler left out, by name). Each week is planned in a process of its
+own on one thread, so the seconds are what one core takes. `--dragged`: planned again after one block of the plan was
+dragged a day later, as when you do it on the calendar.
 """
 
 import argparse
@@ -31,7 +31,8 @@ from friday.planner.build import Pin, scheduler_config
 from tests.bench.yardstick import MADE, OPEN, Values, values_of, verdict, weeks
 
 # The planner before change 6, as it was on the user's Mac on 24 Dec: written out, so it stays that one.
-BEFORE = {"chains": 11, "starts": 3, "repair": 400_000, "remake": 0.0, "mend": 0.0, "sit": 0.0, "fallback": True,
+BEFORE = {"chains": 11, "starts": 3, "rounds": 1, "repair": 400_000, "remake": 0.0, "mend": 0.0, "sit": 0.0,
+          "fallback": True,
           "steps": [[20, 300_000, 150_000], [60, 800_000, 300_000], [150, 2_000_000, 600_000]]}  # fmt: skip
 
 
@@ -53,6 +54,7 @@ def way(change: Mapping[str, Any]) -> SchedulerConfig:
         budgets = tuple(StepBudget(*given) for given in steps)
     return replace(base, repair_weights=weights("mend", base.mending), settling_weights=weights("sit", base.settling),
                    sampler=sampler, step_budgets=budgets, starts=change.get("starts", base.starts),
+                   rounds=change.get("rounds", base.rounds),
                    repair_steps=change.get("repair", base.repair_steps),
                    use_fallback=change.get("fallback", base.use_fallback),
                    fallback_workers=change.get("workers", 4))  # fmt: skip

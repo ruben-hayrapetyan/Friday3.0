@@ -23,7 +23,7 @@ from friday.engine.gaps import closed_gaps
 from friday.engine.kernel import init_state, new_state, protected_items, total_violations
 from friday.engine.problem import STAGES, Problem
 from friday.engine.repair import MEALS_KEPT, deadline_value, repair
-from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal
+from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal, least_late, rank
 
 CANCEL_POLL_S = 0.05
 
@@ -55,6 +55,7 @@ class SchedulerConfig:
     # A plan made afresh starts from this many repaired starts, the chains shared among them, and keeps the best (C91):
     # on a packed week the start decided how many meals were cut and what went unplanned, the chain count barely did.
     starts: int = 4
+    rounds: int = 8  # of searching, at most: each from the best plans of the last, while one betters the plan
     # The moves' weights while a late start is repaired, where they differ from the search's.
     repair_weights: dict[str, float] | None = None
     # and while the rest of a plan settles round one-sitting work given a space (`sittings_placed`).
@@ -522,6 +523,7 @@ def with_what_youre_on(c: Compiled, owner: np.ndarray) -> np.ndarray | None:
 
 
 START_SEED_STEP = 100_003  # each start's repair seed apart from the next, so no start repeats another's moves
+ROUND_SEED_STEP = 7_001  # and each round's
 
 
 def started(
@@ -582,8 +584,32 @@ def sample_from(
 ) -> tuple[list[ChainOutcome], list[str]]:
     """Anneal from each start, the chains taking them in turn, and one more chain from each `extra` start, with W9
     protecting every item that is complete and on time where its chain starts; the protected items are the winning
-    chain's start's."""
-    extra = extra or []
+    chain's start's. Then again from the best plans found, a round at a time, until one betters nothing: a student's
+    first week of 460 to-dos has use for ten times the tries of a packed one of 40 (24 Dec)."""
+    outcomes, protected = a_round(c, owners, config, steps, warm, cancel, extra or [])
+    least = least_late(outcomes)  # of every round: a little later for a better week is measured from it, never added up
+    for n in range(1, config.rounds):
+        if cancel[0] or not any(outcomes[0].stage_values):
+            break
+        starts = list({o.owner.tobytes(): o.owner for o in outcomes}.values())[: config.starts]  # each plan once
+        again = replace(config, sampler=replace(config.sampler, seed=config.sampler.seed + ROUND_SEED_STEP * n))
+        found, guards = a_round(c, starts, again, steps, True, cancel, [])
+        least = least_late([least, *found])
+        if rank(found[0], least) >= rank(outcomes[0], least):
+            break
+        outcomes, protected = found, guards
+    return outcomes, protected
+
+
+def a_round(
+    c: Compiled,
+    owners: list[np.ndarray],
+    config: SchedulerConfig,
+    steps: int,
+    warm: bool,
+    cancel: np.ndarray,
+    extra: list[np.ndarray],
+) -> tuple[list[ChainOutcome], list[str]]:
     protected = [protected_items(c.m, owner) for owner in owners]
     guards = [protected_items(c.m, owner) for owner in extra]
     outcomes = anneal(c, owners, protected, config.sampler, steps, warm, config.warm_t0, cancel,
