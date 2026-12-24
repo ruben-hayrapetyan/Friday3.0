@@ -20,6 +20,22 @@ export function estimate(item) {
   return total > 0 ? total : null
 }
 
+/** What you're timing, for what Friday answered (`was`: before that), as the Mac's MenuBarTimer.look; null for nothing.
+ * Its item not answered, its estimate is as before (24 Dec, the audit: the menu said "Timing", the ring fell to empty). */
+export function timed(status, item, was) {
+  const { timer, alongside } = status
+  if (!timer) return null
+  const same = was?.id === timer.item_id ? was : null
+  return {
+    id: timer.item_id,
+    title: timer.title ?? item?.title ?? same?.title ?? "Timing",
+    seconds: timer.elapsed_s,
+    more: alongside?.length ?? 0,
+    done: item ? item.done_min ?? 0 : same?.done ?? 0,
+    length: item ? estimate(item) : same?.length ?? null,
+  }
+}
+
 /** How far along: what was done before and this sitting, over the estimate; past 1, over it. */
 export const fraction = (before, seconds, length) => (length ? (before * 60 + Math.max(0, seconds)) / (length * 60) : null)
 

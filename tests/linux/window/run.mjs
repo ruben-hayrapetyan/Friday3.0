@@ -209,6 +209,23 @@ await check("bar", "timing: the ring fills, the menu says it and has Pause and D
   await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
 })
 
+await check("bar", "Friday only busy: the menu keeps what it said, Pause and Done with it", async () => {
+  // 24 Dec, the audit: answered later than the window waits, it was "Friday isn't running", with both gone
+  friday.answers.status = { ...friday.answers.status, timer: { item_id: 4, elapsed_s: 1800 } }
+  await until("the timer's menu", async () => (await ask("menu")).menu[0] === "Essay · 30m (off)")
+  const { menu } = await ask("menu")
+  const { pixels } = await ask("icon")
+  friday.slow = 6000
+  for (let i = 0; i < 12; i++) {
+    await wait(1000)
+    assert.deepEqual((await ask("menu")).menu, menu)
+  }
+  assert.deepEqual((await ask("icon")).pixels, pixels)
+  friday.slow = 0
+  friday.answers.status = { ...friday.answers.status, timer: null }
+  await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
+})
+
 await check("bar", "with two timed, Pause and Done are for the one the menu names, and it says there's another", async () => {
   // 23 Dec, the audit: Done stopped whichever was started last, one begun on your phone since the menu was read too
   const timing = (id, ...beside) => (friday.answers.status = { ...friday.answers.status, timer: id && { item_id: id, elapsed_s: 1800 }, alongside: beside.map((b) => ({ item_id: b, elapsed_s: 60 })) })

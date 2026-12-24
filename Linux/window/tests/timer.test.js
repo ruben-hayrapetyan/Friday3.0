@@ -1,7 +1,7 @@
 // The tray: the same cases as the Mac's menu bar (Mac/Tests/main.swift, MenuBarTimer).
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { estimate, firstLine, fraction, iconPixels, long, short, timerActs, waitingCount } from "../timer.js"
+import { estimate, firstLine, fraction, iconPixels, long, short, timed, timerActs, waitingCount } from "../timer.js"
 
 test("how long, in whole minutes, as the approved menu has it", () => {
   assert.equal(long(0), "just started")
@@ -48,6 +48,20 @@ test("what's next a week or more away has its date: a weekday would be this week
   assert.equal(next("2026-12-30T10:00"), "Next: Essay · Wed 10am", "six days")
   assert.equal(next("2026-12-31T10:00"), "Next: Essay · Dec 31, 10am", "a week: today is a Thursday too")
   assert.equal(next("2027-01-07T10:00"), "Next: Essay · Jan 7, 10am")
+})
+
+test("what's timed, for what Friday answered: an item it didn't answer about keeps its name and ring", () => {
+  // 24 Dec, the audit: with only that question late, the menu said "Timing" and the ring fell to empty
+  const status = { timer: { item_id: 4, title: "Essay", elapsed_s: 1800 }, alongside: [{ item_id: 8 }] }
+  const item = { title: "Essay", amount: "estimate", done_min: 30, remaining_min: 60 }
+  const first = timed(status, item, null)
+  assert.deepEqual(first, { id: 4, title: "Essay", seconds: 1800, more: 1, done: 30, length: 90 })
+  assert.deepEqual(timed({ timer: { ...status.timer, elapsed_s: 1805 } }, null, first), { ...first, seconds: 1805, more: 0 })
+  assert.deepEqual(timed({ timer: { item_id: 5, title: "Reading", elapsed_s: 5 } }, null, first), { id: 5, title: "Reading", seconds: 5, more: 0, done: 0, length: null }, "another's: not the first one's ring")
+  assert.equal(timed({ timer: { item_id: 4, elapsed_s: 5 } }, null, first).title, "Essay")
+  assert.equal(timed({ timer: { item_id: 4, elapsed_s: 5 } }, null, null).title, "Timing")
+  assert.equal(timed({ timer: null }, null, first), null, "stopped")
+  assert.equal(timed({ timer: { item_id: 4, title: "Essay", elapsed_s: 5 } }, { ...item, amount: "open" }, first).length, null, "made open-ended since: no ring")
 })
 
 test("the first line says when more is timed beside it, as the page's pill and the Mac's menu bar do (23 Dec, the audit)", () => {

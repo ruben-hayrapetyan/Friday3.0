@@ -64,6 +64,22 @@ test("nothing there, or one that never answers: null, soon", async (t) => {
   slow.close()
 })
 
+test("busy isn't gone: an answer that's late, or that isn't one, says Friday is there", async (t) => {
+  // 24 Dec, the audit: a server busy for five seconds was "Friday isn't running" in the top bar
+  const { server, close } = await answering(t, (q, s) => {
+    if (q.url === "/api/q/late") return
+    if (q.url === "/api/q/dropped") return q.socket.destroy()
+    if (q.url === "/api/q/broke") s.statusCode = 500
+    s.end(q.url === "/api/q/cut" ? "{" : '{"ready":true}')
+  })
+  server.patience = 200
+  assert.deepEqual(await server.ask("status"), { said: { ready: true }, busy: false })
+  for (const query of ["late", "broke", "cut"]) assert.deepEqual(await server.ask(query), { said: null, busy: true }, query)
+  assert.deepEqual(await server.ask("dropped"), { said: null, busy: false }, "broken off: it went away")
+  close()
+  assert.deepEqual(await server.ask("status"), { said: null, busy: false }, "nothing there")
+})
+
 // 22 Dec, the review: with two people on one computer, the second one's window showed the first one's Friday
 const row = (port, uid, state = "0A") => `   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, "0")} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000  ${uid}        0 1 1 0 100 0 0 10 0`
 function listening(...rows) {

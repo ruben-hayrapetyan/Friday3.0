@@ -42,12 +42,18 @@ export class FridayServer {
 
   /** A query's answer; null when your Friday isn't answering. */
   async get(query) {
-    if (!mine(this.port())) return null
+    return (await this.ask(query)).said
+  }
+
+  /** The same, and with no answer whether your Friday is there and only `busy`: late, or with something else to say. A
+   * connection refused or broken off (fetch's TypeError) is one that has gone. */
+  async ask(query) {
+    if (!mine(this.port())) return { said: null, busy: false }
     try {
-      const said = await fetch(`${this.base}/api/q/${query}`, { signal: AbortSignal.timeout(this.patience) })
-      return said.ok ? await said.json() : null
-    } catch {
-      return null
+      const answer = await fetch(`${this.base}/api/q/${query}`, { signal: AbortSignal.timeout(this.patience) })
+      return answer.ok ? { said: await answer.json(), busy: false } : { said: null, busy: true }
+    } catch (why) {
+      return { said: null, busy: why.name !== "TypeError" }
     }
   }
 

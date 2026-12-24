@@ -18,7 +18,7 @@ import { hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
-import { estimate, firstLine, fraction, iconPixels, timerActs, waitingCount } from "./timer.js"
+import { firstLine, fraction, iconPixels, timed, timerActs, waitingCount } from "./timer.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const UNIT = process.env.FRIDAY_UNIT || "friday"
@@ -257,28 +257,32 @@ async function follow(argv) {
 
 let shownIcon = ""
 let shownMenu = ""
+let shown = { timing: null, now: null, told: null } // what Friday last said of each
+let heard = 0 // when it last answered
+const GONE = 60_000 // no word for this long, it's as good as not running
 
 /** GNOME's top bar is dark in a light theme too; elsewhere the bar goes with the theme. */
 const ink = () => (/GNOME|Unity/i.test(process.env.XDG_CURRENT_DESKTOP ?? "") || nativeTheme.shouldUseDarkColors ? [255, 255, 255] : [30, 30, 30])
 
+/** What Friday says now, in the top bar. No answer from one that's only busy is no news, of any of it: what's there
+ * stays (24 Dec, the audit: five seconds late, the menu said Friday isn't running, with Pause and Done gone). */
 async function look() {
-  const status = await server.get("status")
+  const { said: status, busy } = await server.ask("status")
   if (renewed(status)) return // before its icon comes, or goes on telling: the new window does both
-  const timer = status?.timer
-  const item = timer?.item_id ? (await server.get(`item?id=${timer.item_id}`))?.item : null
-  const now = status && !timer ? await server.get("now") : null
-  const told = status ? await teller.look() : null
-  drawTray({
-    told,
-    part: timer ? fraction(item?.done_min ?? 0, timer.elapsed_s, estimate(item)) ?? 0 : 0,
-    timing: timer ? { id: timer.item_id, title: item?.title ?? "Timing", seconds: timer.elapsed_s, more: status.alongside?.length ?? 0 } : null,
-    now: now?.current ?? null,
-    next: now?.next ?? null,
-    off: !status,
-  })
+  if (status) {
+    heard = Date.now()
+    const { timer } = status
+    const item = timer?.item_id ? (await server.get(`item?id=${timer.item_id}`))?.item : null
+    const now = timer ? null : await server.get("now")
+    const told = await teller.look()
+    shown = { timing: timed(status, item, shown.timing), now: now ?? shown.now, told: told ?? shown.told }
+  } else if (busy && tray && Date.now() - heard < GONE) return
+  else shown = { timing: null, now: null, told: null }
+  drawTray({ ...shown, off: !status })
 }
 
-function drawTray({ told, part, timing, now, next, off }) {
+function drawTray({ told, timing, now, off }) {
+  const part = (timing && fraction(timing.done, timing.seconds, timing.length)) ?? 0
   const clock = told?.clock ?? "12h"
   const count = waitingCount(told)
   // nothing to wait for in here: the icon comes with its menu. GNOME reads the menu as the icon comes, and one
@@ -304,7 +308,7 @@ function drawTray({ told, part, timing, now, next, off }) {
   }
   const day = new Date()
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
-  const first = firstLine({ timing, now, next, clock, today, off })
+  const first = firstLine({ timing, now: now?.current, next: now?.next, clock, today, off })
   // no number: the Inbox's own counts more than what's told (planned time to account for, copies…), in the sidebar
   const acts = timerActs(timing)
   const menu = JSON.stringify([first, acts, count > 0])

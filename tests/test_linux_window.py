@@ -18,8 +18,11 @@ WINDOW = LINUX / "window"
 def test_the_windows_rules() -> None:
     tests = sorted(str(t) for t in (WINDOW / "tests").glob("*.test.js"))
     assert tests
-    said = subprocess.run(["node", "--test", *tests], capture_output=True, text=True, timeout=120, cwd=WINDOW)
-    assert said.returncode == 0, said.stdout[-4000:]
+    # each file given a minute and a half: one that hangs is named, with the rest's
+    run = ["node", "--test", "--test-reporter=tap", "--test-timeout=90000", *tests]
+    said = subprocess.run(run, capture_output=True, text=True, timeout=300, cwd=WINDOW)
+    broken = [part[:900] for part in re.split(r"(?m)^(?=\s*(?:not )?ok \d)", said.stdout) if "not ok" in part[:40]]
+    assert said.returncode == 0, "\n".join(broken) or (said.stdout + said.stderr)[-4000:]
 
 
 def test_everything_the_window_loads_goes_in_the_app() -> None:
