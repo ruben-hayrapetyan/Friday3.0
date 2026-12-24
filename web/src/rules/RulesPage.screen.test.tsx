@@ -298,7 +298,7 @@ describe("the Rules page", () => {
 
   it("steps a day of your week through the paces", async () => {
     const { user } = await openFriday("/rules")
-    const sat = await screen.findByRole("button", { name: /^Sat/ })
+    const sat = await screen.findByRole("button", { name: /^Sat(?!urday)/ }) // not the small month's "Saturday, November 14"
     expect(sat.getAttribute("title")).toMatch(/every week/)
     const before = sat.textContent
     await user.click(sat)
@@ -311,7 +311,7 @@ describe("the Rules page", () => {
 
   it("shows a day's pace set for every week", async () => {
     await openFriday("/rules")
-    const sat = await screen.findByRole("button", { name: /^Sat/ })
+    const sat = await screen.findByRole("button", { name: /^Sat(?!urday)/ }) // not the small month's "Saturday, November 14"
     expect(sat.textContent).toBe("SatEasy")
   })
 })

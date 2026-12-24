@@ -42,7 +42,7 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
   const sleep = useSleep().data
   // what Friday plans by, from the days it counts, over eight weeks (24 Dec, the audit: the page counted a break's days
   // itself, and "5 of 4 days" said nothing learned)
-  const meals = useMeals().data as (Schemas["MealsOut"] & { known?: Schemas["MealLearnedOut"][]; known_days?: number }) | undefined
+  const meals = useMeals().data
   const progress = learning?.progress ?? {}
   const durations = learning?.durations as { in_use: boolean; n: number } | null | undefined
   const energy = learning?.energy as { observations: number; worst: unknown[] } | null | undefined
