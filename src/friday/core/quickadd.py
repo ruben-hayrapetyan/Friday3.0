@@ -329,6 +329,8 @@ class Parser:
             return used  # "club weekly on tuesdays": the days it repeats on
         if word == "on" and i + 1 < len(self.words) and read_date(self.days, i + 1, self.today):
             return self.span(i, 1, "on", None)  # "salsa on friday": the day is read next; "on" isn't the title
+        if word == "on" and self.words[i + 1 : i + 2] == ["weekdays"] and "rrule" not in self.fields:
+            return self.span(i, 1, "on", None)  # nor in "run on weekdays" (24 Dec, the audit: it was called "run on")
         if used := self.read_length_apart(i):
             return used
         if BARE_ELASTIC.match(word):

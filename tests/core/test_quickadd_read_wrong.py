@@ -118,6 +118,12 @@ def test_a_due_said_beside_a_repeat_is_its_due() -> None:
     assert (fields["title"], fields["due_local"]) == ("report", "2027-01-04T23:59")
 
 
+@pytest.mark.parametrize("text", ["run on weekdays", "run on weekdays 7am", "run weekdays"])
+def test_on_weekdays_leaves_no_on_in_the_title(text: str) -> None:
+    fields = quick(text)
+    assert (fields["title"], fields["rrule"]) == ("run", "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR")
+
+
 # Words read as a day, then a due that says another: they're the title's.
 
 
