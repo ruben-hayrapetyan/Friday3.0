@@ -3,7 +3,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, openFriday, sent } from "@/test/friday"
-import { noAnswer, stub } from "@/test/stub"
+import { later, noAnswer, stub } from "@/test/stub"
 
 const look = () => JSON.parse(window.localStorage.getItem("friday-look-v8") ?? "{}")
 const kept = async () => (await friday.q<{ look: Record<string, unknown> | null }>("settings")).look
@@ -84,6 +84,27 @@ describe("the first change ever made, undone", () => {
       await undo(user)
       await waitFor(() => expect(slider.value).toBe(was))
     })
+  })
+
+  // 24 Dec, the whole check: dragged as the settings came, "before" was the drag's own first step, and Undo stopped there
+  it("nor at the drag's first step, when your settings come only once it has begun", async () => {
+    const settings = later<undefined>()
+    const held = stub("settings", () => settings.promise)
+    try {
+      const { user } = await openFriday("/settings/appearance")
+      const slider = (await screen.findByRole("slider", { name: "Accent hue" })) as HTMLInputElement
+      const was = slider.value
+      fireEvent.change(slider, { target: { value: "120" } })
+      settings.give(undefined) // the real answer: no look kept
+      await rest(200)
+      fireEvent.change(slider, { target: { value: "140" } })
+      await waitFor(async () => expect((await kept())?.accent_hue).toBe(140), { timeout: 3000 })
+      await undo(user)
+      await waitFor(async () => expect(await kept()).toBeNull())
+      await waitFor(() => expect(slider.value).toBe(was))
+    } finally {
+      held.restore()
+    }
   })
 
   it("and with more changed since, only the last goes back (⌘Z is one step)", async () => {
