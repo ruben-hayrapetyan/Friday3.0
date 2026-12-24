@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Any
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -124,10 +125,13 @@ def reading(due: str, exam: str, lesson: str, **rest: Any) -> Reading:
 STAMPS = re.compile(r"^(?:DTSTAMP|LAST-MODIFIED|CREATED|SEQUENCE)[:;].*\n?", re.IGNORECASE | re.MULTILINE)
 
 
-def content_hash(raw: str) -> str:
-    """What tells whether a feed's event has changed: its text, less the stamps of its last download."""
+def content_hash(raw: str, moved: Iterable[date] = ()) -> str:
+    """What tells whether a feed's event has changed: its text, less the stamps of its last download; and for a repeat
+    the times that are an event of their own now, or off (24 Dec, the audit: one moved after Friday first read it left
+    the repeat's own text as it was, and its old time stayed on the calendar)."""
     unfolded = re.sub(r"\r?\n[ \t]", "", raw).replace("\r\n", "\n")
-    return hashlib.sha256(STAMPS.sub("", unfolded).encode()).hexdigest()
+    left = "".join(f"\n{at}" for at in sorted(at.isoformat() for at in moved))
+    return hashlib.sha256((STAMPS.sub("", unfolded) + left).encode()).hexdigest()
 
 
 def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
@@ -152,7 +156,8 @@ def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
         facts = event(component, tz, moved.get(uid, ())) if component.name == "VEVENT" else None
         proposals = from_facts(facts, read) if facts else todo(component, tz) if component.name == "VTODO" else []
         summary = str(component.get("SUMMARY", "")).strip()
-        out.append(Found(external, content_hash(raw), summary, raw, proposals, facts, read))
+        elsewhere = moved.get(uid, ()) if component.get("RRULE") is not None else ()
+        out.append(Found(external, content_hash(raw, elsewhere), summary, raw, proposals, facts, read))
     return out
 
 
@@ -182,12 +187,19 @@ def event(component: Any, tz: str, moved: Iterable[date] = ()) -> Event | None:
     return Event(summary, start, local(end_dt, tz), None, None, **said)
 
 
+@cache
+def zone_names() -> frozenset[str]:
+    """Every time zone's name: listed from the computer's files, so once (24 Dec, the audit: for every event of a link,
+    a big one took half a minute of the other jobs' time)."""
+    return frozenset(available_timezones())
+
+
 def zone_of(start: date, tz: str) -> str | None:
     """The time zone an event was made in, when that's another than yours: a repeat is on its clock (23 Dec, the audit:
     a call at 9am every Wednesday in Tokyo, Tuesday evening in New York, came every Wednesday evening)."""
     zone = getattr(start, "tzinfo", None)
     name = getattr(zone, "key", None) or getattr(zone, "zone", None) or (str(zone) if zone is not None else None)
-    return name if name in available_timezones() and name != tz else None
+    return name if name is not None and name != tz and name in zone_names() else None
 
 
 def alarm_minutes(component: Any, start: Any) -> int | None:

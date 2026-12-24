@@ -216,6 +216,8 @@ def real_changes(conn: sqlite3.Connection, item_id: int, fields: dict[str, Any],
         if key == "duration_min" and item["duration_units"] and value == item["duration_units"] * 15:
             continue
         out[key] = value
+    if "every" in out:  # a repeat's rule counts from its times: said with them, the same or not
+        out |= {key: value for key, value in fields.items() if key in TIMES}
     return out
 
 
