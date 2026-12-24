@@ -526,10 +526,10 @@ struct EventDraft: Equatable {
         EventDraft(start: start, end: Repeat.later(start, by: 60))
     }
 
-    /// A new event on `day`: at the next hour when that's today, else 9am; an hour long.
+    /// A new event on `day`: at the next hour when that's today (after 11pm, midnight: 24 Dec, the audit, it began at 11),
+    /// else 9am; an hour long.
     static func on(_ day: String, now: String) -> EventDraft {
-        let hour = day == String(now.prefix(10)) ? min(23, Words.hourMinute(String(now.prefix(16))).0 + 1) : 9
-        let start = String(format: "%@T%02d:00", day, hour)
+        let start = day == Words.calendarDay(now) ? Words.shifted("\(now.prefix(13)):00", by: 60) : "\(day)T09:00"
         return EventDraft(start: start, end: Words.shifted(start, by: 60))
     }
 

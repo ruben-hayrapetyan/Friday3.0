@@ -1275,7 +1275,7 @@ await test("events: a new one at the next hour, an hour long; all day midnight t
     var draft = EventDraft.on("2026-11-12", now: "2026-11-12T14:20")
     check(draft.start == "2026-11-12T15:00" && draft.end == "2026-11-12T16:00", "the next hour: \(draft.start)")
     check(EventDraft.on("2026-11-13", now: "2026-11-12T14:20").start == "2026-11-13T09:00", "another day: 9am")
-    check(EventDraft.on("2026-11-12", now: "2026-11-12T23:40").end == "2026-11-13T00:00", "11pm runs to midnight")
+    check(EventDraft.on("2026-11-12", now: "2026-11-12T22:40").end == "2026-11-13T00:00", "11pm runs to midnight")
     draft.move(to: "2026-11-12T23:30")
     check(draft.end == "2026-11-13T00:30", "moved past midnight, an hour still")
     draft.setAllDay(true)
@@ -4389,6 +4389,13 @@ await test("a day chosen ahead is let go once it's today, or gone by (24 Dec, th
     check(still("2026-10-16", "2026-10-19", "2026-10-20") == "2026-10-16", "a past day looked up: stays")
     check(still("2026-10-30", "2026-10-19", "2026-10-21") == "2026-10-30", "one further on: stays")
     check(still(nil, "2026-10-19", "2026-10-21") == nil, "today, all along")
+}
+
+await test("a new event after 11pm starts at midnight, not in the past (24 Dec, the audit)") {
+    let draft = EventDraft.on("2026-10-31", now: "2026-10-31T23:40")
+    check(draft.start == "2026-11-01T00:00" && draft.end == "2026-11-01T01:00", "\(draft.start) to \(draft.end)")
+    check(EventDraft.on("2026-10-31", now: "2026-10-31T22:59").start == "2026-10-31T23:00", "at 10:59pm: 11pm")
+    check(EventDraft.on("2026-11-01", now: "2026-10-31T23:40").start == "2026-11-01T09:00", "another day: 9am")
 }
 
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
