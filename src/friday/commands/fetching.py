@@ -60,7 +60,9 @@ def sync(
     for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND enabled = 1 AND kind = 'ics'", [user_id]):
         last = parse_utc(source["last_sync_utc"]) if source["last_sync_utc"] else None
         if forced or last is None or now_utc - last >= settings["ingest"].poll_min:
-            made += read_feed(conn, source, settings, now_utc, user_id, fetch, client)
+            made += as_chosen(
+                conn, source["id"], user_id, lambda s, now: read_feed(conn, s, now, now_utc, user_id, fetch, client)
+            )
     if forced or due(conn, "gcal", settings, now_utc, user_id):
         calendar_apis = google_auth.per_account(google, folder, google_auth.calendar)
 
@@ -159,6 +161,35 @@ def due(conn: sqlite3.Connection, kind: str, settings: dict, now_utc: int, user_
     return at is None or bool(found and found["unread"]) or now_utc - parse_utc(at) >= settings["ingest"].poll_min
 
 
+def as_chosen(
+    conn: sqlite3.Connection, source_id: int, user_id: int, read: Callable[[dict[str, Any], dict[str, Any]], int]
+) -> int:
+    """One calendar read by what you've chosen for it now, not when the sync began: a first reading takes minutes, which
+    is when its kind and all-day events are set. Changed while it's read itself, what it brought that you haven't
+    answered is read again at the next pass (24 Dec, the audit: kept as read the old way, it never changed again)."""
+    on = "SELECT * FROM sources WHERE id = ? AND enabled = 1"
+    source, settings = one(conn, on, [source_id]), load_settings(conn, user_id)
+    if source is None:
+        return 0
+    made = read(source, settings)
+    now = one(conn, on, [source_id])
+    if now is not None and chosen(now, load_settings(conn, user_id)) != chosen(source, settings):
+        conn.execute(
+            "UPDATE raw_inputs SET content_hash = '' WHERE source_id = ? AND NOT EXISTS (SELECT 1 FROM suggestions s "
+            "WHERE s.raw_input_id = raw_inputs.id AND s.status IN ('accepted', 'rejected'))",
+            [source_id],
+        )
+        kv_set(conn, "sync_now", True, user_id)
+    return made
+
+
+def chosen(source: dict[str, Any], settings: dict[str, Any]) -> tuple[Any, ...]:
+    """What decides how a calendar's events are read."""
+    config = json.loads(source["config"] or "{}")
+    patterns = [config.get(k) for k in ("kind", "due_pattern", "class_pattern")]
+    return source["trusted"], patterns, settings["gcal"].include_all_day, settings["ingest"], settings["presets"]
+
+
 WHO = {
     "gmail": "Gmail",
     "mail": "Your mail",
@@ -204,8 +235,8 @@ def read_calendars(
     alerts = {c["id"]: c.get("alert") for c in listed}  # each calendar's default alert, for events that don't say
     tz, since = settings["time"].timezone, now_utc - 24 * 60
     until = now_utc + settings["time"].allocator_weeks * 7 * 24 * 60
-    made = 0
-    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gcal' AND enabled = 1", [user_id]):
+
+    def read_one(source: dict[str, Any], settings: dict[str, Any]) -> int:
         config = json.loads(source["config"])
         way = event_reading(settings, config.get("kind"), settings["gcal"].include_all_day)
 
@@ -228,7 +259,7 @@ def read_calendars(
             )
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, until, client, since)
+        made = take(conn, source, read, settings, now_utc, user_id, until, client, since)
         calendar_id = config.get("calendar")
         readable = calendar_id in owners and owners[calendar_id] not in broken
         if readable and ahead.due(conn, user_id, source["id"], now_utc):
@@ -246,7 +277,10 @@ def read_calendars(
                 later, found = ahead.from_google(kept, tz, way, format_local(to_local(year_utc, tz))[:16])
                 ahead.keep(conn, user_id, source["id"], ahead.read_ahead(far, tz, way) + later, format_utc(now_utc),
                            found, tz)  # fmt: skip
-    return made
+        return made
+
+    on = rows(conn, "SELECT id FROM sources WHERE user_id = ? AND kind = 'gcal' AND enabled = 1", [user_id])
+    return sum(as_chosen(conn, s["id"], user_id, read_one) for s in on)
 
 
 def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: int, client: Any | None = None) -> int:
@@ -256,8 +290,9 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
     window = kv_get(conn, "mac_window", None, user_id)
     if window is None:
         return 0
-    tz, made = settings["time"].timezone, 0
-    for source in rows(conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id]):
+    tz = settings["time"].timezone
+
+    def read_one(source: dict[str, Any], settings: dict[str, Any]) -> int:
         config = json.loads(source["config"])
         way = event_reading(settings, config.get("kind"), settings["gcal"].include_all_day)
 
@@ -275,8 +310,10 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
             found = (ics.google_event(e, tz, way, e.get("recurrence")) for e in mine)
             return [f for f in found if f is not None]
 
-        made += take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
-    return made
+        return take(conn, source, read, settings, now_utc, user_id, window["until"], client, window.get("since"))
+
+    on = rows(conn, "SELECT id FROM sources WHERE user_id = ? AND kind = 'mac' AND enabled = 1", [user_id])
+    return sum(as_chosen(conn, s["id"], user_id, read_one) for s in on)
 
 
 def list_calendars(
