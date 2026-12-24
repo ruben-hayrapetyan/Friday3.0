@@ -21,7 +21,7 @@ VERBS = {
         commands.AiKeyInput,
         True,
         False,
-        "Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone (28 Oct: connect the AI in",
+        "Keep an AI service's key in secrets.toml beside friday.toml, readable by you alone; an empty key forgets it.",
     ),
     "ai_models": Verb(
         "GET",
@@ -29,7 +29,7 @@ VERBS = {
         commands.AiModelsInput,
         False,
         False,
-        "The models a provider offers, to choose from: the service's own list once its key is in (names change too",
+        "The models a provider offers, to choose from: the service's own list once its key is in (names change too often to guess), or what Ollama has on this Mac.",
     ),
     "archived_ok": Verb(
         "POST",
@@ -45,7 +45,7 @@ VERBS = {
         commands.ItemRef,
         True,
         True,
-        "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived",
+        "Bring back work archived at its due: open again, and still worth doing after its due, so it isn't archived again; planned as late work.",
     ),
     "area_add": Verb(
         "POST",
@@ -97,7 +97,7 @@ VERBS = {
         commands.BatchInput,
         True,
         True,
-        "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so",
+        "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so prep can come before them.",
     ),
     "beat_plan": Verb(
         "GET",
@@ -153,7 +153,7 @@ VERBS = {
         commands.CalendarSetInput,
         True,
         True,
-        "Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or",
+        "Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or through the inbox.",
     ),
     "category_merge": Verb(
         "POST",
@@ -161,7 +161,7 @@ VERBS = {
         commands.CategoryMergeInput,
         True,
         False,
-        'One category folded into another (31 Oct: "remove campus events as a category ... classify all of them under',
+        "One category folded into another: its words join the other's, the events Claude put in it move with them (a meal's is asked again), and it's gone.",
     ),
     "changes": Verb(
         "GET",
@@ -185,7 +185,7 @@ VERBS = {
         commands.DateInput,
         True,
         True,
-        "Write `assumed` progress for a past day's unreviewed blocks (§8). The nightly job runs this with no day: every",
+        "Write `assumed` progress for a past day's unreviewed blocks (§8).",
     ),
     "compare_answer": Verb(
         "POST",
@@ -201,7 +201,7 @@ VERBS = {
         commands.ConflictInput,
         True,
         True,
-        "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked",
+        "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes.",
     ),
     "day_override": Verb(
         "POST",
@@ -225,7 +225,7 @@ VERBS = {
         commands.DiagnoseInput,
         False,
         False,
-        "The last hours in order: each command, each plan with its reason, time and how today's work was cut into",
+        "The last hours in order: each command, each plan with its reason, time and how today's work was cut into pieces, jobs that failed, and what the app reported.",
     ),
     "document_add": Verb(
         "POST",
@@ -241,7 +241,7 @@ VERBS = {
         commands.ItemRef,
         True,
         False,
-        "Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude",
+        "Read a document again that couldn't be read (now that it can be: a PDF's text is read out for the claude command); it's read within a minute, into the inbox.",
     ),
     "documents": Verb(
         "GET",
@@ -297,7 +297,7 @@ VERBS = {
         commands.EventCalendarInput,
         True,
         True,
-        'Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday\'s own from this',
+        'Move an event to another calendar, or keep it only in Friday (`calendar` ""); a repeat of Friday\'s own from this time on.',
     ),
     "event_category": Verb(
         "POST",
@@ -305,7 +305,7 @@ VERBS = {
         commands.EventCategoryInput,
         True,
         False,
-        "The category you choose for an event, for every event with its title: it comes before your words, Claude's",
+        "The category you choose for an event, for every event with its title: it comes before your words, Claude's and the clues', and the events most like it follow it (commands/categories.py).",
     ),
     "event_choice": Verb(
         "POST",
@@ -313,7 +313,7 @@ VERBS = {
         commands.EventChoiceInput,
         True,
         True,
-        "What you'll do in an event's time (12 Nov: \"the work through it button should not be the same as the skip",
+        "What you'll do in an event's time: go, and work keeps off it; work through it, there but working, so Friday plans work in its time and the event is drawn as it is; or skip it, not going, crossed out with its time free.",
     ),
     "event_going": Verb(
         "POST",
@@ -329,7 +329,7 @@ VERBS = {
         commands.EventHoldInput,
         True,
         True,
-        "An event whose time is for a task: the planner puts the task there, from the start for as long as it has",
+        "An event whose time is for a task: the planner puts the task there, from the start for as long as it has left, and keeps other work off all of it (planner/holds.py).",
     ),
     "event_keep": Verb(
         "POST",
@@ -337,7 +337,7 @@ VERBS = {
         commands.EventKeepInput,
         True,
         True,
-        "Go to an optional event this time (gym on Thursday): work keeps off it as off any event. `going` false",
+        "Go to an optional event this time (gym on Thursday): work keeps off it as off any event.",
     ),
     "event_mode": Verb(
         "GET",
@@ -369,7 +369,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so",
+        "Put the events made in Friday that are still to come and on no calendar yet on the one new events go to, so your calendar has what Friday has: those made before a calendar was chosen for new events, and every time of a repeat made here.",
     ),
     "exam_focus_for": Verb(
         "GET",
@@ -387,14 +387,7 @@ VERBS = {
         False,
         "Upcoming exams, soonest first, each with its prep: what it waits on, and exam prep for its course due at it.",
     ),
-    "fit": Verb(
-        "POST",
-        "/api/q/fit",
-        commands.FitInput,
-        False,
-        False,
-        "Do I have time for this? A change tried on a copy of your plan, never kept.",
-    ),
+    "fit": Verb("POST", "/api/q/fit", commands.FitInput, False, False, "Do I have time for this?"),
     "fits": Verb(
         "GET",
         "/api/q/fits",
@@ -411,7 +404,14 @@ VERBS = {
         False,
         "The addresses read with an app password; never their passwords.",
     ),
-    "gmail_app_set": Verb("POST", "/api/c/gmail_app_set", commands.GmailAppInput, True, False, "gmail_app_set"),
+    "gmail_app_set": Verb(
+        "POST",
+        "/api/c/gmail_app_set",
+        commands.GmailAppInput,
+        True,
+        False,
+        "Connect a Gmail mailbox with an app password, to read its mail for things to do.",
+    ),
     "go_on_without": Verb(
         "POST",
         "/api/c/go_on_without",
@@ -426,7 +426,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account",
+        "Your Google calendars as of the last sync, alphabetized, with whether each is read and how, and the account it's read through.",
     ),
     "google_client_save": Verb(
         "POST",
@@ -434,7 +434,7 @@ VERBS = {
         commands.GoogleClientInput,
         True,
         False,
-        "Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file`",
+        "Keep the OAuth client JSON you downloaded from Google Cloud (a Desktop app's) where `google.client_file` points, for Connect and `fridayd google-login`.",
     ),
     "google_connect": Verb(
         "POST",
@@ -442,7 +442,7 @@ VERBS = {
         commands.GoogleConnectInput,
         True,
         False,
-        "Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail",
+        "Connect a Google account: opens Google's page in your browser to let Friday read its calendars, and its mail when Gmail is on.",
     ),
     "google_connect_cancel": Verb(
         "POST",
@@ -450,7 +450,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Cancel a sign-in waiting on Google's page, so you can start again (with another account, say). Google's page,",
+        "Cancel a sign-in waiting on Google's page, so you can start again (with another account, say).",
     ),
     "google_connect_status": Verb(
         "GET",
@@ -458,7 +458,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events,",
+        "How connecting Google is going, and what Google lets Friday do: read calendars, read mail, change events, for each account.",
     ),
     "google_remove": Verb(
         "POST",
@@ -466,7 +466,7 @@ VERBS = {
         commands.GoogleAccountInput,
         True,
         False,
-        "Remove a Google account: its token is deleted and Friday stops reading its calendars and mail. What they",
+        "Remove a Google account: its token is deleted and Friday stops reading its calendars and mail.",
     ),
     "google_tasks_connect": Verb(
         "POST",
@@ -474,7 +474,7 @@ VERBS = {
         commands.GoogleTasksInput,
         True,
         False,
-        "Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding",
+        "Read Google Tasks from a Google account that has allowed it (C110): an integration like the others, riding Friday's Google sign-in instead of a token.",
     ),
     "import_chroma_colors": Verb(
         "POST",
@@ -498,7 +498,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Pending suggestions, the newest reads first and each read's in date order, with where each came from; the",
+        "Pending suggestions, the newest reads first and each read's in date order, with where each came from; the sources and today's AI spend.",
     ),
     "insights": Verb(
         "GET",
@@ -509,18 +509,23 @@ VERBS = {
         "The last few weeks: things finished, hours worked, estimates against actual time by kind, and when you work.",
     ),
     "integration_connect": Verb(
-        "POST", "/api/c/integration_connect", commands.ConnectInput, True, False, "integration_connect"
+        "POST",
+        "/api/c/integration_connect",
+        commands.ConnectInput,
+        True,
+        False,
+        "Connect Todoist, Notion or another service, to read its work into Friday.",
     ),
     "integration_disconnect": Verb(
-        "POST", "/api/c/integration_disconnect", commands.DisconnectInput, True, True, "integration_disconnect"
+        "POST",
+        "/api/c/integration_disconnect",
+        commands.DisconnectInput,
+        True,
+        True,
+        "Disconnect a service; its work stays in Friday, or goes with it.",
     ),
     "integration_list_set": Verb(
-        "POST",
-        "/api/c/integration_list_set",
-        commands.ListSetInput,
-        True,
-        True,
-        "Read one of its lists, or not. Off, its to-dos are no longer kept in step: kept as they are, or dropped.",
+        "POST", "/api/c/integration_list_set", commands.ListSetInput, True, True, "Read one of its lists, or not."
     ),
     "integration_lists": Verb(
         "GET",
@@ -528,16 +533,23 @@ VERBS = {
         commands.ListsInput,
         False,
         False,
-        "The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple",
+        "The service's to-do lists, asked of it now, each with whether it's read and what it brought in (Apple Reminders': as the Mac app last sent them).",
     ),
-    "integration_set": Verb("POST", "/api/c/integration_set", commands.ArrivalInput, True, False, "integration_set"),
+    "integration_set": Verb(
+        "POST",
+        "/api/c/integration_set",
+        commands.ArrivalInput,
+        True,
+        False,
+        "Choose whether a connected service's work goes straight in or waits in the Inbox.",
+    ),
     "integration_sign_in": Verb(
         "POST",
         "/api/c/integration_sign_in",
         commands.SignInInput,
         True,
         False,
-        "The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow",
+        "The service's own sign-in page, for one connected by signing in (Microsoft, TickTick, Slack): open it, allow Friday, and the page sends you back here (/oauth/callback), which connects it.",
     ),
     "integration_token_page": Verb(
         "GET",
@@ -622,7 +634,7 @@ VERBS = {
         commands.LightenInput,
         False,
         False,
-        "Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan,",
+        "Ways to plan less in a week (or a day) that holds more than your usual, each tried on a copy of your plan, none making anything late: flexible work there, started after it.",
     ),
     "load": Verb(
         "GET",
@@ -646,7 +658,7 @@ VERBS = {
         commands.LocalModelInput,
         True,
         False,
-        "Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it. The model you",
+        "Read with an open model on this Mac: at once if it's here, else once Ollama has downloaded it.",
     ),
     "local_models": Verb(
         "GET",
@@ -654,7 +666,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download",
+        "The open models Friday offers to run on this Mac, which are here (and which Friday downloaded), the download under way, and the one Friday reads with.",
     ),
     "lock_keep": Verb(
         "POST",
@@ -670,7 +682,7 @@ VERBS = {
         commands.LogInput,
         True,
         True,
-        "Record past work on an item, or something that happened (made a fixed item). It must have ended by now: work",
+        "Record past work on an item, or something that happened (made a fixed item).",
     ),
     "log_list": Verb(
         "GET", "/api/q/log_list", commands.LogListInput, False, False, "The latest commands, newest first."
@@ -697,7 +709,7 @@ VERBS = {
         commands.MacPlanReport,
         True,
         False,
-        'Why the Mac app can\'t keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch',
+        'Why the Mac app can\'t keep the "Friday" calendar, or that it can: Settings → Integrations says it by the switch.',
     ),
     "mac_sync": Verb(
         "POST",
@@ -713,7 +725,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times,",
+        "Changes to the Mac's events waiting for the Mac app, oldest first: what you changed of an event, its times, title, place or alert (never its notes, which Friday doesn't read from the Mac); or a delete.",
     ),
     "mac_written": Verb(
         "POST",
@@ -721,7 +733,7 @@ VERBS = {
         commands.MacWrittenInput,
         True,
         False,
-        "What the Mac app made of a change: done, with the event as it now is; or why not, tried again",
+        "What the Mac app made of a change: done, with the event as it now is; or why not, tried again up to five times (then the status line says so).",
     ),
     "mail_app_accounts": Verb(
         "GET",
@@ -729,12 +741,24 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and",
+        "The mailboxes read by app password, and Outlook's by Microsoft's sign-in, each with when it was last read and why it can't be now; never their passwords or tokens.",
     ),
     "mail_app_forget": Verb(
-        "POST", "/api/c/mail_app_forget", commands.MailAppForgetInput, True, False, "mail_app_forget"
+        "POST",
+        "/api/c/mail_app_forget",
+        commands.MailAppForgetInput,
+        True,
+        False,
+        "Forget a mailbox connected here (any but Gmail), and stop reading it.",
     ),
-    "mail_app_set": Verb("POST", "/api/c/mail_app_set", commands.MailAppInput, True, False, "mail_app_set"),
+    "mail_app_set": Verb(
+        "POST",
+        "/api/c/mail_app_set",
+        commands.MailAppInput,
+        True,
+        False,
+        "Connect an iCloud, Yahoo, Fastmail or other mailbox with an app password, to read its mail for things to do.",
+    ),
     "mail_log": Verb(
         "GET",
         "/api/q/mail_log",
@@ -749,7 +773,7 @@ VERBS = {
         commands.ItemRef,
         True,
         False,
-        "Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing",
+        "Read a message with the AI after all (on the next sync): a skipped or failed one, or one read with nothing found in it.",
     ),
     "materialize": Verb(
         "POST",
@@ -757,7 +781,7 @@ VERBS = {
         commands.Empty,
         True,
         True,
-        "Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing",
+        "Create every active series' missing occurrences (the nightly job runs this), first starting again the ongoing projects whose pause has run out, and moving repeats left at a day start you changed before they followed it.",
     ),
     "meal_edit": Verb(
         "POST",
@@ -792,7 +816,7 @@ VERBS = {
         commands.MealRef,
         True,
         True,
-        "A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that",
+        "A meal you didn't mean to record; the routine it ticked off is open again, unless another of that meal that day still says you had it or skipped it.",
     ),
     "meal_skip": Verb(
         "POST",
@@ -832,7 +856,7 @@ VERBS = {
         commands.PeriodInput,
         False,
         False,
-        "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer",
+        "Your meals of the period (`weeks`, Insights' 2, 4 or 12; two by default), what's usual in it, the meal to offer now or the one you're eating; and from the last eight weeks, what Friday learned and the routines worth changing.",
     ),
     "nap_edit": Verb(
         "POST",
@@ -876,7 +900,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the",
+        "What your Mac and iPhone tell you: Friday's own events at their alerts, nearest first, and what's waiting in the Inbox.",
     ),
     "now": Verb(
         "GET",
@@ -924,7 +948,7 @@ VERBS = {
         commands.OtherWayInput,
         False,
         False,
-        "One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the",
+        "One other way to plan what you have, made afresh with seed `seed` (none when it came out as your plan); the app asks for them one at a time and keeps the first two unlike each other.",
     ),
     "other_way_pick": Verb(
         "POST",
@@ -996,7 +1020,7 @@ VERBS = {
         commands.PhoneLinkReport,
         True,
         False,
-        "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked",
+        "How the Mac app's link to your iPhone is going (C145), as it says when that changes and every minute: linked through iCloud, not linked and why, or a round that didn't go through and why.",
     ),
     "phone_pair": Verb(
         "POST",
@@ -1020,7 +1044,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open",
+        "What your iPhone shows, as the Mac's pages say it: now and next, the week's plan from today's start, your open to-dos, the Inbox with its count, and the timer.",
     ),
     "phone_status": Verb(
         "GET",
@@ -1028,7 +1052,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's",
+        "Whether Friday answers on your tailnet, at what address, and the phones paired with it; how the iPhone app's link through iCloud is going, as the Mac app last said; or, until a phone has linked, where to get the app (a test user's Friday on a Mac only, until it's offered to everyone).",
     ),
     "pin": Verb(
         "POST",
@@ -1036,7 +1060,7 @@ VERBS = {
         commands.PinInput,
         True,
         True,
-        "Place an item at a time; `locked` holds it there, `preferred` asks for it. Replaces the pins it overlaps.",
+        "Place an item at a time; `locked` holds it there, `preferred` asks for it.",
     ),
     "plan": Verb(
         "GET",
@@ -1060,7 +1084,7 @@ VERBS = {
         commands.ProblemsInput,
         False,
         False,
-        "What went wrong in the last days, newest first, in words with its detail (Settings → Advanced → Diagnose, which",
+        "What went wrong in the last days, newest first, in words with its detail: what Friday couldn't read or plan, errors on your screen, and jobs that failed.",
     ),
     "progress": Verb(
         "POST",
@@ -1084,7 +1108,7 @@ VERBS = {
         commands.ProjectRef,
         True,
         True,
-        "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays",
+        "Delete a project, going or finished: it and its steps are dropped (and leave Finished); the time you put in stays in your history, and Undo brings it back.",
     ),
     "project_options": Verb(
         "GET",
@@ -1181,7 +1205,7 @@ VERBS = {
         commands.RepeatInput,
         True,
         True,
-        'Make something you have repeat from its own date and time ("Salsa every Friday", for this Friday\'s Salsa);',
+        "Make something you have repeat from its own date and time (\"Salsa every Friday\", for this Friday's Salsa); it stays the first time, with what you've done on it.",
     ),
     "repeats_import": Verb(
         "POST",
@@ -1206,7 +1230,7 @@ VERBS = {
         commands.ReportInput,
         True,
         False,
-        "Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for",
+        "Note an error or something that looked wrong in the app: in the daemon's log, and kept (the last 50) for `diagnose` to list next to what the server did.",
     ),
     "resolve": Verb(
         "POST",
@@ -1214,7 +1238,7 @@ VERBS = {
         commands.ResolveInput,
         True,
         True,
-        "Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold",
+        "Let locks that make work late move: a lock becomes a pin, so it still prefers its place, and an event's hold lets work in (Hold it brings it back); Friday replans.",
     ),
     "review": Verb(
         "GET",
@@ -1262,7 +1286,7 @@ VERBS = {
         commands.RuleAddInput,
         True,
         True,
-        "Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day",
+        "Add a rule in your words; Friday plans with it from now.",
     ),
     "rule_clash": Verb(
         "GET",
@@ -1278,7 +1302,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still",
+        "The clashes your answer decides, for the Inbox: found overnight (`find_clashes`), while the rule is still violated, both rules are still yours and on, and you haven't said which wins.",
     ),
     "rule_edit": Verb(
         "POST",
@@ -1286,7 +1310,7 @@ VERBS = {
         commands.RuleEditInput,
         True,
         True,
-        "Change a rule where it stands (14 Nov: deleting one and adding it again lost its place and its history): your",
+        "Change a rule where it stands: your words and their reading, or a built-in rule's number, and its strength.",
     ),
     "rule_read": Verb(
         "GET",
@@ -1351,7 +1375,7 @@ VERBS = {
         commands.SeriesDeleteInput,
         True,
         True,
-        "Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from",
+        "Delete a repeat: every undone occurrence goes and what you did stays as history; on a calendar, it goes from its first undone time on, every later year or week included.",
     ),
     "series_edit": Verb(
         "POST",
@@ -1361,14 +1385,7 @@ VERBS = {
         True,
         "Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only.",
     ),
-    "series_end": Verb(
-        "POST",
-        "/api/c/series_end",
-        commands.SeriesEndInput,
-        True,
-        True,
-        'When a repeat stops (4 Dec, the user: "add functionality for making a repeat have a stop date"; for repeating',
-    ),
+    "series_end": Verb("POST", "/api/c/series_end", commands.SeriesEndInput, True, True, "When a repeat stops."),
     "series_list": Verb(
         "GET",
         "/api/q/series_list",
@@ -1383,7 +1400,7 @@ VERBS = {
         commands.SeriesRef,
         True,
         True,
-        "Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the",
+        "Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the next sync, which reads them again).",
     ),
     "series_spacing": Verb(
         "POST",
@@ -1416,7 +1433,7 @@ VERBS = {
         commands.SettleInput,
         True,
         True,
-        "Settle one of the past blocks the plan still holds (today's, or a missed one from the day before) before the",
+        'Settle one of the past blocks the plan still holds (today\'s, or a missed one from the day before) before the review ("did you finish it?"); the review keeps the answer.',
     ),
     "setup": Verb(
         "GET", "/api/q/setup", commands.Empty, False, False, "Setup's questions, answered with what Friday does now."
@@ -1443,15 +1460,10 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of",
+        "The keys from any app the Mac app couldn't take, by action, and why; only of the keys they are now, never of ones changed or switched off since.",
     ),
     "shove": Verb(
-        "POST",
-        "/api/c/shove",
-        commands.ShoveInput,
-        True,
-        True,
-        "Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`. Nothing is made later without your say.",
+        "POST", "/api/c/shove", commands.ShoveInput, True, True, "Clear time: `30m`, `12:00-13:30`, `rest`, `day fri`."
     ),
     "sitting_delete": Verb(
         "POST",
@@ -1467,7 +1479,7 @@ VERBS = {
         commands.SittingEditInput,
         True,
         True,
-        'Change when a timed sitting began and ended (28 Oct: "what if i forgot to turn the timer off"): the time',
+        "Change when a timed sitting began and ended: the time counted as done, and what Friday learns of how long that takes, are the corrected time.",
     ),
     "skip": Verb("POST", "/api/c/skip", commands.ItemRef, True, True, "Skip one occurrence of a repeating item."),
     "sleep": Verb(
@@ -1529,21 +1541,14 @@ VERBS = {
         False,
         "Stop reading a source; with `forget`, also delete what it brought in that you haven't accepted.",
     ),
-    "start": Verb(
-        "POST",
-        "/api/c/start",
-        commands.StartInput,
-        True,
-        False,
-        "Start the timer on an item. The plan is left as it is; the session is recorded when you stop (§8 rule 2).",
-    ),
+    "start": Verb("POST", "/api/c/start", commands.StartInput, True, False, "Start the timer on an item."),
     "started_at": Verb(
         "POST",
         "/api/c/started_at",
         commands.StartedAtInput,
         True,
         False,
-        'Say when you really started what\'s being timed, as "Forgot to stop?" says when you stopped (8 Dec, the user:',
+        'Say when you really started what\'s being timed, as "Forgot to stop?" says when you stopped: earlier, when you began before pressing Start; later, when you pressed it before you began.',
     ),
     "stats": Verb(
         "GET",
@@ -1567,7 +1572,7 @@ VERBS = {
         commands.StepAnyTimeInput,
         True,
         True,
-        "A project's step done any time, alongside the others, or after the step above it as steps are (17 Nov, your",
+        "A project's step done any time, alongside the others, or after the step above it as steps are.",
     ),
     "step_waits": Verb(
         "POST",
@@ -1575,7 +1580,7 @@ VERBS = {
         commands.StepWaitsInput,
         True,
         True,
-        "What a project's step waits for: any of the steps above it, or none (28 Nov: one step waiting on several,",
+        "What a project's step waits for: any of the steps above it, or none.",
     ),
     "stop": Verb(
         "POST",
@@ -1583,7 +1588,7 @@ VERBS = {
         commands.StopInput,
         True,
         True,
-        "Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with",
+        "Stop the timer (`id`'s, or the one started last; the others go on); with `done`, also complete its item; with `at`, as of when you really stopped.",
     ),
     "stuck": Verb(
         "POST",
@@ -1599,7 +1604,7 @@ VERBS = {
         commands.SuggestionInput,
         True,
         True,
-        "Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited,",
+        "Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited, or, for an event that was cancelled, dropped.",
     ),
     "suggestion_effect": Verb(
         "GET",
@@ -1607,7 +1612,7 @@ VERBS = {
         commands.EffectInput,
         False,
         False,
-        "For a waiting suggestion of an event (at `start`–`end` when you've edited its time): what accepting it would",
+        "For a waiting suggestion of an event (at `start`–`end` when you've edited its time): what accepting it would clash with, take the time of, and make later.",
     ),
     "suggestion_reject": Verb(
         "POST", "/api/c/suggestion_reject", commands.SuggestionInput, True, False, "Turn a suggestion down."
@@ -1618,7 +1623,7 @@ VERBS = {
         commands.SuggestionInput,
         True,
         False,
-        'Ask about a suggestion set aside as a duplicate after all ("Add anyway"): back in the inbox, never set aside',
+        'Ask about a suggestion set aside as a duplicate after all ("Add anyway"): back in the inbox, never set aside again.',
     ),
     "sync_now": Verb(
         "POST",
@@ -1642,7 +1647,7 @@ VERBS = {
         commands.TemplateSaveInput,
         True,
         False,
-        "Save a project's children, in order, as a template; each step's share is its part of the hours. A step you",
+        "Save a project's children, in order, as a template; each step's share is its part of the hours.",
     ),
     "terms": Verb(
         "GET", "/api/q/terms", commands.Empty, False, False, "Friday's terms, and whether you have yet to accept them."
@@ -1661,7 +1666,7 @@ VERBS = {
         commands.TipInput,
         True,
         False,
-        "A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day. Closed",
+        "A tip was shown: counted, so it's shown at most three times, a week apart, and nothing else that day.",
     ),
     "tips": Verb(
         "GET",
@@ -1690,7 +1695,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        'The tour was offered: it opens by itself once, after setup, and never again on its own (31 Oct: "make sure',
+        "The tour was offered: it opens by itself once, after setup, and never again on its own; the ? opens it whenever you want it.",
     ),
     "triage": Verb(
         "GET",
@@ -1701,14 +1706,7 @@ VERBS = {
         "Options when hard work is late or overflowing, each with the late hours it saves.",
     ),
     "undepend": Verb("POST", "/api/c/undepend", commands.DependInput, True, True, "Remove a dependency."),
-    "undo": Verb(
-        "POST",
-        "/api/c/undo",
-        commands.UndoInput,
-        True,
-        True,
-        "Undo a command. Undo is itself a command, so it can be undone.",
-    ),
+    "undo": Verb("POST", "/api/c/undo", commands.UndoInput, True, True, "Undo a command."),
     "unpin": Verb(
         "POST",
         "/api/c/unpin",
@@ -1721,12 +1719,7 @@ VERBS = {
         "POST", "/api/c/unshove", commands.UnshoveInput, True, True, "Remove the most recent shove, or a given one."
     ),
     "update_check": Verb(
-        "POST",
-        "/api/c/update_check",
-        commands.Empty,
-        True,
-        False,
-        "Look for a newer Friday now (Settings → Updates). Returns at once; `update_status` says how it went.",
+        "POST", "/api/c/update_check", commands.Empty, True, False, "Look for a newer Friday now (Settings → Updates)."
     ),
     "update_later": Verb(
         "POST",
@@ -1742,7 +1735,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you",
+        "Download the newest version, check it and unpack it; the Mac app then swaps it in, right away or when you quit, as Settings says (H146).",
     ),
     "update_status": Verb(
         "GET",
@@ -1750,7 +1743,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Friday's version, whether a newer one is out with what each newer version changes, and how an update is",
+        "Friday's version, whether a newer one is out with what each newer version changes, and how an update is going; what changed in the version you now have, until you've seen it.",
     ),
     "update_stop": Verb(
         "POST",
@@ -1766,7 +1759,7 @@ VERBS = {
         commands.TestInviteInput,
         True,
         False,
-        "Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings →",
+        "Join as a test user with an invite (H233), opened from its link (friday://join) or pasted in Settings → Updates: the site swaps it, once, for this device's own key, kept here and sent with each look from then on.",
     ),
     "update_test_join": Verb(
         "POST",
@@ -1774,7 +1767,7 @@ VERBS = {
         commands.TestUserJoinInput,
         True,
         False,
-        "Become a test user with the code you were given (H224): kept, and checked with the site now; from then on",
+        "Become a test user with the code you were given (H224): kept, and checked with the site now; from then on Friday is offered the versions released to test users.",
     ),
     "update_test_leave": Verb(
         "POST",
@@ -1782,7 +1775,7 @@ VERBS = {
         commands.Empty,
         True,
         False,
-        "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions. Its",
+        "Stop being a test user: the code is forgotten, and from now on you're offered only everyone's versions.",
     ),
     "vacation_add": Verb(
         "POST",
@@ -1798,7 +1791,7 @@ VERBS = {
         commands.VacationDayInput,
         False,
         False,
-        "A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you",
+        "A break day's list: what to get done that day to stay on track, by name, in the order planned, with what you ticked off it.",
     ),
     "vacation_delete": Verb(
         "POST",
@@ -1806,7 +1799,7 @@ VERBS = {
         commands.ItemRef,
         True,
         True,
-        "Delete a break: its days are planned as usual again. What you ticked stays done.",
+        "Delete a break: its days are planned as usual again.",
     ),
     "vacation_edit": Verb(
         "POST",
@@ -1822,7 +1815,7 @@ VERBS = {
         commands.VacationTickInput,
         True,
         True,
-        "Tick a thing off a break day's list, or untick it. Ticked, a thing whose work is all on that day is done; a",
+        "Tick a thing off a break day's list, or untick it.",
     ),
     "vacations": Verb("GET", "/api/q/vacations", commands.Empty, False, False, "Your breaks, first first."),
     "week_note": Verb(
@@ -1839,7 +1832,7 @@ VERBS = {
         commands.DateInput,
         False,
         False,
-        "The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves",
+        "The week holding a date (this week when left out): planned against actual by area, deadlines hit and moves made.",
     ),
     "whatif": Verb(
         "POST",
@@ -1863,7 +1856,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "The plan without your changes, made as What if opens: the first change tried then plans once, not twice (20",
+        "The plan without your changes, made as What if opens: the first change tried then plans once, not twice.",
     ),
     "whats_new_seen": Verb(
         "POST",
