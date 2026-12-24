@@ -359,11 +359,16 @@ def sync_integrations(
 def google_problem(conn: sqlite3.Connection, settings: dict[str, Any], folder: Path) -> str | None:
     """What Google still has to be asked for, in words. The mail setting is every mailbox's: one read without Google
     (`mailboxes`) needs nothing of it (23 Dec, the audit: an app password's Gmail, iCloud or Outlook working fine had
-    "Google isn't connected" on the Plan page for good)."""
+    "Google isn't connected" on the Plan page for good). Nor does mail whose every Google account you removed (24 Dec,
+    the audit: the last one removed, the same was said until "Read my Gmail" was found and switched off)."""
     chosen = conn.execute("SELECT 1 FROM sources WHERE kind = 'gcal' AND enabled = 1").fetchone() is not None
     calendar = settings["gcal"].read or settings["gcal"].publish or chosen
     # with several accounts, any one allowing it will do
     mail = settings["gmail"].enabled and not connected(folder, (GMAIL_SCOPE,)) and not mailboxes()
+    boxes = "SELECT json_extract(config, '$.account_removed') FROM sources WHERE kind = 'gmail'"
+    removed = [gone for (gone,) in conn.execute(boxes).fetchall()]
+    if removed and all(removed) and not connected(folder):
+        mail = False
     if (calendar or mail) and not connected(folder):
         return "Google isn't connected: press Connect under Google Calendar in Settings → Integrations"
     if mail:

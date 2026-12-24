@@ -138,4 +138,28 @@ def test_gmail_switched_on_with_no_mailbox_still_waits_on_google(app: App, tmp_p
     assert (banner(app, tmp_path) or "").startswith("Gmail isn't allowed yet")
 
 
+def test_the_google_account_removed_nothing_is_asked_of_google(app: App, tmp_path: Path) -> None:
+    """24 Dec, the audit: "Google isn't connected: press Connect…" stayed on the Plan page for an account removed on
+    purpose, until "Read my Gmail" was found and switched off. The switch is left on: Google asks about mail while it
+    is, so the account connected again is read as before."""
+    google_account(tmp_path, *google_auth.CALENDAR_SCOPES, google_auth.GMAIL_SCOPE)
+    switch(app, True)
+    sync(app.conn, app.now_utc, client=FakeClient({"is_syllabus": False, "items": []}), mail={ME: FakeGmail([])})
+    assert banner(app, tmp_path) is None
+    app.do("google_remove", account=ME)
+    assert banner(app, tmp_path) is None and load_settings(app.conn)["gmail"].enabled
+    google_account(tmp_path, *google_auth.CALENDAR_SCOPES)  # connected again, its mail not allowed: that's said
+    assert (banner(app, tmp_path) or "").startswith("Gmail isn't allowed yet")
+
+
+def test_one_of_two_google_accounts_removed_the_other_is_still_asked_for(app: App, tmp_path: Path) -> None:
+    """Its sign-in lost some other way, a mailbox still to be read is worth a word."""
+    switch(app, True)
+    google_account(tmp_path, *google_auth.CALENDAR_SCOPES, google_auth.GMAIL_SCOPE)
+    boxes = {ME: FakeGmail([]), "two@gmail.com": FakeGmail([])}
+    sync(app.conn, app.now_utc, client=FakeClient({"is_syllabus": False, "items": []}), mail=boxes)
+    app.do("google_remove", account=ME)
+    assert (banner(app, tmp_path) or "").startswith("Google isn't connected")
+
+
 GONE = "RefreshError: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant'})"
