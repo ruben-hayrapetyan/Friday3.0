@@ -21,7 +21,7 @@ counts as done. The planner then plans each one's share where your other rules s
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from friday.core.time import UNIT_MIN
@@ -146,6 +146,11 @@ def cut_evenly(settings: Mapping[str, Any], problem: Problem, alloc: AllocatorIn
         units[item.key] = (item.need, kept)
         item.need = kept
         item.min_chunk = min(item.min_chunk, kept)
+    for item in problem.items.values():  # what waits for cut prep waits for what's left of it to do (24 Dec, the audit:
+        # it waited for the whole of it, which the cut never plans, so the second of two preps had no time at all)
+        item.depends_on = tuple(
+            replace(d, total=problem.items[d.key].total_units) if d.key in units else d for d in item.depends_on
+        )
     return Cut(min(shares.values(), default=1.0), units, len(found))
 
 
