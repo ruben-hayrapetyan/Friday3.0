@@ -39,6 +39,7 @@ class FakeJira(FakeService):
         self.page_size = page_size
         self.stuck_token = stuck_token  # hands the same nextPageToken back forever, as developers report it can
         self.ids = itertools.count(10_001)
+        self.moves = MOVES  # its workflow
 
     def add(self, title: str, due: str | None = None, assignee: str | None = ME, status: str = "todo") -> str:
         issue_id = str(next(self.ids))
