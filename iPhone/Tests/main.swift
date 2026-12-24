@@ -4178,5 +4178,22 @@ await test("Skip it or I'm going on an optional event shows on the calendar at o
     check(Day.held(lab()) == nil && lab().going == true, "going: as any event")
 }
 
+await test("the card of what you were timing says so once it's paused, and nothing once it's done (24 Dec, the audit)") {
+    // it opened as the running tile and went on saying "Timing now" over Resume, its Delete hidden
+    var b = Snapshot.Block(key: "R1", itemId: 1, title: "Essay", start: "2026-10-19T09:00", end: "2026-10-19T09:20", look: "running")
+    check(Day.cardKind(of: b, timed: true) == "running" && Day.cardWords("running", done: false) == "Timing now", "timing")
+    let paused = Day.cardKind(of: b, timed: false)
+    check(paused == "paused" && Day.cardWords(paused, done: false) == "Paused", "paused: \(paused)")
+    check(Day.cardWords(paused, done: true) == nil, "done: no words of its own")
+    check(!Day.pinnable(paused), "no Pin or Lock: its stretch is what has happened")
+    for kind in ["planned", "preferred", "locked", "tentative"] {
+        check(Day.cardWords(kind, done: true) == nil && Day.cardWords(kind, done: false) != nil, "\(kind), done: how it was planned is over")
+    }
+    check(Day.cardWords("timed", done: true) == "Timed · when you worked on it", "a sitting of a done one: still when you worked on it")
+    check(Day.cardWords("fixed", done: false) == "Fixed time", "an event's")
+    b.look = nil
+    check(Day.cardKind(of: b, timed: false) == "planned" && Day.cardKind(of: b, timed: true) == "planned", "a planned one: as before")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

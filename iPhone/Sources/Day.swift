@@ -104,11 +104,11 @@ enum Day {
         Int((points / (perHour / 60) / 15).rounded()) * 15
     }
 
-    /// An event's say over its time, as the Mac's Plan page tells them apart (web/src/plan/Pieces.tsx, layers.ts):
-    /// Friday's suggestion to give it to work first, then one you're not going to (or a break pauses), then one whose
-    /// time is free for work, then one holding a task's time.
+    /// An event's say over its time, as the Mac's Plan page tells them apart (web/src/plan/Pieces.tsx, layers.ts): one
+    /// you're not going to (or a break pauses), then one you're giving to work, then Friday's suggestion to, then one whose
+    /// time is free for work, then one holding a task's time. What you chose is first: a Mac from before 24 Dec goes on
+    /// saying its suggestion after "Skip it".
     static func held(_ e: Snapshot.Event) -> String? {
-        if e.givesWayTo != nil { return "proposed" }
         if e.leftOut == "skipped" || e.leftOut == "paused" { return "off" }
         if e.leftOut == "through" { return "open" }
         if e.givesWayTo != nil { return "proposed" }
@@ -427,6 +427,20 @@ enum Day {
         if b.pinned == "locked" { return "locked" }
         if b.pinned == "preferred" { return "preferred" }
         return b.tentative == true ? "tentative" : "planned"
+    }
+
+    /// What an open card is of: what you were timing, once it's `timed` no more, is paused (24 Dec, the audit: its card,
+    /// open since, went on saying "Timing now" over Resume, and hid Delete).
+    static func cardKind(of b: Snapshot.Block, timed: Bool) -> String {
+        let kind = cardKind(of: b)
+        return kind == "running" && !timed ? "paused" : kind
+    }
+
+    /// The card's line for its kind; how it was planned, or that it's paused, no more once its to-do is done (24 Dec, the
+    /// audit: "Planned · Friday decides" beside "Done").
+    static func cardWords(_ kind: String, done: Bool) -> String? {
+        if done && (pinnable(kind) || kind == "paused") { return nil }
+        return kind == "paused" ? "Paused" : cardKinds[kind]
     }
 
     /// Whether a block of this kind can be pinned, locked or planned loosely: work still ahead, never what's happened or

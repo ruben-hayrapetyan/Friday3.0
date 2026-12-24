@@ -778,10 +778,10 @@ struct BlockDetail: View {
         let today = Words.calendarDay(now)
         let todo = s.todos.first { $0.id == block.itemId } ?? s.doneToday?.first { $0.id == block.itemId }
         let event = s.event(of: block)
-        let kind = Day.cardKind(of: block)
+        let timedNow = s.timer?.itemId == block.itemId || (s.alongside ?? []).contains { $0.itemId == block.itemId }
+        let kind = Day.cardKind(of: block, timed: timedNow)
         let past = ["timed", "missed", "counted", "meal"].contains(kind)  // what happened: nothing to move or pin
         let flexible = !block.isFixed && kind != "meal"
-        let timedNow = s.timer?.itemId == block.itemId || (s.alongside ?? []).contains { $0.itemId == block.itemId }
         let other = s.timer != nil && !timedNow ? (s.timer?.title ?? "what you're timing") : nil
         let worked = todo?.doneMin ?? 0
         let finished = todo?.status == "done"
@@ -789,7 +789,7 @@ struct BlockDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     // an event's paint as it is now (moved to another calendar: that one's), not as the card opened
-                    Circle().fill(block.look == "running" ? Look.accent : event.map { Paint.color($0.paint ?? "graphite") } ?? Paint.of(block, in: s))
+                    Circle().fill(kind == "running" ? Look.accent : event.map { Paint.color($0.paint ?? "graphite") } ?? Paint.of(block, in: s))
                         .frame(width: 8, height: 8)
                     Text(event.map { [$0.calendar ?? "Event"].joined() } ?? ([block.area ?? todo?.area, block.preset]
                         .compactMap { $0 }.joined(separator: ", ").nonEmpty ?? "No tag"))
@@ -813,7 +813,7 @@ struct BlockDetail: View {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
                 }
                 if block.end > now && block.look == nil && block.state == nil && block.itemId > 0 && !block.isAllDay
-                    && block.itemId < Snapshot.aheadIDs {  // the way to move it, where it's done: on the calendar
+                    && block.itemId < Snapshot.aheadIDs && !finished {  // the way to move it, where it's done: on the calendar
                     Text("Hold it on the calendar to move it, or to change its length.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -877,11 +877,13 @@ struct BlockDetail: View {
                         }
                     }
                     // what it is ("Planned · Friday decides"): said in gray, as a fact, not in the ink of what you tap
-                    Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(.secondary)
+                    if let words = Day.cardWords(kind, done: finished) {
+                        Text(words).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if let todo, !block.isFixed, kind != "meal" { TodoFacts(todo: todo, s: s, today: today) }
                     // the cheapest other place, as the Mac's card finds it (17 Dec)
                     if Elsewhere.offered(block) && block.end > now && !finished { TryElsewhere(block: block, s: s, now: now) }
-                    actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
+                    actions(kind: kind, flexible: flexible, past: past, finished: finished, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {
                             dismiss(); Task { await phone.seriesFrom(block, seriesId: series, endHere: true) }
@@ -946,11 +948,12 @@ struct BlockDetail: View {
     }
 
     /// The card's last row, as the Mac's: might not happen, pin or unlock, skip this one, delete (a repeat asks which).
-    @ViewBuilder private func actions(kind: String, flexible: Bool, past: Bool, todo: Snapshot.Todo?, event: Snapshot.Event?) -> some View {
+    @ViewBuilder private func actions(kind: String, flexible: Bool, past: Bool, finished: Bool, todo: Snapshot.Todo?,
+                                      event: Snapshot.Event?) -> some View {
         let series = event?.seriesId ?? todo?.seriesId
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                if Day.pinnable(kind) {
+                if Day.pinnable(kind) && !finished {  // done, the Mac refuses all three (24 Dec, the audit)
                     let loose = block.tentative == true || todo?.certainty == "tentative"
                     let looseButton = Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                         Task { await phone.loosely(block.itemId, !loose) }
