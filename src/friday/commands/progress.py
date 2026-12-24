@@ -98,16 +98,22 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
     several being timed, started in place of one (`replaces`), only that one stops. A tap that came late (`at`) ends
     it at the tap too (23 Dec, the audit: switched on the phone while the Mac slept, the first task got every hour
     until the Mac woke, on top of the second's); what was started after the tap goes on."""
-    item = require_item(ctx, inp.id)
-    if item.status != "todo" or item.when == "fixed":
+    item, begun = require_item(ctx, inp.id), start_said(ctx, inp.at)
+    kind = meal_of(ctx, item)
+    # a tap from before the night, which skipped the meal as not eaten (24 Dec, the audit)
+    eaten_late = kind is not None and item.status == "skipped" and begun is not None
+    if (item.status != "todo" and not eaten_late) or item.when == "fixed":
         raise FieldError("id", f"T{inp.id} isn't something to work on now")
-    if (kind := meal_of(ctx, item)) is not None:
+    if kind is not None:
         # a meal's routine started is that meal eaten, as Eating now records it (25 Nov, the user: "when i hit start
-        # on dinner it doesn't log it as a meal ... very confusing"): one way to eat, whichever button you press
+        # on dinner it doesn't log it as a meal ... very confusing"): one way to eat, whichever button you press. From
+        # the tap, as Eating now is (24 Dec, the audit: dinner at 6:10pm was "since 8am" once the Mac woke)
         from friday.commands.eating import meal_start
 
-        return TimerOut(item_id=None, started=None, message=meal_start(ctx, MealStartInput(kind=kind)).message)
-    begun = start_said(ctx, inp.at)
+        if eaten_late:  # to do again, for the meal to tick off
+            ctx.db.update("items", {"id": inp.id}, {"status": "todo", "updated_utc": ctx.now_text})
+        said = meal_start(ctx, MealStartInput(kind=kind, at=inp.at)).message
+        return TimerOut(item_id=None, started=None, message=said)
 
     def after_the_tap(timer: dict[str, Any]) -> bool:
         return begun is not None and begun_seconds(timer) > begun
@@ -130,7 +136,7 @@ def start(ctx: Ctx, inp: StartInput) -> TimerOut:
         ctx.db.update("items", {"id": inp.id}, {"certainty": "planned", "updated_utc": ctx.now_text})
     ctx.db.insert("timer", {"item_id": inp.id, "start_utc": started_text(ctx, begun)})
     if not inp.alongside:  # beside what you're on, it isn't a choice of one over another
-        chose_over(ctx, item)
+        chose_over(ctx, item, ctx.now_text if begun is None else format_utc(int(begun // 60)))
     also = f", alongside {', '.join(require_item(ctx, o['item_id']).title for o in beside)}" if beside else ""
     return timer_out(ctx, running(ctx, inp.id) or {}, f"Timing {item.title}{also}")
 
@@ -148,20 +154,22 @@ def meal_of(ctx: Ctx, item: Item) -> str | None:
     return None
 
 
-def chose_over(ctx: Ctx, item: Item) -> None:
-    """Starting something other than what's planned right now is a choice Friday learns from (26 Oct): which kind
-    you chose over which (`learn/order.py`), and, like a block you dragged, your plan winning over its own."""
+def chose_over(ctx: Ctx, item: Item, at: str) -> None:
+    """Starting something other than what's planned then is a choice Friday learns from (26 Oct): which kind you chose
+    over which (`learn/order.py`), and, like a block you dragged, your plan winning over its own. `at`: when you started
+    it, not when a late tap came (24 Dec, the audit: what you started in its own time was learned as chosen over
+    whatever was planned when the Mac woke)."""
     planned = one(
         ctx.conn,
         "SELECT b.item_id, i.preset FROM blocks b JOIN plans p ON p.id = b.plan_id JOIN items i ON i.id = b.item_id "
         "WHERE p.user_id = ? AND p.status = 'current' AND b.start_utc <= ? AND b.end_utc > ? AND i.status = 'todo' "
         "AND i.when_kind != 'fixed' ORDER BY b.start_utc LIMIT 1",
-        [ctx.user_id, ctx.now_text, ctx.now_text],
+        [ctx.user_id, at, at],
     )
     if planned is None or planned["item_id"] == item.id:
         return
     kept = kv_get(ctx.conn, "order_choices", [], ctx.user_id) or []
-    chose = {"at": ctx.now_text, "command_id": ctx.command_id, "chose": item.id, "chose_kind": item.preset,
+    chose = {"at": at, "command_id": ctx.command_id, "chose": item.id, "chose_kind": item.preset,
              "over": planned["item_id"], "over_kind": planned["preset"]}  # fmt: skip
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "order_choices"}, {"value": json.dumps([*kept, chose][-KEPT:])})
 

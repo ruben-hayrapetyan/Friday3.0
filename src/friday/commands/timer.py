@@ -256,7 +256,8 @@ def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) ->
     earlier than now, as seconds since 1970 (28 Oct: a timer left running counted, and taught Friday, hours you didn't
     work). To the second, so a Start taken back within its minute ends with nothing counted (23 Dec, the audit: it was
     refused as not after the start, and the timer went on); before the start, it was started again since, and goes
-    on."""
+    on. Before it by no more than a tap may be late, it's that Start's own (24 Dec, the audit: a Start 50 seconds late
+    counts from when it came, and its Pause, tapped before that, was refused)."""
     timer = running(ctx, item_id)
     if timer is None:
         said = "No timer running" if item_id is None else f"T{item_id} isn't being timed"
@@ -264,9 +265,9 @@ def stop_timer(ctx: Ctx, at: float | None = None, item_id: int | None = None) ->
     seconds = elapsed_seconds(ctx, timer)
     start = parse_utc(timer["start_utc"])
     if at is not None:
-        if at < begun_seconds(timer):
+        if at < begun_seconds(timer) - TAP_LATE_S:
             raise FieldError("at", f"must be after you started, at {clock_time(ctx.local(timer['start_utc']))}")
-        seconds = min(seconds, int(at - begun_seconds(timer)))
+        seconds = max(0, min(seconds, int(at - begun_seconds(timer))))
     minutes = round(seconds / 60)
     shortest = ctx.settings["planner"].shortest_sitting_min
     before = same_sitting(ctx, timer["item_id"], start)
