@@ -232,5 +232,14 @@ struct MacSettings: View {
         }
         .padding(20)
         .frame(width: 560)
+        .onAppear(perform: look)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
+    }
+
+    /// Open at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit: back
+    /// from there, it still said macOS had it off).
+    private func look() {
+        opensAtLogin = LoginItem.isEnabled
+        if opensAtLogin { whyNot = nil }
     }
 }

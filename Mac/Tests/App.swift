@@ -393,6 +393,15 @@ func windowTests() {
         onMain { CalendarBridge().again() }  // calendars not allowed, or not sent: nothing to say (and nothing asked)
     }
 
+    test("Open at login is looked at again as you come back from System Settings (24 Dec)") {
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        let settings = shell.components(separatedBy: "struct MacSettings").last ?? ""
+        check(settings.contains(".onAppear(perform: look)") && settings.contains("NSApplication.didBecomeActiveNotification)) { _ in look() }"),
+              "its note sends you there to switch it on, then went on saying it was off")
+        let look = settings.components(separatedBy: "private func look()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(look.contains("opensAtLogin = LoginItem.isEnabled") && look.contains("whyNot = nil"), look)
+    }
+
     test("the menus bring Friday's window back, and name no AI you may not have (23 Dec)") {
         let source = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
         let menus = source.components(separatedBy: "struct FridayMenus").last?.components(separatedBy: "struct MacSettings").first ?? ""
