@@ -179,7 +179,7 @@ final class Server: ObservableObject {
         if case .failed = state { state = .starting }
         if let found = await Self.status() {
             guard let stale = Self.leftover(found, mine: ThisApp.running?.build) else {
-                await setUp()
+                await setUp(found)
                 return
             }
             let port = Self.port  // until it's free, a few seconds at most
@@ -224,15 +224,15 @@ final class Server: ObservableObject {
         }
         for tick in 0 ..< 120 {
             slow = tick >= 16  // its first start compiles the scheduler: up to a minute
-            if await Self.status() != nil {
-                await setUp()
+            if let found = await Self.status() {
+                await setUp(found)
                 return
             }
             if !started.isRunning {
                 // The Friday you just quit can take a few seconds to let go of the port; wait for it, then start.
                 if log.contains("already in use"), attempt < 20 {
                     try? await Task.sleep(for: .seconds(1))
-                    if await Self.status() != nil { return await setUp() }
+                    if let found = await Self.status() { return await setUp(found) }
                     log = ""
                     return await ensureRunning(attempt: attempt + 1)
                 }
@@ -341,31 +341,56 @@ final class Server: ObservableObject {
         await Self.post("settings_set", ["key": "server", "value": server])
     }
 
-    /// A server that isn't set up yet gets your time zone and personal's sleep times. Waited for off the main thread
-    /// (the window kept drawing), and a setup that didn't take says so with Try again, rather than opening onto a
-    /// Friday with no user.
-    private func setUp() async {
-        if let status = await Self.status(), status["ready"] as? Bool == false, let launcher {
-            let init_ = Process()
-            init_.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            Self.prepare(init_, launcher, ["init", "--timezone", TimeZone.current.identifier, "--bedtime", "23:30", "--wake", "07:30"])
-            let code: Int32 = await withCheckedContinuation { done in
-                init_.terminationHandler = { done.resume(returning: $0.terminationStatus) }
-                do { try init_.run() } catch {
-                    init_.terminationHandler = nil
-                    done.resume(returning: -1)
-                }
-            }
-            if code != 0, await Self.status()?["ready"] as? Bool == false {
-                slow = false
-                state = .failed("Friday couldn't set itself up for its first start. Press Try again; if it keeps "
-                    + "happening, write to friday_support@friday-scheduler.com (it ended with code \(code)).")
-                return
-            }
-        }
+    /// Friday opens on its server, set up first when it's new; `found`, what it last answered. A setup that didn't take
+    /// says so with Try again, rather than opening onto a Friday with no user.
+    private func setUp(_ found: [String: Any]? = nil) async {
+        let failed = await Self.firstStart(found, ask: { await Self.status() },
+                                           pause: { try? await Task.sleep(for: .seconds(1)) }, begin: { await self.begin() })
         slow = false
+        if let failed {
+            state = .failed("Friday couldn't set itself up for its first start. Press Try again; if it keeps "
+                + "happening, write to friday_support@friday-scheduler.com (it ended with code \(failed)).")
+            return
+        }
         state = .ready
         await tellServerItsPort()
+    }
+
+    /// Whether the server is new, and then set up (`begin`, its exit code): the code of a setup that didn't take. One
+    /// that doesn't say is asked for some seconds more (24 Dec, the audit: a single look unanswered on a busy Mac left a
+    /// first start at "Friday is getting ready…", with no button). Never answered, it isn't taken for new: its page opens
+    /// and asks for itself.
+    nonisolated static func firstStart(_ found: [String: Any]?, ask: () async -> [String: Any]?, pause: () async -> Void,
+                                       begin: () async -> Int32) async -> Int32? {
+        func ready() async -> Bool? {
+            for _ in 0 ..< 5 {
+                if let said = await ask() { return said["ready"] as? Bool }
+                await pause()
+            }
+            return nil
+        }
+        let known = found?["ready"] as? Bool
+        let isReady = known == nil ? await ready() : known
+        guard isReady == false else { return nil }
+        let code = await begin()
+        if code == 0 { return nil }
+        return await ready() == true ? nil : code
+    }
+
+    /// `fridayd init` with your time zone and personal's sleep times. Waited for off the main thread (the window kept
+    /// drawing).
+    private func begin() async -> Int32 {
+        guard let launcher else { return 0 }
+        let init_ = Process()
+        init_.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        Self.prepare(init_, launcher, ["init", "--timezone", TimeZone.current.identifier, "--bedtime", "23:30", "--wake", "07:30"])
+        return await withCheckedContinuation { done in
+            init_.terminationHandler = { done.resume(returning: $0.terminationStatus) }
+            do { try init_.run() } catch {
+                init_.terminationHandler = nil
+                done.resume(returning: -1)
+            }
+        }
     }
 
     /// `fridayd` with `subcommand`, run as `launcher` says: as it is for you; for Friday Test, in its user's folder

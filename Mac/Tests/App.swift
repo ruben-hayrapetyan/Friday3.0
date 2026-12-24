@@ -129,6 +129,29 @@ func serverTests() {
         check(stops.count == 2 && stops[0].hasSuffix("Task.detached { "), "waited for off the main thread")
     }
 
+    test("a first start is set up though one look goes unanswered, and says so when it isn't (24 Dec)") {
+        // the look just before the first set-up went unanswered on a busy Mac: "Friday is getting ready…", with no button
+        /// Answers in turn, the last again and again; what set-up ends with; its code when it failed, and how often each.
+        func start(_ found: [String: Any]?, _ answers: [[String: Any]?], ends: Int32 = 0) -> (failed: Int32?, asked: Int, begun: Int) {
+            var asked = 0, begun = 0
+            let failed = waited {
+                await Server.firstStart(found, ask: { asked += 1; return answers[min(asked, answers.count) - 1] }, pause: {},
+                                        begin: { begun += 1; return ends })
+            }
+            return (failed, asked, begun)
+        }
+        let new: [String: Any] = ["ready": false], used: [String: Any] = ["ready": true]
+        check(start(new, [nil]) == (nil, 0, 1), "what it answered just now is enough: \(start(new, [nil]))")
+        check(start(used, [nil]) == (nil, 0, 0), "set up already: opened")
+        check(start(nil, [nil, nil, new]) == (nil, 3, 1), "asked again until it says: \(start(nil, [nil, nil, new]))")
+        check(start(nil, [nil, used]) == (nil, 2, 0), "set up already, slow to say so")
+        let never = start(nil, [nil])
+        check(never.failed == nil && never.begun == 0 && (3 ... 10).contains(never.asked), "never said: not taken for new: \(never)")
+        check(start(new, [new], ends: 2).failed == 2, "a set-up that didn't take is said, with Try again")
+        check(start(new, [nil], ends: 2).failed == 2, "and when the server doesn't say either")
+        check(start(new, [nil, used], ends: 2).failed == nil, "someone else set it up meanwhile")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")
