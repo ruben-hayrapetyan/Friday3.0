@@ -1277,16 +1277,10 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
         slots["locked"] -= over_fixed
         slots["preferred"] |= over_fixed
         if over_fixed:  # said in the plan's notes: a lock you made, not kept, and why
-            first = int(grid.start[min(over_fixed)])
-            event = next(
-                (
-                    "an event on a calendar you hid" if f.hidden else f.title
-                    for f in problem.fixed
-                    if f.blocks_time and f.blocked_lo <= first < f.blocked_hi
-                ),
-                "an event",
-            )
-            problem.locks_over_events.append((key, event, first))
+            first = min(over_fixed)
+            names = ("an event on a calendar you hid" if f.hidden else f.title
+                     for f in problem.in_the_way(problem.items[key], first))  # fmt: skip
+            problem.locks_over_events.append((key, next(names, "an event"), int(grid.start[first])))
     for key, slots in pins.items():
         item = problem.items[key]
         locked_units = sum(int(grid.units[s]) for s in slots["locked"])

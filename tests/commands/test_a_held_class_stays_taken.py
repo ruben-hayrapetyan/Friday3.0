@@ -9,8 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from friday.core.time import format_local, parse_utc, to_local
+from friday.core.time import format_local, parse_local, parse_utc, to_local, to_utc
+from friday.engine.compile import compile_problem
+from friday.engine.explain import slot_reason
 from friday.engine.problem import Problem
+from friday.planner.build import key_of
 from friday.planner.inputs import allocator_input
 from friday.planner.prepare import build_input
 from friday.planner.service import replan
@@ -62,15 +65,16 @@ def test_nothing_else_is_planned_over_any_of_it(tmp_path: Path, day: str) -> Non
 
 def test_once_you_let_it_move_only_the_time_it_asked_for_is_any_works(tmp_path: Path) -> None:
     """Let go of because it made work late ("Let it move"): that work may have the to-do's part of the class, 10 to 11,
-    and the rest of the class and the walk from it stay the class's."""
+    and the rest of the class and the walk from it stay the class's, or the to-do's it's for."""
     app = new_app(tmp_path, horizon_days=7)
     made, _ = class_holding(app, "2026-10-20", "10:00", "13:00", minutes=60)
     app.conn.execute("REPLACE INTO kv (user_id, key, value) VALUES (1, 'event_holds_loose', ?)", [f"[{made}]"])
     for k in range(4):
         add(app, f"Reading {k}", 540, due="2026-10-20T14:00", firmness="hard")
     blocks = that_day(app, "2026-10-20")
-    assert [b for b in blocks if b[1] < "11:00" and b[2] > "10:00"] != []
-    assert [b for b in blocks if b[1] < "13:10" and b[2] > "11:00"] == []
+    others = [b for b in blocks if b[0] != "Problem set"]
+    assert [b for b in others if b[1] < "11:00" and b[2] > "10:00"] != []
+    assert [b for b in others if b[1] < "13:10" and b[2] > "11:00"] == []
 
 
 @pytest.mark.parametrize("day", ["2026-10-20", "2026-10-28"], ids=["tomorrow", "nine days out"])
@@ -101,6 +105,19 @@ def test_an_event_beside_it_still_keeps_its_own_time(tmp_path: Path) -> None:
     app.do("add", title="Call", when="fixed", start="2026-10-20T11:00", end="2026-10-20T11:30")
     mine = [(a, b) for t, a, b in that_day(app, "2026-10-20") if t == "Problem set"]
     assert [m for m in mine if m[0] < "11:30" and m[1] > "11:00"] == []
+
+
+def test_a_move_into_an_event_over_it_names_that_event(tmp_path: Path) -> None:
+    """Not the class itself, which is the to-do's (the plan's notice: tests/commands/test_hold_words.py)."""
+    app = new_app(tmp_path, horizon_days=7)
+    _, task = class_holding(app, "2026-10-20", "10:00", "12:00", minutes=120)
+    app.do("add", title="Call", when="fixed", start="2026-10-20T11:00", end="2026-10-20T11:30")
+    reading = add(app, "Reading")
+    p = problem_of(app)
+    s = p.grid.slot_at(to_utc(parse_local("2026-10-20T11:00"), TZ))
+    c, keys = compile_problem(p), list(p.items)
+    assert slot_reason(c, keys.index(key_of(task)), s) == "Busy: Call"
+    assert slot_reason(c, keys.index(key_of(reading)), s) == "Busy: MATH 2940"  # in the way of any other work
 
 
 @pytest.mark.parametrize("start, end", [("06:00", "07:00"), ("07:00", "08:00"), ("06:00", "09:00")])

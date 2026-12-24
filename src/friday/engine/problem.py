@@ -249,6 +249,15 @@ class Problem:
         """Whether an event keeps the slot from this to-do: any that blocks it, but the ones whose time is for it."""
         return bool(self.blocked[s]) and s not in item.in_event
 
+    def in_the_way(self, item: EngineItem, s: int) -> list[FixedOcc]:
+        """The events that keep the slot from this to-do, never one whose time is for it: a class held for a reading,
+        with another class over it, isn't during itself (24 Dec)."""
+        lo, hi = int(self.grid.start[s]), int(self.grid.end[s])
+        return [
+            f for f in self.fixed
+            if f.blocks_time and f.held_by != item.key and f.blocked_lo < hi and f.blocked_hi > lo
+        ]  # fmt: skip
+
     def asleep_at(self, t: int) -> bool:
         """Whether UTC minute t is in a night's core: asleep, or in the morning routine after waking."""
         return any(lo <= t < hi for lo, hi in (n.core for n in self.nights.values()))

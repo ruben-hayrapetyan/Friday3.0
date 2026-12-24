@@ -269,7 +269,7 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
     if problem.core[s]:
         return night_reason(problem, start, int(grid.end[s]))
     if problem.taken(item, s):
-        busy = [f for f in problem.fixed if f.blocks_time and f.blocked_lo < grid.end[s] and f.blocked_hi > start]
+        busy = problem.in_the_way(item, s)
         return f"Busy: {event_name(busy[0])}" if busy else "Busy"
     owner_key = problem.lock_owner.get(s)
     if owner_key is not None:
