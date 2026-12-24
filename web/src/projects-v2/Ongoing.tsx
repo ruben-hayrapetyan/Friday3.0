@@ -7,14 +7,15 @@ import { useState } from "react"
 import { query } from "@/api/client"
 import { Chip, H, Icon } from "@/components/fr/controls"
 import { DayBox } from "@/components/fr/DayBox"
-import { useAreas } from "@/hooks/queries"
+import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays } from "@/lib/time"
+import { weekStart } from "@/plan/monthScroll"
 import { useLook } from "@/theme/LookProvider"
 import { LengthInput } from "@/todo/Pickers"
 import { Choices, Rows, SettingRow } from "./Rows"
-import { behindRhythm, CARRIES, gridDays, hoursText, type Ongoing, PRIORITIES, rhythmWords, touchedWords } from "./model"
+import { behindRhythm, CARRIES, gridDays, hoursText, MOST_A_WEEK, type Ongoing, PRIORITIES, rhythmWords, touchedWords } from "./model"
 import { Renamable } from "./Rename"
 
 export const ONGOING_KEY = ["ongoing_projects"] as const
@@ -37,11 +38,18 @@ function Bar({ share, planned, color }: { share: number; planned: number; color:
   )
 }
 
-/** Eight weeks of days, Monday on top: lit where you worked on it. */
+/** Your first weekday, Monday 0 (Settings → Schedule: Monday or Sunday): the day an ongoing project's weeks start on. */
+function useFirstDay(): number {
+  const settings = useSettings().data as Record<string, { week_start?: string }> | undefined
+  return settings?.time?.week_start === "sun" ? 6 : 0
+}
+
+/** Eight weeks of days, your first weekday on top: lit where you worked on it. */
 export function Days({ touched, today, tint }: { touched: string[]; today: string; tint: string }) {
+  const first = useFirstDay()
   return (
-    <span role="img" aria-label={`Worked on ${touched.length} of the last 56 days`} style={{ display: "grid", gridTemplateRows: "repeat(7, 10px)", gridAutoFlow: "column", gridAutoColumns: "10px", gap: 3, flex: "none" }} title="The last eight weeks, Monday on top">
-      {gridDays(today).map((d) => (
+    <span role="img" aria-label={`Worked on ${touched.length} of the last 56 days`} style={{ display: "grid", gridTemplateRows: "repeat(7, 10px)", gridAutoFlow: "column", gridAutoColumns: "10px", gap: 3, flex: "none" }} title={`The last eight weeks, ${first ? "Sunday" : "Monday"} on top`}>
+      {gridDays(today, first).map((d) => (
         <span key={d} style={{ width: 10, height: 10, borderRadius: 3, opacity: d > today ? 0 : 1, background: touched.includes(d) ? tint : "color-mix(in srgb, var(--color-text) 9%, transparent)", outline: d === today ? "1px solid var(--color-neutral-400)" : undefined, outlineOffset: 1 }} />
       ))}
     </span>
@@ -110,12 +118,15 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   const [sure, setSure] = useState(false)
   const tint = color(o.area, "Goal")
   const w = o.week
+  const first = useFirstDay()
   const weeks = [...o.past, ...(w ? [w] : [])]
   const most = Math.max(1, ...weeks.map((x) => Math.max(x.target_min, x.done_min)))
   const carry = CARRIES.find((c) => c.value === o.carry) ?? CARRIES[1]
   const aim = o.aim_min - Math.round(o.hours_per_week * 60)
   const days = o.rhythm_days ?? 0
-  const monday = addDays(today, ((8 - new Date(`${today}T00:00Z`).getUTCDay()) % 7) || 7)
+  // the first day of its next week: its own week's end, or by your week's start with none open (24 Dec, the audit: always
+  // the Monday, a day into a week that starts on Sunday)
+  const next = w ? w.end.slice(0, 10) : addDays(weekStart(today, first), 7)
   const tomorrow = addDays(today, 1)
   const pausedWords = o.paused_until ? `Until ${dayText(o.paused_until, today)}` : !o.active ? "Until you resume it" : "No"
   const pick = <T,>(then: (v: T) => void) => (v: T) => (then(v), setOpen(null))
@@ -159,7 +170,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           </label>
         </SettingRow>
         <SettingRow label="Hours a week" value={`${hoursText(o.hours_per_week)} a week`} open={open === "hours"} onToggle={() => toggle("hours")} note={aim ? `${dur(o.aim_min)} this week at your pace` : undefined}>
-          <LengthPicks value={Math.round(o.hours_per_week * 60)} amounts={[60, 120, 180, 300, 480, 600]} label="Hours a week" onPick={pick((m: number) => m !== Math.round(o.hours_per_week * 60) && set({ id: o.id, hours_per_week: m / 60 }))} />
+          <LengthPicks value={Math.round(o.hours_per_week * 60)} amounts={[60, 120, 180, 300, 480, 600]} most={MOST_A_WEEK} label="Hours a week" onPick={pick((m: number) => m !== Math.round(o.hours_per_week * 60) && set({ id: o.id, hours_per_week: m / 60 }))} />
         </SettingRow>
         <SettingRow label="Days a week" value={rhythmWords(o.hours_per_week, days)} open={open === "days"} onToggle={() => toggle("days")}>
           <Choices
@@ -191,7 +202,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
             options={[
               { value: "no", label: "No", desc: "Friday plans its hours every week" },
               { value: "resume", label: "Until I resume it", desc: "No time planned until you set this back to No" },
-              { value: monday, label: `Until next week, ${dayText(monday, today)}`, desc: "It comes back that morning" },
+              { value: next, label: `Until next week, ${dayText(next, today)}`, desc: "It comes back that morning" },
               { value: addDays(today, 14), label: `For two weeks, until ${dayText(addDays(today, 14), today)}`, desc: "It comes back that morning" },
               { value: addDays(today, 30), label: `For a month, until ${dayText(addDays(today, 30), today)}`, desc: "It comes back that morning" },
             ]}
@@ -249,8 +260,8 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   )
 }
 
-/** Common amounts and a box to type any: a length's choices inside a row. */
-export function LengthPicks({ value, amounts, label, onPick }: { value: number; amounts: number[]; label: string; onPick: (minutes: number) => void }) {
+/** Common amounts and a box to type any, up to `most`: a length's choices inside a row. */
+export function LengthPicks({ value, amounts, most, label, onPick }: { value: number; amounts: number[]; most?: number; label: string; onPick: (minutes: number) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -262,7 +273,7 @@ export function LengthPicks({ value, amounts, label, onPick }: { value: number; 
       </div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "var(--color-neutral-300)" }}>
         <span style={{ paddingTop: 5, flex: "none" }}>Or type</span>
-        <LengthInput value={null} least={15} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
+        <LengthInput value={null} least={15} most={most} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
       </label>
     </div>
   )

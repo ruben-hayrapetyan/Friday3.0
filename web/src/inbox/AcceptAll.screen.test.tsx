@@ -3,16 +3,16 @@
 // acceptances and rejections for the inbox are very very slow"). Over Alex's sample, in a file of its own: its mail
 // has one suggestion waiting from a source, so the Inbox is given a twin of it from the same source, one Friday
 // doesn't have and refuses: it's back as waiting, as a refused answer is.
-import { screen, waitFor, within } from "@testing-library/react"
+import { screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, holdCommand, openFriday } from "@/test/friday"
+import { inboxRows } from "@/test/inboxRows"
 
 type Suggestion = { id: number; source: string; batch?: string | null; input: Record<string, unknown> }
 type Inbox = { suggestions: Suggestion[]; set_aside: { id: number }[] }
 
 const TWIN = "Twin of a suggestion, from the same source"
-const list = () => screen.getByRole("list", { name: "Waiting for you" })
-const rowOf = (title: string) => within(list()).getAllByRole("listitem").find((r) => r.textContent?.includes(title))
+const rowOf = (title: string) => inboxRows().find((r) => r.textContent?.includes(title))
 
 /** The Inbox as Friday says it, with a twin of suggestion `of`: from its source, not in a batch, not Friday's. */
 function withTwin(of: number) {

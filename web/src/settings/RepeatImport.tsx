@@ -8,6 +8,7 @@ import { query, type Schemas } from "@/api/client"
 import { Box, Icon, Menu } from "@/components/fr/controls"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { usePresets } from "@/todo/AddBox"
 import { useOnce } from "./Held"
 
 type Found = Schemas["RepeatFound"]
@@ -18,7 +19,6 @@ interface Pick {
 }
 
 const HIDDEN = "friday.repeats.notNow"
-const COLUMNS = "18px minmax(0,1fr) auto auto 56px"
 
 export const useCalendarRepeats = () => useQuery({ queryKey: ["calendar_repeats"], queryFn: () => query("calendar_repeats") })
 
@@ -37,7 +37,9 @@ export function RepeatImport() {
   const run = useCommand("repeats_import", { label: (o) => o.result.message ?? "Imported" })
   const [busy, once] = useOnce() // pressed twice, the second found nothing waiting and said so (23 Dec, the audit)
   const key = found.map((f) => f.batch).join(",")
-  if (!found.length || hidden === key) return null
+  // whole while each was here when you said so (24 Dec, the audit: it was back once one of them was dealt with elsewhere)
+  const kept = new Set(hidden.split(","))
+  if (found.every((f) => kept.has(f.batch))) return null
   const pickOf = (f: Found): Pick => picks[f.batch] ?? { on: true, area: f.tag ?? "", kind: f.kind }
   const chosen = found.filter((f) => pickOf(f).on)
   const notNow = () => {
@@ -78,27 +80,32 @@ export function RepeatImport() {
 }
 
 function Line({ found, pick, onChange }: { found: Found; pick: Pick; onChange: (p: Pick) => void }) {
-  const known = (useAreas().data ?? []).map((a) => a.name)
+  const known = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
   const areas = found.tag && !known.includes(found.tag) ? [...known, found.tag] : known // a course's own tag, new until imported
   const presets = (useSettings().data as { presets?: Record<string, { when?: string }> } | undefined)?.presets ?? {}
   const fixed = presets[found.kind]?.when === "fixed"
-  const kinds = Object.keys(presets).filter((k) => (presets[k].when === "fixed") === fixed)
+  const offered = usePresets() // out of school, none of its kinds; the one it came with stays (24 Dec, the audit)
+  const kinds = Object.keys(presets).filter((k) => (presets[k].when === "fixed") === fixed && (offered.includes(k) || k === found.kind))
   return (
-    <div className="fr-row" style={{ display: "grid", gridTemplateColumns: COLUMNS, gap: 12, alignItems: "center", padding: "8px 0", opacity: pick.on ? 1 : 0.55 }}>
-      <button className="fr-plain" onClick={() => onChange({ ...pick, on: !pick.on })} aria-label={`Include ${found.title}`} aria-pressed={pick.on}>
-        <Box on={pick.on} />
-      </button>
-      <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-        <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{found.title}</span>
-        <span className="fr-kicker" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {found.pattern} · {found.calendar}
+    <div className="fr-row fr-import" style={{ padding: "8px 0", opacity: pick.on ? 1 : 0.55 }}>
+      <div className="fr-import-row">
+        <button className="fr-plain" onClick={() => onChange({ ...pick, on: !pick.on })} aria-label={`Include ${found.title}`} aria-pressed={pick.on}>
+          <Box on={pick.on} />
+        </button>
+        <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
+          <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{found.title}</span>
+          <span className="fr-kicker" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {found.pattern} · {found.calendar}
+          </span>
         </span>
-      </span>
-      <Menu options={[{ value: "", label: "No tag" }, ...areas.map((a) => ({ value: a, label: a }))]} value={pick.area} onPick={(area) => onChange({ ...pick, area })} label={`Tag for ${found.title}`} disabled={!pick.on} />
-      <Menu options={kinds.map((k) => ({ value: k, label: k }))} value={pick.kind} onPick={(kind) => onChange({ ...pick, kind })} label={`Kind for ${found.title}`} disabled={!pick.on} />
-      <span className="tnum fr-kicker" style={{ textAlign: "right" }}>
-        {found.count}×
-      </span>
+        <span className="fr-import-menus">
+          <Menu options={[{ value: "", label: "No tag" }, ...areas.map((a) => ({ value: a, label: a }))]} value={pick.area} onPick={(area) => onChange({ ...pick, area })} label={`Tag for ${found.title}`} disabled={!pick.on} />
+          <Menu options={kinds.map((k) => ({ value: k, label: k }))} value={pick.kind} onPick={(kind) => onChange({ ...pick, kind })} label={`Kind for ${found.title}`} disabled={!pick.on} />
+        </span>
+        <span className="tnum fr-kicker" style={{ textAlign: "right" }}>
+          {found.count}×
+        </span>
+      </div>
     </div>
   )
 }

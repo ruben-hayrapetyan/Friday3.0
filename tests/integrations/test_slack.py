@@ -207,3 +207,29 @@ def test_the_sign_in_trades_its_code_with_fridays_secret_in_the_body(
     assert tokens == {"access_token": "xoxp-new"}  # the user's own token, from under authed_user
     (asked,) = fake.requests
     assert "client_secret=slack-stand-in-secret" in asked.content.decode() and "authorization" not in asked.headers
+
+
+def test_disconnected_what_waited_isnt_read_and_an_undo_has_it_wait_again(app: App, fake: FakeSlack) -> None:
+    """24 Dec, the audit: a mention waiting for the AI still went to it after a disconnect, and came to the Inbox."""
+    fake.mention("<@U0MARIA> can you send the deck?", now=time.time())
+    source = app.do("integration_connect", kind="slack", token=TOKEN)["source"]["id"]
+    settings = load_settings(app.conn)
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    gone = app.full("integration_disconnect", payload={"id": source, "keep": True}).command_id
+    read_by_ai(app, ASKED)
+    assert app.table("suggestions") == [] and [r["status"] for r in app.table("raw_inputs")] == ["ignored"]
+    app.do("undo", command_id=gone)
+    read_by_ai(app, ASKED)
+    assert [s["status"] for s in app.table("suggestions")] == ["pending"]
+
+
+def test_connected_again_what_waited_is_read(app: App, fake: FakeSlack) -> None:
+    fake.mention("<@U0MARIA> can you send the deck?", now=time.time())
+    source = app.do("integration_connect", kind="slack", token=TOKEN)["source"]["id"]
+    settings = load_settings(app.conn)
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    app.do("integration_disconnect", id=source, keep=False)
+    app.do("integration_connect", kind="slack", token=TOKEN)
+    sync.sync_all(app.conn, settings, app.now_utc, asked=True)
+    read_by_ai(app, ASKED)
+    assert [s["status"] for s in app.table("suggestions")] == ["pending"]

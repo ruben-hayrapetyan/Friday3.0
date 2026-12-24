@@ -46,9 +46,10 @@ from friday.commands.timer import stop_timer
 from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
-from friday.core.items import FieldError, amount_units, validate, with_defaults
+from friday.core.items import FieldError, amount_units, validate, with_defaults, with_its_most
 from friday.core.recurrence import (
     counted_on,
+    day_due_on,
     days_shifted,
     describe,
     ending_before,
@@ -209,6 +210,8 @@ def times_of(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> dict[s
         # Friday's day of it, not the calendar's (12 Nov: due at midnight, its copies began at 4am the day it was due,
         # four hours after it was due)
         due = planning_date(parse_utc(values["due_utc"]), zone, ctx.day_start) if values.get("due_utc") else ctx.today
+        if due > ctx.today:  # "pset due sunday", repeating every Friday: each Friday's is due that Sunday
+            due = day_due_on(rule, due)
         dtstart = repeat.get("dtstart_local") or format_local(local_midnight(due) + timedelta(minutes=ctx.day_start))
         rule = skips_at(rule, parse_local(dtstart).time())  # given at its due's time, and its days begin here
     offsets = {k: repeat.get(k) for k in ("release_offset_min", "due_offset_min")}
@@ -518,7 +521,7 @@ def edit_series_from(
     template = json.loads(old["template"])
     if "duration_min" in given and template.get("when") != "fixed":
         values |= whose_length(given) | {"duration_units": values["duration_units"] or template.get("duration_units")}
-    template |= without_times(values) | template_times
+    template |= with_its_most(template, without_times(values)) | template_times
     changed = {
         "template": json.dumps(template),
         "zone": zone or old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone, unless given another
@@ -617,7 +620,8 @@ def goes_along(ctx: Ctx, row: dict[str, Any], series_id: int, values: dict[str, 
     before = require_item(ctx, row["id"])
     timed = before.when != "fixed" or bool(values.get("start_utc"))
     timing = timing_on(ctx, load_series(ctx, series_id), row["occurrence_date"]) if timed else {}
-    after = replace(before, **without_times(values), **timing, detached=before.detached and not timed)
+    its = with_its_most(vars(before), without_times(values)) | timing
+    after = replace(before, **its, detached=before.detached and not timed)
     if amount_units(after) != amount_units(before):
         after.min_chunk_units = fitted_chunk(ctx, before, after)
     validate(after)
@@ -788,6 +792,17 @@ def pattern(ctx: Ctx, row: dict[str, Any]) -> str:
     earlier (23 Dec, the audit: ended on 5 Nov, it was said to go on until December)."""
     last = ends_of(ctx, row) if row["external_id"] else None
     return describe(with_end(row["rrule"], last) if last else row["rrule"])
+
+
+def goes(ctx: Ctx, row: dict[str, Any]) -> str:
+    """`pattern`, with how many times each it's for: "Every week, 3 times"."""
+    return pattern(ctx, row) + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
+
+
+def added_repeat(ctx: Ctx, series_id: int) -> tuple[str, str]:
+    """A repeat just made: its name, and how it goes, as Settings → Repeating says it."""
+    row = load_series(ctx, series_id)
+    return json.loads(row["template"]).get("title", ""), goes(ctx, row)
 
 
 def its_rule(ctx: Ctx, row: dict[str, Any]) -> str:
@@ -1259,7 +1274,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     # Next is an event's first time that isn't over: a past one stays open, as nothing marks it done (24 Dec, the audit:
     # weeks into the term it was the class's first day ever). A to-do's is the oldest one still to do.
     areas = area_names(ctx.conn, ctx.user_id)
-    unnamed = hidden_series(ctx.conn, ctx.hidden)  # a hidden calendar's repeats aren't listed (planner/hidden.py)
+    unnamed = hidden_series(ctx.conn, ctx.hidden, ctx.now_utc)  # a hidden calendar's aren't listed
     out = []
     for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? ORDER BY id", [ctx.user_id]):
         if row["id"] in unnamed:
@@ -1287,9 +1302,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 title=template.get("title", ""),
                 area=areas.get(template.get("area_id")),
                 fixed=template.get("when_kind", template.get("when")) == "fixed",  # `add` keeps it as "when"
-                pattern=pattern(ctx, row)
-                + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
-                + (imported_times(row) if row["external_id"] else ""),
+                pattern=goes(ctx, row) + (imported_times(row) if row["external_id"] else ""),
                 next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),

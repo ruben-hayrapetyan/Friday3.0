@@ -6,6 +6,7 @@ import type { ReactNode } from "react"
 import { Icon } from "@/components/fr/controls"
 import { TimeInput } from "@/components/fr/TimeInput"
 import type { Expect } from "@/lib/ampm"
+import { dur } from "@/lib/format"
 
 export function TimeField({ label, value, onChange, onClear, expect }: { label: string; value: string; onChange: (v: string) => void; onClear?: () => void; expect?: Expect }) {
   return (
@@ -52,6 +53,20 @@ export function EditCard(props: { title: string; said?: ReactNode; children: Rea
       </div>
     </div>
   )
+}
+
+const LONGEST_MIN = 4 * 60 // a meal or a nap, as Friday takes one (commands/eating.py, commands/sleeping.py)
+
+/** Whether a meal or a nap this long can be saved. */
+export const saveable = (minutes: number | null): boolean => minutes === null || (minutes > 0 && minutes <= LONGEST_MIN)
+
+/** How long a meal or a nap was, or why it can't be saved as typed (24 Dec, the audit: Save was gray over "4h 30m" or
+ * "23h 30m", with no word why). */
+export function lengthSaid(minutes: number | null, what: "a meal" | "a nap"): string | undefined {
+  if (minutes === null) return undefined
+  if (minutes === 0) return "The end must come after the start"
+  if (minutes > 12 * 60) return "The end comes before the start"
+  return minutes > LONGEST_MIN ? `${dur(minutes)}: ${what} is at most 4 hours` : dur(minutes)
 }
 
 /** Minutes from one "HH:MM" to the next, over midnight when it ends earlier. */

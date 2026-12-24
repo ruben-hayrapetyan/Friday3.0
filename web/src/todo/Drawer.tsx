@@ -6,15 +6,16 @@ import { useWhatIf } from "@/whatif/store"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Item } from "@/api/client"
-import { useDragging } from "@/components/calendar/useDrag"
+import { justDragged, useDragging } from "@/components/calendar/useDrag"
 import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
-import { before, notAdded, readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
+import { before, notAdded, readFields, readLine, unknownIn, useAdd, useParsed } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { type DueGroup, type Late, dueGroups, lateWarning, overdueBy } from "@/lib/dueSoon"
 import { dur, startWhen, when } from "@/lib/format"
 import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
@@ -27,12 +28,17 @@ import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
 import { useNameClicks } from "./nameClicks"
 import { SortPicker } from "./SortPicker"
-import { ExpiresMark } from "./TodoPage"
+import { ExpiresMark, SendingRow } from "./TodoPage"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
 
 /** The drawer's frame: over the calendar's right side, below the title row, resized by its left edge. */
 export function DrawerFrame({ children, todo }: { children: ReactNode; todo?: boolean }) {
   const { drawerWidth, setDrawerWidth, drawerOver } = useShell()
+  // the toasts stand beside it (theme/friday.css): they're outside the page, so its width is said on the document
+  useEffect(() => {
+    document.documentElement.style.setProperty("--fr-drawer-room", `${drawerWidth + 12}px`)
+    return () => void document.documentElement.style.removeProperty("--fr-drawer-room")
+  }, [drawerWidth])
   const grab = (e: React.PointerEvent) => {
     e.preventDefault()
     const from = e.clientX
@@ -45,7 +51,8 @@ export function DrawerFrame({ children, todo }: { children: ReactNode; todo?: bo
   return (
     <aside
       data-drop={todo ? "todo" : undefined}
-      className="fr-float"
+      data-over={drawerOver || undefined}
+      className="fr-float fr-drawer"
       style={{ position: "absolute", right: 12, top: 60, bottom: 0, ...(drawerOver ? { left: "calc(var(--fr-side) + 12px)", maxWidth: drawerWidth + 160, marginLeft: "auto", boxShadow: "0 12px 40px color-mix(in srgb, #000 35%, transparent)" } : { width: drawerWidth }), zIndex: 7, display: "flex", flexDirection: "column", gap: 12, minHeight: 0, padding: "12px 14px 0", borderRadius: "var(--radius-lg) var(--radius-lg) 0 0" }}
     >
       <div
@@ -84,7 +91,7 @@ export function Drawer() {
   // planned one after another; onto a day, all due that day.
   const [picked, setPicked] = useState<number[]>([])
   const [anchor, setAnchor] = useState<number | null>(null)
-  const order = groups.flatMap((g) => g.items.map((i) => i.id))
+  const order = groups.flatMap((g) => g.items.map((i) => i.id)).filter((id) => id > 0) // not one still being added
   const pickedItems = items.filter((i) => picked.includes(i.id))
   const choose = (id: number, e: React.MouseEvent | React.KeyboardEvent) => {
     const toggle = e.metaKey || e.ctrlKey
@@ -92,9 +99,11 @@ export function Drawer() {
     setPicked(pickWith(order, picked, anchor, id, toggle, e.shiftKey))
     setAnchor(id)
   }
+  // let go, what was picked starts no run either (24 Dec, the audit: the next Shift-click picked from there)
+  const letGo = () => (setPicked([]), setAnchor(null))
   useEffect(() => {
     if (!picked.length) return
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !menuOpen() && setPicked([])
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !menuOpen() && letGo()
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   }, [picked.length])
@@ -137,7 +146,7 @@ export function Drawer() {
       {/* it scrolls rather than squeezing its rows (20 Nov: a long list's rows shrank; the layout check found it) */}
       <div className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 14, paddingBottom: 24 }}>
         {!read.data && read.isError && <Unread of="your to-dos" error={read.error} />}
-        {by === "Due" && read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
+        {read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>{by === "Due" ? "Nothing due in the next week, and nothing overdue that still matters." : "No to-dos. Add one above."}</span>}
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>
@@ -146,7 +155,7 @@ export function Drawer() {
                 {g.items.length}
               </span>
             </div>
-            {g.items.map((i, n) => (
+            {g.items.map((i, n) => i.id < 0 ? <SendingRow key={i.id} item={i} /> : (
               <div key={i.id} style={{ display: "contents" }}>
                 {by !== "Due" && i.parent_id != null && g.items[n - 1]?.parent_id !== i.parent_id && <StepsHeading step={i} />}
                 <Row item={i} late={g.late?.get(i.id)} overdueBy={g.overdue && i.due ? overdueBy(i.due, now) : undefined} picked={picked.includes(i.id)} together={picked.includes(i.id) && pickedItems.length > 1 ? pickedItems : null} onClick={(e) => choose(i.id, e)} />
@@ -155,7 +164,7 @@ export function Drawer() {
           </div>
         ))}
       </div>
-      {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={() => setPicked([])} hint="Drag them onto the calendar or a day" place="drawer" />}
+      {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} hint="Drag them onto the calendar or a day" place="drawer" />}
     </DrawerFrame>
   )
 }
@@ -164,8 +173,11 @@ export function Drawer() {
 export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: string }) {
   const { today } = useShell()
   const [text, setText] = useState("")
-  const parsed = readFields(useParsed(text)?.fields ?? {})
-  const add = useAdd(() => ({ start: parsed.start }))
+  const reading = useParsed(text)
+  const parsed = readFields(reading?.fields ?? {})
+  const unknown = text.trim() ? unknownIn(reading?.warnings) : undefined
+  const hint = useRef<{ title?: string | null; due?: string | null; start?: string | null }>({}) // the line being sent, as it reads
+  const add = useAdd(() => hint.current)
   const toast = useToast()
   const box = useRef<HTMLInputElement>(null)
   const chips = [
@@ -191,9 +203,13 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
               // was typed during the wait was wiped with the line when the answer came)
               const sent = text
               setText((now) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now))
+              // read first, so the list shows it at once by its name and under its due (24 Dec, the audit: by due, it
+              // showed only once Friday had added it)
+              hint.current = (await readLine(sent)) ?? {}
               if (await add({ text: sent })) return
               const back = () => (setText((now) => before(sent, now)), box.current?.focus())
-              if (box.current?.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
+              if (!box.current) toast(notAdded(sent)) // the drawer was closed: said by its words
+              else if (box.current.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
               else setText(sent)
             }
             if (e.key === "Escape") setText("")
@@ -213,6 +229,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
           ))}
         </div>
       )}
+      {unknown && <span style={{ marginTop: -6, fontSize: 11.5, color: "var(--color-neutral-300)" }}>{unknown}</span>}
     </>
   )
 }
@@ -241,6 +258,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
   const plannedWhen = usePlannedWhen()
   const project = useProjectOf(item) // a step says whose (13 Nov)
   const length = lengthOf(item)
+  const left = underWay(item, useRunningMin(item.id)).remaining_min
   const overdue = !!item.due && item.due < `${today}T00:00`
   // A picked row takes the others picked with it, in the list's order.
   const rows = together?.map((i) => ({ id: i.id, title: i.title, length: lengthOf(i) }))
@@ -248,7 +266,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
     <div
       role="button"
       tabIndex={0}
-      onClick={(e) => !naming && onClick(e)}
+      onClick={(e) => !naming && !justDragged() && onClick(e)} // let go where a drag began, it's no click (24 Dec, the audit)
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), onClick(e))}
       title={`${item.title}: click to open it, double-click the name to rename${warning ? `. ${warning}` : ""}`}
       onPointerDown={(e) => !naming && begin(e, { kind: "row", start: 0, end: rows ? rows.reduce((sum, r) => sum + r.length, 0) : length, grab: 0, itemId: item.id, blockKey: null, title: rows ? `${rows.length} to-dos` : item.title, rows })}
@@ -305,7 +323,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
         {warning && <span style={{ fontSize: 11, color: "var(--fr-warn)", overflowWrap: "anywhere" }}>{warning}</span>}
       </span>
       <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
-        {item.remaining_min ? dur(item.remaining_min) : ""}
+        {left ? dur(left) : ""}
       </span>
     </div>
   )

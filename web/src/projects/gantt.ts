@@ -1,6 +1,8 @@
 // A project's timeline, worked out apart from drawing it: the days it spans, the hours of each day it shows
 // (nights fold away so a two-hour session reads as more than a sliver), and where a time falls across them.
 
+import type { Schemas } from "@/api/client"
+import { when } from "@/lib/format"
 import { addDays, type Span, toMin } from "@/lib/time"
 
 export interface Frame {
@@ -37,6 +39,41 @@ export function frame(today: string, due: string | null, blocks: Span[]): Frame 
   }
   return { first, days, from, to }
 }
+
+type Project = Schemas["ProjectOut"]
+
+/** The line under a project's timeline: when it's planned to finish against its due, and, behind for another reason,
+ * which steps and why (24 Dec, the audit: "Behind" stood over "Planned to finish Sat 11:15am, 2 days before it's due",
+ * with nothing said of the step planned past its own due). A step has no room when the plan says so of it
+ * (`step_note`); one with no time and nothing said just waits for the plan (24 Dec: a step added a moment ago "didn't
+ * fit before the due", in a project with no due). */
+export function finishLine(p: Project, today: string, now: string): string {
+  const over = new Set(p.children.map((c) => c.parent_id))
+  const open = p.children.filter((c) => c.status === "todo" && !over.has(c.id))
+  const note = (id: number) => p.step_note?.[String(id)] ?? ""
+  const due = p.item.due ? dueAt(p.item.due) : null
+  if (p.status === "unplanned") return open.some((s) => /^No room/.test(note(s.id))) ? `Some steps don't fit before ${due ? "the due" : "their due"}: free up time, or move the due.` : "Some steps aren't planned yet."
+  const finish = p.planned_finish && due ? `Planned to finish ${when(p.planned_finish, today)}, ${finishWords(p.planned_finish, due)}` : ""
+  if (p.status !== "late" || finish.endsWith("after it's due")) return finish && `${finish}.`
+  const why = new Map<string, string[]>()
+  const say = (one: string, title: string) => why.set(one, [...(why.get(one) ?? []), `“${title}”`])
+  for (const s of open) {
+    if (s.due && (p.step_finish?.[String(s.id)] ?? "") > s.due) say("planned past its own due", s.title)
+    else if (/^No room/.test(note(s.id))) say(note(s.id).replace(/^No/, "no"), s.title)
+    else if (/^Its last day/.test(note(s.id))) say("past its last day under your rule", s.title)
+    else if (!s.remaining_min && (s.due ?? due ?? now) < now) say(s.due ? "past its own due" : "still open past the due", s.title)
+  }
+  const reasons = [...why].map(([one, titles]) => {
+    const many = titles.length > 1
+    const words = many ? one.replace("its own due", "their own dues").replace("its due", "their dues").replace("its last day", "their last day") : one
+    return `${listed(titles)} ${one.startsWith("no") ? (many ? "have" : "has") : many ? "are" : "is"} ${words}`
+  })
+  if (!reasons.length) return finish && `${finish}.`
+  return `${finish && `${finish}, but `}${reasons.join(", and ")}.`
+}
+
+/** "A", "A and B", "A, B and 2 more". */
+const listed = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names[0]}, ${names[1]} and ${names.length - 2} more`)
 
 /** Where a time falls across the frame, from 0 (its first day opening) to 1 (its last day closing). A time in the
  * folded night sits at the edge of its day. */

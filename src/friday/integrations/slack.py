@@ -75,7 +75,7 @@ class Slack:
         def bearer() -> dict[str, str]:
             return {"Authorization": f"Bearer {self.session.access()}"}
 
-        self.http = Http(self.name, base, {}, transport, fresh=bearer)
+        self.http = Http(self.name, base, {}, transport, fresh=bearer, signs_in=True)
 
     def ask(self, method: str, **params: Any) -> dict[str, Any]:
         found = self.http.json("GET", f"/{method}", params=params)

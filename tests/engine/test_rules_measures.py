@@ -352,6 +352,17 @@ def test_target_shortfall_first_hours_count_most() -> None:
     assert cost(easy, plan(item_1=()), "target_shortfall") == 0
 
 
+def test_target_shortfall_asks_a_hair_for_hours_beyond_the_goal() -> None:
+    """24 Dec, the audit: at no cost, a goal already met was planned two hours more wherever time was free."""
+    p = problem([goal(4)], ["target_shortfall"])
+    assert cost(p, plan(item_1=tuple(range(6))), "target_shortfall") == 2 * 5
+    met = problem([goal(4)], ["target_shortfall"], progress_units={1: 6})
+    assert cost(met, plan(item_1=()), "target_shortfall") == 0  # what you did yourself isn't counted against it
+    assert cost(met, plan(item_1=(0, 1)), "target_shortfall") == 2 * 5
+    easy = problem([goal(4)], ["target_shortfall"], scales=[scales(Dials(growth=0.0))])
+    assert cost(easy, plan(item_1=(0,)), "target_shortfall") == 5  # nor at a pace that asks for none
+
+
 def test_target_shortfall_is_avoided() -> None:
     assert_avoided(problem([goal(4)], ["target_shortfall"]), "target_shortfall")
 

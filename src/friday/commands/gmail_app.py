@@ -11,6 +11,7 @@ from friday.api.commands import Changed, GmailAppInput
 from friday.api.types import Empty
 from friday.commands.ai import toml_of
 from friday.commands.connecting import data_file
+from friday.commands.mail import leave_unread, read_after_all
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.db import rows
@@ -55,9 +56,6 @@ def gmail_app_set(ctx: Ctx, inp: GmailAppInput) -> Changed:
                                   if s not in taken)  # fmt: skip
         kept[section] = {"address": address, "password": password}
         write_private(secrets_path(), toml_of(kept))
-    gmail = ctx.settings["gmail"]
-    if not gmail.enabled:
-        write_setting(ctx, "gmail", gmail.model_dump() | {"enabled": True})
     switch_on(ctx.conn, ctx.user_id, "gmail", address)
     kv_set(ctx.conn, "sync_now", True, ctx.user_id)  # read within the minute
     return Changed(message=f"Gmail connected: Friday reads {address}'s new mail within the minute")
@@ -85,12 +83,13 @@ def mailboxes() -> list[str]:
 def switch_off(ctx: Ctx, kind: str, address: str) -> None:
     """The mailbox's own source stops being read: its account, not every one with the address inside it (audit,
     12 Nov: forgetting bob@gmail.com switched off jimbob@gmail.com too). Marked as gone with its account, so it's read
-    again if the address comes back another way (commands/mail.py mail_source). The last mailbox gone, so is the mail
-    setting connecting one switched on, unless a Google account reads its mail by it (23 Dec, the audit: left on, it
-    asked for Google's sign-in for good)."""
+    again if the address comes back another way (commands/mail.py mail_source). The last mailbox gone, so is "Read my
+    Gmail", which connecting one switched on until 24 Dec, unless a Google account reads its mail by it (23 Dec, the
+    audit: left on, it asked for Google's sign-in for good)."""
     for source in of_mailbox(ctx.conn, ctx.user_id, kind, address):
         config = json.dumps(json.loads(source["config"] or "{}") | {"account_removed": True})
         ctx.conn.execute("UPDATE sources SET enabled = 0, config = ? WHERE id = ?", [config, source["id"]])
+        leave_unread(ctx, source["id"])
     gmail = ctx.settings["gmail"]
     if (
         gmail.enabled
@@ -110,6 +109,7 @@ def switch_on(conn: sqlite3.Connection, user_id: int, kind: str, address: str) -
             "config = json_remove(config, '$.account_removed') WHERE id = ?",
             [source["id"]],
         )
+        read_after_all(conn, source["id"])
 
 
 def of_mailbox(conn: sqlite3.Connection, user_id: int, kind: str, address: str) -> list[dict]:

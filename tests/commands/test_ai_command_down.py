@@ -12,8 +12,11 @@ from typing import Any
 import pytest
 
 from friday.commands.fetching import sync
+from friday.commands.registry import run
+from friday.core.db import connect
 from friday.core.plain import kept
 from friday.ingest import llm
+from friday.planner.store import load_settings
 from tests.commands.helpers import App, new_app
 from tests.ingest.fakes import FakeClient
 
@@ -111,6 +114,37 @@ class TestItWaits:
         app.do("sync_now")
         sync(app.conn, app.now_utc + 1, client=Command(lambda prompt: READ).client)
         assert statuses(app) == {"One": "extracted"}
+
+    @pytest.mark.parametrize("hangs", [1, 2, 3])
+    @pytest.mark.parametrize("asked", ["another AI", "read again"])
+    def test_what_you_ask_for_while_it_hangs_is_asked_at_the_next_pass(self, app: App, hangs: int, asked: str) -> None:
+        """24 Dec, the audit: another AI chosen, or "Read again" pressed, in the three minutes a hanging command takes
+        to give up was forgotten when it did, and everything waited ten minutes to an hour more."""
+        upload(app, "One", "Two")
+        app.conn.execute("UPDATE raw_inputs SET status = 'failed' WHERE title = 'Two'")
+        path = app.conn.execute("PRAGMA database_list").fetchone()[2]
+        calls: list[int] = []
+
+        def meanwhile(prompt: str) -> subprocess.CompletedProcess | Exception:
+            calls.append(1)
+            if len(calls) == hangs:
+                other = connect(path)  # as the page's own request has it
+                key, given = "document_retry", {"id": two}
+                if asked == "another AI":
+                    chosen = load_settings(other)["llm"].model_dump() | {"provider": "openai", "model": "gpt-x"}
+                    key, given = "settings_set", {"key": "llm", "value": chosen | {"small_model": "gpt-x"}}
+                run(other, key, given, now_utc=app.now_utc, actor="you", provisional=False)
+                other.commit()
+                other.close()
+            return DOWN["too slow"]
+
+        (two,) = [d["id"] for d in app.do("documents") if d["name"] == "Two"]
+        later, down = 0, Command(meanwhile)
+        while len(calls) < hangs:
+            sync(app.conn, app.now_utc + later, client=down.client)
+            later += 1
+        sync(app.conn, app.now_utc + later, client=Command(lambda prompt: READ).client)
+        assert statuses(app)["One"] == "extracted", f"it still waits after failure {hangs}"
 
     def test_every_command_says_so_the_same_way(self) -> None:
         ask = {"model": "m", "system": "s", "messages": [{"role": "user", "content": "Ping"}]}

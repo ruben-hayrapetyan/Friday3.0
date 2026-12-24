@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from friday.core.dates import day_words, names_the_day
 from friday.ingest.ics import Proposed
-from friday.ingest.llm import TOLD, pdf_text
+from friday.ingest.llm import AREAS, TOLD, pdf_text
 
 DATE_FIELDS = ("due", "start", "end", "release")
 MAX_TOKENS = 16384  # a syllabus with its readings runs to dozens of items
@@ -105,7 +105,7 @@ def told(notes: Sequence[str]) -> str:
 def system(today: date, tz: str, areas: Sequence[str], presets: Sequence[str], notes: Sequence[str] = ()) -> str:
     kinds = "; ".join(f"{p} ({MEANING[p]})" if p in MEANING else p for p in presets)
     return (
-        f"Today is {today:%A %Y-%m-%d}; the person's timezone is {tz}. Their areas: {', '.join(areas) or 'none'}. "
+        f"Today is {today:%A %Y-%m-%d}; the person's timezone is {tz}. "
         f"Their kinds, one per item: {kinds}. Propose only real tasks, deadlines and events for them; newsletters, "
         "receipts and marketing (selling them something) propose nothing. An invitation to something at a set time (a "
         "talk, webinar, info session, career or recruiting event, club social, screening, interview) is an event to "
@@ -115,6 +115,7 @@ def system(today: date, tz: str, areas: Sequence[str], presets: Sequence[str], n
         " each exam, and each assigned reading as a Reading: titled by what to read ('Read ch. 4', 'Read Smith 2019'), "
         "due at the start of the class it is for (or by its own date), with its pages when the syllabus gives them. "
         "Leave out readings marked optional or recommended."
+        f"\n\n{AREAS} {', '.join(areas) or 'none'}."  # theirs, so after what's Friday's (llm.with_notes)
     ) + told(notes)
 
 

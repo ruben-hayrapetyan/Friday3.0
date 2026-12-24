@@ -536,6 +536,27 @@ class TestSuggested:
         app.do("break_suggestion", key=one["key"], take=False)
         assert self.suggested(app.at("2026-10-28T09:00")) == [] == self.suggested(app.at("2026-10-29T09:00"))
 
+    @pytest.mark.parametrize("day", ["10-26", "10-27", "10-28", "10-29", "10-30"])
+    def test_nor_on_a_day_between_your_classes(self, app: App, day: str) -> None:
+        """24 Dec, the audit: with classes on Monday, Wednesday and Friday, quiet days declined on Sunday were asked
+        about again on Tuesday, as "Wednesday to Friday"."""
+        app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00",
+               every="rrule:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+               exceptions=[{"date": f"2026-10-{d}", "skip": True} for d in (26, 28, 30)])  # fmt: skip
+        (one,) = self.suggested(app)
+        assert (one["start"], one["end"]) == ("2026-10-26", "2026-10-30")
+        app.do("break_suggestion", key=one["key"], take=False)
+        assert self.suggested(app.at(f"2026-{day}T09:00")) == []
+
+    def test_a_trip_that_ends_with_quiet_days_you_declined_is_asked_about(self, app: App) -> None:
+        app.do("add", title="Lecture", when="fixed", start="2026-10-19T10:00", end="2026-10-19T11:00",
+               every="rrule:FREQ=WEEKLY;BYDAY=MO,WE,FR",
+               exceptions=[{"date": f"2026-10-{d}", "skip": True} for d in (26, 28, 30)])  # fmt: skip
+        (one,) = self.suggested(app)
+        app.do("break_suggestion", key=one["key"], take=False)
+        app.do("add", title="Trip", when="fixed", start="2026-10-29T00:00", end="2026-10-31T00:00")
+        assert [(d["name"], d["start"]) for d in self.suggested(app)] == [("Trip", "2026-10-29")]
+
     def test_more_days_than_you_declined_are_asked_about(self, app: App) -> None:
         app.do("add", title="Out of office", when="fixed", start=f"{WED}T00:00", end=f"{FRI}T00:00")
         (one,) = self.suggested(app)

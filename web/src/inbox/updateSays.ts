@@ -2,7 +2,7 @@
 // name of "Chem 2090 Problem Set 11", which then looked deleted). Your name for it stays; dates and length follow
 // what was found.
 
-import { dur, when } from "@/lib/format"
+import { dur, startWhen, when } from "@/lib/format"
 
 type Has = { title: string; due?: string | null; start?: string | null; end?: string | null; duration_min?: number | null }
 
@@ -10,7 +10,7 @@ export function updateSays(found: Record<string, unknown>, have: Has, today: str
   const changes: string[] = []
   const at = (key: "due" | "start" | "end", words: string) => {
     const v = found[key]
-    if (typeof v === "string" && v && v !== have[key]) changes.push(`${words} ${when(v, today)}`)
+    if (typeof v === "string" && v && v !== have[key]) changes.push(`${words} ${(key === "start" ? startWhen : when)(v, today)}`)
   }
   at("due", "due")
   at("start", "starts")

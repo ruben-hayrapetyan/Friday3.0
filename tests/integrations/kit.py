@@ -84,6 +84,9 @@ class Harness:
     fields: dict[str, str] = field(default_factory=dict)  # what else connecting asks for (Jira: site, email)
     label: str = ""  # its name in the contract's rows, when two ways reach one service (Google Tasks' script)
     token_word: str = "token"  # what a refused one is called in its words (a script's "link")
+    refile: Callable[[Any, str], str] | None = None  # (fake, id) moved to another list there; its id there now
+    give_away: Callable[[Any, str], None] | None = None  # no longer yours to read there, and still open
+    give_back: Callable[[Any, str], None] | None = None
 
 
 def serve(fake: FakeService) -> tuple[str, Callable[[], None]]:

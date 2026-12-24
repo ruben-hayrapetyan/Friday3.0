@@ -118,7 +118,8 @@ def switch_pace(
     """The periods after switching from today on. Switching to the default pace just ends the current one, unless a
     day of it is at another pace every week (`weekly`): then it's kept for those dates like any other pace (23 Dec, the
     audit: with Wednesdays at Easy, "Normal for today" changed nothing). With no end it's never kept: that would
-    switch the week's own paces off for good."""
+    switch the week's own paces off for good. One with an end leaves the periods that begin later their days after it
+    (24 Dec, the audit: Push for today took next week's Easy away)."""
     yesterday = today - timedelta(days=1)
     kept = []
     for period in periods:
@@ -126,6 +127,11 @@ def switch_pace(
             kept.append(period)
         elif period.start_date < today:
             kept.append(replace(period, end_date=yesterday))
+        elif end_date is not None and period.start_date > today:
+            if period.start_date > end_date:
+                kept.append(period)
+            elif period.end_date is None or period.end_date > end_date:
+                kept.append(replace(period, start_date=end_date + timedelta(days=1)))
     if pace_name == default_pace and not week_differs(today, end_date, weekly or {}, default_pace):
         return kept
     return kept + [PacePeriod(pace_name, dials, today, end_date)]

@@ -58,7 +58,7 @@ def test_a_new_task_says_its_id_how_to_undo_it_and_where_it_probably_goes(friday
 
 
 def test_a_repeating_task_says_its_series_and_a_preview_changes_nothing(friday: TestClient) -> None:
-    assert says("add", "reading ~1h every mon")[0].startswith("Repeats as S1: ")
+    assert says("add", "reading ~1h every mon")[0].startswith("Added S1  reading   Every Monday")
     before = says("items")
     preview, added = says("add", "laundry ~1h", "--preview")[:2]
     assert preview == "Preview; nothing changed." and added.startswith("Added T") and added.endswith("  laundry   1 h")

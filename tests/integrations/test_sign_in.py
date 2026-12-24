@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from friday.commands.fetching import failing_sources, is_offline
 from friday.commands.integrations import signed_in
 from friday.core.items import FieldError
 from friday.core.paths import secrets_path
@@ -113,9 +114,10 @@ def test_a_token_endpoint_that_cant_be_reached_or_answers_a_page_is_said(monkeyp
 
     monkeypatch.setitem(oauth.TRANSPORTS, "microsoft_todo", httpx.MockTransport(unreachable))
     renew = {"grant_type": "refresh_token", "refresh_token": REFRESH}
-    with pytest.raises(ConnectorError, match="couldn't reach Microsoft To Do to sign in") as said:
+    with pytest.raises(ConnectorError, match="couldn't reach Microsoft To Do: check the internet") as said:
         oauth.trade(microsoft.TODO, renew)
-    assert said.value.problem == "down"
+    # 24 Dec, the audit: "to sign in", it had a banner line of its own while the others shared the offline one
+    assert said.value.problem == "down" and is_offline(str(said.value))
     page = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>Sign in to this Wi-Fi</html>"))
     monkeypatch.setitem(oauth.TRANSPORTS, "microsoft_todo", page)
     with pytest.raises(ConnectorError, match="answered the sign-in with something Friday can't read") as said:
@@ -163,3 +165,55 @@ def test_a_keys_file_that_isnt_a_table_is_passed_over_for_the_next(
         assert keys.get("ticktick_client_id") == "tt-from-the-checkout"
     finally:
         keys.kept.cache_clear()
+
+
+def answering(answer: httpx.Response | None) -> httpx.MockTransport:
+    """The token endpoint giving this answer, or (None) not to be reached."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if answer is None:
+            raise httpx.ConnectError("no route to host", request=request)
+        return answer
+
+    return httpx.MockTransport(handle)
+
+
+@pytest.mark.parametrize(("answer", "said"), [
+    (httpx.Response(503, text="<html>Down</html>"), "Microsoft To Do is having trouble (503): press Sign in again"),
+    (httpx.Response(429, json={"error": "slow_down"}), "Microsoft To Do is having trouble (429): press Sign in again"),
+    (None, "check the internet connection, then press Sign in again"),
+])  # fmt: skip
+def test_a_first_sign_in_that_meets_trouble_says_to_press_it_again(
+    app: App, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch, answer: httpx.Response | None, said: str
+) -> None:
+    """24 Dec, the audit: it said "Friday tries again", with the sign-in thrown away and nothing to try."""
+    asked = page(app)
+    monkeypatch.setitem(oauth.TRANSPORTS, "microsoft_todo", answering(answer))
+    ok, words = signed_in(app.conn, asked["state"], "code-1", None)
+    assert not ok and said in words and "tries again" not in words
+
+
+@pytest.mark.parametrize(
+    "more", [{}, {"error_description": "AADSTS70000: The provided value for 'code' is not valid."}]
+)
+def test_a_renewal_refused_says_to_sign_in_again_not_the_services_own_words(
+    monkeypatch: pytest.MonkeyPatch, more: dict[str, str]
+) -> None:
+    """24 Dec, the audit: the box and the banner had Microsoft's "AADSTS70000: …", or Google's sign-in to connect."""
+    monkeypatch.setitem(
+        oauth.TRANSPORTS, "microsoft_todo", answering(httpx.Response(400, json={"error": "invalid_grant"} | more))
+    )
+    old = json.dumps({"access_token": ACCESS, "refresh_token": REFRESH, "expires_at": 1000})
+    with pytest.raises(ConnectorError) as said:
+        oauth.Session(microsoft.TODO, old, clock=lambda: 990.0).access()
+    assert said.value.problem == "token"
+    assert str(said.value) == "Microsoft To Do's sign-in ran out or was taken back: press Sign in again"
+
+
+def test_only_a_source_of_googles_is_said_to_have_lost_googles_sign_in(app: App) -> None:
+    add = "INSERT INTO sources (user_id, kind, name, config, last_error, failures) VALUES (1, ?, ?, '{}', ?, 3)"
+    app.conn.execute(add, ["microsoft_todo", "Microsoft To Do", "Microsoft To Do didn't finish: invalid_grant"])
+    app.conn.execute(add, ["gcal", "School", "RefreshError: ('invalid_grant: Token has been expired or revoked.')"])
+    microsoft_says, google_says = failing_sources(app.conn, 1)
+    assert microsoft_says.startswith("Microsoft To Do can't be read") and "Google" not in microsoft_says
+    assert google_says.startswith("School can't be read: Google's sign-in for it expired")

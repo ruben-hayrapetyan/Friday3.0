@@ -7,7 +7,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from statistics import median
 from typing import Any
 
@@ -35,7 +35,7 @@ from friday.learn.sleep import NAP_USUAL_MIN, Mark, Night, evening_of, learn, ni
 from friday.learn.state import loadings
 from friday.planner.build import Spacing, night_times
 from friday.planner.cushion import cushion, cushioned
-from friday.planner.hidden import event_calendars, hidden_of, with_their_repeats
+from friday.planner.hidden import event_calendars, hidden_of, moving_to, with_their_repeats, written_to
 from friday.planner.ongoing import carried_minutes, priorities, project_pacing
 from friday.planner.progress import progress_rows, recorded_minutes
 from friday.planner.store import (
@@ -134,6 +134,7 @@ class Snapshot:
     vacations: tuple[breaks.Vacation, ...] = ()  # your breaks (core/vacations.py)
     paused: frozenset[int] = frozenset()  # events a break pauses: kept, blocking no time, drawn paused
     finished: tuple[Item, ...] = ()  # worked on today and no longer to do: today's limits still count that time
+    skipped: frozenset[int] = frozenset()  # events you said you're skipping: on your calendar, and you're not there
 
 
 def series_spacing(conn: sqlite3.Connection, user_id: int) -> dict[str, Any]:
@@ -230,6 +231,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         away=away(conn, now_utc, settings, user_id),
         going=frozenset(kv_get(conn, "events_kept", [], user_id)),
         hidden=frozenset(hidden_of(conn, settings, user_id).events),
+        skipped=skipped_events(conn, now_utc, settings["time"].timezone, user_id),
         **series_spacing(conn, user_id),
         priorities=priorities(conn, user_id),
         project_pacing=project_pacing(conn, user_id),
@@ -261,7 +263,7 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
     settings, user_id = read.settings, read.user_id
     set_up = settings["time"].timezone is not None  # nothing is planned, nor taken as done, before Friday is set up
     done = progress_minutes(read)[0] if set_up else {k: recorded_minutes(list(v)) for k, v in read.progress.items()}
-    items, pins = held(
+    pins = held(
         read.items,
         read.pins,
         event_holds(conn, user_id),
@@ -272,7 +274,7 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
     )
     calendars = break_calendars(conn, user_id) if read.vacations else {}
     locked = breaks.locked_ahead(((p.item_id, p.kind, p.end_utc) for p in pins), read.now_utc)
-    items, paused = breaks.on_break(items, read.vacations, settings, calendars, locked)
+    items, paused = breaks.on_break(read.items, read.vacations, settings, calendars, locked)
     carried = carried_minutes(conn, read.now_utc, user_id, done)
     return replace(read, items=items, pins=pins, paused=paused, carried=carried)
 
@@ -355,7 +357,10 @@ def night_now(nights: dict[date, Night], now_utc: int, settings: dict[str, Any],
 def snapshot_items(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_id: int) -> tuple[Item, ...]:
     """Todo items, plus fixed items from a day ago to past the allocator's horizon (with a week to spare)."""
     days = settings["time"].allocator_weeks * 7 + 7
-    calendars = {item_id: link.calendar for item_id, link in event_links(conn, user_id).items()}
+    # where each is, as its card says: on its way to another calendar, there already (24 Dec, the audit: a class moved
+    # to a calendar that takes your time was planned over)
+    calendars = written_to(conn, user_id) | {k: link.calendar for k, link in event_links(conn, user_id).items()}
+    calendars |= moving_to(conn, user_id)
     areas, memo = area_names(conn, user_id), {}
     found = rows(
         conn,
@@ -442,6 +447,33 @@ EVENTS_YOU_GO_TO = "events_you_go_to"
 def going_ids(conn: sqlite3.Connection, user_id: int = 1) -> set[int]:
     """The free events you said you're going to, by id (titles saved there before 24 Nov left out)."""
     return {e for e in kv_get(conn, EVENTS_GOING, [], user_id) or [] if isinstance(e, int)}
+
+
+def skipped_events(conn: sqlite3.Connection, now_utc: int, tz: str | None, user_id: int) -> frozenset[int]:
+    """The events ahead, and a day back, that you said you're skipping: they take none of your time, and not because you
+    work through them, or as a whole day's never does (what an event's card says: commands/fields.event_facts)."""
+    if tz is None:
+        return frozenset()
+    through = set(kv_get(conn, "events_through", [], user_id) or [])
+    midnight = lambda t: to_local(parse_utc(t), tz).time() == time.min  # noqa: E731
+    return frozenset(
+        r["id"]
+        for r in rows(
+            conn,
+            "SELECT id, start_utc, end_utc FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
+            "AND blocks_time = 0 AND end_utc > ?",
+            [user_id, format_utc(now_utc - 1440)],
+        )
+        if r["id"] not in through and not (midnight(r["start_utc"]) and midnight(r["end_utc"]))
+    )
+
+
+def due_of(snapshot: Snapshot, item: Item) -> int | None:
+    """The due a to-do is held to: its own, else its project's, as the planner has it (build.window; 23 Dec, the audit:
+    a late step of a project due Friday was offered no events, and a "later" due of tomorrow)."""
+    parent = next((i for i in snapshot.items if i.id == item.parent_id), None) if item.parent_id is not None else None
+    due = item.due_utc or (parent.due_utc if parent is not None else None)
+    return parse_utc(due) if due else None
 
 
 def gone_to_titles(conn: sqlite3.Connection, user_id: int = 1) -> set[str]:

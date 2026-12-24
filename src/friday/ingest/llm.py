@@ -47,7 +47,9 @@ from friday.ingest import local_models
 FOLDERS = (Path.home() / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
 CANDIDATES = tuple(folder / "claude" for folder in FOLDERS)
 TIMEOUT_S = 180
-TOLD = "The person has told Friday these things about how they work."  # begins your notes (ingest/extract.py told)
+# What's yours in the instructions, at their end: your areas, then your notes (ingest/extract.py)
+AREAS = "The person's areas and courses:"
+TOLD = "The person has told Friday these things about how they work."
 OPENAI_URL = PROVIDERS["openai"].address
 # Each provider's section of secrets.toml and its variable (core/integrations.PROVIDERS).
 SECRETS = {p: (info.section, info.variable) for p, info in PROVIDERS.items()}
@@ -498,10 +500,11 @@ def asked(run: Any, path: Path, args: list[str], **how: Any) -> Any:
 
 
 def with_notes(system: str) -> tuple[str, str]:
-    """The system prompt without what the person told Friday about themselves, and those words: a command's arguments
-    can be seen by every account on the computer (`ps`), so they go in on stdin with the text (23 Dec, the audit)."""
-    instructions, begins, notes = system.partition(TOLD)
-    return instructions, (begins + notes).strip()
+    """The system prompt without what's the person's own (their areas, what they told Friday), and those words: a
+    command's arguments can be seen by every account on the computer (`ps`), so they go in on stdin with the text (23
+    Dec, the audit; 24 Dec, their areas too)."""
+    at = min((i for i in (system.find(AREAS), system.find(TOLD)) if i >= 0), default=len(system))
+    return system[:at], system[at:].strip()
 
 
 def usage_of(found: Any) -> SimpleNamespace:

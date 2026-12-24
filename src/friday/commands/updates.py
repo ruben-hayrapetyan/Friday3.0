@@ -220,7 +220,7 @@ def has_newer_data(conn: sqlite3.Connection) -> bool:
 
 
 # What a rule's scope or params may hold since 0.8.2 (tests/commands/test_rules_of_another_version.py has all it knew)
-RULE_PARTS_SINCE = ("any_of", "other_days")
+RULE_PARTS_SINCE = ("any_of", "beyond", "other_days")
 
 
 def due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
@@ -321,6 +321,16 @@ def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     return newer
 
 
+def shown_state(run: Run) -> Literal["idle", "checking", "downloading", "ready", "failed"]:
+    """How it's going, as the page shows it. The daily look that failed is "failed" too, as one you asked for is (24
+    Dec, the audit: left "idle", Settings said "Friday is up to date" over why it couldn't look)."""
+    if run.state in ("downloading", "ready"):
+        return run.state
+    if run.looking:
+        return "checking"
+    return "failed" if run.state == "idle" and run.message is None and run.look_failed else run.state
+
+
 def status(ctx: Ctx) -> UpdateStatusOut:
     run = run_for(ctx.conn)
     mine = have()
@@ -336,7 +346,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes")
         if checked is not None and ctx.settings["time"].timezone
         else None,
-        state="checking" if run.looking and run.state not in ("downloading", "ready") else run.state,
+        state=shown_state(run),
         progress=run.progress,
         message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(),
         versions=[entry_out(e) for e in newer],

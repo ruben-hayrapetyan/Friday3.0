@@ -119,6 +119,25 @@ describe("the integrations gallery", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Gmail, Connected" }))
   })
 
+  it.each([null, "RefreshError: ('invalid_grant: Token has been expired or revoked.')"])(
+    "says nothing on Gmail's box once “Read my Gmail” is off (24 Dec, the audit), its last reading having said %s",
+    async (last_error) => {
+      // the box said "Connected", or "Needs a look", over a card that said "Off"
+      const [real, gmail] = [await friday.q<{ sources: object[] }>("inbox"), (await friday.q<{ gmail: object }>("settings")).gmail]
+      const sources = real.sources.map((s) => ((s as { kind: string }).kind === "gmail" ? { ...s, last_error } : s))
+      undo.push(answer("inbox", () => ({ json: { ...real, sources } })))
+      const app = await openFriday("/settings/integrations")
+      await screen.findByRole("button", { name: last_error ? "Gmail, Needs a look" : "Gmail, Connected" })
+      try {
+        await friday.c("settings_set", { key: "gmail", value: { ...gmail, enabled: false } })
+        await app.client.invalidateQueries()
+        expect(await within(screen.getByRole("region", { name: "Mail" })).findByRole("button", { name: "Gmail" })).toBeTruthy()
+      } finally {
+        await friday.c("settings_set", { key: "gmail", value: gmail })
+      }
+    },
+  )
+
   it("says what a connected box is, in its popup's heading", async () => {
     const { dialog } = await openBox("Google Calendar, 7 connected")
     expect(within(dialog).getByText("Calendars · 7 connected")).toBeTruthy()

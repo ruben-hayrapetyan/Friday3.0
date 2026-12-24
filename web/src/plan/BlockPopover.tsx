@@ -11,8 +11,8 @@ import type { Block, Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
-import { sittingOf, useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { placeEvent } from "@/hooks/useDrop"
 import { useOpenedFocus } from "@/hooks/useOpenedFocus"
 import { useStillOpen } from "@/hooks/useStillOpen"
@@ -255,19 +255,7 @@ export function BlockPopover() {
             ) : (
               <span>{item.remaining_min != null ? `${dur(item.remaining_min)} left${item.duration_min ? ` of ${dur(item.duration_min)}` : ""}` : "—"}</span>
             )}
-            {worked > 0 && (
-              <>
-                <span style={{ color: "var(--color-neutral-500)" }}>Done so far</span>
-                <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span>{dur(worked)}</span>
-                  {item.duration_min ? (
-                    <span style={{ height: 4, borderRadius: 2, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
-                      <span style={{ display: "block", height: "100%", width: `${Math.min(100, (worked / item.duration_min) * 100)}%`, background: dot }} />
-                    </span>
-                  ) : null}
-                </span>
-              </>
-            )}
+            <DoneSoFar item={item} paint={dot} />
             {timed && (
               <>
                 <span style={{ color: "var(--color-neutral-500)" }}>Timed</span>
@@ -387,10 +375,26 @@ export function BlockPopover() {
  * another, second by second as the Now bar does (23 Dec, the audit: the card said "1h left" for as long as it stayed
  * open, and more than the Now bar beside it). */
 function Expected({ itemId }: { itemId: number }) {
-  const status = useStatus().data
-  const timer = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === itemId)
-  const running = useElapsed(timer?.elapsed_s, sittingOf(timer))
-  return <EstimateNudge itemId={itemId} runningMin={timer ? running / 60 : 0} />
+  return <EstimateNudge itemId={itemId} runningMin={useRunningMin(itemId)} />
+}
+
+/** The time put in, the sitting under way counted as the line above it counts it; nothing when there's none. */
+function DoneSoFar({ item, paint }: { item: Item; paint: string }) {
+  const { done_min: worked } = underWay(item, useRunningMin(item.status === "done" ? null : item.id))
+  if (!worked) return null
+  return (
+    <>
+      <span style={{ color: "var(--color-neutral-500)" }}>Done so far</span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span>{dur(worked)}</span>
+        {item.duration_min ? (
+          <span style={{ height: 4, borderRadius: 2, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
+            <span style={{ display: "block", height: "100%", width: `${Math.min(100, (worked / item.duration_min) * 100)}%`, background: paint }} />
+          </span>
+        ) : null}
+      </span>
+    </>
+  )
 }
 
 /** A sitting's times as typed, on the dates that leave them where it was: the start on the date that puts it inside

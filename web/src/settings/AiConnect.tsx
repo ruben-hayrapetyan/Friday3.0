@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
 import { Card } from "@/dialogs/SetupParts"
+import { useUnsaved } from "@/dialogs/unsaved"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
@@ -97,6 +98,17 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   const [looking, setLooking] = useState(false)
   const picking = looking && !!llm && llm.provider !== "local"
   const local = useLocal(picking || ai.provider === "local")
+  // a download that ends with this box open: the server switched to it by itself, so what Friday reads with is asked
+  // again (24 Dec, the audit: the box still showed the AI before it, and leaving the new one didn't ask first)
+  const download = local.data?.download?.status
+  const was = useRef(download)
+  useEffect(() => {
+    if (was.current === "downloading" && download !== "downloading") refresh()
+    was.current = download
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [download])
+  const [keys, setKeys] = useState(0) // how many keys were saved or removed here: a check is of the key it was made with
+  const onKey = () => setKeys((n) => n + 1)
   const [leaving, setLeaving] = useState<Provider | null>(null) // asked first: Friday's own download goes
   if (!llm) return null
   const shown = picking ? "local" : llm.provider
@@ -167,14 +179,15 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         />
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {shown === "claude" && <ClaudeSetup ai={ai} />}
-        {["openai", "gemini", "grok", "muse"].includes(shown) && <ServiceSetup key={shown} llm={llm} ai={ai} keyFrom={chosen.keyFrom} />}
-        {shown === "compatible" && <OtherSetup llm={llm} ai={ai} />}
+        {shown === "claude" && <ClaudeSetup ai={ai} onKey={onKey} />}
+        {["openai", "gemini", "grok", "muse"].includes(shown) && <ServiceSetup key={shown} llm={llm} ai={ai} keyFrom={chosen.keyFrom} onKey={onKey} />}
+        {shown === "compatible" && <OtherSetup llm={llm} ai={ai} onKey={onKey} />}
         {shown === "local" && <LocalSetup llm={llm} local={local.data} />}
         {/* while you look at the models, that the AI you have still reads; what it lacks is said under it, not here */}
         {!(shown === "local" && local.data?.download?.status === "downloading") && !(picking && !ai.ready) && <Status ai={ai} />}
-        {/* a check is of one AI and model: another chosen, the last one's "works" goes (23 Dec, the audit) */}
-        {ai.ready && !picking && <AiCheck key={[llm.provider, llm.model, llm.small_model, llm.base_url, ai.via].join(" ")} />}
+        {/* a check is of one AI, model and key: another of any, the last one's "works" goes (23 Dec, and its key 24 Dec,
+            the audit: "That key was refused" stood under the new one) */}
+        {ai.ready && !picking && <AiCheck key={[llm.provider, llm.model, llm.small_model, llm.base_url, ai.via, keys].join(" ")} />}
       </div>
     </div>
   )
@@ -200,20 +213,20 @@ function Status({ ai }: { ai: AiState }) {
   )
 }
 
-export function ClaudeSetup({ ai }: { ai: AiState }) {
+export function ClaudeSetup({ ai, onKey }: { ai: AiState; onKey?: () => void }) {
   const linux = useOnLinux()
   if (ai.cli && ai.via === "command")
     return (
       <>
         <Via ai={ai} />
         <span style={{ fontSize: 13 }}>Uses Claude Code on {thisComputer(linux)}, signed in as you: no key needed, photos and scanned PDFs included.</span>
-        <KeyField provider="claude" label="Anthropic API key" has={ai.key} optional from="console.anthropic.com" note="A backup, used only if Claude Code fails." />
+        <KeyField provider="claude" label="Anthropic API key" has={ai.key} onKey={onKey} optional from="console.anthropic.com" note="A backup, used only if Claude Code fails." />
       </>
     )
   return (
     <>
       {ai.cli ? <Via ai={ai} /> : <span style={{ fontSize: 13 }}>Claude Code isn’t installed here: install it (then no key is needed), or add an Anthropic API key.</span>}
-      <KeyField provider="claude" label="Anthropic API key" has={ai.key} from="console.anthropic.com" />
+      <KeyField provider="claude" label="Anthropic API key" has={ai.key} onKey={onKey} from="console.anthropic.com" />
     </>
   )
 }
@@ -264,7 +277,7 @@ const TO_INSTALL: Partial<Record<Provider, string>> = {
   gemini: "Or install Google’s agy command and sign in with your Google account: then no key is needed.",
 }
 
-function ServiceSetup({ llm, ai, keyFrom }: { llm: Llm; ai: AiState; keyFrom?: string }) {
+function ServiceSetup({ llm, ai, keyFrom, onKey }: { llm: Llm; ai: AiState; keyFrom?: string; onKey: () => void }) {
   const linux = useOnLinux()
   const [moved, setMoved] = useState(!!llm.base_url)
   const label = `${CHOICES.find((c) => c.id === llm.provider)?.title} API key`
@@ -277,14 +290,14 @@ function ServiceSetup({ llm, ai, keyFrom }: { llm: Llm; ai: AiState; keyFrom?: s
         <span style={{ fontSize: 13 }}>
           Uses the {ai.command} command on {thisComputer(linux)}{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed.
         </span>
-        <KeyField provider={llm.provider} label={label} has={ai.key} optional from={keyFrom} note="For photos and scanned PDFs (a syllabus scan), which the command can’t be handed." />
+        <KeyField provider={llm.provider} label={label} has={ai.key} onKey={onKey} optional from={keyFrom} note="For photos and scanned PDFs (a syllabus scan), which the command can’t be handed." />
       </>
     )
   return (
     <>
       {ai.command && <Via ai={ai} />}
       {ai.note && <span className="fr-kicker">{ai.note}.</span>}
-      <KeyField provider={llm.provider} label={label} has={ai.key} from={keyFrom} />
+      <KeyField provider={llm.provider} label={label} has={ai.key} onKey={onKey} from={keyFrom} />
       {!ai.command && TO_INSTALL[llm.provider] && <span className="fr-kicker">{TO_INSTALL[llm.provider]}</span>}
       {ai.key && <ModelPicker llm={llm} />}
       {llm.provider === "muse" &&
@@ -297,22 +310,25 @@ function ServiceSetup({ llm, ai, keyFrom }: { llm: Llm; ai: AiState; keyFrom?: s
   )
 }
 
-function OtherSetup({ llm, ai }: { llm: Llm; ai: AiState }) {
+function OtherSetup({ llm, ai, onKey }: { llm: Llm; ai: AiState; onKey: () => void }) {
   return (
     <>
       <AddressField llm={llm} label="Its address" />
       <span className="fr-kicker">
         For example https://openrouter.ai/api/v1, https://api.groq.com/openai/v1, or http://localhost:1234/v1 for LM Studio.
       </span>
-      <KeyField provider="compatible" label="Its API key" has={ai.key} optional note="Leave it empty if the service needs none." />
+      <KeyField provider="compatible" label="Its API key" has={ai.key} onKey={onKey} optional note="Leave it empty if the service needs none." />
       {llm.base_url && <ModelPicker llm={llm} free />}
     </>
   )
 }
 
-function KeyField(props: { provider: Provider; label: string; has: boolean; optional?: boolean; from?: string; note?: string }) {
+function KeyField(props: { provider: Provider; label: string; has: boolean; onKey?: () => void; optional?: boolean; from?: string; note?: string }) {
   const [key, setKey] = useState("")
-  const [editing, setEditing] = useState(!props.has)
+  // Replace pressed; with none saved the box is there anyway (24 Dec, the audit: it opened as it was drawn, before the
+  // server had said a key was saved, and asked for that one again)
+  const [editing, setEditing] = useState(false)
+  useUnsaved(key.trim() ? "Save the key first, or clear the box." : null)
   const saveKey = useCommand("ai_key_set", { label: (o) => o.result.message })
   const refresh = useRefresh()
   const submit = async () => {
@@ -320,12 +336,16 @@ function KeyField(props: { provider: Provider; label: string; has: boolean; opti
     if (await saveKey({ provider: props.provider as Schemas["AiKeyInput"]["provider"], key })) {
       setKey("")
       setEditing(false)
+      props.onKey?.()
       refresh()
     }
   }
   const forget = async () => {
     const out = await saveKey({ provider: props.provider as Schemas["AiKeyInput"]["provider"], key: "" })
-    if (out) refresh()
+    if (out) {
+      props.onKey?.()
+      refresh()
+    }
     return out
   }
   const cancel = () => {

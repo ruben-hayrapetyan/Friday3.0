@@ -239,7 +239,8 @@ body {
   padding-left: 16px !important;
   padding-right: 16px !important;
 }
-[data-tight] .fr-stack {
+[data-tight] .fr-stack,
+[data-stacked] .fr-stack {
   grid-template-columns: minmax(0, 1fr) !important;
   gap: 8px !important;
 }
@@ -299,12 +300,6 @@ body {
   grid-template-columns: 22px 3px minmax(0, 1fr) auto !important;
 }
 [data-tight] .fr-todo-row > :nth-child(4) {
-  display: none !important;
-}
-[data-tight] .fr-todo-split[data-open] {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-[data-tight] .fr-todo-split[data-open] > :first-child {
   display: none !important;
 }
 [data-tight] .fr-rule-row {
@@ -464,6 +459,11 @@ body {
 }
 .fr-chip:hover {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.fr-chip:disabled {
+  background: transparent;
+  opacity: 0.45;
+  cursor: default;
 }
 .fr-chip[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
@@ -647,22 +647,37 @@ kbd.fr-kbd {
   overflow: hidden;
 }
 
-/* A block's card is open at the top right: the toasts stand beside it rather than over its ✕ (the audit, 31 Oct). */
+/* What's open at the right has its ✕ where the toasts stand: they stand beside it rather than over it (the audit, 31 Oct:
+   a block's card; 24 Dec: a to-do's details and the drawer, where Undo lay right on the ✕). */
 @media (min-width: 760px) {
   body:has(.fr-block-card) .fr-toasts {
     right: 376px !important;
     max-width: calc(100vw - 376px - 16px);
   }
 }
-/* Narrower, the card is the window's width: they go to its foot instead. */
+body:has(.fr-todo-split[data-open="beside"]) .fr-toasts {
+  right: 424px !important;
+}
+body:has(.fr-drawer:not([data-over])) .fr-toasts {
+  right: max(376px, calc(var(--fr-drawer-room, 352px) + 12px)) !important; /* a block's card can be open over it */
+}
+/* Where it fills the page, they go to the foot instead, above the Now bar. */
 @media (max-width: 759.98px) {
   body:has(.fr-block-card) .fr-toasts {
     top: auto !important;
-    bottom: 16px;
+    bottom: max(16px, calc(var(--fr-dock, 0px) + 12px));
     left: 16px;
     right: 16px !important;
     align-items: center !important;
   }
+}
+body:has(.fr-todo-split[data-open="alone"]) .fr-toasts,
+body:has(.fr-drawer[data-over]) .fr-toasts {
+  top: auto !important;
+  bottom: max(16px, calc(var(--fr-dock, 0px) + 12px));
+  left: 16px;
+  right: 16px !important;
+  align-items: center !important;
 }
 
 /* A day's deadlines in its header (plan/DueCount.tsx): red, and plainly a button (3 Nov). */
@@ -990,6 +1005,65 @@ kbd.fr-kbd {
   }
   .fr-cal-head > * {
     grid-row: 1 !important;
+  }
+}
+
+/* A category in Settings → Calendars: its name, its words, its color and its buttons; the filter alike, with Remove. By
+   the row's own width (24 Dec, the audit: the menus and buttons took a narrow row, and the two boxes got 5px each):
+   narrow, the name and color, then the words, then the buttons. */
+.fr-cat {
+  container-type: inline-size;
+}
+.fr-cat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+@container (max-width: 480px) {
+  .fr-cat-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fr-cat-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .fr-cat-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .fr-cat-row > :nth-child(4) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+
+/* A repeating event found in your calendars (settings/RepeatImport.tsx): its box, name, tag, kind and count; narrow, the
+   two menus under the name (24 Dec, the audit: on a phone they left the name nothing). */
+.fr-import {
+  container-type: inline-size;
+}
+.fr-import-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto 56px;
+  gap: 12px;
+  align-items: center;
+}
+.fr-import-menus {
+  display: contents;
+}
+@container (max-width: 520px) {
+  .fr-import-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .fr-import-menus {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    grid-column: 2 / -1;
+    grid-row: 2;
   }
 }
 

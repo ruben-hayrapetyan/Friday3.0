@@ -99,8 +99,20 @@ export function Shortcuts() {
       if (across) return setAsked({ action: changing.action, key, other: across, anywhere: changing.anywhere, across: true })
       void set({ action: changing.action, key, anywhere: changing.anywhere })
     }
+    // a press elsewhere, or another app, lets it be, as it closes Friday's menus (24 Dec, the audit: the next key, typed in
+    // another box, was taken as the shortcut)
+    const away = () => (setChanging(null), setHint(null))
+    const point = (e: PointerEvent) => {
+      if (!(e.target instanceof Element && e.target.closest(`[data-shortcut="${changing.action}"]`))) away()
+    }
     window.addEventListener("keydown", press, true)
-    return () => window.removeEventListener("keydown", press, true)
+    window.addEventListener("pointerdown", point, true)
+    window.addEventListener("blur", away)
+    return () => {
+      window.removeEventListener("keydown", press, true)
+      window.removeEventListener("pointerdown", point, true)
+      window.removeEventListener("blur", away)
+    }
   })
 
   if (!kept) return null

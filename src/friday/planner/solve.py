@@ -113,7 +113,7 @@ def off_meals(solved: Solved, config: SchedulerConfig, cancel: np.ndarray | None
         problem2 = built(inp2)
         apply_quotas(problem2.items.values(), solved.allocation, problem2.grid.horizon_end, problem2.grid)
         for key, item in problem2.items.items():  # from this plan
-            item.current = frozenset(plan.get(key, ())) | item.preferred
+            item.current = frozenset(plan.get(key, ())) | item.preferred | item.held
         quick = dataclasses.replace(config, use_fallback=False)
         result2 = schedule(problem2, quick, warm=True, cancel=cancel, overloaded=solved.overloaded)
         solved = Solved(inp2, problem2, solved.allocation, solved.executor, solved.overloaded, result2)
@@ -183,7 +183,7 @@ def second_pass(
     problem2 = built(inp2)
     apply_quotas(problem2.items.values(), allocation, problem2.grid.horizon_end, problem2.grid)
     for key, item in problem2.items.items():  # from this plan, not the last saved one
-        item.current = frozenset(result.plan.get(key, ())) | item.preferred
+        item.current = frozenset(result.plan.get(key, ())) | item.preferred | item.held
     # From the first pass's plan, only those nights and events change: an anneal finds it; another deadline search
     # (seconds of CP-SAT on a big week) bought nothing the first hadn't.
     quick = dataclasses.replace(config, use_fallback=False)

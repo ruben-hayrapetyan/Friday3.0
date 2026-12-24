@@ -1,6 +1,6 @@
 // "Fades once late" said on a task's page (3 Nov).
 import { describe, expect, it } from "vitest"
-import { fadingSaid, left } from "./fading"
+import { fadingSaid, left, whyLate } from "./fading"
 
 describe("glass box", () => {
   it("halves every half-life", () => {
@@ -32,5 +32,25 @@ describe("black box", () => {
   it("matches the server's maths (settings.py FadingLate.factor: 0.5 ** (minutes / (half_life_days * 1440)))", () => {
     const server = (minutes: number, h: number) => 0.5 ** (Math.max(0, minutes) / (h * 1440))
     for (const d of [0, 1, 2.5, 7, 14]) expect(left(d, 3)).toBeCloseTo(server(d * 1440, 3), 12)
+  })
+})
+
+// 24 Dec, the audit: laundry made pointless late by its name said "As for all exam prep.", and one fading by its name
+// "As for all errands", which others weren't.
+describe("why a to-do is so once it's late", () => {
+  const settings = { pointless_late: { kinds: ["Exam prep"], titles: ["laundry"] }, fading_late: { kinds: ["Reading"], titles: ["mail"], half_life_days: 3 } }
+  it("is its kind only when all of that kind are", () => {
+    expect(whyLate("Exam prep", settings.pointless_late)).toBe("As for all exam prep")
+    expect(whyLate("Reading", settings.fading_late)).toBe("As for all readings")
+  })
+  it("else its name", () => {
+    expect(whyLate("Errand", settings.pointless_late)).toBe("As for others named like it")
+    expect(whyLate("Exam prep", settings.fading_late)).toBe("As for others named like it")
+    expect(whyLate(null, settings.fading_late)).toBe("As for others named like it")
+  })
+  it("and nothing's guessed before the settings are read", () => expect(whyLate("Reading", undefined)).toBeNull())
+  it("begins the sentence, or leaves it whole", () => {
+    expect(fadingSaid("Errand", 3, whyLate("Errand", settings.fading_late))).toMatch(/^As for others named like it: planned late/)
+    expect(fadingSaid("Errand", 3, null)).toMatch(/^Planned late/)
   })
 })

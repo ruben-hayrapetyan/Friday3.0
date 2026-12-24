@@ -10,12 +10,12 @@
 
 import { keyWords } from "@/host"
 import { type KeyboardEvent, useRef, useState } from "react"
-import { type CommandInput, query } from "@/api/client"
+import type { CommandInput } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { FitLine } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { before, notAdded, type Read, readFields, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
+import { before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
 import { dur, startWhen, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -71,10 +71,8 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
-  // A repeat or a day in the line that Friday doesn't know (23 Dec, the audit: "gym every blue moon" was added once with
-  // nothing said), until you set that field yourself. The parser's other notes are on the chips already.
-  const unsaid = [...(manual.repeat ? [] : ["a repeat Friday knows"]), ...("due" in manual ? [] : ["a day Friday knows"])]
-  const unknown = ai.fields ? undefined : reading?.warnings.find((w) => unsaid.some((words) => w.includes(words)))
+  // A repeat or a day in the line that Friday doesn't know, until you set that field yourself.
+  const unknown = ai.fields ? undefined : unknownIn(reading?.warnings, { repeat: !!manual.repeat, due: "due" in manual })
   const hint = useRef<AddHint & { start?: string | null }>({}) // what was read of the line being sent: its stand-in's title and due, or its time
   const toast = useToast()
   const add = useAdd(() => hint.current)
@@ -105,10 +103,10 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     setOpen(null)
     setAsking(false)
   }
-  const payload = (manual: Manual = mine.current) => {
+  const payload = (manual: Manual = mine.current, said: Read = parsed) => {
     const fields = {
       ...(fill.preset ? { preset: fill.preset } : {}),
-      ...(fill.area && parsed.area == null ? { area: fill.area } : {}),
+      ...(fill.area && said.area == null ? { area: fill.area } : {}),
       ...("preset" in manual ? { preset: manual.preset } : {}),
       ...("area" in manual ? { area: manual.area } : {}),
       ...("due" in manual ? { due: manual.due } : {}),
@@ -128,33 +126,31 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     sending.current = true // ↩ held: this line once
     const sent = text
     const manual = { ...mine.current, ...extra }
-    const body = payload(manual)
     const fields = ai.fields
     setText((now) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now))
     reset()
     line.current?.focus()
     sending.current = false
-    hint.current = { start: parsed.start }
-    if (!anyway && !("due" in manual) && !manual.repeat && !longTerm) {
-      // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due.
-      let title: string | null = null
-      const read = fields
-        ? readFields(fields)
-        : await query("parse", { text: sent }).then((p) => ((title = typeof p.fields?.title === "string" ? p.fields.title : null), readFields(p.fields ?? {})), () => parsed)
-      hint.current = { title, due: read.due, start: read.start }
-      // No due: back in the box to ask, unless you've gone on to the next line (it's added as it is, not lost). A time of
-      // its own needs none: it's on your calendar then (23 Dec, the audit: "call mom sat 3pm" was asked its due)
-      if (!read.due && !read.every && !read.start && !(line.current?.value ?? "").trim()) {
-        setText(sent)
-        mine.current = manual
-        setManual(manual)
-        return setAsking(true)
-      }
+    const asks = !anyway && !("due" in manual) && !manual.repeat && !longTerm
+    // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due, and "ch 4
+    // #chem" in Psych's section a tag of its own (24 Dec, the audit: sent as Psych's, over the one you typed).
+    const again = !fields && (asks || (!!fill.area && !("area" in manual)))
+    const said: Read & { title?: string | null } = (again ? await readLine(sent) : null) ?? parsed
+    hint.current = { title: said.title, due: "due" in manual ? null : said.due, start: said.start }
+    // No due: back in the box to ask, unless you've gone on to the next line or left the page (it's added as it is, not
+    // lost: 24 Dec, the audit, a line sent just before you went to the plan). A time of its own needs none: it's on your
+    // calendar then (23 Dec, the audit: "call mom sat 3pm" was asked its due)
+    if (asks && !said.due && !said.every && !said.start && line.current && !line.current.value.trim()) {
+      setText(sent)
+      mine.current = manual
+      setManual(manual)
+      return setAsking(true)
     }
-    const out = await add(body)
+    const out = await add(payload(manual, said))
     if (!out) {
+      if (!line.current) return toast(notAdded(sent)) // you left the page: said by its words
       // back in the box; another line typed there meanwhile stays, and this one is a click away
-      if ((line.current?.value ?? "").trim()) return toast(notAdded(sent, () => putBack(sent, manual)))
+      if (line.current.value.trim()) return toast(notAdded(sent, () => putBack(sent, manual)))
       return putBack(sent, manual)
     }
     if (out.result.item) onAdded(out.result.item.id)

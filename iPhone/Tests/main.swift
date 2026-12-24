@@ -1357,6 +1357,13 @@ await test("an event's alert (21 Dec): in the Mac's words, its choices, a new on
     draft.alert = 30
     draft.setAllDay(true)
     check(draft.alert == 30, "one you chose stays")
+    // 24 Dec, the audit: a calendar's own at 9am on the day, all day switched off, was one 9 hours after it starts
+    draft.alert = -540
+    draft.setAllDay(false)
+    check(draft.alert == 10, "on the day, made timed: 10 minutes before: \(String(describing: draft.alert))")
+    var morning = EventDraft(allDay: true, start: "2026-11-12T00:00", end: "2026-11-13T00:00", alert: -540)
+    morning.setAllDay(true)
+    check(morning.alert == -540, "still all day: its own")
 
     let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
     check(s.alerts == true, "this Mac keeps alerts")

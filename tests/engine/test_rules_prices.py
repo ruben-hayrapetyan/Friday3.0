@@ -341,3 +341,16 @@ def test_after_event_is_avoided_by_starting_right_after() -> None:
 def test_after_event_across_the_zone_boundary() -> None:
     p = zone_problem([lecture(at(1, "04:00"), at(1, "04:30")), item("habit", 2, duration_units=2)], extra=AFTER)
     assert cost(p, plan(item_2=(B + 2,)), "ae") == 50  # 05:00 is 30 min after: 1 pt/h × 0.5 h
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_after_event_passes_over_one_youre_skipping(skipped: bool) -> None:
+    """24 Dec, the audit: "gym right after class" waited for the 3pm class you said you're skipping. One you work
+    through, or whose time holds a to-do, blocks no time either, and is still one you're at."""
+    second = item("class", 8, start_utc=MON10 + 60, end_utc=MON10 + 90, event_kind="class", buffer_after_min=0,
+                  buffer_before_min=0, blocks_time=False)  # fmt: skip
+    p = problem([lecture(MON10 - 60, MON10 + 15), second, item("habit", 2, duration_units=1)], extra=AFTER, slots=12,
+                skipped=frozenset({8}) if skipped else frozenset())  # fmt: skip
+    after_first, after_second = plan(item_2=(1,)), plan(item_2=(6,))
+    assert cost(p, after_first if skipped else after_second, "ae") == 0
+    assert cost(p, after_second if skipped else after_first, "ae") > 0

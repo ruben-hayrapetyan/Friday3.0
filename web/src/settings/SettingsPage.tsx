@@ -3,6 +3,7 @@
 // Advanced for the rest (learning, plugins, saved paces and any key). Changes apply right away; keys friday.toml
 // sets are read-only here and say so.
 
+import type { Layout } from "@/shell/layout"
 import { useShell } from "@/shell/ShellContext"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
@@ -52,6 +53,10 @@ function remembered(): string {
   }
 }
 
+/** Whether a setting's controls go beside its name: with some 340px left for them there, else they go under it, as on a
+ * phone (24 Dec, the audit: a half-screen window left them 170, By day's boxes 23 each). */
+export const besideNames = (layout: Layout) => layout.main >= 900
+
 export function SettingsPage() {
   const { section } = useParams()
   const { layout, setDialog } = useShell()
@@ -84,7 +89,8 @@ export function SettingsPage() {
         <span className="fr-head-note" style={{ color: "var(--color-neutral-500)" }}>Changes apply right away</span>
         <div style={{ flex: 1 }} />
         <SetupAnswers onAll={() => setDialog("setup")} />
-        <button className="btn btn-secondary" onClick={() => navigate("/")}>
+        {/* named itself: its words go where the head is narrow (24 Dec, the audit: a button with no name there) */}
+        <button className="btn btn-secondary" onClick={() => navigate("/")} aria-label="Back to plan" title="Back to plan">
           <Icon name="arrow-left" size={15} />
           <span className="fr-head-note">Back to plan</span>
         </button>
@@ -126,7 +132,7 @@ export function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="fr-gutter" style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
+        <div className="fr-gutter" data-stacked={!besideNames(layout) || undefined} style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
           <div style={{ maxWidth: 780, display: "flex", flexDirection: "column" }}>
             {owned.length > 0 && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", marginBottom: 18, borderRadius: "var(--radius-md)", background: "var(--color-bg)", fontSize: 12, color: "var(--color-neutral-300)" }}>

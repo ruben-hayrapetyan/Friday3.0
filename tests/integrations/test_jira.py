@@ -97,3 +97,25 @@ def test_reading_stops_after_a_hundred_pages() -> None:
     for n in range(103):
         fake.add(f"Issue {n}")
     assert len(connector(fake).read()) == 100 and len(fake.requests) == 100
+
+
+@pytest.mark.parametrize(("steps", "taken"), [
+    ([("Won't do", "Won't Do"), ("Cancel", "Cancelled"), ("Finish", "Done")], "Finish"),
+    ([("Duplicate", "Duplicate"), ("Done", "Afgerond")], "Done"),  # its step's name says it as well as its status
+    ([("Reject", "Rejected"), ("Close", "Closed")], "Close"),
+    ([("Won\u2019t fix", "Won\u2019t Fix"), ("Ship it", "Shipped")], "Ship it"),  # none said done: not one that isn't
+    ([("Afbreken", "Geannuleerd"), ("Klaar", "Gereed")], "Afbreken"),  # another language: Jira's own first, as before
+    ([("Won't do", "Won't Do")], "Won't do"),  # the only way out
+])  # fmt: skip
+def test_done_takes_the_step_that_says_done_not_the_first_that_closes_it(steps: list, taken: str) -> None:
+    """24 Dec, the audit: with "Won't Do" listed before Done, ticking an issue off here closed it as Won't Do, for the
+    whole team to see."""
+    fake = FakeJira(HARNESS.token)
+    issue = fake.add("Fix", status="doing")
+    listed = [{"id": str(n), "name": name, "to": {"name": to, "statusCategory": {"key": "done"}}}
+              for n, (name, to) in enumerate(steps)]  # fmt: skip
+    started = {"id": "9", "name": "Start", "to": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}}}
+    asked = odd(fake, f"/issue/{issue}/transitions", {"transitions": [started, *listed]})
+    jira.Jira(HARNESS.token, HARNESS.fields, asked).write(issue, "done")
+    sent = [fake.body(r)["transition"]["id"] for r in fake.requests if r.method == "POST"]
+    assert [steps[int(i)][0] for i in sent] == [taken]

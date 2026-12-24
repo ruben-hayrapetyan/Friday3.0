@@ -17,9 +17,9 @@ from friday.api.commands import (
     VersionInput,
 )
 from friday.api.types import Empty
-from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut
+from friday.api.views import LearningOut, OrderOut, Question, QuestionsOut, WallAsk
 from friday.commands.estimates import in_use, learns_lengths, timed_to_learn
-from friday.commands.refit import EMPTY_PROFILE, answered, profile
+from friday.commands.refit import EMPTY_PROFILE, answered, hard_rule, profile, worked_inside
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.db import one, rows
@@ -49,7 +49,8 @@ def questions(ctx: Ctx, inp: Empty) -> QuestionsOut:
     last = profile(ctx.conn, ctx.user_id) or {}
     pending = (last.get("proposals") or {}).get("pending")
     template = next((t for t in TEMPLATES if t.name == pending), None)
-    wall = (last.get("wall_decisions") or {}).get("pending")
+    wall = hard_rule(ctx, (last.get("wall_decisions") or {}).get("pending"))
+    worked = worked_inside(ctx, wall) if wall else None
     checked = one(
         ctx.conn, "SELECT 1 FROM checkins WHERE user_id = ? AND date = ?", [ctx.user_id, ctx.today.isoformat()]
     )
@@ -58,11 +59,12 @@ def questions(ctx: Ctx, inp: Empty) -> QuestionsOut:
         proposal={"name": template.name, "sentence": f"{template.sentence()} Add that as a rule?"}
         if template
         else None,
-        wall={
-            "rule": wall,
-            "sentence": f"You worked during '{wall}'. Keep it as a hard rule? (No makes it a strong preference.)",
-        }
-        if wall
+        wall=WallAsk(
+            rule=wall.name,
+            sentence=f"You worked during '{wall.name}'. Keep it as a hard rule? (No makes it a strong preference.)",
+            last=worked,
+        )
+        if wall and worked
         else None,
         checkin=ctx.settings["learn"].state_inference == "on" and checked is None,
     )
@@ -287,6 +289,8 @@ def durations_view(ctx: Ctx) -> dict[str, Any] | None:
 
 
 def energy_view(ctx: Ctx) -> dict[str, Any] | None:
+    """The learned hours: whether they're used, the ones where work slips most, and whether you said no to them (or
+    switched their learning off), so they aren't asked about (24 Dec, the audit)."""
     kept = kv_get(ctx.conn, "learned_energy", None, ctx.user_id)
     if not kept:
         return None
@@ -296,14 +300,16 @@ def energy_view(ctx: Ctx) -> dict[str, Any] | None:
     worst = [
         {"day": DAYS[d], "time": f"{c // 2:02d}:{30 * (c % 2):02d}", "price": p} for p, d, c in sorted(cells)[::-1][:5]
     ]
-    return {"in_use": in_use(ctx.settings, kept, "energy"), "observations": kept["observations"], "worst": worst}
+    used = in_use(ctx.settings, kept, "energy")
+    off = ctx.settings["learn"].energy == "off" or kv_get(ctx.conn, "learned_energy_wanted", None, ctx.user_id) is False
+    return {"in_use": used, "observations": kept["observations"], "worst": worst, "declined": off and not used}
 
 
 def module_digest(ctx: Ctx) -> list[str]:
     """Plain lines for the weekly review about what the learned hours would change."""
     out = []
     energy = energy_view(ctx)
-    if energy and energy["worst"] and not energy["in_use"]:
+    if energy and energy["worst"] and not energy["in_use"] and not energy["declined"]:
         when = ", ".join(f"{w['day']} {w['time']}" for w in energy["worst"][:3])
         out.append(f"Planned work often slips around {when}. Plan less deep work there?")
     return out

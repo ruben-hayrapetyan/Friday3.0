@@ -13,7 +13,7 @@ import { Section } from "@/insights/Section"
 import { shortNight } from "@/insights/Sleep"
 import { useShell } from "@/shell/ShellContext"
 import { lastWeeks } from "./period"
-import { EditCard, minutesBetween, TimeField } from "./Times"
+import { EditCard, lengthSaid, minutesBetween, saveable, TimeField } from "./Times"
 import { NAP_HOURS, SLEEP_HOURS, spanOn } from "@/lib/ampm"
 import { useBreaks } from "@/now/breaks"
 
@@ -101,6 +101,7 @@ function Taps({ next, napping }: { next: string | null; napping: Schemas["NapOut
 function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number | null; weeks: number }) {
   const { today } = useShell()
   const [open, setOpen] = useState<number | "new" | null>(null)
+  const close = (which: number | "new") => setOpen((now) => (now === which ? null : now)) // only its own (body/MealLog.tsx)
   const said = naps.length ? `${lastWeeks(weeks)}${usual ? `; you usually nap ${dur(usual)}` : ""}. Click a nap to change it.` : `None in ${lastWeeks(weeks).toLowerCase()}.`
   return (
     <Section
@@ -113,7 +114,7 @@ function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number
         </button>
       }
     >
-      {open === "new" && <NapCard key="new" onClose={() => setOpen(null)} />}
+      {open === "new" && <NapCard key="new" onClose={() => close("new")} />}
       {naps.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {naps.map((nap) => {
@@ -148,7 +149,7 @@ function Naps({ naps, usual, weeks }: { naps: Schemas["NapOut"][]; usual: number
                   <span style={{ textAlign: "right", color: "var(--color-neutral-300)" }}>{nap.minutes ? dur(nap.minutes) : "—"}</span>
                   <Icon name={on ? "caret-up" : "pencil-simple"} size={11} style={{ color: "var(--color-neutral-600)" }} />
                 </button>
-                {on && <NapCard key={nap.id} nap={nap} onClose={() => setOpen(null)} />}
+                {on && <NapCard key={nap.id} nap={nap} onClose={() => close(nap.id)} />}
               </div>
             )
           })}
@@ -191,9 +192,9 @@ function NapCard({ nap, onClose }: { nap?: Schemas["NapOut"]; onClose: () => voi
   return (
     <EditCard
       title={nap ? `Nap · ${dayLabel(nap.date)}` : "Log a nap"}
-      said={minutes ? dur(minutes) : undefined}
+      said={lengthSaid(minutes, "a nap")}
       saveLabel={nap ? "Save" : "Log it"}
-      canSave={!!from && !!to && minutes !== null && minutes > 0 && minutes <= 240}
+      canSave={!!from && !!to && saveable(minutes)}
       busy={busy}
       onSave={save}
       onCancel={onClose}
@@ -285,7 +286,7 @@ function NightRows({ nights, weeks }: { nights: Schemas["SleepNightOut"][]; week
               )}
               <Icon name={on ? "caret-up" : "pencil-simple"} size={11} style={{ color: "var(--color-neutral-600)", ...(tight ? { gridRow: "1", gridColumn: "4" } : {}) }} />
             </button>
-            {on && <NightCard key={date} evening={date} night={night} onClose={() => setOpen(null)} />}
+            {on && <NightCard key={date} evening={date} night={night} onClose={() => setOpen((now) => (now === date ? null : now))} />}
           </div>
         )
       })}

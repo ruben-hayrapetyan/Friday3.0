@@ -105,7 +105,7 @@ export default [
       expect(before.length > 0, "the Inbox asks no sleep taps (tracking on, yesterday untapped)")
       await open("/inbox")
       await has("A sleep tap you missed")
-      const first = await until(`(() => { const row = [...document.querySelectorAll("[role=listitem]")].find((r) => r.innerText.includes("A sleep tap you missed")); if (!row) return false; row.click(); return row.innerText.split("\\n")[0].trim() })()`, 10_000, "a sleep row")
+      const first = await until(`(() => { const row = [...document.querySelectorAll("[role=listitem] > button")].find((r) => r.innerText.includes("A sleep tap you missed")); if (!row) return false; row.click(); return row.innerText.split("\\n")[0].trim() })()`, 10_000, "a sleep row")
       await has("It starts from your usual time.")
       await click("I don't remember")
       const after = await eventually(async () => {

@@ -192,7 +192,7 @@ def added(result: dict[str, Any]) -> list[str]:
         item = result["item"]
         lines.append(f"Added T{item['id']}  " + "   ".join(c for c in item_row(item)[1:4] if c))
     if result.get("series_id"):
-        lines.append(f"Repeats as S{result['series_id']}: {result['occurrences']} occurrences so far")
+        lines.append(f"Added S{result['series_id']}  {result['title']}   {result['repeats']}")
     return lines + [f"! {w}" for w in result.get("warnings", [])]
 
 

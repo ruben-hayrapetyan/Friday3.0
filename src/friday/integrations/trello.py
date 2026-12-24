@@ -6,7 +6,8 @@ Then Trello's REST API (https://trello.com/1) with the token as a Bearer.
 
 Your answers (10 Nov): the cards that come in are the open cards you're on, on any board (GET members/me/cards); done
 here ticks the card's due date complete (PUT cards/{id} dueComplete), and opened again unticks it. A card ticked
-complete, or archived, in Trello is done here. Trello's due is always a moment (UTC); a card keeps no length."""
+complete, or archived, in Trello is done here; one you were taken off leaves Friday, not done. Trello's due is
+always a moment (UTC); a card keeps no length."""
 
 import os
 from typing import Any, ClassVar, Literal
@@ -44,7 +45,7 @@ class Trello:
         def bearer() -> dict[str, str]:
             return {"Authorization": f"Bearer {self.session.access()}"}
 
-        self.http = Http(self.name, base, {}, transport, fresh=bearer)
+        self.http = Http(self.name, base, {}, transport, fresh=bearer, signs_in=True)
 
     def check(self) -> str:
         me = self.http.json("GET", "/members/me", params={"fields": "username,fullName"})
@@ -60,6 +61,10 @@ class Trello:
         names = {b["id"]: str(b.get("name") or "") for b in boards if isinstance(b, dict)}
         return [remote(c, names.get(c.get("idBoard"), "")) for c in cards
                 if not c.get("closed") and not c.get("dueComplete")]  # fmt: skip
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        card = self.http.one(f"/cards/{external_id}", params={"fields": "closed,dueComplete"})
+        return card is not None and not card.get("closed") and not card.get("dueComplete")
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         self.http.call("PUT", f"/cards/{external_id}", json={"dueComplete": op == "done"})

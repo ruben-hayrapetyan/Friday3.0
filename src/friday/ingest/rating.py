@@ -82,15 +82,20 @@ def rate(
         return out
     named = list(categories or [])
     system, schema = SYSTEM, SCHEMA
+    # Your categories and events go with the events asked about: the instructions are a command's arguments, which every
+    # account on the computer can see (24 Dec, the audit: "Health: Therapy with Dr. Lin").
+    yours = ""
     if named:
         system += (
-            '\nAlso give each event the category from this list it fits best, exactly as written, or "" when none '
-            "fits: " + "; ".join(named)
+            "\nAlso give each event the category it fits best from the list given before the events, exactly as "
+            'written, or "" when none fits.'
         )
+        yours = f"Categories: {'; '.join(named)}\n"
         if examples:
-            system += "\nWhat each category has meant for this student: " + "; ".join(
+            yours += "What each category has meant for this student: " + "; ".join(
                 f"{c}: {', '.join(titles_)}" for c, titles_ in examples.items() if c in named
-            )
+            ) + "\n"  # fmt: skip
+        yours += "\nEvents:\n"
         if told:
             system += (
                 "\nUnder some titles, indented, is what the planner knows of the event: its calendar, its place, who "
@@ -113,7 +118,7 @@ def rate(
                 max_tokens=4000,
                 system=system,
                 output_config={"format": {"type": "json_schema", "schema": schema}},
-                messages=[{"role": "user", "content": [{"type": "text", "text": "\n".join(map(line, part))}]}],
+                messages=[{"role": "user", "content": [{"type": "text", "text": yours + "\n".join(map(line, part))}]}],
             )
             text = next((b.text for b in reply.content if getattr(b, "type", "") == "text"), "")
             for e in json.loads(text).get("events", []) if text else []:

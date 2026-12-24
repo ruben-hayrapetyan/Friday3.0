@@ -5,6 +5,7 @@
 import type { Block, Item, Schemas } from "@/api/client"
 import { dayLabel, dur, weekday } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
+import { weekStart } from "@/plan/monthScroll"
 
 export type Project = Schemas["ProjectOut"]
 export type Exam = Schemas["ExamOut"]
@@ -158,12 +159,18 @@ export function touchedWords(o: Pick<Ongoing, "touched" | "active" | "paused_unt
   return `Last touched ${since === 1 ? "yesterday" : `${since} days ago`}`
 }
 
-/** The last `weeks` weeks of days, oldest first, starting on a Monday: the ongoing card's grid of days. */
-export function gridDays(today: string, weeks = 8): string[] {
-  const dow = (new Date(`${today}T00:00Z`).getUTCDay() + 6) % 7 // Monday 0
-  const start = addDays(today, -(weeks - 1) * 7 - dow)
+/** The last `weeks` weeks of days, oldest first, starting on your first weekday (`first`, Monday 0): the ongoing card's
+ * grid of days. */
+export function gridDays(today: string, first = 0, weeks = 8): string[] {
+  const start = addDays(weekStart(today, first), -(weeks - 1) * 7)
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
+
+/** The most hours a week an ongoing project takes, in minutes (the server's OngoingAddInput). */
+export const MOST_A_WEEK = 60 * 60
+
+/** How many finished projects the server sends, the last ones first (commands/archive.py FINISHED_SHOWN). */
+export const FINISHED_SHOWN = 30
 
 /** What a finished project took against its plan, in words: "20% longer", "15% quicker", "about as planned". */
 export function againstPlan(f: Pick<Finished, "estimate_min" | "actual_min">): { words: string; tone: "warn" | "good" | "quiet" } {
@@ -218,7 +225,14 @@ export function aimFor(due: string, days: number): string {
   return addDays(due.slice(0, 10), -days) + due.slice(10)
 }
 
-export const EARLY_DAYS = [0, 1, 2, 3, 5, 7]
+const EARLY_DAYS = [0, 1, 2, 3, 5, 7]
+
+/** The days early a project can aim for: fewer than are left to its due, as the server takes them; "No" and the one
+ * it's set to always (24 Dec, the audit: "3 days early" of one due in two was offered, then refused). */
+export function earlyChoices(due: string | null, now: string, set: number): number[] {
+  const left = due ? (toMin(due) - toMin(now)) / 1440 : Infinity
+  return EARLY_DAYS.filter((d) => !d || d === set || d < left)
+}
 
 /** A project's pace through its work, and what each does with its hours. */
 export const PACES = [

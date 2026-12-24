@@ -43,6 +43,19 @@ describe("server events", () => {
     expect(refreshFor("items.changed")).toEqual(["*"])
   })
 
+  // 24 Dec, the audit: "read chapter 4 #biology" made the tag, but its to-do wore its kind's color and no Tag menu had
+  // it until something else had the page read everything
+  it.each(["add", "edit", "suggestion_accept", "batch_accept"])("%s can make a tag, so the tags are read again too", (command) => {
+    expect(refreshFor("items.changed", command)).toEqual(expect.arrayContaining(["areas", "items", "inbox"]))
+    expect(refreshFor("items.changed", command)).not.toContain("settings")
+  })
+
+  // 24 Dec, the audit: Start on B saves A's sitting, and no plan follows a start (it changes none): A's worked time was
+  // gone from the calendar until the next planned block began. A meal's routine started is a meal eaten.
+  it("a start ends another timer's sitting, or begins a meal: the calendar and the meals are read again", () => {
+    expect(refreshFor("items.changed", "start")).toEqual(expect.arrayContaining(["plan", "meals", "status", "now"]))
+  })
+
   it("events close together refresh once, together", async () => {
     vi.useFakeTimers()
     try {
@@ -109,6 +122,28 @@ describe("server events", () => {
         vi.useRealTimers()
       }
     })
+  })
+
+  // 24 Dec, the audit: a plan that finished while the page loaded, before its stream was open, was missed: the read
+  // under way answered from before it, and wasn't asked again
+  it.each([["the first time it opens", false], ["back after dropping", true]])("the stream, %s: a first read still on its way is asked once more when it's in", async (_, dropped) => {
+    vi.useFakeTimers()
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const answers: ((x: string) => void)[] = []
+      const read = vi.fn(() => new Promise<string>((done) => answers.push(done)))
+      const stop = new QueryObserver(client, { queryKey: ["plan"], queryFn: read }).subscribe(() => undefined)
+      refreshMissed(client, dropped, Date.now())
+      answers[0]("before")
+      await vi.advanceTimersByTimeAsync(10)
+      expect(read).toHaveBeenCalledTimes(2)
+      answers[1]("after")
+      await vi.advanceTimersByTimeAsync(10)
+      expect([client.getQueryData(["plan"]), read.mock.calls.length]).toEqual(["after", 2])
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("waits for a change still on its way, whose list the page already shows (23 Dec, the audit)", async () => {

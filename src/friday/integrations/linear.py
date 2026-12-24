@@ -4,8 +4,9 @@ key (Linear's Settings → Security & access → Personal API keys), sent bare i
 What comes in is the open issues assigned to you (viewer.assignedIssues, not completed or canceled; pages of 100 by
 cursor), as Work tasks (C97: a tracker's to-do), each with its identifier and team. Linear's due date is a day; its
 estimate is in points, not time, so no length. Done here moves the issue to its team's first Done state, opened again
-to its first Todo state (issueUpdate stateId); one completed or canceled in Linear is done here. GraphQL says what
-went wrong in its body: a refused key, "slow down", or anything else, each in words."""
+to its first Todo state (issueUpdate stateId); one completed or canceled in Linear is done here, and one given to
+someone else leaves Friday, not done. GraphQL says what went wrong in its body: a refused key, "slow down", or anything
+else, each in words."""
 
 import os
 from typing import Any, ClassVar, Literal
@@ -22,6 +23,7 @@ MINE = (
     " nodes { id identifier title description dueDate url state { type } team { name } }"
     " pageInfo { hasNextPage endCursor } } } }"
 )
+ISSUE = "query Issue($id: String!) { issue(id: $id) { state { type } } }"
 STATES = "query States($id: String!) { issue(id: $id) { team { states { nodes { id name type position } } } } }"
 MOVE = "mutation Move($id: String!, $state: String!) { issueUpdate(id: $id, input: {stateId: $state}) { success } }"
 
@@ -64,7 +66,16 @@ class Linear:
             info = issues.get("pageInfo") or {}
             return issues.get("nodes") or [], info.get("endCursor") if info.get("hasNextPage") else None
 
-        return [remote(i) for i in pages(page) if (i.get("state") or {}).get("type") not in ("completed", "canceled")]
+        return [remote(i) for i in pages(page) if not over(i)]
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        try:
+            issue = self.ask(ISSUE, id=external_id).get("issue") or {}
+        except ConnectorError as error:
+            if "not found" in str(error).lower():  # how Linear says an issue is gone
+                return False
+            raise
+        return bool(issue) and not over(issue)
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         issue = self.ask(STATES, id=external_id).get("issue")
@@ -82,6 +93,10 @@ class Linear:
             raise ConnectorError("answer", "Linear didn't save the change")
 
 
+def over(issue: dict[str, Any]) -> bool:
+    return (issue.get("state") or {}).get("type") in ("completed", "canceled")
+
+
 def remote(issue: dict[str, Any]) -> Remote:
     team = (issue.get("team") or {}).get("name")
     where = f"In Linear: {issue.get('identifier')}" + (f" ({team})" if team else "") if issue.get("identifier") else ""
@@ -91,6 +106,6 @@ def remote(issue: dict[str, Any]) -> Remote:
         due=issue.get("dueDate") or None,
         notes="\n\n".join(x for x in (str(issue.get("description") or "").strip(), where) if x),
         url=issue.get("url"),
-        done=(issue.get("state") or {}).get("type") in ("completed", "canceled"),
+        done=over(issue),
         firm=True,
     )

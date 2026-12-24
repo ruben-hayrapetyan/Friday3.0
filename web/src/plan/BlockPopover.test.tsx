@@ -285,6 +285,20 @@ describe("a to-do's card while it's timed", () => {
     await act(async () => void vi.advanceTimersByTime(10 * 60_000))
     expect(left()).toBe("2h expected · 1h 20m left")
   })
+  // 24 Dec, the audit: "1h left" above "Done so far 20m", which left out the 40 minutes under way
+  it("its Done so far counts the sitting under way too", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+    const so_far = () => screen.queryByText("Done so far")?.nextElementSibling
+    await openCard({ timer: timer(9, 60) })
+    expect(so_far()).toBeUndefined() // another's timer, and nothing done of this one
+    cleanup()
+    await openCard({ timer: timer(5, 30) })
+    expect(so_far()?.textContent).toBe("30m")
+    expect((so_far()?.lastElementChild?.firstElementChild as HTMLElement).style.width).toBe("25%")
+    await act(async () => void vi.advanceTimersByTime(30 * 60_000))
+    expect(so_far()?.textContent).toBe("1h")
+  })
 })
 
 describe("a title with no spaces, a long address", () => {

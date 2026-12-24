@@ -492,6 +492,17 @@ def test_a_failed_looks_words_go_with_the_next_that_works(app: App, site: Site) 
     assert job_looks(app)["message"] is None  # was still there, under "Looked just now"
 
 
+def test_a_look_that_fails_says_it_failed_whoever_asked(app: App, site: Site) -> None:
+    # 24 Dec, the audit: the daily look's failure left it "idle", and Settings said "Friday is up to date" over why not
+    site.down = True
+    assert launch(app)["state"] == "failed"
+    app.do("update_check")
+    assert finish(app)["state"] == "failed"
+    site.down = False
+    after = job_looks(app)
+    assert (after["state"], after["message"], after["popup"]) == ("idle", None, True)
+
+
 def test_a_look_that_fails_leaves_what_a_download_said(app: App, site: Site) -> None:
     launch(app)
     site.image = b"tampered"

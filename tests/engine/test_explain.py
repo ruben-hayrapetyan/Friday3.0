@@ -183,3 +183,37 @@ def test_an_event_on_a_hidden_calendar_is_never_named() -> None:
     p.fixed[:] = [dataclasses.replace(f, hidden=True) for f in p.fixed]
     assert why_not(c, owner, 6).walls == ["an event on a calendar you hid"]
     assert why_not(c, owner, 6, 0).walls == ["Busy: an event on a calendar you hid"]
+
+
+# A block with an odd quarter hour in the plan's second week (24 Dec, the audit: a 45-minute to-do "doesn't fit" in an
+# empty afternoon there, and with the first week full Friday said there was nowhere else it could go). That week is in
+# half hours, and the planner itself gives such work a quarter hour more.
+
+
+def fortnight(minutes: int):  # noqa: ANN201
+    """A to-do planned today, the first grid week in quarter hours and the second in half hours."""
+    p = problem([item("assignment", 1, title="Short", duration_units=minutes // 15, due_utc=at(12, "17:00"))],
+                ["late_work"], slots=None, days=14, fine_days=7)  # fmt: skip
+    c = prepare_start(p).c
+    owner = np.full(c.m.S, -1, dtype=np.int16)
+    owner[: minutes // 15] = 0
+    return p, c, owner
+
+
+@pytest.mark.parametrize("minutes", [15, 45, 60, 75])
+def test_a_block_may_go_among_the_half_hours_whatever_its_length(minutes: int) -> None:
+    p, c, owner = fortnight(minutes)
+    there = int(p.grid.slots_in(at(8, "15:00"), at(8, "16:00"))[0])
+    answer = why_not(c, owner, 0, there)
+    assert answer.valid and answer.walls == []
+    assert int(p.grid.start[answer.start]) == at(8, "15:00")
+    fine = int(p.grid.slots_in(at(2, "15:00"), at(2, "16:00"))[0])
+    assert why_not(c, owner, 0, fine).valid
+
+
+def test_it_still_doesnt_go_where_theres_no_half_hour_for_it() -> None:
+    p, c, owner = fortnight(45)
+    there = int(p.grid.slots_in(at(8, "15:00"), at(8, "16:00"))[0])
+    owner[there + 1] = -1
+    due = int(p.grid.slots_in(at(12, "16:30"), at(12, "17:00"))[0])
+    assert not why_not(c, owner, 0, due).valid  # half an hour before its due, 45 minutes don't

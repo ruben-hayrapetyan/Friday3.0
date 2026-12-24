@@ -514,7 +514,9 @@ struct EventDraft: Equatable {
     var day: String { String(start.prefix(10)) }
 
     mutating func setAllDay(_ on: Bool) {
-        if alert == EventDraft.firstAlert(allDay: !on) { alert = EventDraft.firstAlert(allDay: on) }  // as the Mac's pane
+        // as the Mac's pane: the other kind's first one, or one on the day itself, which would come hours after a timed
+        // event's start (24 Dec, the audit)
+        if alert == EventDraft.firstAlert(allDay: !on) || (!on && (alert ?? 0) < 0) { alert = EventDraft.firstAlert(allDay: on) }
         allDay = on
         start = on ? "\(day)T00:00" : "\(day)T09:00"
         end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"

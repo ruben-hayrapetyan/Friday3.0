@@ -3,11 +3,13 @@
 Your answers (10 Nov): what comes in is the open issues assigned to you and the pull requests whose review is asked
 of you, in every repository the token can see (GET search/issues: `is:open is:issue assignee:@me` and `is:open is:pr
 review-requested:@me`, pages of 100); Friday only reads GitHub, since closing an issue is public on a shared repo, so
-an issue closed there (by you, or by a merged pull request) is done here, and so is a review you've given; finishing
-one in Friday changes nothing on GitHub. The token is fine-grained: all repositories, Issues and Pull requests
-read-only. GitHub keeps no due date but a milestone's, a day; an issue is a Work task, a review "Review: …"."""
+an issue closed there (by you, or by a merged pull request) is done here, and so is a review you've given; an issue
+given to someone else, still open, only leaves (24 Dec, the audit); finishing one in Friday changes nothing on GitHub.
+The token is fine-grained: all repositories, Issues and Pull requests read-only. GitHub keeps no due date but a
+milestone's, a day; an issue is a Work task, a review "Review: …"."""
 
 import os
+import re
 from typing import Any, ClassVar, Literal
 
 from friday.integrations.base import Caps, ConnectorError, Http, Remote, Transport
@@ -18,6 +20,7 @@ QUERIES = {
     "issue": "is:open is:issue assignee:@me archived:false",
     "review": "is:open is:pr review-requested:@me archived:false",
 }
+ISSUE = re.compile(r"^https://[^/\s]+/([^/\s]+/[^/\s]+)/issues/(\d+)$", re.MULTILINE)  # an issue's own page
 MOST = 1000  # GitHub's search gives at most a thousand results
 
 
@@ -55,6 +58,15 @@ class GitHub:
             if not answer["items"] or len(found) >= int(answer.get("total_count") or 0):
                 break
         return found
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        """An issue is asked for by its page's address, the last line of what was read; a review no longer asked of you
+        was given."""
+        found = ISSUE.search(said)
+        if found is None:
+            return False
+        issue = self.http.one(f"/repos/{found[1]}/issues/{found[2]}", follow_redirects=True)  # it may have moved
+        return issue is not None and issue.get("state") == "open"
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         raise AssertionError("GitHub is read only (C106): nothing goes back")

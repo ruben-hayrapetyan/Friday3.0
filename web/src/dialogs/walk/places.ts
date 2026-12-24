@@ -194,6 +194,7 @@ export interface Built {
   sockets: Socket[]
   clear: [number, number, number, number][] // no grass here: x0, z0, x1, z1
   room: [number, number, number, number] | null // indoors: x0, z0, x1, z1
+  ceiling?: number // and how high its ceiling is
   show: (a: Answers) => void
   extra?: (e: Extra) => void
   tick?: (seconds: number, minutes: number, step: string) => void
@@ -307,7 +308,7 @@ interface RoomSpec {
 /** A building whose ground floor is a room you can walk into: its walls, windows, door, ceiling, the stories above
  * (with their own windows, some lit at night) and its roof. The front, the ceiling and all above go in `cut`; a low
  * front wall goes in `stub`, for when they're cut away. */
-function building(g: THREE.Group, s: RoomSpec, sockets: Socket[]): { top: number; cut: THREE.Group; stub: THREE.Group } {
+function building(g: THREE.Group, s: RoomSpec, sockets: Socket[]): { top: number; ceiling: number; cut: THREE.Group; stub: THREE.Group } {
   const cut = new THREE.Group()
   const stub = new THREE.Group()
   cut.userData.live = true
@@ -363,7 +364,7 @@ function building(g: THREE.Group, s: RoomSpec, sockets: Socket[]): { top: number
     cut.add(span(-xo - 0.18, xo + 0.18, y, y + 0.5, back - 0.18, 0.18, trim))
     cut.add(span(-xo - 0.1, xo + 0.1, y + 0.5, y + 0.62, back - 0.1, 0.1, M.paint(0x5b5f66, 0.8)))
   }
-  return { top: y, cut, stub }
+  return { top: y, ceiling, cut, stub }
 }
 
 /** Merge the place's still parts: the room, then its front, then the low wall, each on its own. */
@@ -600,7 +601,7 @@ function dorm(): Built {
   const sockets: Socket[] = []
   const w = 6.4
   const d = 5
-  const { cut, stub } = building(g, { w, d, h: 2.9, outer: M.brick(), inner: M.plaster(0xeee6d8), floor: M.floor(), door: { x: -2, w: 1.0, color: 0x2f4a3a }, front: [{ x: 1.2, w: 1.6, y0: 1.2, y1: 2.6 }], back: [{ x: -0.5, w: 1.9, y0: 1.15, y1: 2.75 }], above: 2, roof: "gable", roofMat: M.shingles(0x9a8f88), seed: 11 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h: 2.9, outer: M.brick(), inner: M.plaster(0xeee6d8), floor: M.floor(), door: { x: -2, w: 1.0, color: 0x2f4a3a }, front: [{ x: 1.2, w: 1.6, y0: 1.2, y1: 2.6 }], back: [{ x: -0.5, w: 1.9, y0: 1.15, y1: 2.75 }], above: 2, roof: "gable", roofMat: M.shingles(0x9a8f88), seed: 11 }, sockets)
   const zb = -T - d
   // the bed against the right wall, head to the back
   const bed = new THREE.Group()
@@ -707,6 +708,7 @@ function dorm(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-2.8, 0, -1.2, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: (a) => {
       clock.set(minutesOf(a.wake))
       const now = a.school !== false
@@ -742,7 +744,7 @@ function library(): Built {
   const w = 10
   const d = 8
   const h = 4.2
-  const { cut, stub } = building(g, { w, d, h, outer: M.stone(), inner: M.plaster(0xece3cf), floor: M.floor(0x8a6a50), door: { x: 0, w: 1.8, color: 0x3a2a20 }, front: [{ x: -3.2, w: 1.5, y0: 1.2, y1: 3.8 }, { x: 3.2, w: 1.5, y0: 1.2, y1: 3.8 }], back: [{ x: -3, w: 1.5, y0: 1.3, y1: 3.8 }, { x: 3, w: 1.5, y0: 1.3, y1: 3.8 }], above: 1, roof: "gable", roofMat: M.shingles(0x6f7a80), seed: 23 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h, outer: M.stone(), inner: M.plaster(0xece3cf), floor: M.floor(0x8a6a50), door: { x: 0, w: 1.8, color: 0x3a2a20 }, front: [{ x: -3.2, w: 1.5, y0: 1.2, y1: 3.8 }, { x: 3.2, w: 1.5, y0: 1.2, y1: 3.8 }], back: [{ x: -3, w: 1.5, y0: 1.3, y1: 3.8 }, { x: 3, w: 1.5, y0: 1.3, y1: 3.8 }], above: 1, roof: "gable", roofMat: M.shingles(0x6f7a80), seed: 23 }, sockets)
   const zb = -T - d
   // shelves down both walls and between the back windows
   for (const side of [-1, 1]) {
@@ -838,6 +840,7 @@ function library(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-0.9, 0, 0.9, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: (a) => {
       focus = a.focus_hours
       // a book an hour; the piles change when the hand reaches them (walk/World.ts has them reach as you answer)
@@ -989,7 +992,8 @@ function hall(): Built {
   g.add(span(0.2, 3.4, 0, 0.14, 0.2, FRONT - SIDEWALK[1] + 0.05, M.concrete()))
   sockets.push({ at: V(0, 6.5, back + 3.2), color: 0xffd9a8, power: 30, range: 14, night: true })
   bake(g)
-  let want = 3 // the column (day) the note is going to, where it is, and since when it's moving
+  let want = 3 // the column (day) you chose, the one the note is going to, where it is (between two, on the way), and
+  let to = 3 // since when it's moving, from where
   let at = 3
   let from = 3
   let moving = -1
@@ -1039,20 +1043,19 @@ function hall(): Built {
     tick: (seconds, minutes) => {
       tower.set(minutes)
       // the note follows the hand: off the board a little, along, and back on
-      if (want !== at) {
-        if (moving < 0) {
-          moving = seconds
-          from = at
-        }
+      if (want !== to) {
+        to = want // another day while it's on its way: from where it is (24 Dec, the audit: it leapt across the board)
+        from = at
+        moving = seconds
+      }
+      if (moving >= 0) {
         const k = Math.min(1, Math.max(0, (seconds - moving - 0.45) / 0.6))
         const e = k * k * (3 - 2 * k)
-        note.position.x = column(from) + (column(want) - column(from)) * e
+        at = from + (to - from) * e
         note.position.z = 0.056 + Math.sin(e * Math.PI) * 0.05
-        if (k >= 1) {
-          at = want
-          moving = -1
-        }
-      } else note.position.x = column(at)
+        if (k >= 1) moving = -1
+      }
+      note.position.x = column(at)
     },
   }
 }
@@ -1062,7 +1065,7 @@ function home(): Built {
   const sockets: Socket[] = []
   const w = 7
   const d = 6
-  const { cut, stub } = building(g, { w, d, h: 2.8, outer: M.siding(0x9fb6c8), inner: M.plaster(0xe9e2d4), floor: M.floor(0xc8a888), door: { x: -2.3, w: 1.0, color: 0x8a2f2a }, front: [{ x: 1.5, w: 1.6, y0: 1.1, y1: 2.6 }], back: [{ x: 0.4, w: 2.8, y0: 0.95, y1: 2.6 }], above: 1, roof: "gable", roofMat: M.shingles(0x7a6a62), seed: 31 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h: 2.8, outer: M.siding(0x9fb6c8), inner: M.plaster(0xe9e2d4), floor: M.floor(0xc8a888), door: { x: -2.3, w: 1.0, color: 0x8a2f2a }, front: [{ x: 1.5, w: 1.6, y0: 1.1, y1: 2.6 }], back: [{ x: 0.4, w: 2.8, y0: 0.95, y1: 2.6 }], above: 1, roof: "gable", roofMat: M.shingles(0x7a6a62), seed: 31 }, sockets)
   const zb = -T - d
   // the sofa on the left wall, facing the TV on the right
   const sofa = new THREE.Group()
@@ -1140,6 +1143,7 @@ function home(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-3.1, 0, -1.5, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: (a) => {
       const work = a.evening_free <= 0
       lap.visible = false // on their lap instead (character.ts)
@@ -1154,7 +1158,7 @@ function night(): Built {
   const sockets: Socket[] = []
   const w = 6.4
   const d = 5.4
-  const { cut, stub } = building(g, { w, d, h: 2.8, outer: M.siding(0xb9c4a8), inner: M.plaster(0xdfe3e6), floor: M.floor(0xb89a7a), door: { x: -2.0, w: 1.0, color: 0x2a3a5a }, front: [{ x: 1.3, w: 1.4, y0: 1.15, y1: 2.55 }], back: [{ x: -0.2, w: 1.5, y0: 1.2, y1: 2.55 }], above: 1, roof: "gable", roofMat: M.shingles(0x6a6a70), seed: 41 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h: 2.8, outer: M.siding(0xb9c4a8), inner: M.plaster(0xdfe3e6), floor: M.floor(0xb89a7a), door: { x: -2.0, w: 1.0, color: 0x2a3a5a }, front: [{ x: 1.3, w: 1.4, y0: 1.15, y1: 2.55 }], back: [{ x: -0.2, w: 1.5, y0: 1.2, y1: 2.55 }], above: 1, roof: "gable", roofMat: M.shingles(0x6a6a70), seed: 41 }, sockets)
   const zb = -T - d
   // a double bed, head to the back wall, turned down
   const bed = new THREE.Group()
@@ -1191,6 +1195,7 @@ function night(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-2.8, 0, -1.2, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: (a) => clock.set(minutesOf(a.bedtime)),
   }
 }
@@ -1286,7 +1291,7 @@ function cafe(): Built {
   const w = 8
   const d = 6.4
   const h = 3.2
-  const { cut, stub } = building(g, { w, d, h, outer: M.brickPale(), inner: M.plaster(0xf1e6d2), floor: M.floor(0x9a7a5a), door: { x: 0.6, w: 1.1, color: 0x26453a }, front: [{ x: -2.2, w: 2.8, y0: 0.75, y1: 2.85 }, { x: 2.85, w: 1.5, y0: 0.75, y1: 2.85 }], back: [{ x: 2.6, w: 1.0, y0: 1.4, y1: 2.6 }], above: 1, roof: "flat", seed: 51 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h, outer: M.brickPale(), inner: M.plaster(0xf1e6d2), floor: M.floor(0x9a7a5a), door: { x: 0.6, w: 1.1, color: 0x26453a }, front: [{ x: -2.2, w: 2.8, y0: 0.75, y1: 2.85 }, { x: 2.85, w: 1.5, y0: 0.75, y1: 2.85 }], back: [{ x: 2.6, w: 1.0, y0: 1.4, y1: 2.6 }], above: 1, roof: "flat", seed: 51 }, sockets)
   const zb = -T - d
   // the awning over the front, striped
   const stripes = new Board(512, 64)
@@ -1416,6 +1421,7 @@ function cafe(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-0.2, 0, 1.4, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: (a) => {
       paper.visible = a.brief
       phone.visible = !a.brief
@@ -1583,7 +1589,7 @@ function post(): Built {
   const w = 9
   const d = 7
   const h = 3.6
-  const { cut, stub } = building(g, { w, d, h, outer: M.brick(), inner: M.plaster(0xe8e4da), floor: M.floor(0xa0907a), door: { x: 0, w: 1.6, color: 0x23364a }, front: [{ x: -2.9, w: 1.6, y0: 1.1, y1: 3.2 }, { x: 2.9, w: 1.6, y0: 1.1, y1: 3.2 }], back: [], above: 0, roof: "flat", seed: 61 }, sockets)
+  const { cut, stub, ceiling } = building(g, { w, d, h, outer: M.brick(), inner: M.plaster(0xe8e4da), floor: M.floor(0xa0907a), door: { x: 0, w: 1.6, color: 0x23364a }, front: [{ x: -2.9, w: 1.6, y0: 1.1, y1: 3.2 }, { x: 2.9, w: 1.6, y0: 1.1, y1: 3.2 }], back: [], above: 0, roof: "flat", seed: 61 }, sockets)
   const sign = new Board(1024, 128)
   sign.draw("post", (ctx, cw, ch) => {
     ctx.fillStyle = "#e8e2d2"
@@ -1694,6 +1700,7 @@ function post(): Built {
     sockets,
     clear: [[-w / 2 - T - 0.3, -d - 2 * T - 0.3, w / 2 + T + 0.3, 0.6], [-0.9, 0, 0.9, 2.8]],
     room: [-w / 2, -d - T, w / 2, -T],
+    ceiling,
     show: () => {},
     extra: (e) => {
       showAi(e.ai)

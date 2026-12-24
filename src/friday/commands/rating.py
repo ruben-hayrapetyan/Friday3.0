@@ -183,11 +183,11 @@ def event_category(ctx: Ctx, inp: EventCategoryInput) -> Changed:
 
 @command("event_going")
 def event_going(ctx: Ctx, inp: EventGoingInput) -> Changed:
-    """You go to this event: Friday stops offering to skip it."""
+    """You go to this event: Friday only offers to skip it again for work that can't be done late."""
     # titles in a list of their own (24 Nov: kept among the free events' ids, sorting them both crashed)
     going = sorted(gone_to_titles(ctx.conn, ctx.user_id) | {rating_key(inp.title)})
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_YOU_GO_TO}, {"value": json.dumps(going)})
-    return Changed(message=f"Won't suggest skipping {inp.title}")
+    return Changed(message=f"You're going to {inp.title}: only suggested again for work that can't be done late")
 
 
 @command("event_hold", affects_plan=True)

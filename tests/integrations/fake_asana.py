@@ -1,8 +1,8 @@
 """A stand-in for Asana's API (https://app.asana.com/api/1.0), the parts Friday uses, as Asana's reference has them:
 GET users/me (you, your workspaces), GET tasks (assignee and workspace together, completed_since=now for the open
-ones, limit at most 100, `offset` from `next_page`), PUT tasks/{gid} ({"data": {"completed": …}}). Every answer is
-wrapped in {"data": …}. Tasks look as Asana sends them: `gid`, `name`, `notes`, `due_on` (a day) or `due_at` (a UTC
-moment), `completed`, `permalink_url`, `projects` [{gid, name}], `assignee`."""
+ones, limit at most 100, `offset` from `next_page`), GET tasks/{gid}, PUT tasks/{gid} ({"data": {"completed": …}}).
+Every answer is wrapped in {"data": …}. Tasks look as Asana sends them: `gid`, `name`, `notes`, `due_on` (a day) or
+`due_at` (a UTC moment), `completed`, `permalink_url`, `projects` [{gid, name}], `assignee`."""
 
 import itertools
 from datetime import datetime
@@ -71,10 +71,13 @@ class FakeAsana(FakeService):
             nxt = {"offset": str(start + limit), "path": "/tasks?offset=…", "uri": "https://app.asana.com/…"}
             return httpx.Response(200, json={"data": page, "next_page": nxt if more else None})
         parts = path.strip("/").split("/")
-        if method == "PUT" and len(parts) == 2 and parts[0] == "tasks":
+        if method in ("GET", "PUT") and len(parts) == 2 and parts[0] == "tasks":
             task = self.tasks.get(parts[1])
             if task is None:
                 return httpx.Response(404, json={"errors": [{"message": "task: Unknown object"}]})
+            if method == "GET":
+                shown = {k: task[k] for k in ("gid", *params["opt_fields"].split(","))}
+                return httpx.Response(200, json={"data": shown})
             task["completed"] = bool(self.body(request)["data"]["completed"])
             return httpx.Response(200, json={"data": task})
         return httpx.Response(404, json={"errors": [{"message": f"No matching route for request: {method} {path}"}]})
@@ -96,4 +99,6 @@ HARNESS = Harness(
     is_done=lambda fake, gid: fake.tasks[gid]["completed"],
     two_way=True,
     lengths=False,
+    give_away=lambda fake, gid: fake.tasks[gid].update(assignee={"gid": "1200000000000099"}),
+    give_back=lambda fake, gid: fake.tasks[gid].update(assignee={"gid": ME}),
 )

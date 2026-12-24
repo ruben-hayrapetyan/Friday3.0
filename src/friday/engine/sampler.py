@@ -20,7 +20,10 @@ from friday.engine.moves import touched_items
 DEADLINE_WEIGHT = 1e6
 # How much later, as a share of what is already late, polishing may make the plan. With work late, the deadlines
 # stage's integer rounding (a minute's lateness) outranked everything, and late work went in alternating half-hour
-# slivers of three assignments (M15). Nothing late stays nothing late: 0 × anything is 0.
+# slivers of three assignments (M15). Nothing late stays nothing late: 0 × anything is 0. A share of the lateness and
+# for the lateness alone: what else is in the stage, a paper's weekly share or a block you dragged, stays at the least
+# the search found (24 Dec, the audit: beside an hour's work ten days overdue, a thousandth of its points let a 20-hour
+# paper's 9¾ hours go for a tidier week, and 3 were planned).
 LATE_TOLERANCE = 0.001
 CALIBRATION_MOVES = 1500
 TABU_SHARE, TABU_CANDIDATES, TABU_TENURE = 0.2, 25, 8
@@ -46,7 +49,8 @@ class Phase:
     weights: np.ndarray
     share: float  # of the chain's steps
     caps_wellbeing: bool = False  # cap wellbeing at the value the previous phase reached
-    caps_deadlines: bool = False  # cap deadlines there too, within LATE_TOLERANCE, instead of weighing them
+    # cap deadlines there too, its lateness within LATE_TOLERANCE, instead of weighing them
+    caps_deadlines: bool = False
 
 
 @dataclass
@@ -56,6 +60,7 @@ class ChainOutcome:
     stage_values: tuple[int, int, int]
     stats: np.ndarray
     steps: int
+    besides_late: int = 0  # the part of the deadlines value that isn't lateness
     after_each_phase: list[tuple[int, int, int]] = field(default_factory=list)
 
 
@@ -128,13 +133,16 @@ def run_one_chain(
     owner = start.copy()
     stats = np.zeros((N_MOVES, 3), dtype=np.int64)
     st = new_state(c.m)
-    wellbeing_cap = deadline_cap = -1
+    wellbeing_cap = deadline_cap = besides_cap = -1
     after_each_phase = []
     for n, phase in enumerate(phases):
         phase_steps = max(1000, int(steps * phase.share))
         tabu_steps = int(phase_steps * TABU_SHARE) if steps > config.tabu_after_steps and n == len(phases) - 1 else 0
-        caps = (deadline_cap if phase.caps_deadlines else -1, wellbeing_cap if phase.caps_wellbeing else -1, -1)
-        cap = np.array(caps, dtype=np.int64)
+        cap = np.full(4, -1, dtype=np.int64)
+        if phase.caps_deadlines:
+            cap[0], cap[3] = deadline_cap, besides_cap
+        if phase.caps_wellbeing:
+            cap[1] = wellbeing_cap
         median = median_delta(c, owner, protected, phase.weights, cumulative, seed * 7919 + n)
         init_state(c.m, st, owner)
         best = owner.copy()
@@ -180,11 +188,12 @@ def run_one_chain(
             )
         owner = best
         init_state(c.m, st, owner)
-        wellbeing_cap, deadline_cap = int(st.stage_value[1]), tolerated(int(st.stage_value[0]))
+        wellbeing_cap, besides_cap = int(st.stage_value[1]), int(st.besides_late[0])
+        deadline_cap = tolerated(int(st.stage_value[0]), besides_cap)
         after_each_phase.append((int(st.stage_value[0]), int(st.stage_value[1]), int(st.stage_value[2])))
     init_state(c.m, st, owner)
     values = (int(st.stage_value[0]), int(st.stage_value[1]), int(st.stage_value[2]))
-    return ChainOutcome(index, owner, values, stats, steps, after_each_phase)
+    return ChainOutcome(index, owner, values, stats, steps, int(st.besides_late[0]), after_each_phase)
 
 
 def anneal(
@@ -227,12 +236,22 @@ def anneal(
             outcomes = list(pool.map(run, range(total)))
     else:
         outcomes = [run(index) for index in range(total)]
-    least_late = tolerated(min(o.stage_values[0] for o in outcomes))
-    return sorted(outcomes, key=lambda o: (o.stage_values[0] > least_late, o.stage_values[1:], o.stage_values, o.index))
+    least = min(outcomes, key=lambda o: (o.stage_values[0], o.besides_late))
+    return sorted(outcomes, key=lambda o: (not as_little_late(o, least), o.stage_values[1:], o.stage_values, o.index))
 
 
-def tolerated(deadlines: int) -> int:
-    return deadlines + int(deadlines * LATE_TOLERANCE)
+def as_little_late(o: ChainOutcome, least: ChainOutcome) -> bool:
+    """Whether a chain's deadlines count as equal to the least: no more, or no later than LATE_TOLERANCE allows and
+    nothing else in the stage given up for it."""
+    if o.stage_values[0] <= least.stage_values[0]:
+        return True
+    within = o.stage_values[0] <= tolerated(least.stage_values[0], least.besides_late)
+    return within and o.besides_late <= least.besides_late
+
+
+def tolerated(deadlines: int, besides_late: int = 0) -> int:
+    """The deadlines value polishing may reach: LATE_TOLERANCE more of its lateness."""
+    return deadlines + int((deadlines - besides_late) * LATE_TOLERANCE)
 
 
 # Sampling weighs wellbeing and preferences alike, as the research's pool did; deadlines stay a wall in effect.

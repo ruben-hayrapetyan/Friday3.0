@@ -33,6 +33,13 @@ export function timesWith(from: number, to: number, saved: string): string[] {
   return [...all, saved].sort((a, b) => key(a) - key(b))
 }
 
+/** How far past bedtime, with the one saved among them when it's another: By day sets any quarter hour (24 Dec, the audit:
+ * none was marked, as with the buffer's before). */
+export function marginChoices(saved: number): { value: number; label: string }[] {
+  const all = [30, 45, 60, 90]
+  return (all.includes(saved) ? all : [...all, saved].sort((a, b) => a - b)).map((m) => ({ value: m, label: m ? dur(m) : "None" }))
+}
+
 export function Schedule() {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const paces = usePaces().data
@@ -69,7 +76,7 @@ export function Schedule() {
         </span>
       </Field>
       <Field name="Past bedtime, if a deadline needs it" note={`The most Friday will plan past bedtime when there’s no other room, and only as a last resort.${differs("margin_min")}`}>
-        <Seg options={[30, 45, 60, 90].map((m) => ({ value: m, label: dur(m) }))} value={mon.margin_min} onPick={(m) => allNights({ margin_min: m })} size="big" />
+        <Seg options={marginChoices(mon.margin_min)} value={mon.margin_min} onPick={(m) => allNights({ margin_min: m })} size="big" />
       </Field>
       <Field name="Buffer between blocks" note="Breathing room so one thing running long doesn’t knock everything else.">
         <Seg options={bufferChoices(buffers.minutes).map((v) => ({ value: v, label: bufferLabel(v) }))} value={buffers.minutes} onPick={(v) => setBuffers({ minutes: v })} size="big" />

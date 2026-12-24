@@ -7,7 +7,7 @@
 
 import type { Item, Schemas } from "@/api/client"
 import type { Ask } from "./asks"
-import { clockTime, clock, dayLabel, dur, lateBy, when } from "@/lib/format"
+import { clockTime, clock, dayLabel, dur, lateBy, startWhen, when } from "@/lib/format"
 import { addDays } from "@/lib/time"
 
 type Decision = Schemas["Decision"]
@@ -106,7 +106,7 @@ export function rowOf(m: Message, today: string): Row {
       const f = m.s.input as Record<string, unknown>
       const at = (f.due ?? f.start) as string | undefined
       if (m.s.command === "drop") return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line: "Gone from its calendar", meta: m.s.source }
-      const said = at ? `${f.due ? "due " : ""}${when(at, today)}` : (f.preset as string | undefined)
+      const said = at ? (f.due ? `due ${when(at, today)}` : startWhen(at, today)) : (f.preset as string | undefined)
       // a change says only what changed, so one of an event's place or name has no time (24 Dec: it said "To add")
       const line = m.s.command === "edit" ? ["A change", said ?? f.location].filter(Boolean).join(" · ") : (said ?? "To add")
       return { icon: SOURCE_ICONS[m.s.source_kind ?? ""] ?? "tray", title: String(f.title ?? m.s.origin), line, meta: m.s.source }

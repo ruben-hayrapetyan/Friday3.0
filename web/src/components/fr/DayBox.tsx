@@ -4,7 +4,7 @@
 // finished: on Enter, or on leaving the box. Picked and not typed (a day in the box's calendar, a number's arrows), it's
 // whole already, and saved at once. TimeInput and todo/Pickers' LengthInput keep the same rule for words typed.
 
-import { type ChangeEvent, type CSSProperties, type FocusEvent, type KeyboardEvent, useEffect, useRef, useState } from "react"
+import { type ChangeEvent, type CSSProperties, type KeyboardEvent, useEffect, useRef, useState } from "react"
 
 const filled = (value: string) => value !== ""
 
@@ -17,10 +17,14 @@ const comesAsWords = (e: Event) => !!(e as InputEvent).inputType
 export function useTyped(value: string, onSave: (value: string) => void, reads: (value: string) => boolean = filled) {
   const [held, setHeld] = useState<string | null>(null) // what's typed and not saved yet
   const typing = useRef(false) // the last thing done to the box was a key, not a press on it
+  const box = useRef<HTMLInputElement | null>(null)
   const save = (typed: string | null) => {
     typing.current = false
     setHeld(null)
-    if (typed !== null && typed !== value && reads(typed)) onSave(typed)
+    // half of a date reads as blank too (`badInput`): put back, not taken out, however you finish (24 Dec, the audit:
+    // leaving the box put it back, and Return took the due out)
+    const half = typed === "" && box.current?.validity?.badInput
+    if (typed !== null && !half && typed !== value && reads(typed)) onSave(typed)
   }
   const leave = useRef(() => {})
   leave.current = () => save(held)
@@ -28,7 +32,11 @@ export function useTyped(value: string, onSave: (value: string) => void, reads: 
   return {
     value: held ?? value,
     onPointerDown: () => (typing.current = false),
-    onChange: (e: ChangeEvent<HTMLInputElement>) => (typing.current || comesAsWords(e.nativeEvent) ? setHeld(e.target.value) : save(e.target.value)),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      box.current = e.target
+      if (typing.current || comesAsWords(e.nativeEvent)) setHeld(e.target.value)
+      else save(e.target.value)
+    },
     onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter") return save(held)
       if (e.key === "Escape") {
@@ -39,8 +47,7 @@ export function useTyped(value: string, onSave: (value: string) => void, reads: 
       }
       typing.current = true
     },
-    // half of a date reads as blank too (`badInput`): put back, not taken out
-    onBlur: (e: FocusEvent<HTMLInputElement>) => save(held === "" && e.target.validity?.badInput ? null : held),
+    onBlur: () => save(held),
   }
 }
 

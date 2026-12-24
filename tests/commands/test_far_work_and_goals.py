@@ -72,6 +72,26 @@ def test_a_projects_one_sitting_steps_are_planned_whole_and_nothing_reads_late(f
         assert list(shares.values()) == [4]
 
 
+@pytest.mark.parametrize("due", ["2026-12-01T17:00", "2026-11-20T17:00", "2026-11-04T17:00"])
+@pytest.mark.parametrize("before, minutes", [("Errand", 60), ("Assignment", 300)])
+def test_a_paper_that_waits_for_something_due_weeks_away_is_still_planned(
+    tmp_path: Path, due: str, before: str, minutes: int
+) -> None:
+    """24 Dec, the audit: a 20-hour paper due in six and a half weeks had 6 hours in the plan; once it waited for an
+    hour's interview, due about when it was, nothing was planned at all, and the plan read as late."""
+    app = new_app(tmp_path, horizon_days=14)
+    first = app.do("add", title="Interview Dr. Lee", preset=before, duration_min=minutes, due=due, firmness="hard")
+    first = first["item"]["id"]
+    paper = app.do("add", title="Term paper", preset="Project", duration_min=1200, due="2026-12-04T17:00")["item"]["id"]
+    alone = sum(m for _, m in planned(app, paper))
+    assert alone >= 300
+    app.do("depend", item_id=paper, depends_on_id=first)
+    after, met = planned(app, paper), planned(app, first)
+    assert sum(m for _, m in met) == minutes and max(met) < min(after)  # it comes first
+    assert sum(m for _, m in after) >= alone - minutes - 30  # and the paper has what's left of the time
+    assert json.loads(current_plan(app.conn)["stage_values"])["deadlines"] == 0
+
+
 def test_a_weekly_goals_missed_hours_are_planned_in_the_days_left(tmp_path: Path) -> None:
     # Guitar, 10 hours a week, added weeks ago; 5 hours done by Thursday, and nothing else on the calendar.
     app = new_app(tmp_path, now="2026-11-02T09:00", horizon_days=14)

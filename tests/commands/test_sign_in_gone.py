@@ -22,7 +22,9 @@ PLAIN = "Google's sign-in for it expired or was taken back. Connect it again in 
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    app = new_app(tmp_path)
+    app.do("settings_set", key="gmail", value={"enabled": True})  # off, Google's Gmail isn't read or said (24 Dec)
+    return app
 
 
 def failed(app: App, name: str, error: str, times: int) -> None:

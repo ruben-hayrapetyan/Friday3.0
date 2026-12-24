@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { query } from "@/api/client"
+import { useUnsaved } from "@/dialogs/unsaved"
 import { useCommand } from "@/hooks/useCommand"
 
 export const APP_PASSWORDS = "https://myaccount.google.com/apppasswords"
@@ -19,6 +20,7 @@ export function GmailAppForm({ onAdded }: { onAdded?: () => void }) {
   const [address, setAddress] = useState("")
   const [password, setPassword] = useState("")
   const [busy, setBusy] = useState(false)
+  useUnsaved(busy ? "Gmail is still checking the password: one moment." : address.trim() || password.trim() ? "Connect this Gmail first, or clear its boxes." : null)
   const add = async () => {
     if (busy || !address.trim() || !password.trim()) return
     setBusy(true)

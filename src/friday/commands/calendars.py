@@ -11,6 +11,7 @@ from friday.api.commands import CalendarSetInput, Changed
 from friday.api.types import Empty
 from friday.api.views import GoogleCalendarOut
 from friday.commands import copies
+from friday.commands.mail import leave_unread
 from friday.commands.registry import Ctx, command, query
 from friday.core import linux_app
 from friday.core.calendars import nearest_pigment
@@ -161,6 +162,7 @@ def let_go(ctx: Ctx, account: str, remaining: list[str]) -> None:
         if config.get("account", LEGACY) == account and source["enabled"]:
             changes = {"enabled": 0, "config": json.dumps(config | {"account_removed": True})}
             ctx.db.update("sources", {"id": source["id"]}, changes)
+            leave_unread(ctx, source["id"])
 
 
 def reread_calendars(ctx: Ctx) -> None:

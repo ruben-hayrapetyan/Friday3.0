@@ -1,9 +1,9 @@
 // The v22 dialogs: the morning brief, what gives when it can't all fit (triage), lightening a week over your usual,
 // and locks that make work late.
 
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react"
-import { ApiError, command, errorWords, query, type Schemas } from "@/api/client"
+import { ApiError, errorWords, query, type Schemas } from "@/api/client"
 import { Box, H, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
@@ -51,6 +51,17 @@ export function useDialogKeys(onClose: () => void, back?: () => HTMLElement | nu
     }
   }, [opener])
   return box
+}
+
+/** Closing this window once what it sent is answered, if it's still there: closed meanwhile, `onClose` would shut
+ * whichever window you opened since (24 Dec, the audit). */
+export function useCloseMine(onClose: () => void): () => void {
+  const here = useRef(false)
+  useEffect(() => {
+    here.current = true
+    return () => void (here.current = false)
+  }, [])
+  return () => here.current && onClose()
 }
 
 /** `label`: what the dialog is, for a screen reader (the audit, 12 Nov: the brief, what changed and triage had no name). */
@@ -279,6 +290,9 @@ export function briefDue(today: string): boolean {
  * "when it says skip salsa... and it says going/skip, neither of those buttons work": Going waited on the options
  * being worked out again, and Skip only marked it for Apply). */
 type Said = "working" | "skipped" | "going"
+/** What Going means from then on (your answer, 19 Nov; 24 Dec, the audit: it said Friday won't suggest it again, and then
+ * it did, for work that's pointless late). */
+const GOING = "only suggested again for work that can’t be done late"
 /** How much less late an option leaves things: "−3h", "−2 days". */
 const savedSaid = (hours: number) => (hours > 0 ? `−${lateBy(hours)}` : "−0h")
 function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOption"]; said?: Said; onSkip: () => void; onGoing: () => void }) {
@@ -289,14 +303,14 @@ function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOpt
       <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: "1 1 220px" }}>
         <span style={{ fontWeight: 500 }}>{option.action}</span>
         <span style={{ fontSize: 12, color: "var(--color-neutral-400)", textWrap: "pretty" }}>
-          {said === "going" ? "You’re going: Friday won’t suggest skipping it again" : said === "skipped" ? (through ? "Working through it: Friday plans work in its time" : "Skipped: it stays on your calendar, and Friday plans work over it") : option.side_effects?.join("; ")}
+          {said === "going" ? `You’re going: ${GOING}` : said === "skipped" ? (through ? "Working through it: Friday plans work in its time" : "Skipped: it stays on your calendar, and Friday plans work over it") : option.side_effects?.join("; ")}
         </span>
       </span>
       <span className="tnum" style={{ fontSize: 13, fontWeight: 500, color: "var(--color-accent-300)", whiteSpace: "nowrap" }}>
         {savedSaid(option.late_hours_saved)}
       </span>
       <span className="fr-seg big" role="group" aria-label={`Going to ${option.skip_title}?`}>
-        <button aria-pressed={said === "going"} onClick={onGoing} disabled={!!said} title="You go to it: Friday stops suggesting it">
+        <button aria-pressed={said === "going"} onClick={onGoing} disabled={!!said} title={`You go to it: ${GOING}`}>
           Going
         </button>
         <button aria-pressed={said === "skipped"} onClick={onSkip} disabled={!!said} title={through ? "Work through it this time: you're there, and Friday plans work in its time" : "Skip it this time: it stays on your calendar"}>
@@ -311,12 +325,16 @@ function SkipRow({ option, said, onSkip, onGoing }: { option: Schemas["TriageOpt
  * answer): the events before the late work's due, each one click to work through. */
 function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
   const [open, setOpen] = useState(false)
-  const through = useCommand("event_choice", { label: (o) => o.result.message ?? "Working through it" })
   const client = useQueryClient()
+  const toast = useToast()
   const [done, setDone] = useState<number[]>([])
-  const pick = async (id: number) => {
+  const pick = async ({ id, title }: Schemas["TriageEvent"]) => {
+    const again = () => setDone((was) => was.filter((x) => x !== id))
     setDone((was) => [...was, id])
-    if (!(await through({ id, choice: "through" }))) return setDone((was) => was.filter((x) => x !== id)) // refused: yours to press again
+    const did = await runTogether(client, toast, [{ command: "event_choice", input: { id, choice: "through" } }])
+    if (!did) return again() // refused: yours to press again
+    // and undone too (24 Dec, the audit: it still read "Working through it", with nothing to press)
+    toast({ message: saidOf(did, `Working through ${title}: Friday can plan work in its time`), action: { label: "Undo", run: async () => (await undoTogether(client, toast, did)) && again() } })
     client.invalidateQueries({ queryKey: ["triage"] })
   }
   return (
@@ -336,7 +354,7 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
             <button
               className="btn btn-secondary"
               disabled={done.includes(e.id)}
-              onClick={() => pick(e.id)}
+              onClick={() => pick(e)}
               style={{ fontSize: 12 }}
             >
               {done.includes(e.id) ? "Working through it" : "Work through"}
@@ -350,6 +368,33 @@ function PickEvent({ events }: { events: Schemas["TriageEvent"][] }) {
 /** An option by what it does, not only its words: two events of one name on one day read the same (24 Dec: ticking one
  * applied both, and skipping one marked the other skipped). */
 const optionKey = (o: { action: string; steps: unknown }) => `${o.action} ${JSON.stringify(o.steps)}`
+
+/** What an option sets: a command, the thing it changes, and what of it ("edit 5 due"). */
+const sets = (o: Pickable) =>
+  o.steps.flatMap(({ command, input }) => {
+    const { id, date, ...rest } = (input ?? {}) as Record<string, unknown>
+    return Object.keys(rest).map((what) => `${command} ${id ?? date} ${what}`)
+  })
+type Pickable = { action: string; steps: { command: string; input?: unknown }[] }
+
+/** The options ticked once `o` is pressed. Two that set the same thing are one or the other, so ticking one unticks the
+ * other (24 Dec, the audit: a due moved 3 days later and 1 day later, both ticked, said "On time" and ended 1 day on). */
+function pressed(chosen: string[], options: Pickable[], o: Pickable): string[] {
+  const key = optionKey(o)
+  if (chosen.includes(key)) return chosen.filter((x) => x !== key)
+  const mine = new Set(sets(o))
+  const clash = new Set(options.filter((other) => sets(other).some((s) => mine.has(s))).map(optionKey))
+  return [...chosen.filter((x) => !clash.has(x)), key]
+}
+
+/** An answer worked out since this window opened, never the last time's: its options stood ready to tick for the
+ * seconds the new one takes, then changed under the pointer (23 Dec, the audit), and stayed there when the new one
+ * couldn't be worked out (24 Dec, the audit). Later ones take its place where they are. */
+function useSinceOpened<T>(key: QueryKey, answer: T | undefined): T | undefined {
+  const answers = useQueryClient().getQueryState(key)?.dataUpdateCount ?? 0
+  const [before] = useState(answers)
+  return answers > before ? answer : undefined
+}
 
 /** What picking an option did, said, with its Undo: in What if it's tried, not made. */
 function saidOf(did: Together, what: string): string {
@@ -371,9 +416,8 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
       else delete next[optionKey(o)]
       return next
     })
-  // Only an answer worked out since it opened: the last one's options stood ready to tick for the seconds the new one
-  // takes, then changed under the pointer (23 Dec, the audit). Later ones take its place where they are.
-  const data = triage.isFetchedAfterMount ? triage.data : undefined
+  const data = useSinceOpened(["triage"], triage.data)
+  const close = useCloseMine(onClose)
   const working = triage.isFetching && !data
   const failed = triage.isError && !triage.isFetching
   // how long after its due each thing finishes, never hours of work (23 Dec, the audit: "45.5 h of work won't make it",
@@ -397,22 +441,19 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
     if (!did) return
     toast({ message: saidOf(did, picked.map((o) => o.action).join(", ")), action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
     client.invalidateQueries()
-    onClose()
+    close()
   }
-  const toggle = (a: string) => setChosen(chosen.includes(a) ? chosen.filter((x) => x !== a) : [...chosen, a])
+  const toggle = (o: Pickable) => setChosen(pressed(chosen, options, o))
   const leave = useCommand("late_accept", { label: (o) => o.result.message ?? "Left late" })
-  // "I'm going": never offered again. Said on the row at once; the options are worked out again
-  // behind it.
+  // "I'm going". Said on the row at once, with an undo as Skip's (24 Dec, the audit: a wrong press couldn't be taken
+  // back); the options are worked out again behind it.
   const going = async (o: Schemas["TriageOption"]) => {
+    const again = () => void client.invalidateQueries({ queryKey: ["triage"] })
     say(o, "going")
-    try {
-      const out = await command("event_going", { title: o.skip_title as string })
-      toast({ message: out.result.message ?? `Won’t suggest skipping ${o.skip_title}` })
-    } catch (error) {
-      say(o, null)
-      toast({ message: errorWords(error), tone: "error" })
-    }
-    client.invalidateQueries({ queryKey: ["triage"] })
+    const did = await runTogether(client, toast, [{ command: "event_going", input: { title: o.skip_title } }])
+    if (!did) return say(o, null)
+    toast({ message: saidOf(did, `You’re going to ${o.skip_title}: ${GOING}`), action: { label: "Undo", run: async () => (await undoTogether(client, toast, did)) && (say(o, null), again()) } })
+    again()
   }
   // Skipping it this time: done at once, with an undo.
   const skip = async (o: Schemas["TriageOption"]) => {
@@ -478,7 +519,7 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
             ) : (
             <button
               key={optionKey(o)}
-              onClick={() => toggle(optionKey(o))}
+              onClick={() => toggle(o)}
               aria-pressed={chosen.includes(optionKey(o))}
               disabled={o.late_hours_saved <= 0}
               className="fr-plain fr-hover"
@@ -532,11 +573,12 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
   const toast = useToast()
   const [chosen, setChosen] = useState<string[]>([])
   const [applying, setApplying] = useState(false)
-  const data = ways.isFetchedAfterMount ? ways.data : undefined // as in what gives: never the last answer's options
+  const data = useSinceOpened(["lighten", start, days], ways.data)
+  const close = useCloseMine(onClose)
   const options = data?.options ?? []
   const picked = options.filter((o) => chosen.includes(optionKey(o)))
   const after = planned - picked.reduce((s, o) => s + o.hours_moved, 0)
-  const toggle = (a: string) => setChosen(chosen.includes(a) ? chosen.filter((x) => x !== a) : [...chosen, a])
+  const toggle = (o: Pickable) => setChosen(pressed(chosen, options, o))
   const apply = async () => {
     if (applying || !picked.length) return // a second click doesn't apply them twice
     setApplying(true)
@@ -545,7 +587,7 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
     if (!did) return
     toast({ message: saidOf(did, picked.map((o) => o.action).join(", ")), action: { label: "Undo", run: () => void undoTogether(client, toast, did) } })
     client.invalidateQueries()
-    onClose()
+    close()
   }
   return (
     <Modal onClose={onClose} label={`Lighten ${label}`}>
@@ -583,7 +625,7 @@ export function LightenDialog({ start, days, label, planned, usual, late, onClos
           {options.map((o) => (
             <button
               key={optionKey(o)}
-              onClick={() => toggle(optionKey(o))}
+              onClick={() => toggle(o)}
               aria-pressed={chosen.includes(optionKey(o))}
               className="fr-plain fr-hover"
               style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: 12, borderRadius: "var(--radius-md)", background: chosen.includes(optionKey(o)) ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined }}

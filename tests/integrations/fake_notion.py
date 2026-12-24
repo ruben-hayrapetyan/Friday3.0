@@ -58,6 +58,11 @@ SOURCES: dict[str, dict[str, Any]] = {
         "Estimate (min)": {"id": "a3", "type": "number", "number": {"format": "number"}},
         "Tags": {"id": "a4", "type": "multi_select", "multi_select": {"options": []}},
     }},
+    "ds-home": {"title": "Home", "properties": {
+        "Name": {"id": "title", "type": "title", "title": {}},
+        "Done": {"id": "a1", "type": "checkbox", "checkbox": {}},
+        "Due": {"id": "a2", "type": "date", "date": {}},
+    }},
     "ds-projects": {"title": "Projects", "properties": {
         "Project": {"id": "title", "type": "title", "title": {}},
         "Status": {"id": "b1", "type": "status", "status": STATUS},
@@ -202,6 +207,18 @@ def _set(fake: FakeNotion, page_id: str, prop: str, value: dict[str, Any]) -> No
     fake.pages[page_id]["properties"][prop].update(value)
 
 
+def _put_in(fake: FakeNotion, page_id: str, source: str) -> str:
+    fake.pages[page_id]["parent"] = {"type": "data_source_id", "data_source_id": source, "database_id": f"db-{source}"}
+    return page_id
+
+
+def _refile(fake: FakeNotion, page_id: str) -> str:
+    """Moved to another to-do list of yours, one Friday reads too: the page keeps its id."""
+    if "ds-home" not in fake.shared:
+        fake.shared.append("ds-home")
+    return _put_in(fake, page_id, "ds-home")
+
+
 HARNESS = Harness(
     kind="notion",
     token="ntn_stand-in-not-a-real-secret",  # not shaped like a real one: no scanner takes it for a leak
@@ -214,4 +231,7 @@ HARNESS = Harness(
     is_done=lambda fake, page_id: fake.pages[page_id]["properties"]["Done"]["checkbox"],
     two_way=True,
     lengths=True,
+    refile=_refile,
+    give_away=lambda fake, page_id: _put_in(fake, page_id, "ds-reading"),  # moved where Friday can't see it
+    give_back=lambda fake, page_id: _put_in(fake, page_id, "ds-tasks"),
 )

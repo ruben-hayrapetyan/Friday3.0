@@ -244,10 +244,18 @@ def read_day(words: list[str], i: int, today: date) -> tuple[date | None, int] |
         return days_on(today, int(ahead[0]) * (7 if ahead[1] == "w" else 1)), 1 + ahead[2]
     if word == "this" and following in WEEKDAY_NAMES:  # "due this friday" (23 Dec, the audit: "this" stayed behind)
         return next_weekday(today, WEEKDAY_NAMES[following]), 2
+    next_monday = today + timedelta(days=7 - today.weekday())
     if word == "next" and following == "week":
-        return today + timedelta(days=7 - today.weekday()), 2
+        # "next week fri" (24 Dec, the audit: it was that Monday, with "fri" left in the title)
+        at = i + 2 + (words[i + 2 : i + 3] == ["on"])
+        if at < len(words) and words[at] in WEEKDAY_NAMES:
+            return next_monday + timedelta(days=WEEKDAY_NAMES[words[at]]), at + 1 - i
+        return next_monday, 2
     if word == "next" and following in WEEKDAY_NAMES:  # that day of next week
-        return today + timedelta(days=7 - today.weekday() + WEEKDAY_NAMES[following]), 2
+        return next_monday + timedelta(days=WEEKDAY_NAMES[following]), 2
+    of = i + 1 + (following == "of")
+    if word in WEEKDAY_NAMES and words[of : of + 2] == ["next", "week"]:  # "fri next week"
+        return next_monday + timedelta(days=WEEKDAY_NAMES[word]), of + 2 - i
     if word in WEEKDAY_NAMES and (dated := read_numbered(words, i + 1, today, WEEKDAY_NAMES[word])):
         return dated[0], 1 + dated[1]  # "fri jan 8" is one day
     if dated := read_numbered(words, i, today):

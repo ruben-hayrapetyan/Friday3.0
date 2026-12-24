@@ -28,15 +28,16 @@ function Page() {
       <button onClick={() => setDialog("update")}>Updates</button>
       <button onClick={() => setDialog("setup")}>Open Setup</button>
       <button onClick={() => setDialog(null)}>Close Setup</button>
+      <button onClick={() => setDialog("brief")}>Open the brief</button>
       {dialog === "setup" && <input aria-label="An answer" autoFocus />}
       <UpdateDialogs />
     </>
   )
 }
 
-function page(first: UpdateStatus) {
+function page(first: UpdateStatus, more: Record<string, unknown> = {}) {
   let now = first
-  const p = onePage("2026-12-23", <Page />, { update_status: () => now, update_check: () => ({ command_id: null, result: now }), update_later: () => ({ command_id: null, result: now }), whats_new_seen: () => ({ command_id: null, result: now }) })
+  const p = onePage("2026-12-23", <Page />, { update_status: () => now, update_check: () => ({ command_id: null, result: now }), update_later: () => ({ command_id: null, result: now }), whats_new_seen: () => ({ command_id: null, result: now }), ...more })
   /** What the server says from here on, and the page once it's heard. */
   const says = (next: UpdateStatus) =>
     act(async () => {
@@ -48,6 +49,31 @@ function page(first: UpdateStatus) {
 }
 const popup = () => screen.queryByRole("dialog", { name: "Update Friday" })
 const press = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("button", { name }))
+
+// 24 Dec, the audit: just after Setup, with a newer version out, the update and the first tour opened together
+describe("while the tour of Friday shows, or the first one is to come", () => {
+  const first = { done: true, toured: false }
+  it("a new version waits for it to end", async () => {
+    const { client, shell } = page(status({ popup: true }), { setup: first })
+    await waitFor(() => expect(client.getQueryData(["setup"])).toEqual(first))
+    expect(popup()).toBeNull()
+    act(() => (shell().setTour(true), client.setQueryData(["setup"], { ...first, toured: true }))) // as FirstTour offers it
+    await act(() => new Promise((heard) => setTimeout(heard, 20)))
+    expect(popup()).toBeNull()
+    act(() => shell().setTour(false))
+    expect(await screen.findByRole("dialog", { name: "Update Friday" })).toBeTruthy()
+  })
+  it("asked for, it's shown", async () => {
+    const { client, user } = page(status({}), { setup: first })
+    await waitFor(() => expect(client.getQueryData(["setup"])).toEqual(first))
+    await press(user, "Updates")
+    expect(await screen.findByRole("dialog", { name: "Update Friday" })).toBeTruthy()
+  })
+  it("a tour taken long ago keeps nothing waiting", async () => {
+    page(status({ popup: true }), { setup: { done: true, toured: true } })
+    expect(await screen.findByRole("dialog", { name: "Update Friday" })).toBeTruthy()
+  })
+})
 
 describe("a download", () => {
   it("counts its seconds from when it began, whenever the window is opened", async () => {
@@ -108,6 +134,31 @@ describe("while Setup is open", () => {
     expect(screen.queryByRole("dialog", { name: /^What's new/ })).toBeNull()
     await press(user, "Close Setup")
     expect(screen.getByRole("dialog", { name: /^What's new/ })).toBeTruthy()
+  })
+})
+
+// 24 Dec, the audit
+describe("while another window is open", () => {
+  it("a new version, and what's new, wait until it closes", async () => {
+    const { user, says } = page(status({ versions: [] }))
+    await press(user, "Open the brief")
+    await says(status({ popup: true }))
+    expect(popup()).toBeNull()
+    await says(status({ versions: [], whats_new: [version("0.8.2")] }))
+    expect(screen.queryByRole("dialog", { name: /^What's new/ })).toBeNull()
+    await press(user, "Close Setup")
+    expect(screen.getByRole("dialog", { name: /^What's new/ })).toBeTruthy()
+  })
+
+  it("a download that fails says so there, with a way to see why, but none that would close Setup", async () => {
+    for (const [open, see] of [["Open the brief", true], ["Open Setup", false]] as const) {
+      const { user, says, unmount } = page(status({ state: "downloading", progress: 0.4 }))
+      await press(user, open)
+      await says(status({ state: "failed", message: "The download came out wrong", popup: true }))
+      expect(await screen.findByText("Friday 0.8.3 couldn't be downloaded")).toBeTruthy()
+      expect(!!screen.queryByRole("button", { name: "See it" }), open).toBe(see)
+      unmount()
+    }
   })
 })
 

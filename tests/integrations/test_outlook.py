@@ -1,7 +1,7 @@
 """Outlook mail by Microsoft's sign-in (C109), against Graph's stand-in: signing in keeps the mailbox (its tokens only
-in secrets.toml) and turns mail reading on; its new mail goes the way Gmail's goes (the pre-filter, the newest of a
-thread read); the reader asks Graph for ids that don't change, reads the inbox since the mail settings' day, lists a
-PDF and knows a newsletter; Remove stops it."""
+in secrets.toml) and leaves "Read my Gmail" as it was; its new mail goes the way Gmail's goes (the pre-filter, the
+newest of a thread read); the reader asks Graph for ids that don't change, reads the inbox since the mail settings'
+day, lists a PDF and knows a newsletter; Remove stops it."""
 
 from datetime import date
 from pathlib import Path
@@ -55,7 +55,8 @@ def test_signing_in_keeps_the_mailbox_and_its_mail_goes_the_way_gmails_goes(app:
         ("last_sync", "last_error")
     )
     assert REFRESH in secrets_path().read_text() and REFRESH not in str(app.table("command_log"))
-    assert app.do("settings")["gmail"]["enabled"] is True  # mail reading on, as for an app password
+    # "Read my Gmail" is Google's connection's alone (24 Dec, the audit: connecting Outlook switched it on)
+    assert app.do("settings")["gmail"]["enabled"] is False
     read_all(app.conn, app.now_utc, client=FakeClient(NOTHING))
     found = {r["title"]: r["status"] for r in app.table("raw_inputs")}
     assert found["Big sale"] == "ignored" and found["Re: Problem set 5"] == "extracted"

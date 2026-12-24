@@ -37,9 +37,9 @@ def set_cutoffs(problem: Problem, rules: Iterable[Any], tz: str) -> None:
         scope = Scope(**rule.scope) if rule.scope else None
         day, before = rule.params.get("day", "sun"), bool(rule.params.get("before", True))
         for item in problem.items.values():
-            if item.due_utc is None or (scope is not None and not scope.matches(item, problem)):
+            if item.own_due is None or (scope is not None and not scope.matches(item, problem)):
                 continue
-            last = cutoff_after(item.due_utc, day, before, tz)
+            last = cutoff_after(item.own_due, day, before, tz)
             item.cutoff_utc = last if item.cutoff_utc is None else min(item.cutoff_utc, last)
 
 

@@ -4,7 +4,8 @@
 What comes in is your My tasks: the open tasks assigned to you, in each workspace you're in (GET tasks with assignee
 me, workspace, completed_since now; pages of 100 by `offset`). A task's `due_at` is a moment (UTC), else `due_on` a
 day; it keeps no length. A tracker's to-do is a Work task (C97). Done here completes it (PUT tasks/{gid}), opened
-again un-completes it; one completed or deleted in Asana is done here."""
+again un-completes it; one completed or deleted in Asana is done here, one given to someone else leaves Friday, not
+done."""
 
 import os
 from typing import Any, ClassVar, Literal
@@ -52,6 +53,10 @@ class Asana:
             return found["data"], (found.get("next_page") or {}).get("offset")
 
         return [remote(t) for t in pages(page) if not t.get("completed")]
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        found = self.http.one(f"/tasks/{external_id}", params={"opt_fields": "completed"})
+        return found is not None and not (found.get("data") or {}).get("completed")
 
     def write(self, external_id: str, op: Literal["done", "reopen"]) -> None:
         self.http.call("PUT", f"/tasks/{external_id}", json={"data": {"completed": op == "done"}})

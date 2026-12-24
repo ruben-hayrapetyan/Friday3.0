@@ -489,7 +489,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** You go to this event: Friday stops offering to skip it. */
+        /** You go to this event: Friday only offers to skip it again for work that can't be done late. */
         post: operations["event_going"];
         delete?: never;
         options?: never;
@@ -4627,6 +4627,10 @@ export interface components {
             item?: components["schemas"]["ItemOut"] | null;
             /** Series Id */
             series_id?: number | null;
+            /** Title */
+            title?: string | null;
+            /** Repeats */
+            repeats?: string | null;
             /**
              * Occurrences
              * @default 0
@@ -6754,6 +6758,11 @@ export interface components {
             account?: string | null;
             /** Client File */
             client_file: boolean;
+            /**
+             * Terminal
+             * @default false
+             */
+            terminal?: boolean;
             /** Calendar */
             calendar: boolean;
             /** Gmail */
@@ -10269,10 +10278,7 @@ export interface components {
             proposal: {
                 [key: string]: string;
             } | null;
-            /** Wall */
-            wall: {
-                [key: string]: string;
-            } | null;
+            wall: components["schemas"]["WallAsk"] | null;
             /** Checkin */
             checkin: boolean;
         };
@@ -10292,6 +10298,11 @@ export interface components {
         ReminderWritesOut: {
             /** Wanted */
             wanted: boolean;
+            /**
+             * Unread
+             * @default false
+             */
+            unread?: boolean;
             /**
              * Jobs
              * @default []
@@ -12638,6 +12649,11 @@ export interface components {
             host?: "linux" | null;
             /** Desktop Calendars */
             desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
+            /**
+             * Data Dir
+             * @default
+             */
+            data_dir?: string;
             /** Generation */
             generation: number;
             /** Plan Id */
@@ -14112,6 +14128,18 @@ export interface components {
              */
             why?: string;
         };
+        /**
+         * WallAsk
+         * @description A hard rule you worked past: keep it hard, or let it bend?
+         */
+        WallAsk: {
+            /** Rule */
+            rule: string;
+            /** Sentence */
+            sentence: string;
+            /** Last */
+            last: string;
+        };
         /** WeekItem */
         WeekItem: {
             /** Item Id */
@@ -14267,6 +14295,12 @@ export interface components {
              * @default []
              */
             changed?: number[];
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Every */
+            every?: string | null;
         };
         /** WhatIfDay */
         WhatIfDay: {

@@ -5,6 +5,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLayoutEffect } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { inboxRows } from "@/test/inboxRows"
 import { never, onePage, refused } from "@/test/onePage"
 import { forgetEdits, forgetTaken } from "./answers"
 import { InboxPage } from "./InboxPage"
@@ -50,7 +51,7 @@ async function open(given: Given) {
   await waitFor(() => expect(page.client.isFetching()).toBe(0))
   return { ...page, user: userEvent.setup() }
 }
-const rows = () => within(screen.getByRole("list", { name: "Waiting for you" })).queryAllByRole("listitem")
+const rows = inboxRows
 const row = (title: string) => rows().find((r) => r.textContent?.includes(title)) as HTMLElement
 const current = () => rows().find((r) => r.getAttribute("aria-current") === "true")?.textContent ?? ""
 const accept = () => screen.getByRole("button", { name: /^Accept(?! all)/ }) // the open one's, not its whole source's
@@ -270,6 +271,30 @@ describe("Undo under an accepted one", () => {
   })
 })
 
+// 24 Dec, the audit: two accepted a moment apart, the second went back to waiting and then left with no Accepted row
+describe("an answer and a list read a moment before Friday had it", () => {
+  it("stays answered, and waits again once a list asked for after it says so", async () => {
+    const both = { suggestions: [suggestion(1, "Lab report"), suggestion(2, "Quiz 4")], archived: [], set_aside: [] }
+    let arrive: ((x: unknown) => void) | null = null
+    let late = false
+    const page = await open({ ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), inbox: () => (late ? new Promise((go) => (arrive = go)) : both) })
+    late = true
+    act(() => void page.client.refetchQueries({ queryKey: ["inbox"] }))
+    await waitFor(() => expect(arrive).toBeTruthy())
+    await page.user.click(accept())
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(1))
+    await new Promise((go) => setTimeout(go, 20)) // answered, a while after the list was asked for
+    await act(async () => arrive?.(both))
+    await waitFor(() => expect(page.client.isFetching()).toBe(0))
+    expect(row("Lab report").textContent).toContain("Accepted")
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    late = false // undone from anywhere: read again, it waits
+    await act(() => page.client.refetchQueries({ queryKey: ["inbox"] }))
+    await waitFor(() => expect(row("Lab report").textContent).not.toContain("Accepted"))
+    expect(screen.getByText("2 to deal with")).toBeTruthy()
+  })
+})
+
 describe("what the Inbox says", () => {
   it("counts archived work waiting for your OK, as the sidebar's badge does", async () => {
     await open(inbox([], { archived: [{ id: 4, title: "Practice prelim", why: "Its exam was at 9am" }] }))
@@ -314,6 +339,190 @@ describe("what the Inbox says", () => {
     await screen.findByText("Too long")
     expect(screen.queryByText(/Friday will remember that/)).toBeNull()
     expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("I left the club")
+  })
+})
+
+// 24 Dec, the audit: "All clear", "Nothing waiting." and "Inbox is clear" stood there before the Inbox had been read, and
+// for good when it couldn't be
+describe("before the Inbox has been read", () => {
+  const clear = () => ["All clear", "Nothing waiting.", "Inbox is clear", "Only archived work is left"].filter((said) => screen.queryByText(said))
+  it("says it's reading, then that it's clear", async () => {
+    let answer!: (x: unknown) => void
+    onePage(TODAY, <InboxPage />, { ...quiet(), inbox: () => new Promise((go) => (answer = go)) })
+    await screen.findByText("Reading your Inbox…")
+    expect(clear()).toEqual([])
+    await act(async () => answer({ suggestions: [], archived: [], set_aside: [] }))
+    await screen.findByText("Inbox is clear")
+    expect(clear()).toEqual(["All clear", "Nothing waiting.", "Inbox is clear"])
+    expect(screen.queryByText("Reading your Inbox…")).toBeNull()
+  })
+
+  it.each(["inbox", "duplicates"])("that %s couldn't be read is said, with a way to try again", async (name) => {
+    let up = false
+    const { user } = await open({ [name]: () => (up ? quiet()[name] : refused("Friday is busy", 500)) })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn’t read your Inbox: .*busy/)
+    expect(clear()).toEqual([])
+    up = true
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByText("Inbox is clear")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("one part unread, the rest is still there to deal with", async () => {
+    await open({ ...inbox([suggestion(1, "Lab report")]), duplicates: () => refused("Friday is busy", 500) })
+    expect(row("Lab report")).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toMatch(/Couldn’t read/)
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+  })
+})
+
+describe("a message in the list", () => {
+  // 24 Dec, the audit: VoiceOver read each as a list item, with no sign that it opens
+  it("is a button in an item of the list, and says which is open", async () => {
+    const { user } = await open(inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]))
+    const items = within(screen.getByRole("list", { name: "Waiting for you" })).getAllByRole("listitem")
+    expect(items).toHaveLength(2)
+    for (const item of items) expect(within(item).getAllByRole("button")).toHaveLength(1)
+    await user.click(row("Quiz 4"))
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"])
+  })
+
+  // 24 Dec, the audit: the arrows meant for an open Kind or Tag list moved to the next message, and what had been picked
+  // on the repeating event went with it
+  it.each(["{ArrowDown}", "j"])("%s stays with a list open in it", async (key) => {
+    const found = (batch: string, title: string) => ({ batch, title, kind: "Meeting", calendar: "School", pattern: "Every Wed, 5pm–6pm", count: 9, first: `${TODAY}T17:00`, tag: null, location: null })
+    const { user } = await open({ calendar_repeats: [found("repeat:a", "Theory club"), found("repeat:b", "Choir")], areas: [{ id: 1, name: "Clubs", color: null, archived: false }] })
+    await user.click(row("Theory club"))
+    await user.click(screen.getByRole("button", { name: /Tag for Theory club/ }))
+    await user.click(screen.getByRole("option", { name: "Clubs" }))
+    await user.click(screen.getByRole("button", { name: /Kind for Theory club/ }))
+    await user.keyboard(key)
+    expect(current()).toContain("Theory club")
+    await user.keyboard("{Escape}")
+    expect(screen.getByRole("button", { name: /Tag for Theory club/ }).textContent).toContain("Clubs")
+    await user.keyboard(key) // closed, the keys move again
+    expect(current()).toContain("Choir")
+  })
+})
+
+// 24 Dec, the audit: an event that starts as your day does, Friday at 4am, read as "Thu, end of day"; a due then is
+// still the end of the day before
+describe("something at 4am", () => {
+  const FRIDAY = "2026-11-13T04:00"
+  it("starts then, in its row, its details and what it clashes with; due then, it's the day before's end", async () => {
+    const effect = { event: true, clashes: [{ title: "Flight prep", start: "2026-11-14T04:00", end: "2026-11-14T05:00" }], takes: [], later: [] }
+    const { user } = await open({ ...inbox([suggestion(1, "Flight", { input: { title: "Flight", start: FRIDAY, end: "2026-11-13T07:00" } }), suggestion(2, "Essay", { input: { title: "Essay", preset: "Assignment", due: FRIDAY } })]), suggestion_effect: effect })
+    expect(row("Flight").textContent).toContain("Fri 4am")
+    expect(row("Essay").textContent).toContain("due Thu, end of day")
+    await user.click(row("Flight"))
+    expect(await screen.findByText(/Sat 4am–5am/)).toBeTruthy()
+    expect(screen.getAllByText("Fri 4am")).toHaveLength(2) // its row and its details
+    await user.click(row("Essay"))
+    expect(await screen.findByText("Thu, end of day")).toBeTruthy()
+  })
+
+  it.each([["Every Fri, 4am–5am", "Fri 4am"], ["Every Fri, due 4am", "Thu, end of day"]])("a repeat, %s, next: %s", async (pattern, said) => {
+    await open({ calendar_repeats: [{ batch: "repeat:a", title: "Rowing", kind: "Meeting", calendar: "School", pattern, count: 9, first: FRIDAY, tag: null, location: null }] })
+    expect(screen.getByText(said)).toBeTruthy()
+  })
+})
+
+// 24 Dec, the audit: a tag Friday read wrongly could only be changed for another
+describe("a suggestion's tag", () => {
+  it("can be taken off, and says so", async () => {
+    const page = await open({ ...inbox([suggestion(1, "Lab report", { input: { title: "Lab report", preset: "Assignment", area: "CHEM 2080" } })]), areas: [{ id: 1, name: "CHEM 2080", color: null, archived: false }] })
+    const chip = (name: string) => screen.getByRole("button", { name })
+    await page.user.click(screen.getByRole("button", { name: /^Edit/ }))
+    expect([chip("CHEM 2080").getAttribute("aria-pressed"), chip("No tag").getAttribute("aria-pressed")]).toEqual(["true", "false"])
+    await page.user.click(chip("No tag"))
+    expect([chip("CHEM 2080").getAttribute("aria-pressed"), chip("No tag").getAttribute("aria-pressed")]).toEqual(["false", "true"])
+    expect(screen.getAllByText("No tag").length).toBeGreaterThan(1) // the field itself too, not a blank
+    await page.user.click(accept())
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toEqual([{ id: 1, edits: { area: "" } }]))
+  })
+})
+
+describe("going over a task again", () => {
+  const going = () => ({ to_review: { items: [task(7, "Read ch. 4")], sources: { 7: "Canvas" } }, settings: { ...(quiet().settings as Given), presets: { Assignment: {}, Reading: {} }, kind_order: ["Assignment", "Reading"] } })
+  // 24 Dec, the audit: another kind picked, the menu, the line and the row said the old one until the list was read again
+  it("another kind picked shows at once, and is as it was when Friday refuses", async () => {
+    let answer!: (x: unknown) => void
+    const { user } = await open({ ...going(), edit: () => new Promise((go) => (answer = go)) })
+    await user.click(screen.getByRole("button", { name: /Kind of Read ch. 4/ }))
+    await user.click(screen.getByRole("option", { name: "Reading" }))
+    await waitFor(() => expect(row("Read ch. 4").textContent).toContain("Reading"))
+    expect(screen.getByRole("button", { name: /Kind of Read ch. 4/ }).textContent).toContain("Reading")
+    await act(async () => answer(refused("Friday is busy", 500)))
+    await waitFor(() => expect(row("Read ch. 4").textContent).toContain("Assignment"))
+  })
+
+  // 24 Dec, the audit: "· from Google Calendar", which tells two copies apart, ran off a narrow message
+  it("its line breaks between its parts, not off the message", async () => {
+    await open({ to_review: { items: [{ ...task(7, "Read ch. 4"), due: "2099-11-12T23:59" }], sources: { 7: "Google Calendar" } } }) // by the real clock, never late
+    const line = screen.getAllByText((_, el) => !!el?.classList.contains("fr-mono") && !!el.textContent?.includes("from Google Calendar"))[0]
+    expect(line.style.whiteSpace).not.toBe("nowrap")
+    const parts = [...line.children] as HTMLElement[]
+    expect(parts.map((x) => x.textContent?.replace(/^\s*· /, ""))).toEqual(["Assignment", expect.stringMatching(/^due /), "1h", "from Google Calendar"])
+    expect(parts.every((x) => x.style.whiteSpace === "nowrap")).toBe(true)
+  })
+})
+
+describe("what Friday learned about your hours", () => {
+  const worst = [{ day: "Mon", time: "20:00", price: 3 }, { day: "Fri", time: "09:00", price: 2 }, { day: "Mon", time: "08:00", price: 1 }]
+  const learned = (more: Given = {}) => ({ learning: { energy: { in_use: false, observations: 40, worst, ...more } } })
+  const asks = () => row("Plan less deep work when it tends to slip")
+
+  // 24 Dec, the audit: Not now lasted until the next night, when one more day had been counted
+  it("Not now holds while the hours are the same, however many more days Friday has watched", async () => {
+    const page = await open({ ...learned(), ask_later: saved() })
+    await page.user.click(screen.getByRole("button", { name: "Not now" }))
+    await waitFor(() => expect(sent(page, "ask_later")).toHaveLength(1))
+    const { key, evidence } = sent(page, "ask_later")[0] as { key: string; evidence: string }
+    const later = { asks_later: { later: { [key]: evidence } } }
+    cleanup()
+    const [a, b, c] = worst
+    await open({ ...learned({ observations: 43, worst: [c, a, b] }), ...later }) // the same hours, weighed another way
+    expect(asks()).toBeUndefined()
+    cleanup()
+    await open({ ...learned({ worst: [a, b, { day: "Tue", time: "08:00", price: 1 }] }), ...later })
+    expect(asks()).toBeTruthy()
+  })
+
+  it("No is said, and it isn't asked again, nor while the setting is off", async () => {
+    const page = await open({ ...learned(), learn_module: saved() })
+    await page.user.click(screen.getByRole("button", { name: "No" }))
+    await waitFor(() => expect(sent(page, "learn_module")).toEqual([{ module: "energy", use: false }]))
+    cleanup()
+    await open(learned({ declined: true }))
+    expect(asks()).toBeUndefined()
+  })
+})
+
+// 24 Dec, the audit: the page read the rule's name where Friday doesn't send it, so whether to keep a hard rule you had
+// worked past was never asked
+describe("a hard rule you worked past", () => {
+  const LATE = "you:no-work-after-11pm"
+  const wall = (last: string) => ({ questions: { comparisons: [], proposal: null, wall: { rule: LATE, sentence: `You worked during '${LATE}'.`, last }, checkin: false }, rules: [{ name: LATE, sentence: "No work after 11pm", strength: "Always", enabled: true }] })
+
+  it.each([["Keep it hard", true], ["Let it bend", false]])("is asked in its own words; %s", async (button, yes) => {
+    const page = await open({ ...wall("2026-11-10T23:15"), proposal_answer: saved() })
+    expect(row("No work after 11pm")).toBeTruthy()
+    expect(document.body.textContent).not.toContain(LATE)
+    await page.user.click(screen.getByRole("button", { name: button }))
+    await waitFor(() => expect(sent(page, "proposal_answer")).toEqual([{ kind: "wall", name: LATE, yes }]))
+  })
+
+  it("Not now sets it aside until you've worked past it again", async () => {
+    const page = await open({ ...wall("2026-11-10T23:15"), ask_later: saved() })
+    await page.user.click(screen.getByRole("button", { name: "Not now" }))
+    await waitFor(() => expect(sent(page, "ask_later")).toEqual([{ key: `wall:${LATE}`, evidence: "2026-11-10T23:15" }]))
+    const later = { asks_later: { later: { [`wall:${LATE}`]: "2026-11-10T23:15" } } }
+    cleanup()
+    await open({ ...wall("2026-11-10T23:15"), ...later })
+    expect(row("No work after 11pm")).toBeUndefined()
+    cleanup()
+    await open({ ...wall("2026-11-12T23:30"), ...later })
+    expect(row("No work after 11pm")).toBeTruthy()
   })
 })
 
@@ -397,5 +606,29 @@ describe("what waits behind work with no room", () => {
     expect(screen.getByText(/^Write B waits for it/)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /go on without it/ })).toBeNull()
     expect(screen.getByRole("button", { name: "Drop Cram" })).toBeTruthy()
+  })
+})
+
+// 24 Dec, the audit: a tag you archived was offered for new things here, and in Settings' card of them
+describe("the tags it offers", () => {
+  const areas = [{ id: 1, name: "Home", archived: false }, { id: 2, name: "Old job", archived: true }]
+  const repeat = (tag: string | null) => ({ batch: "repeat:1", title: "Shift", kind: "Event", calendar: "Work", pattern: "Every Mon", count: 9, first: `${TODAY}T10:00`, tag, location: null })
+
+  it("leave out the ones you archived, unless it came with one", async () => {
+    for (const [tag, offered] of [[null, ["No tag", "Home"]], ["Old job", ["No tag", "Home", "Old job"]]] as const) {
+      const page = await open({ areas, calendar_repeats: [repeat(tag)] })
+      await page.user.click(await screen.findByRole("button", { name: /^Tag for Shift/ }))
+      expect(within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent)).toEqual(offered)
+      cleanup()
+    }
+  })
+
+  it("leave them out when you edit a suggestion too, but for its own", async () => {
+    for (const [area, offered] of [["Home", ["Home"]], ["Old job", ["Home", "Old job"]]] as const) {
+      const page = await open({ areas, ...inbox([suggestion(1, "Lab report", { input: { title: "Lab report", preset: "Assignment", due: `${TODAY}T23:59`, area } })]) })
+      await page.user.click(screen.getByRole("button", { name: /^Edit/ }))
+      expect(["Home", "Old job"].filter((name) => screen.queryByRole("button", { name }))).toEqual(offered)
+      cleanup()
+    }
   })
 })

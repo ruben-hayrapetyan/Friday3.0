@@ -66,6 +66,18 @@ describe("the What and Hours boxes", () => {
   })
 })
 
+// 24 Dec, the audit: typing "reading" there kept only readings out of Saturday mornings, and the rule still said "Keep
+// Sat 8am–12pm free". Time kept free is free of all work.
+describe("time kept free", () => {
+  it("has its days to change, and no What", async () => {
+    const { user } = await typeRule("keep saturday mornings free", "Keep Sat 8am–12pm free")
+    expect(newRule().queryByRole("textbox", { name: "What" })).toBeNull()
+    expect(newRule().queryByText("What")).toBeNull()
+    await user.click(newRule().getByRole("button", { name: "Weekdays" }))
+    expect(await screen.findByText("Keep weekdays 8am–12pm free")).toBeTruthy()
+  })
+})
+
 describe("a part left blank or half made", () => {
   it("clearing What or the time keeps the reading and its boxes", async () => {
     const { user } = await typeRule("Piano between 8am and 12pm", "Piano between 8am and 12pm")

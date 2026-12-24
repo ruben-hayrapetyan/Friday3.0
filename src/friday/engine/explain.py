@@ -12,7 +12,7 @@ import numpy as np
 from friday.engine.checker import Violation, check
 from friday.engine.compile import Compiled
 from friday.engine.kernel import init_state, new_state, protected_items, rule_totals
-from friday.engine.moves import add_dependents, chunk_around, relocate, touched_items
+from friday.engine.moves import add_dependents, chunk_around, clear_range, fill_range, fits, relocate, touched_items
 from friday.engine.problem import EngineItem, FixedOcc, Plan, Problem, Solution
 from friday.engine.pwl import Measure, measure_cost
 from friday.engine.rules import BuildContext, price_row
@@ -186,7 +186,9 @@ def relocation(c: Compiled, owner: np.ndarray, slot: int, new_start: int, alread
     st.counters[0] = 0
     if new_start == a:
         return WhyNot(True, [], {}, new_start)
-    if not relocate(M, st, protected, i, a, b, new_start, touched):
+    if not relocate(M, st, protected, i, a, b, new_start, touched) and not among_half_hours(
+        c, st, protected, i, a, b, new_start, touched
+    ):
         return WhyNot(False, blocked_reasons(c, owner, i, a, b, new_start), {}, new_start)
     add_dependents(M, touched, 1)
     moved = c.plan_from_owner(st.owner)
@@ -195,6 +197,23 @@ def relocation(c: Compiled, owner: np.ndarray, slot: int, new_start: int, alread
     before, after = per_rule(c, owner), per_rule(c, st.owner)
     delta = {name: after[name] - before[name] for name in before}
     return WhyNot(not walls, sorted(set(walls)), delta, new_start, fits=True)
+
+
+def among_half_hours(c: Compiled, st, protected, i: int, a: int, b: int, start: int, touched) -> bool:  # noqa: ANN001
+    """The move of work with an odd quarter hour to where the plan is in half hours, its last one filled, as the planner
+    itself places it there; the checker says whether that's too much (24 Dec, the audit: 45 minutes "doesn't fit" in an
+    empty afternoon of the second week)."""
+    M = c.m
+    units = int(M.units[a : b + 1].sum())
+    if units % 2 == 0 or c.problem.items[c.keys[i]].amount != "fixed":
+        return False
+    end = fits(M, st, protected, i, start, units + 1, a, b, 1, 0)
+    if end < 0:
+        return False
+    clear_range(M, st, a, b)
+    fill_range(M, st, i, start, end)
+    touched[0] = i
+    return True
 
 
 def new_walls(already: list[Violation], moved: list[Violation]) -> list[Violation]:
@@ -243,14 +262,14 @@ def slot_reason(c: Compiled, i: int, s: int) -> str:
         return "Before its release"
     if item.focus_utc is not None and start < item.focus_utc:
         return "Exam focus: it waits until the exam is over"
-    if item.window_is_hard and item.due_utc is not None and start >= item.due_utc:
+    if item.window_is_hard and item.own_due is not None and start >= item.own_due:
         return "Past its due"
     if item.cutoff_utc is not None and start >= item.cutoff_utc:
         return "Past the last day it can be done late"
     if problem.core[s]:
         return night_reason(problem, start, int(grid.end[s]))
-    if problem.blocked[s]:
-        busy = [f for f in problem.fixed if f.blocks_time and f.blocked_lo < grid.end[s] and f.blocked_hi > start]
+    if problem.taken(item, s):
+        busy = problem.in_the_way(item, s)
         return f"Busy: {event_name(busy[0])}" if busy else "Busy"
     owner_key = problem.lock_owner.get(s)
     if owner_key is not None:

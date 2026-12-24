@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { H, Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { Modal } from "@/dialogs/Dialogs"
-import { inMacApp } from "@/dialogs/Setup"
+import { inMacApp, useSetup } from "@/dialogs/Setup"
 import { nextStart, useHere, useOnLinux } from "@/host"
 import { useShell } from "@/shell/ShellContext"
 import { headline, newest, popupOpen, progressLine, shownOf, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useNewPageForNewServer, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
@@ -94,9 +94,11 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
   )
 }
 
-export function UpdateDialogs() {
-  const { dialog, setDialog } = useShell()
+/** `onShown`: told as one of its windows opens and closes, for what opens after it (shell/opening.ts). */
+export function UpdateDialogs({ onShown }: { onShown?: (open: boolean) => void }) {
+  const { dialog, setDialog, tour } = useShell()
   const status = useUpdates().data
+  const setup = useSetup()
   const act = useUpdateAct()
   // closed for the version it showed: a newer one opens it again (H209, 15 Nov: closing hid every later version too)
   const [closedFor, setClosedFor] = useState<string | null>(null)
@@ -106,21 +108,26 @@ export function UpdateDialogs() {
   useLookWhenOpened(status?.checks)
   useBegan(status?.state)
   const asked = dialog === "update"
-  // Setup covers the page: what comes meanwhile waits until it closes (23 Dec, the audit: it opened under Setup, out of
-  // sight, and took the keys)
-  const waits = dialog === "setup"
+  // One window at a time: with another open, what comes meanwhile waits until it closes (23 Dec, the audit: it opened
+  // under Setup, out of sight, and took the keys; 24 Dec: and over the morning's brief). So does the first tour, and one
+  // that's showing (24 Dec, the audit: just after Setup the two opened together); asked for, it's shown.
+  const touring = tour || setup.isPending || (!!setup.data?.done && setup.data.toured === false)
+  const waits = (dialog !== null || touring) && !asked
   const open = !!status && !waits && popupOpen(status, asked, closedFor)
   // closed while it downloads, one that fails is said (23 Dec, the audit: it went quiet, and seemed on its way)
   const was = useRef(status?.state)
   useEffect(() => {
     const failed = was.current === "downloading" && status?.state === "failed"
     was.current = status?.state
-    if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: waits ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
+    if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: dialog === "setup" ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.state])
+  const news = !!status?.whats_new?.length
+  const shown = !!status && !waits && ((open && !!newest(status)) || (!open && news))
+  useEffect(() => onShown?.(shown), [onShown, shown])
   if (!status || waits) return null
   const working = status.state === "downloading" || status.state === "ready"
-  if (status.whats_new?.length && !open) return <WhatsNew status={status} onSeen={() => act("whats_new_seen")} />
+  if (news && !open) return <WhatsNew status={status} onSeen={() => act("whats_new_seen")} />
   if (!open || !newest(status)) return null
   const close = () => {
     setClosedFor(newest(status)?.version ?? null)

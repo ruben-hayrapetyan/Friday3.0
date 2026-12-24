@@ -2,9 +2,9 @@
 // (preferred, or locked with Shift); a block dropped on the to-do pane is unpinned; a selection opens its menu.
 // Resizing a block pins it with its new length. Dropped on a whole day (a month cell, the mini month, a day's
 // header) it is due that day instead, at the time it had or 23:59 (as personal's Deadlines.swift).
-// A block picked with others (plan/picks.ts) takes them along: all move by as much, all are due that day, or all go
-// back to Friday. An event dragged gives it a new time, or a new day when let go on one; its edge, a new start or end;
-// either is saved as typing its time saves it.
+// A block picked with others (plan/picks.ts) takes them along: all move by as much, all are due that day (the events
+// among them go there), or all go back to Friday. An event dragged gives it a new time, or a new day when let go on
+// one; its edge, a new start or end; either is saved as typing its time saves it.
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useCallback } from "react"
@@ -16,6 +16,7 @@ import { fromMin, toMin } from "@/lib/time"
 import { placedByHand } from "@/plan/glide"
 import { pending } from "@/plan/pending"
 import { inARow, itemsOf, type Pick, picks, shifted } from "@/plan/picks"
+import { whatIf } from "@/whatif/store"
 import { asOne, runCommand, takeBack, undoAll } from "./useCommand"
 import { undoes } from "./useKeys"
 
@@ -187,6 +188,7 @@ export function eventUnder(client: QueryClient, start: string, end: string): Ite
 
 /** Pinned over an event: ask whether the event's time is for the task, and say so with a yes. */
 function askHolds(client: QueryClient, toast: (t: Toast) => void, itemId: number, title: string, start: string, end: string): void {
+  if (whatIf.holdsBack("event_hold")) return // while trying, its Yes could only be refused (24 Dec, the audit)
   const event = eventUnder(client, start, end)
   if (!event) return
   toast({
@@ -195,31 +197,62 @@ function askHolds(client: QueryClient, toast: (t: Toast) => void, itemId: number
   })
 }
 
-/** The picked blocks' tasks each due on `day`, or each left to Friday again (their pins taken off). */
+/** The picked blocks' tasks each due on `day`, or each left to Friday again (their pins taken off). The picked events
+ * go to that day at their own time, as one alone does (24 Dec, the audit: they stayed, without a word). */
 async function groupTo(client: QueryClient, toast: (t: Toast) => void, list: Pick[], day: string | null): Promise<void> {
   const tasks = itemsOf(day ? list : list.filter((p) => p.pinned), true)
-  const ids = await eachOf(tasks, (id) =>
-    day
-      ? runCommand(client, toast, "edit", { id, due: dueOn(day, knownDue(client, id)) }, { part: true })
-      : runCommand(client, toast, "unpin", { id }, { part: true }),
-  )
-  const n = counted(ids.length, tasks.length)
-  const said = day ? `${n} due ${weekday(day)} ${Number(day.slice(8, 10))}` : `Friday decides ${n} again`
+  const events = day ? onDay(list, day) : []
+  const drawn = events.map((p) => pending.collect(() => placeEvent(client, { id: p.itemId, start: p.start, end: p.end })))
+  const at = new Map(events.map(({ from: _, ...p }) => [p.key, p]))
+  if (events.length) picks.set(picks.get().map((q) => at.get(q.key) ?? q))
+  let went: number[] = []
+  const ids = await asOne(async () => {
+    const each = await sendEach(tasks, (id) =>
+      day
+        ? runCommand(client, toast, "edit", { id, due: dueOn(day, knownDue(client, id)) }, { part: true })
+        : runCommand(client, toast, "unpin", { id }, { part: true }),
+    )
+    went = await inOrder(() =>
+      sendEach(events, async (p, n) => {
+        const out = await runCommand(client, toast, "edit", { id: p.itemId, start: p.start, end: p.end }, { part: true })
+        if (out) return pending.settle(drawn[n], (out as { generation?: number | null }).generation ?? 0), out
+        pending.drop(drawn[n]) // refused, and it said why: back where it was, its pick with it
+        picks.set(picks.get().map((q) => (q.key === p.key ? p.from : q)))
+        return undefined
+      }),
+    )
+    return [...each, ...went]
+  })
+  const due = counted(ids.length - went.length, tasks.length)
+  const moved = counted(went.length, events.length)
+  const to = day ? `${weekday(day)} ${Number(day.slice(8, 10))}` : ""
+  const said = !day ? `Friday decides ${due} again` : !tasks.length ? `${moved} moved to ${to}` : `${due} due ${to}${events.length ? `, ${moved} moved there` : ""}`
   if (ids.length) toast({ message: `${said}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
   if (!day) picks.clear()
 }
 
-/** One command for each, one after another, as one change; the ids of those that went through. */
-function eachOf<T>(list: T[], send: (it: T, n: number) => Promise<{ command_id: number | null } | undefined>): Promise<number[]> {
-  return asOne(async () => {
-    const ids: number[] = []
-    for (const [n, it] of list.entries()) {
-      const out = await send(it, n)
-      if (out?.command_id != null) ids.push(out.command_id)
-    }
-    return ids
-  })
+/** The picked events that aren't on `day` yet, each there at its own time. */
+function onDay(list: Pick[], day: string): (Pick & { from: Pick })[] {
+  return list
+    .filter((p) => p.event && !p.start.startsWith(day))
+    .map((p) => {
+      const start = `${day}T${p.start.slice(11, 16)}`
+      return { ...p, start, end: fromMin(toMin(start) + toMin(p.end) - toMin(p.start)), from: p }
+    })
 }
+
+/** One command for each, one after another; the ids of those that went through. */
+async function sendEach<T>(list: T[], send: (it: T, n: number) => Promise<{ command_id: number | null } | undefined>): Promise<number[]> {
+  const ids: number[] = []
+  for (const [n, it] of list.entries()) {
+    const out = await send(it, n)
+    if (out?.command_id != null) ids.push(out.command_id)
+  }
+  return ids
+}
+
+/** The same, as one change. */
+const eachOf = <T,>(list: T[], send: Parameters<typeof sendEach<T>>[1]) => asOne(() => sendEach(list, send))
 
 /** To-do rows picked together in the drawer and dropped: on a day, all due that day; on the calendar, pinned one
  * after another from where they were let go. */

@@ -159,6 +159,7 @@ class StatusOut(Model):
     # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
     # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
     desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
+    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
     generation: int
     plan_id: int | None
     plan_generation: int | None
@@ -445,13 +446,21 @@ class Question(Model):
     fixed: list[dict[str, Any]] = []  # the day's classes and events (title, start, end), the same in both
 
 
+class WallAsk(Model):
+    """A hard rule you worked past: keep it hard, or let it bend?"""
+
+    rule: str  # its name
+    sentence: str
+    last: str  # when you last began work inside its hours (local), so Not now holds until you do again
+
+
 class QuestionsOut(Model):
     """What the evening review asks (DESIGN §18.9): at most two comparisons a day, a rule proposal or a wall
     question, and a check-in when state inference is on."""
 
     comparisons: list[Question]
     proposal: dict[str, str] | None  # {name, sentence}
-    wall: dict[str, str] | None  # {rule, sentence}
+    wall: WallAsk | None
     checkin: bool
 
 
@@ -475,7 +484,8 @@ class LearningOut(Model):
     digest: list[str]
     durations: dict[str, Any] | None = None  # new lengths from what you timed: in use, and from how many
     durations_wanted: bool = True  # the switch as you set it, on until you turn it off (22 Dec)
-    energy: dict[str, Any] | None = None  # learned hours: in use, observations, the hours where work slips most
+    # learned hours: in use, observations, the hours where work slips most, declined (you said no: not asked about)
+    energy: dict[str, Any] | None = None
     order: OrderOut | None = None  # a kind you keep starting before another that's planned first
     # What each learner has to go on so far, and what it waits for before it can suggest anything: {have, need}.
     # lengths: finished things you timed; order: times you started one kind before another planned first.
@@ -594,6 +604,7 @@ class GoogleConnectOut(Model):
     url: str | None = None  # while waiting: Google's page, to open again
     account: str | None = None  # the sign-in's account: the one asked for (None: any), the one it connected after
     client_file: bool  # the OAuth client JSON Friday signs in with is there
+    terminal: bool = False  # `fridayd` is a command on this computer, so `fridayd google-login` can be offered
     calendar: bool  # some Google account is connected
     gmail: bool  # and one lets Friday read its mail
     events: bool  # and one lets Friday save changes to its events
@@ -962,6 +973,11 @@ class WhatIfChangeOut(Model):
     late: list[str] = []  # the quick check, on top of the changes before it: what it leaves short ("Essay 2 h")
     created: list[int] = []  # items it makes, as the trial calendar shows them
     changed: list[int] = []  # items it moves, skips or drops
+    # of an event it adds that repeats: its first time and its rule, as `add` takes them (24 Dec, the audit: the page
+    # knew neither of one tried in words, and a change to it in the drawer made it a single event)
+    start: str | None = None
+    end: str | None = None
+    every: str | None = None
 
 
 class WhatIfDay(Model):

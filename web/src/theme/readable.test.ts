@@ -71,6 +71,13 @@ describe("the grays (black box)", () => {
       expect(css).toContain(`--color-neutral-${shade}: color-mix(in oklch, ${SETUP.text} ${NEUTRAL[shade]}%, ${SETUP.bg});`)
     }
   })
+  it("so are the walk's own words, on its page and its cards", () => {
+    // 24 Dec, the audit: "or choose above", a bar's ends and the step's place were 3.8:1 on a box
+    const css = sources["../dialogs/setup.css"]
+    const paint = (name: string) => css.match(new RegExp(`--wk-${name}: (#[0-9a-f]{6});`))![1]
+    // the lightest (ink-3) is what a pressed or hovered box turns, never under the faint words
+    for (const [words, under] of [["muted", "ink"], ["muted", "ink-2"], ["muted", "ink-3"], ["faint", "ink"], ["faint", "ink-2"]]) expect(contrast(paint(words), paint(under)), `${words} on ${under}`).toBeGreaterThanOrEqual(4.5)
+  })
 })
 
 describe("every screen (the whole app's source)", () => {

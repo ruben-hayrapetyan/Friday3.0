@@ -150,3 +150,62 @@ def test_a_stopped_search_tries_no_more_spaces() -> None:
     c = day(grading(), reading())
     start = owners(c, item_2=SPLIT)
     assert sittings_placed(c, start, fast(), 200, np.ones(1, dtype=np.int64)) is start
+
+
+# How long it's tried for (24 Dec, the audit: a full fortnight and a backlog of errands with no room took 30 to 40
+# seconds a replan, not 3: every one of the 25 had a search of its own, each time, and none got in)
+
+
+def errands_and_reading(n: int, **more: object) -> Compiled:
+    """A six-hour day filled by a reading that matters more than any of `n` undated one-hour errands."""
+    errands = [
+        item("errand", 10 + k, title=f"Errand {k}", duration_units=4, max_chunk_units=None, importance=0.2)
+        for k in range(n)
+    ]
+    long = {"title": "Reading", "duration_units": 24, "shape": "split", "importance": 3.0}
+    return day(item("reading", 2, **long, min_chunk_units=2), *errands, *more.get("more", ()))  # type: ignore[misc]
+
+
+def searches(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    from friday.engine import scheduler
+
+    made: list[int] = []
+
+    def counted(c: Compiled, *rest: object, **named: object):  # noqa: ANN202
+        made.append(1)
+        return anneal(c, *rest, **named)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(scheduler, "anneal", counted)
+    return made
+
+
+@pytest.mark.parametrize("n", [5, 12, 40])
+def test_a_backlog_with_no_room_is_tried_a_few_times_whatever_its_length(
+    monkeypatch: pytest.MonkeyPatch, n: int
+) -> None:
+    c = errands_and_reading(n)
+    start = owners(c, item_2=range(24))
+    made = searches(monkeypatch)
+    after = placed(c, start)
+    assert len(held(c, after, "item:2")) == 24, "nothing gained: the reading keeps its day"
+    assert 0 < len(made) <= 3
+
+
+def test_what_is_due_and_what_matters_is_tried_before_the_backlog(monkeypatch: pytest.MonkeyPatch) -> None:
+    matters = item("errand", 90, title="Passport", duration_units=4, max_chunk_units=None, importance=5.0)
+    c = errands_and_reading(12, more=[matters])
+    searches(monkeypatch)
+    after = placed(c, owners(c, item_2=range(24)))
+    assert len(held(c, after, "item:90")) == 4, "added last, and an hour of the reading makes way for it"
+
+
+def test_each_one_that_gets_in_earns_more_tries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Six hours of a reading that matters little, and five errands that matter more: all five get in, not three."""
+    errands = [
+        item("errand", 10 + k, title=f"Errand {k}", duration_units=4, max_chunk_units=None, importance=3.0)
+        for k in range(5)
+    ]
+    c = day(item("reading", 2, title="Reading", duration_units=24, shape="split", min_chunk_units=2, importance=0.2),
+            *errands)  # fmt: skip
+    after = placed(c, owners(c, item_2=range(24)))
+    assert [len(held(c, after, f"item:{10 + k}")) for k in range(5)] == [4] * 5
