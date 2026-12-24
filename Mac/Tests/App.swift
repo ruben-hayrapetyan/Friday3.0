@@ -158,6 +158,29 @@ func serverTests() {
         check(opened.contains("watch()"), "looked at from when Friday opens on it, however it came to")
     }
 
+    test("a server that stops is waited for until it's gone, not only off the port (24 Dec)") {
+        // Try again on a server too busy to answer stopped it, then took the one on its way out for one starting:
+        // "Friday's server stopped while starting"
+        let port = sparePort()
+        let leaving = holding(port, as: "fridayd", script: """
+        #!/usr/bin/env python3
+        import signal, socket, sys, time
+        s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        def stop(*_):
+            s.close(); time.sleep(0.8); sys.exit(0)
+        signal.signal(signal.SIGTERM, stop)
+        s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
+        while True: time.sleep(1)
+        """)
+        defer { if leaving.isRunning { kill(leaving.processIdentifier, SIGKILL) } }
+        PortChoice.stop(leaving.processIdentifier) { TestUser.isFree(port) }
+        check(TestUser.isFree(port) && !leaving.isRunning, "gone: a new one can start on the same data")
+        check(!leaving.isRunning && leaving.terminationReason == .exit, "by itself, not made to")
+        let began = Date()
+        PortChoice.stop(leaving.processIdentifier) { true }
+        check(Date().timeIntervalSince(began) < 0.5, "one that's gone already isn't waited for")
+    }
+
     test("a first start is set up though one look goes unanswered, and says so when it isn't (24 Dec)") {
         // the look just before the first set-up went unanswered on a busy Mac: "Friday is getting ready…", with no button
         /// Answers in turn, the last again and again; what set-up ends with; its code when it failed, and how often each.
