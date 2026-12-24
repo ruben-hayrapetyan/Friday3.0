@@ -14,7 +14,7 @@ import { addDays } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { LengthInput } from "@/todo/Pickers"
 import { Choices, Rows, SettingRow } from "./Rows"
-import { behindRhythm, CARRIES, gridDays, hoursText, type Ongoing, PRIORITIES, rhythmWords, touchedWords } from "./model"
+import { behindRhythm, CARRIES, gridDays, hoursText, MOST_A_WEEK, type Ongoing, PRIORITIES, rhythmWords, touchedWords } from "./model"
 import { Renamable } from "./Rename"
 
 export const ONGOING_KEY = ["ongoing_projects"] as const
@@ -159,7 +159,7 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
           </label>
         </SettingRow>
         <SettingRow label="Hours a week" value={`${hoursText(o.hours_per_week)} a week`} open={open === "hours"} onToggle={() => toggle("hours")} note={aim ? `${dur(o.aim_min)} this week at your pace` : undefined}>
-          <LengthPicks value={Math.round(o.hours_per_week * 60)} amounts={[60, 120, 180, 300, 480, 600]} label="Hours a week" onPick={pick((m: number) => m !== Math.round(o.hours_per_week * 60) && set({ id: o.id, hours_per_week: m / 60 }))} />
+          <LengthPicks value={Math.round(o.hours_per_week * 60)} amounts={[60, 120, 180, 300, 480, 600]} most={MOST_A_WEEK} label="Hours a week" onPick={pick((m: number) => m !== Math.round(o.hours_per_week * 60) && set({ id: o.id, hours_per_week: m / 60 }))} />
         </SettingRow>
         <SettingRow label="Days a week" value={rhythmWords(o.hours_per_week, days)} open={open === "days"} onToggle={() => toggle("days")}>
           <Choices
@@ -249,8 +249,8 @@ export function OngoingDetail({ o, today, onDeleted }: { o: Ongoing; today: stri
   )
 }
 
-/** Common amounts and a box to type any: a length's choices inside a row. */
-export function LengthPicks({ value, amounts, label, onPick }: { value: number; amounts: number[]; label: string; onPick: (minutes: number) => void }) {
+/** Common amounts and a box to type any, up to `most`: a length's choices inside a row. */
+export function LengthPicks({ value, amounts, most, label, onPick }: { value: number; amounts: number[]; most?: number; label: string; onPick: (minutes: number) => void }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -262,7 +262,7 @@ export function LengthPicks({ value, amounts, label, onPick }: { value: number; 
       </div>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: "var(--color-neutral-300)" }}>
         <span style={{ paddingTop: 5, flex: "none" }}>Or type</span>
-        <LengthInput value={null} least={15} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
+        <LengthInput value={null} least={15} most={most} onPick={(m) => m && onPick(m)} width={150} label={`${label}, typed`} placeholder="e.g. 12h, 2.5 hours" />
       </label>
     </div>
   )

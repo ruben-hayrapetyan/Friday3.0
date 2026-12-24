@@ -165,6 +165,12 @@ export function gridDays(today: string, weeks = 8): string[] {
   return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
 }
 
+/** The most hours a week an ongoing project takes, in minutes (the server's OngoingAddInput). */
+export const MOST_A_WEEK = 60 * 60
+
+/** How many finished projects the server sends, the last ones first (commands/archive.py FINISHED_SHOWN). */
+export const FINISHED_SHOWN = 30
+
 /** What a finished project took against its plan, in words: "20% longer", "15% quicker", "about as planned". */
 export function againstPlan(f: Pick<Finished, "estimate_min" | "actual_min">): { words: string; tone: "warn" | "good" | "quiet" } {
   if (!f.estimate_min) return { words: "", tone: "quiet" }
