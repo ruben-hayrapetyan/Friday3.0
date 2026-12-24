@@ -32,12 +32,17 @@ from friday.core.recurrence import (
     ORDINALS,
     RRULE_DAYS,
     byday,
+    day_due_on,
     days_said,
     month_days,
+    names_days,
     next_occurrence,
     nth,
     read_end,
     read_repeat,
+    rule_days,
+    rule_parts,
+    with_end,
 )
 from friday.core.textnorm import plain_words
 from friday.core.time import CLOCK, UNIT_MIN, clock_time, format_local, local_midnight
@@ -272,7 +277,9 @@ class Parser:
         self.due_minute: int | None = None
         self.due_word = ""
         self.week_days: str | None = None  # "mon-fri": days it may be done over, or repeats on once it has a time
-        self.first_day: date | None = None  # a repeat's first day, when its due's time has gone today
+        self.first_day: date | None = None  # a repeat's first day, when it isn't today
+        self.last_day: date | None = None  # a repeat's end, said before the repeat
+        self.for_so_long = False  # a length said with "for": an event's is all of it
 
     def run(self) -> None:
         i = 0
@@ -708,8 +715,24 @@ class Parser:
             return 0
         if any(time_start(w) is not None for w in self.words):
             self.repeat_on_the_week()  # "gym mon-fri 7am until dec 10"
-        ended = read_end(self.words, i, self.today, self.fields["rrule"]) if "rrule" in self.fields else None
-        return self.mark(i, ended[1], "rrule", ended[0]) if ended else 0
+        if "rrule" in self.fields:
+            ended = read_end(self.words, i, self.today, self.fields["rrule"])
+            return self.mark(i, ended[1], "rrule", ended[0]) if ended else 0
+        # "yoga until jan 29 every tue 6pm" (24 Dec, the audit: it began in February and never ended)
+        found = read_date(self.words, i + 1, self.today) if i + 1 < len(self.words) else None
+        if not found or not self.repeats_from(i + 1 + found[1]):
+            return 0
+        self.last_day = found[0]
+        return self.span(i, 1 + found[1], "rrule", found[0].isoformat())
+
+    def repeats_from(self, i: int) -> bool:
+        """Whether the words from words[i] on say a repeat."""
+        rest = Parser(self.tokens[i:], self.now, self.day_start, self.areas, self.presets, None)
+        rest.run()
+        return "rrule" in rest.fields or (rest.week_days is not None and self.says_a_time())
+
+    def says_a_time(self) -> bool:
+        return any(time_start(w) is not None for w in self.words)
 
     def read_every(self, i: int) -> int:
         if i + 1 >= len(self.words):
@@ -842,6 +865,8 @@ class Parser:
             self.repeat_on_the_week()
         if self.no_day and "rrule" not in self.fields:
             self.leave_times_without_a_day()
+        if self.last_day and "rrule" in self.fields and not {"UNTIL", "COUNT"} & set(rule_parts(self.fields["rrule"])):
+            self.fields["rrule"] = with_end(self.fields["rrule"], self.last_day)
         self.settle_lone_words()
         self.dinner_in_the_evening()
         self.next_time_it_comes()
@@ -877,6 +902,7 @@ class Parser:
         self.fields["rrule"] = f"FREQ=WEEKLY;BYDAY={self.week_days}"
         for name in ("release_local", "due_local"):
             self.fields.pop(name, None)
+        self.due_day = None
         self.result.spans = [
             replace(s, kind="repeat", value=self.fields["rrule"]) if s.kind == "window" else s
             for s in self.result.spans
@@ -998,6 +1024,8 @@ class Parser:
             begins = datetime.fromisoformat(self.fields["start_local"])
             first = next_occurrence(rule, begins, begins - timedelta(minutes=1))
             return self.move_to(first.date()) if first else None
+        if rule and "start_local" not in self.fields:
+            return self.count_from_its_day(rule)
         days = re.search(r"BYDAY=([A-Z,]+)", rule)
         if not days or "start_local" not in self.fields:
             return
@@ -1006,6 +1034,33 @@ class Parser:
         ahead = next((n for n in range(7) if (start + timedelta(days=n)).weekday() in wanted), 0)
         if ahead:
             self.move_to(start + timedelta(days=ahead))
+
+    def count_from_its_day(self, rule: str) -> None:
+        """The first day of a to-do that repeats, its due and its window counted from there. A due with a day of its own
+        says which it is (`day_due_on`); "every other tuesday" begins this Tuesday, not the next (24 Dec, the audit: a
+        to-do skipped its first)."""
+        due, release = self.fields.get("due_local"), self.fields.get("release_local")
+        parts = rule_parts(rule)
+        begins = self.series_start_date().date()
+        if due and self.due_day is not None:
+            due_at = datetime.fromisoformat(due)
+            if release and release > due:
+                return
+            if names_days(rule):
+                self.first_day = day_due_on(rule, (due_at - timedelta(minutes=self.day_start)).date())
+            elif parts["FREQ"] in ("MONTHLY", "YEARLY"):
+                # "rent every month due the 1st": a fixed count of days from another day of the month isn't the 1st's
+                self.first_day = due_at.date()
+                if self.first_day > begins and not release:  # each opens as long before its due as the first
+                    self.fields["release_local"] = format_local(on_clock(begins, self.day_start))
+                if parts["FREQ"] == "MONTHLY" and (due_at.day == 31 or self.due_word == "eom"):
+                    self.fields["rrule"] = rule.replace("FREQ=MONTHLY", "FREQ=MONTHLY;BYMONTHDAY=-1")
+        elif names_days(rule) and int(parts.get("INTERVAL", "1")) > 1:
+            first = next(iter(rule_days(rule, begins, begins + timedelta(days=400))), begins)
+            self.first_day = first
+            for name, at in (("release_local", release), ("due_local", due)):
+                if at:
+                    self.fields[name] = format_local(datetime.fromisoformat(at) + (first - begins))
 
     def series_start_date(self) -> datetime:
         release = self.fields.get("release_local")

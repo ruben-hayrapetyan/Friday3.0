@@ -290,6 +290,27 @@ def next_occurrence(rule: str, dtstart: datetime, after: datetime) -> datetime |
     return found
 
 
+def rule_days(rule: str, first: date, last: date) -> list[date]:
+    """The days a rule names from `first` to `last`, every week's or month's, whenever it began and ends."""
+    kept = {k: v for k, v in rule_parts(rule).items() if k not in ("INTERVAL", "COUNT", "UNTIL", "EXDATE")}
+    named = ";".join(f"{k}={v}" for k, v in kept.items())
+    start = datetime.combine(first, time())
+    return [t.date() for t in occurrences(named, start, start, datetime.combine(last + timedelta(days=1), time()))]
+
+
+def names_days(rule: str) -> bool:
+    """Whether a rule says its days ("every friday", "on the 1st") rather than only how often ("every month")."""
+    return not {"BYDAY", "BYMONTHDAY"}.isdisjoint(rule_parts(rule))
+
+
+def day_due_on(rule: str, due: date) -> date:
+    """The day of a repeat whose time comes due on `due`: the last of the rule's days by then, so "pset every friday
+    due sunday" is each Friday's, due two days on (24 Dec, the audit: counted from the Monday it was typed, it was due
+    every Thursday). The due's own day when the rule names none: "rent every month due the 1st"."""
+    days = rule_days(rule, due - timedelta(days=400), due) if names_days(rule) else []
+    return days[-1] if days else due
+
+
 def counted_on(new_rule: str, old_rule: str, dtstart: datetime, day: date) -> str:
     """A repeat split on `day` that ends after so many times keeps counting: its new part ends after what's left
     (8 Nov: "10 times", changed from the 5th, made 14)."""
