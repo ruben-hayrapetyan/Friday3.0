@@ -143,6 +143,8 @@ cp -R Glances/build/dd/Build/Products/Release/FridayGlances.appex "$GLANCES"
 echo "==> Building the website"
 (cd ../web && npx --yes pnpm@10.12.1 build >/dev/null)
 ./bundle.sh "$APP"
+# every file in it runs on the macOS the app says it does, or Friday wouldn't start on an older Mac (25 Dec)
+python3 -I needs_macos.py "$APP" >/dev/null || { echo "not built: the app wouldn't start on every Mac it says" >&2; exit 1; }
 
 # Signed with your Apple Development certificate when the keychain has one (2 Dec): with its Team ID Friday is the
 # same app to macOS from one build to the next, as an ad hoc signature (new each build) isn't. Only the certificate's
