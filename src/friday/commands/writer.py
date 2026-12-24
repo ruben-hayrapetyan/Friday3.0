@@ -20,6 +20,7 @@ from friday.core.db import one
 JOBS_OWN = {
     "sources": ("last_sync_utc", "last_error", "failures"),
     "event_writes": ("done_utc", "tries", "error", "calendar_id", "rule", "taken_utc"),
+    "source_writes": ("done_utc", "tries", "error"),
     "series": ("rrule", "updated_utc"),  # a calendar's own repeat only (series.keep_calendar_rules)
     "suggestions": ("input",),  # lastread.now_has
 }

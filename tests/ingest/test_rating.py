@@ -85,7 +85,8 @@ def test_an_event_no_category_finds_gets_the_one_the_ai_names() -> None:
     out = rate(["Dinner with Sam", "Bike repair"], ai, "m", ["Social", "Classes"])
     assert out["dinner with sam"]["category"] == "Social" and out["bike repair"]["category"] == ""
     asked = ai.asked[0]
-    assert "Social; Classes" in asked["system"]
+    # with the events, not the instructions: those are a command's arguments, for anyone to see (24 Dec, the audit)
+    assert "Social; Classes" in asked["messages"][0]["content"][0]["text"] and "Social" not in asked["system"]
     assert "category" in asked["output_config"]["format"]["schema"]["properties"]["events"]["items"]["required"]
 
 

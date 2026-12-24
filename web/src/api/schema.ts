@@ -10263,6 +10263,11 @@ export interface components {
             /** Wanted */
             wanted: boolean;
             /**
+             * Unread
+             * @default false
+             */
+            unread?: boolean;
+            /**
              * Jobs
              * @default []
              */

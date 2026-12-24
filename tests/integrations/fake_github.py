@@ -1,5 +1,6 @@
 """A stand-in for GitHub's REST API (https://api.github.com), the parts Friday reads, as GitHub's reference has them:
-GET user, GET search/issues (`q`, per_page at most 100, page; `total_count`, `items`). Items look as search sends
+GET user, GET repos/{owner}/{repo}/issues/{number}, GET search/issues (`q`, per_page at most 100, page;
+`total_count`, `items`). Items look as search sends
 them: `id`, `number`, `title`, `state`, `html_url`, `repository_url`, `milestone` {title, due_on}, `assignees`, and a
 `pull_request` key on pull requests. The qualifiers Friday sends are understood: is:open, is:issue / is:pr,
 assignee:@me, review-requested:@me, archived:false."""
@@ -50,6 +51,12 @@ class FakeGitHub(FakeService):
             page = int(params.get("page", 1))
             shown = [{k: v for k, v in i.items() if k != "reviewers"} for i in found[(page - 1) * size : page * size]]
             return httpx.Response(200, json={"total_count": len(found), "incomplete_results": False, "items": shown})
+        parts = path.strip("/").split("/")
+        if request.method == "GET" and len(parts) == 5 and (parts[0], parts[3]) == ("repos", "issues"):
+            repo, number = f"https://api.github.com/repos/{parts[1]}/{parts[2]}", int(parts[4])
+            item = next((i for i in self.items.values() if (i["repository_url"], i["number"]) == (repo, number)), None)
+            if item is not None:
+                return httpx.Response(200, json={k: v for k, v in item.items() if k != "reviewers"})
         return httpx.Response(404, json={"message": "Not Found"})
 
 
@@ -74,6 +81,8 @@ HARNESS = Harness(
     finish=lambda fake, item: fake.items[item].update(state="closed"),
     open_again=lambda fake, item: fake.items[item].update(state="open"),
     is_done=lambda fake, item: fake.items[item]["state"] == "closed",
+    give_away=lambda fake, item: fake.items[item].update(assignees=[{"login": "sam-k"}]),
+    give_back=lambda fake, item: fake.items[item].update(assignees=[{"login": ME}]),
     two_way=False,
     lengths=False,
     times=False,

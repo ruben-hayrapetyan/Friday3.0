@@ -23,6 +23,17 @@ def test_a_page_that_leaves_out_the_end_of_its_head_is_read_from_its_body() -> N
     assert html_text("<html><head><style>p{}</style></head><body><p>PS 1</p></body></html>") == "PS 1"
 
 
+# 24 Dec, the audit: leaving out <body> too, as a hand-written page may, it still had "no text in it"
+def test_a_page_that_leaves_out_its_body_too_is_read_from_its_first_words() -> None:
+    page = "<html><head><title>CS 2112</title><meta charset='utf-8'><link rel='x'><style>p{}</style>%s"
+    for first in ("<h1>Syllabus</h1><p>PS 1 due Oct 3</p>", "<b>Syllabus</b><br>PS 1 due Oct 3",
+                  "<center>Syllabus</center><br><a href='x'>PS 1 due Oct 3</a>",
+                  "<form><div>Syllabus</div><div>PS 1 due Oct 3</div></form>"):  # fmt: skip
+        assert html_text(page % first) == "Syllabus\nPS 1 due Oct 3", first
+    assert html_text("<head><title>x</title><script>var due = 1</script><nav>Home</nav><p>PS 1</p>") == "PS 1"
+    assert html_text("<html><head><title>CS 2112</title></head><p>PS 1</p></html>") == "PS 1"  # </head> there
+
+
 # ... and a table written with each cell on its own line, as most pages are, lost its rows
 def test_a_row_is_one_line_however_the_page_is_written() -> None:
     page = """<table>

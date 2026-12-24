@@ -60,7 +60,7 @@ ACCESS: list[Callable[[Path, str], str]] = [access_token]  # a stand-in's, in te
 class GoogleTasks:
     kind: ClassVar[str] = "google_tasks"
     name: ClassVar[str] = "Google Tasks"
-    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False)
+    caps: ClassVar[Caps] = Caps(two_way=True, lengths=False, list_in_id=True)
     fields: ClassVar[tuple[str, ...]] = ("account", "folder")
 
     def __init__(self, token: str, config: dict[str, Any] | None = None, transport: Transport = None):

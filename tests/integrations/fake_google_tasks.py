@@ -62,6 +62,11 @@ class FakeGoogleTasks(FakeService):
         return httpx.Response(404, json={"error": {"code": 404, "message": f"No {method} {path}"}})
 
 
+def refile(fake: FakeGoogleTasks, task: str) -> str:
+    fake.tasks[task]["list"] = "MDI"
+    return task
+
+
 HARNESS = Harness(
     kind="google_tasks",
     token="gt-stand-in-access",  # a token given is used as it is; Friday's own use the Google sign-in's
@@ -76,4 +81,5 @@ HARNESS = Harness(
     lengths=False,
     times=False,
     fields={"account": ACCOUNT, "folder": "."},
+    refile=refile,
 )

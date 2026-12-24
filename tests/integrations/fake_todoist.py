@@ -98,4 +98,6 @@ HARNESS = Harness(
     is_done=lambda fake, task_id: fake.tasks[task_id]["checked"],
     two_way=True,
     lengths=True,
+    give_away=lambda fake, task_id: fake.tasks[task_id].update(responsible_uid="99"),
+    give_back=lambda fake, task_id: fake.tasks[task_id].update(responsible_uid=fake.me),
 )

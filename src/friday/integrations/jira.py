@@ -5,8 +5,9 @@ Atlassian Cloud address, so your token is never sent anywhere else.
 What comes in is the open issues assigned to you (JQL `assignee = currentUser() AND statusCategory != Done`, by the
 enhanced search, GET search/jql, pages of 100 by nextPageToken; a token Jira hands back twice stops the paging, which
 developers report it can), as Work tasks, each with its key and project. Jira's due date is a day. Done here takes the
-issue through its first transition into a Done-category status; opened again, into a To Do-category one (Jira's
-workflows differ by project, so Friday asks which transitions it has). One done in Jira is done here."""
+issue through a transition into a Done-category status, the one that says done rather than "Won't do" (`says_done`);
+opened again, through the first into a To Do-category one (Jira's workflows differ by project, so Friday asks which
+transitions it has). One done in Jira is done here; one given to someone else leaves Friday, not done."""
 
 import base64
 import os
@@ -19,6 +20,9 @@ from friday.integrations.base import Caps, ConnectorError, Http, Remote, Transpo
 TOKEN_PAGE = "https://id.atlassian.com/manage-profile/security/api-tokens"
 JQL = "assignee = currentUser() AND statusCategory != Done ORDER BY duedate ASC"
 FIELDS = "summary,duedate,status,project"
+# In a Done-category step's or status's name: that it's done, best first; or that it was closed without being done
+SAYS_DONE = (r"\bdone\b", r"\b(closed?|resolved?|completed?)\b")
+NOT_DONE = r"\b(won['’]?t|will not|cancel(l?ed)?|reject(ed)?|declined?|duplicated?|invalid|obsolete|abandon(ed)?)\b"
 SITE = re.compile(r"^(?:https?://)?([a-z0-9][a-z0-9-]*)(?:\.atlassian\.net)?/?.*$", re.IGNORECASE)
 
 
@@ -80,7 +84,23 @@ class Jira:
         if not moves:
             where = "Done" if op == "done" else "To Do"
             raise ConnectorError("answer", f"Jira's workflow has no step from this issue's status to {where}")
-        self.http.call("POST", f"/issue/{external_id}/transitions", json={"transition": {"id": moves[0]["id"]}})
+        step = min(moves, key=says_done) if op == "done" else moves[0]
+        self.http.call("POST", f"/issue/{external_id}/transitions", json={"transition": {"id": step["id"]}})
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        issue = self.http.one(f"/issue/{external_id}", params={"fields": "status"})
+        return issue is not None and category(issue) != "done"
+
+
+def says_done(step: dict[str, Any]) -> int:
+    """How plainly a step into a Done status says the work was done, 0 best (24 Dec, the audit: the first one Jira
+    listed was taken, so an issue ticked off here could be closed as "Won't Do" for the whole team). Those that say
+    neither, as in another language, stay in Jira's order."""
+    names = f"{step.get('name') or ''}, {(step.get('to') or {}).get('name') or ''}"
+    if re.search(NOT_DONE, names, re.IGNORECASE):
+        return len(SAYS_DONE) + 1
+    said = (n for n, words in enumerate(SAYS_DONE) if re.search(words, names, re.IGNORECASE))
+    return next(said, len(SAYS_DONE))
 
 
 def category(issue: dict[str, Any]) -> str | None:

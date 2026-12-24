@@ -4,12 +4,15 @@ real list (the Inbox's own id), opened again set back to normal; a sign-in that 
 
 import base64
 import json
+from pathlib import Path
 
 import httpx
 import pytest
 
-from friday.integrations import oauth, ticktick
+from friday.integrations import oauth, sync, ticktick
 from friday.integrations.base import ConnectorError
+from tests.commands.helpers import new_app
+from tests.integrations.contract import World
 from tests.integrations.fake_ticktick import HARNESS, INBOX_ID, FakeTickTick
 
 
@@ -88,3 +91,38 @@ def test_notes_are_left_out_and_not_taken_as_done() -> None:
     c = connector(fake)
     assert [r.title for r in c.read()] == ["Pack"]
     assert c.unsaid({f"p-work/{note}", "p-work/gone"}) == {f"p-work/{note}"}
+
+
+def test_a_list_you_archive_takes_its_tasks_out_without_ticking_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 Dec, the audit: archived whole, a list's open tasks were recorded as finished by you. Taken out of the
+    archive, they are back."""
+    fake = FakeTickTick("")
+    monkeypatch.setitem(sync.TRANSPORTS, "ticktick", fake.transport)
+    w = World(HARNESS, new_app(tmp_path), fake)
+    fake.add("Report", "2026-10-22", project="p-work")
+    done = fake.add("Slides", "2026-10-22", project="p-work")
+    w.bring_in()
+    fake.projects[0]["closed"] = True
+    fake.tasks[done]["status"] = 2
+    w.sync()
+    assert w.items() == [] and len(w.ticked_off()) == 1  # the one finished before it was archived
+    fake.projects[0]["closed"] = False
+    w.sync()
+    assert [i["title"] for i in w.items()] == ["Report"]
+
+
+def test_a_task_moved_to_an_archived_list_and_from_it_to_an_open_one_is_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeTickTick("")
+    monkeypatch.setitem(sync.TRANSPORTS, "ticktick", fake.transport)
+    w = World(HARNESS, new_app(tmp_path), fake)
+    task = fake.add("Report", "2026-10-22")
+    w.bring_in()
+    mine = w.item("Report")["id"]
+    for project, here in (("p-old", []), ("p-work", [mine])):
+        fake.tasks[task]["projectId"] = project
+        w.sync()
+        assert [i["id"] for i in w.items()] == here and w.ticked_off() == [], project

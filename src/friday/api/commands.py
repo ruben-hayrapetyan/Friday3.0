@@ -1402,6 +1402,7 @@ class ReminderJob(Model):
 
 class ReminderWritesOut(Model):
     wanted: bool  # Reminders is connected: the Mac app reads them (asking macOS first) and sends these
+    unread: bool = False  # connected, and Friday has no reading of them (connected again): the Mac app sends them all
     jobs: list[ReminderJob] = []
     # what kept the Mac app from reading it, as its box says it now; the Mac app says it again when it isn't this
     problem: Literal["denied", "missing", "failed"] | None = None

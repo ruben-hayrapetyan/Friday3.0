@@ -12,6 +12,7 @@ Slack: it can't stay secret in a downloaded app, which you accepted, 11 Nov), an
 import base64
 import hashlib
 import json
+import logging
 import secrets as random
 import threading
 import time
@@ -22,7 +23,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from friday.integrations.base import ConnectorError, Transport
+from friday.integrations.base import ConnectorError, Transport, signed_out
 
 WAIT_S = 600  # a sign-in page left open longer than this is forgotten
 EARLY_S = 120  # tokens are renewed this long before they expire
@@ -58,6 +59,7 @@ class Pending:
     at: float
 
 
+log = logging.getLogger("friday.sources")
 PENDING: dict[str, Pending] = {}  # by `state`: the sign-ins whose page is open
 LOCK = threading.Lock()
 TRANSPORTS: dict[str, Transport] = {}  # a fake service's token endpoint, in tests
@@ -101,7 +103,10 @@ def finish(state: str, code: str, now: float | None = None) -> tuple[Pending, st
 
 
 def trade(provider: Provider, asked: dict[str, str], now: float | None = None) -> dict[str, Any]:
-    """A code (or a refresh token) for tokens, at the service's token endpoint."""
+    """A code (or a refresh token) for tokens, at the service's token endpoint. A renewal that meets trouble is tried
+    again by the next read; a first sign-in is used up, so its words say to press it again (24 Dec, the audit: they said
+    Friday tries again, and nothing did)."""
+    first = asked["grant_type"] == "authorization_code"
     body = {"client_id": provider.client_id()} | asked
     auth = None
     if provider.secret is not None:
@@ -113,10 +118,13 @@ def trade(provider: Provider, asked: dict[str, str], now: float | None = None) -
         with httpx.Client(timeout=30, transport=TRANSPORTS.get(provider.kind)) as client:
             answer = client.post(provider.token, data=body, auth=auth, headers={"Accept": "application/json"})
     except httpx.HTTPError as error:
-        raise ConnectorError("down", f"Friday couldn't reach {provider.name} to sign in") from error
+        # in the words every connector has for it, so the banner's one line for all takes it (core/plain.py OFFLINE)
+        then = ", then press Sign in again" if first else ""
+        why = f"Friday couldn't reach {provider.name}: check the internet connection{then}"
+        raise ConnectorError("down", why) from error
     if answer.status_code == 429 or answer.status_code >= 500:  # its trouble, no word on the sign-in (23 Dec)
-        raise ConnectorError("down", f"{provider.name} is having trouble signing in ({answer.status_code}): "
-                             "Friday tries again")  # fmt: skip
+        then = "press Sign in again in a minute" if first else "Friday tries again"
+        raise ConnectorError("down", f"{provider.name} is having trouble ({answer.status_code}): {then}")
     try:
         found = provider.tokens_of(answer.json())
     except (ValueError, TypeError, AttributeError) as error:
@@ -161,7 +169,13 @@ class Session:
                     if not self.tokens.get("refresh_token"):
                         raise ConnectorError("token", f"{self.provider.name}'s sign-in ran out: press Sign in again")
                     renew = {"grant_type": "refresh_token", "refresh_token": self.tokens["refresh_token"]}
-                    self.tokens = trade(self.provider, renew, self.clock())
+                    try:
+                        self.tokens = trade(self.provider, renew, self.clock())
+                    except ConnectorError as error:
+                        if error.problem != "token":
+                            raise
+                        log.info("a sign-in wasn't renewed: %s", error)
+                        raise signed_out(self.provider.name) from error
                     if self.keep is not None:
                         self.keep(json.dumps(self.tokens))
         return str(self.tokens["access_token"])

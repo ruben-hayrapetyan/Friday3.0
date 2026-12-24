@@ -42,8 +42,9 @@ final class RemindersBridge {
             lastSent = nil  // connected again later: sent afresh at once
             return
         }
-        guard await access.allowed() else {
-            lastSent = nil  // allowed later: sent afresh at once, which clears the box
+        let may = await access.allowed()
+        lastSent = RemindersPayload.still(lastSent, allowed: may, unread: said["unread"] as? Bool == true)
+        guard may else {
             if access.refused, MacAppBox.lacks("denied", said) { await Server.took("reminders_sync", ["denied": true]) }
             return
         }
@@ -106,6 +107,13 @@ enum RemindersPayload {
     /// marked every one of them done in Friday).
     static func body(found: [EKReminder]?, lists: [EKCalendar]) -> [String: Any]? {
         found.map { body(reminders: $0.map(reminder), lists: lists) }
+    }
+
+    /// What was last sent, while it still stands: not once macOS says no (allowed again, it's sent afresh), nor when
+    /// Friday has no reading of them (`unread`: disconnected and connected again between two looks here), or it waited up
+    /// to an hour for something in Reminders to change (24 Dec, the audit).
+    static func still<T>(_ sent: T?, allowed: Bool, unread: Bool) -> T? {
+        allowed && !unread ? sent : nil
     }
 
     static func body(reminders: [[String: Any]], lists: [EKCalendar]) -> [String: Any] {

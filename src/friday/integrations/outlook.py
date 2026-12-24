@@ -45,7 +45,7 @@ class GraphMailService:
         self.today = today or date.today()
         base = os.environ.get("FRIDAY_API_GRAPH") or API
         self.http = Http(NAME, base, IMMUTABLE, transport or TRANSPORT[0],
-                         fresh=lambda: {"Authorization": f"Bearer {self.session.access()}"})  # fmt: skip
+                         fresh=lambda: {"Authorization": f"Bearer {self.session.access()}"}, signs_in=True)  # fmt: skip
 
     def check(self) -> str:
         me = self.http.json("GET", "/me", params={"$select": "mail,userPrincipalName"})

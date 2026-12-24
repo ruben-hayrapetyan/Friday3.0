@@ -232,3 +232,37 @@ def test_what_you_told_friday_about_yourself_isnt_in_a_commands_arguments() -> N
         assert "Dr. Ames" not in " ".join(seen[0]["args"]), name
         assert "Dr. Ames" in seen[0]["input"] and "Ping" in seen[0]["input"], name  # and still told
         assert "Follow them whenever they apply" in seen[0]["input"], name
+        # 24 Dec, the audit: your areas and courses were still there, at every message read
+        assert "CS 1110" not in " ".join(seen[0]["args"]) and "CS 1110" in seen[0]["input"], name
+
+
+def test_with_no_notes_your_areas_still_arent_in_a_commands_arguments() -> None:
+    from datetime import date
+
+    from friday.ingest.extract import system
+
+    words = system(date(2026, 10, 19), "America/New_York", ["Therapy"], ["Assignment"])
+    for make, name in ((llm.CliClient, "claude"), (llm.GeminiCliClient, "gemini")):
+        seen: list[dict[str, Any]] = []
+        make(Path(f"/bin/{name}"), run=ran({"result": "ok", "response": "ok"}, seen)).messages.create(
+            model="", system=words, messages=PING
+        )
+        assert "Therapy" not in " ".join(seen[0]["args"]) and "Therapy" in seen[0]["input"], name
+        assert "Quote the source exactly" in " ".join(seen[0]["args"]), name  # what Friday says isn't yours
+
+
+def test_your_events_and_categories_arent_in_a_commands_arguments_when_events_are_rated() -> None:
+    """24 Dec, the audit: up to three of your own events for each category were ("Health: Therapy with Dr. Lin"),
+    where every account on the computer can see them; in every batch, as each is a call of its own."""
+    from friday.ingest.rating import BATCH, rate
+
+    titles = [f"Meeting {n}" for n in range(BATCH + 1)]
+    for make, name in ((llm.CliClient, "claude"), (llm.GeminiCliClient, "gemini")):
+        seen: list[dict[str, Any]] = []
+        client = make(Path(f"/bin/{name}"), run=ran({"result": "{}", "response": "{}"}, seen))
+        rate(titles, client, "m", ["Clinic", "Class"], {"Meeting 1": "from Ana"}, {"Clinic": ["Therapy with Dr. Lin"]})
+        assert len(seen) == 2, name
+        for asked in seen:
+            for yours in ("Dr. Lin", "Clinic", "Meeting", "Ana"):
+                assert yours not in " ".join(asked["args"]), (name, yours)
+            assert "Clinic: Therapy with Dr. Lin" in asked["input"] and "Clinic; Class" in asked["input"], name

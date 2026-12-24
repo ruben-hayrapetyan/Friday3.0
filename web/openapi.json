@@ -32482,6 +32482,11 @@
       "type": "boolean",
       "title": "Wanted"
      },
+     "unread": {
+      "type": "boolean",
+      "title": "Unread",
+      "default": false
+     },
      "jobs": {
       "items": {
        "$ref": "#/components/schemas/ReminderJob"

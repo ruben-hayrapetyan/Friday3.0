@@ -83,7 +83,7 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     if inp.key == "time" and had_zone and isinstance(value, dict) and value["timezone"] is None:
         raise FieldError("value", "timezone: Friday can't plan without one; name yours, like America/New_York")
     if inp.key == "llm":
-        AiCommand(ctx.conn, ctx.user_id).ask_now()  # what waits is read with the AI as it is now
+        AiCommand(ctx.conn, ctx.user_id).ask_now(another=True)  # what waits is read with the AI as it is now
         from friday.commands.inbox import forget_refusals  # noqa: PLC0415 (inbox imports items, which imports this)
 
         forget_refusals(ctx.conn, ctx.user_id)

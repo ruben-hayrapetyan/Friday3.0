@@ -74,7 +74,7 @@ class TodoList:
 class Notion:
     kind: ClassVar[str] = "notion"
     name: ClassVar[str] = "Notion"
-    caps: ClassVar[Caps] = Caps(two_way=True, lengths=True, lists=True)
+    caps: ClassVar[Caps] = Caps(two_way=True, lengths=True, lists=True, list_in_id=True)
 
     def __init__(self, token: str, config: dict[str, Any] | None = None, transport: Transport = None):
         if not token.strip():
@@ -137,6 +137,19 @@ class Notion:
     def unsaid(self, missing: set[str]) -> set[str]:
         """Those in a list not read this time (off, or no longer shared with Friday): nothing says they were done."""
         return {i for i in missing if i.split("/", 1)[0] not in self.was_read}
+
+    def open_there(self, external_id: str, said: str) -> bool:
+        """Given to someone else in a team's list, or moved out of the lists Friday reads. A page deleted is in Notion's
+        trash; one it can't find is only where Friday can't see it."""
+        page = self.http.one(f"/pages/{external_id.split('/', 1)[1]}")
+        if page is None:
+            return True
+        if page.get("in_trash"):
+            return False
+        where = (page.get("parent") or {}).get("data_source_id")
+        source = self.http.one(f"/data_sources/{where}") if where else None
+        t = todo_list(source) if source else None
+        return t is None or not is_done(page, t.done)
 
     def open_in(self, t: TodoList, me: str | None = None) -> list[Remote]:
         wanted = not_done(t.done)
