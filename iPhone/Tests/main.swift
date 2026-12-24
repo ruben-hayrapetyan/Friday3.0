@@ -4507,6 +4507,81 @@ await test("Done's green is deep enough for its white word (24 Dec, the audit)")
     check(Ink.deep(0x2a6c9c) == 0x2a6c9c, "one that's deep enough: as it is")
 }
 
+await test("another iCloud account starts afresh (24 Dec, the audit)") {
+    // the last account's calendar stayed, and what was changed went to its Mac, which never reads the new one's iCloud
+    atFixture()
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(fixture)
+    let phone = Phone(store: zone, keep: keep)
+    await phone.refresh()
+    zone.offline = true
+    await phone.add("Buy milk")
+    check(phone.shown != nil && phone.sent.count == 1, "a plan, and a change waiting")
+    phone.signedIn(as: nil)
+    check(phone.shown != nil && phone.sent.count == 1, "offline or signed out: nothing goes")
+    phone.signedIn(as: "_ada")
+    check(phone.shown != nil && phone.sent.count == 1, "kept before accounts were: this one's")
+    phone.signedIn(as: "_ada")
+    check(phone.shown != nil && phone.sent.count == 1, "the same")
+    check(keep.kept?.account == "_ada", "kept with it")
+    let again = Phone(store: zone, keep: keep)
+    again.signedIn(as: nil)
+    check(again.shown != nil, "opened again offline")
+    again.signedIn(as: "_bob")
+    check(again.shown == nil && again.sent.isEmpty && again.said == nil && !again.looked, "another's: from the start")
+    check(keep.kept?.snapshot == nil && keep.kept?.token == nil && keep.kept?.sent.isEmpty == true && keep.kept?.account == "_bob",
+          "and so on the next launch")
+    let other = MemoryZone()
+    other.macSaves(fixture, mac: "mac-bob")
+    let bobs = Phone(store: other, keep: keep)
+    await bobs.refresh()
+    check(other.asked == [nil] && bobs.shown != nil, "the new account's zone read whole")
+}
+
+await test("what's read of the last account as it changes is let go (24 Dec, the audit)") {
+    atFixture()
+    let slow = SlowZone(MemoryZone())
+    slow.zone.macSaves(fixture)
+    let phone = Phone(store: slow, keep: MemoryKeep())
+    phone.signedIn(as: "_ada")
+    let round = Task { await phone.refresh() }
+    try await Task.sleep(nanoseconds: 10_000_000)
+    phone.signedIn(as: "_bob")
+    await round.value
+    check(phone.shown == nil, "read as the account changed: not the new one's")
+    await phone.refresh()
+    check(phone.shown != nil, "read again, from the start")
+}
+
+/// Whether iCloud will wake the phone, each time it's asked.
+@MainActor final class Waking {
+    var times = 0
+    let answers: [Bool]
+    init(_ answers: [Bool]) { self.answers = answers }
+    func asked() -> Bool { times += 1; return answers[min(times, answers.count) - 1] }
+}
+
+await test("the phone goes on asking iCloud to wake it until it will (24 Dec, the audit)") {
+    // asked once as Friday opened, on a poor connection: the Mac's changes never woke it
+    atFixture()
+    let zone = MemoryZone()
+    zone.macSaves(fixture)
+    let phone = Phone(store: zone)
+    let cloud = Waking([false, false, true])
+    phone.linkUp = { cloud.asked() }
+    zone.offline = true
+    await phone.link()
+    check(cloud.times == 1, "as Friday opens")
+    await phone.refresh()
+    check(cloud.times == 1, "the zone can't be read: not yet")
+    zone.offline = false
+    await phone.refresh()
+    check(cloud.times == 2, "it answers: asked again")
+    await phone.refresh()
+    await phone.refresh()
+    check(cloud.times == 3, "and no more once it's agreed: \(cloud.times)")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!

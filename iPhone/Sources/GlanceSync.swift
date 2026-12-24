@@ -43,6 +43,19 @@ enum GlanceSync {
         return widgets
     }
 
+    /// Nothing left of what was shown, in the widgets, on the Lock Screen or to ring: another iCloud account's (24 Dec).
+    static func clear() async {
+        let widgets = Task.detached { [before = leaving] in
+            await before?.value
+            GlanceStore.save(GlanceFeed())
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        leaving = widgets
+        for activity in Activity<TimerAttributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        await TellingCenter.tell(Telling.Said(inbox: false, clock: nil, events: [], waiting: []))
+        await widgets.value
+    }
+
     /// Stale when its estimate runs out: the live timer draws the extra in red from then, without the app.
     private static func content(_ state: TimerState) -> ActivityContent<TimerState> {
         ActivityContent(state: state, staleDate: state.ringTo)

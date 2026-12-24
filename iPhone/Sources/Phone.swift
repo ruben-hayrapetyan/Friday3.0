@@ -81,6 +81,7 @@ struct Kept: Codable, Equatable {
     var token: String?
     var sent: [Sent]
     var counter: Int
+    var account: String? = nil  // the iCloud account it's of, by CloudKit's name for it (24 Dec); none in one kept before
     var refused: [String]? = nil  // in the Mac's words (24 Dec, the audit); none in one kept before
 }
 
@@ -172,6 +173,9 @@ final class Phone: ObservableObject {
     private var snapshotFields: [String: String]?  // the snapshot shown, as it came: what's kept
     private let rounds = Rounds()
     private var sending: Task<Void, Never>?  // what goes into the zone, going
+    private var account: String?  // the iCloud account what's kept is of
+    private var accounts = 0  // how many have been signed in to since Friday opened
+    private var wakes = false  // iCloud has agreed to wake the phone
     private var givenUp: Set<String> = []  // questions nobody waits for any more, by id: their answers are taken out
     private var still: (shown: Snapshot, with: Set<String>)?  // while a finger holds a block (hold): what showed, the changes in it
 
@@ -183,6 +187,7 @@ final class Phone: ObservableObject {
         self.keep = keep
         guard let kept = keep?.load() else { return }  // the last launch's: shown at once, offline too
         token = kept.token
+        account = kept.account
         counter = kept.counter
         sent = kept.sent
         saying = (kept.refused ?? []).map { Said(message: $0, ok: false, undo: nil) }
@@ -190,6 +195,31 @@ final class Phone: ObservableObject {
         // audit: taken for a plan just come, it dropped them, and offline a to-do just added wasn't there)
         if let fields = kept.snapshot, let read = readable(fields) { (snapshot, snapshotFields) = (read, fields) }
     }
+
+    /// The iCloud account this phone is signed in to, by CloudKit's name for it; none while that can't be said (offline,
+    /// signed out), which changes nothing. Another than what's kept is of: from the start, with no plan, nothing waiting
+    /// (24 Dec, the audit: the last account's calendar stayed, and changes went to its Mac, which never reads this
+    /// one's iCloud). Whether it was another.
+    @discardableResult
+    func signedIn(as name: String?) -> Bool {
+        guard let name, name != account else { return false }
+        let another = account != nil  // none in one kept before 24 Dec: this one's
+        account = name
+        if another {
+            accounts += 1
+            (snapshot, snapshotFields, token, still, unsent) = (nil, nil, nil, nil, nil)
+            (sent, saying) = ([], [])
+            (looked, newerMac, unreadable) = (false, false, false)
+        }
+        remember()
+        return another
+    }
+
+    /// Asks iCloud whether it's there, and to wake the phone when the Mac saves something; whether it will. Asked as Friday
+    /// comes to the front, and after a round that reads the zone, until it has agreed, as the Mac does (24 Dec, the audit:
+    /// opened first on a poor connection, the phone was never woken till it was next opened).
+    var linkUp: (() async -> Bool)?
+    func link() async { if let linkUp { wakes = await linkUp() } }
 
     /// Tells `hear` each time what's shown changes, whether or not a window draws it: iOS starts Friday in the background,
     /// with none, for iCloud's push and for Pause or Done on the live timer (23 Dec, the last audit).
@@ -206,7 +236,7 @@ final class Phone: ObservableObject {
 
     /// What's kept between launches, written after each change to it.
     private func remember() {
-        keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter,
+        keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter, account: account,
                         refused: saying.filter { !$0.ok }.map(\.message)))
     }
 
@@ -297,6 +327,7 @@ final class Phone: ObservableObject {
     /// are its to hear (23 Dec, the audit: read here first and deleted, its change stayed "Sending" for good).
     private func round() async {
         await sendWaiting()
+        let asked = accounts
         let found: (records: [LinkRecord], deleted: [String], token: String?)
         do {
             found = try await store.changes(after: token)  // a token refused: read from the start (15 Dec)
@@ -307,6 +338,7 @@ final class Phone: ObservableObject {
             if failed != words { failed = words }
             return
         }
+        guard asked == accounts else { return }  // read of the account before
         if !reachable { reachable = true }
         if failed != nil { failed = nil }
         let read = take(found.records)
@@ -317,6 +349,7 @@ final class Phone: ObservableObject {
         if moved { remember() }
         if lost { await sendWaiting() }
         for name in read where !sample { try? await store.delete(name) }
+        if !wakes { await link() }
     }
 
     /// The changes not yet in the zone, put there one at a time in the order they were made, each at once when there's
