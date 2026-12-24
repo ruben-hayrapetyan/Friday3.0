@@ -47,7 +47,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
   const moved = saved && (saved.start !== draft.start || saved.end !== draft.end)
   const check =
     draft.id === null
-      ? { label: "Do I have time for this?", command: "add" as const, input: { title: draft.title.trim(), when: "fixed", ...times } }
+      ? { label: "Do I have time for this?", command: "add" as const, input: { title: draft.title.trim(), when: "fixed", ...times, ...(draft.every ? { every: draft.every } : {}) } } // all its times
       : moved
         ? { label: "Moved here", command: "edit" as const, input: { id: draft.id, ...times } }
         : optional
@@ -77,7 +77,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const { rule: seriesRule, external } = useSeriesRule(draft.seriesId)
   const reshape = useCommand("series_edit", { label: (o) => `Repeats ${o.result.description.replace(/^Every/, "every")} from then on` })
   // A repeat's pattern changed here (8 Nov: everything about a repeat in its editor): from this time on, never this one
-  const newPattern = draft.seriesId !== null && draft.every !== null && draft.every !== (seriesRule ? `rrule:${seriesRule}` : null)
+  // (its end is saved by itself, at once: SeriesEnds)
+  const newPattern = draft.seriesId !== null && draft.every !== null && splitCount(draft.every).base !== (seriesRule ? splitCount(`rrule:${seriesRule}`).base : null)
   const [asking, setAsking] = useState(false)
   const [where, setWhere] = useState(false) // From this one on, for a calendar's own repeat: there too, or only here
   const asksWhere = !!draft.calendarRepeat && draft.savesToCalendar
@@ -276,19 +277,22 @@ export function EventPane({ draft }: { draft: EventDraft }) {
         <>
           {!draft.calendar && seriesRule && (
             <Row label="Repeats">
-              <RepeatChoice every={draft.every ?? `rrule:${seriesRule}`} start={draft.start} onChange={(every) => set({ every })} />
+              <RepeatChoice every={draft.every ?? `rrule:${seriesRule}`} start={draft.start} onChange={(every) => set({ every })} repeats />
             </Row>
           )}
-          <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} saves={draft.savesToCalendar} />
-          <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
-            <Icon name="repeat" size={13} />
-            {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
-          </span>
+          {/* a new pattern picked and not saved yet ends then too: it was saved with the end from before (24 Dec, the audit) */}
+          <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} saves={draft.savesToCalendar} onPick={(e) => mine((now) => (now.every ? { ...now, every: withCount(splitCount(now.every).base, e.times, e.last) } : now))} />
+          {staged === null && (
+            <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
+              <Icon name="repeat" size={13} />
+              {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
+            </span>
+          )}
         </>
       ) : draft.calendar ? (
         <span style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>To repeat it, make it repeat in {draft.calendar}.</span>
       ) : null}
-      <EventFit draft={draft} onTime={(start, end) => set({ start, end })} />
+      <EventFit draft={draft} onTime={(start, end) => set({ start, end, every: movedRule(draft.every, draft.start, start) })} />
       {!isNew && staged === null && <WorkMayTake title={(draft.was?.title ?? draft.title).trim()} allDay={draft.allDay} />}
       <Row label="Where">
         {/* Where it is (27 Oct): the calendar's, read with it, and saved back with it when it saves there. */}
@@ -460,7 +464,7 @@ export function useSeriesPattern(seriesId: number | null | undefined): string | 
 
 /** A saved repeat's Ends: changed at once for the whole repeat (`series_end`), not a time's edit saved with the rest.
  * A calendar's own repeat stops in Friday from that day. */
-function SeriesEnds({ seriesId, calendar, saves }: { seriesId: number; calendar: string | null; saves: boolean }) {
+function SeriesEnds({ seriesId, calendar, saves, onPick }: { seriesId: number; calendar: string | null; saves: boolean; onPick: (end: { last: string | null; times: number | null }) => void }) {
   const { today } = useShell()
   const row = useSeriesRow(seriesId)
   const end = useCommand("series_end", { label: (o) => `${row?.title ?? "It"} repeats ${o.result.description.replace(/^Every/, "every")}` })
@@ -473,7 +477,7 @@ function SeriesEnds({ seriesId, calendar, saves }: { seriesId: number; calendar:
           left={row.left}
           today={today}
           next={row.next}
-          onPick={(e) => end({ id: seriesId, last: e.last, times: e.times })}
+          onPick={(e) => (onPick(e), void end({ id: seriesId, last: e.last, times: e.times }).then((done) => done || onPick(endOf(row))))} // refused: the end it had
         />
       </Row>
       {/* a calendar's own repeat: its end saved there too where Friday saves changes (4 Dec), else Friday's only */}
@@ -488,9 +492,11 @@ function SeriesEnds({ seriesId, calendar, saves }: { seriesId: number; calendar:
   )
 }
 
-/** Repeats: the choices with the event's own day, "Certain days…" with a button a day, and how many times. */
-function RepeatChoice({ every, start, onChange }: { every: string | null; start: string; onChange: (every: string | null) => void }) {
-  const choices = repeatChoices(start)
+/** Repeats: the choices with the event's own day, "Certain days…" with a button a day, and how many times. One that
+ * `repeats` already isn't offered "Doesn't repeat" (24 Dec, the audit: picked, it changed nothing): Ends and Delete do
+ * that. */
+function RepeatChoice({ every, start, onChange, repeats = false }: { every: string | null; start: string; onChange: (every: string | null) => void; repeats?: boolean }) {
+  const choices = repeatChoices(start).filter((c) => c.value || !repeats)
   const { base, count, until } = splitCount(every ?? "")
   const known = choices.some((c) => c.value === base)
   const [custom, setCustom] = useState(!!every && !known && daysIn(base) !== null)
