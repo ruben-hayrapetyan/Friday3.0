@@ -347,6 +347,28 @@ describe("a message in the list", () => {
   })
 })
 
+// 24 Dec, the audit: an event that starts as your day does, Friday at 4am, read as "Thu, end of day"; a due then is
+// still the end of the day before
+describe("something at 4am", () => {
+  const FRIDAY = "2026-11-13T04:00"
+  it("starts then, in its row, its details and what it clashes with; due then, it's the day before's end", async () => {
+    const effect = { event: true, clashes: [{ title: "Flight prep", start: "2026-11-14T04:00", end: "2026-11-14T05:00" }], takes: [], later: [] }
+    const { user } = await open({ ...inbox([suggestion(1, "Flight", { input: { title: "Flight", start: FRIDAY, end: "2026-11-13T07:00" } }), suggestion(2, "Essay", { input: { title: "Essay", preset: "Assignment", due: FRIDAY } })]), suggestion_effect: effect })
+    expect(row("Flight").textContent).toContain("Fri 4am")
+    expect(row("Essay").textContent).toContain("due Thu, end of day")
+    await user.click(row("Flight"))
+    expect(await screen.findByText("Fri 4am")).toBeTruthy()
+    expect(await screen.findByText(/Sat 4am–5am/)).toBeTruthy()
+    await user.click(row("Essay"))
+    expect(await screen.findByText("Thu, end of day")).toBeTruthy()
+  })
+
+  it.each([["Every Fri, 4am–5am", "Fri 4am"], ["Every Fri, due 4am", "Thu, end of day"]])("a repeat, %s, next: %s", async (pattern, said) => {
+    await open({ calendar_repeats: [{ batch: "repeat:a", title: "Rowing", kind: "Meeting", calendar: "School", pattern, count: 9, first: FRIDAY, tag: null, location: null }] })
+    expect(screen.getByText(said)).toBeTruthy()
+  })
+})
+
 // 24 Dec, the audit: a tag Friday read wrongly could only be changed for another
 describe("a suggestion's tag", () => {
   it("can be taken off, and says so", async () => {

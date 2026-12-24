@@ -17,7 +17,7 @@ import { useToast } from "@/components/Toasts"
 import { useAreas } from "@/hooks/queries"
 import { undoAll, useCommand } from "@/hooks/useCommand"
 import { useKeymap } from "@/hooks/useKeys"
-import { clock, dur, lateBy, when } from "@/lib/format"
+import { clock, dur, lateBy, startWhen, when } from "@/lib/format"
 import { pressed, said } from "@/lib/shortcuts"
 import { useNotes } from "@/settings/AboutYou"
 import { useShell } from "@/shell/ShellContext"
@@ -273,7 +273,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
   const facts: [string, string | null | undefined][] = [
     ["When", found.pattern],
     ["Where", found.location],
-    ["Next", found.first ? when(found.first, today) : null],
+    ["Next", found.first ? (/\bdue\b/.test(found.pattern) ? when : startWhen)(found.first, today) : null], // a to-do's due, or an event's start
     ["From", found.calendar],
   ]
   return (
@@ -469,6 +469,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)
     if (key === "area" && !v) return "No tag"
+    if (key === "start" && typeof v === "string" && v.includes("T")) return startWhen(v, today) // at your day start too, not the end of the day before
     if (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v)) return when(v, today)
     return String(v)
   }
@@ -592,7 +593,7 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
   const { today } = useShell()
   const effect = useQuery({ queryKey: ["suggestion_effect", id, start, end], queryFn: () => query("suggestion_effect", { id, start, end }), staleTime: 60_000, retry: false })
   const e = effect.data && { event: effect.data.event, clashes: effect.data.clashes ?? [], takes: effect.data.takes ?? [], later: effect.data.later ?? [] }
-  const span = (x: { start: string; end: string }) => `${when(x.start, today)}–${clock(x.end)}`
+  const span = (x: { start: string; end: string }) => `${startWhen(x.start, today)}–${clock(x.end)}`
   const line = (icon: string, color: string, text: React.ReactNode) => (
     <span style={{ display: "grid", gridTemplateColumns: "16px minmax(0,1fr)", gap: 8, alignItems: "baseline", fontSize: 13, lineHeight: 1.45 }}>
       <Icon name={icon} size={13} style={{ color, position: "relative", top: 2 }} />
