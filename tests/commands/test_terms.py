@@ -46,7 +46,7 @@ def test_a_change_to_the_terms_asks_again(app: App, monkeypatch: pytest.MonkeyPa
     shown = app.do("terms")
     assert (shown["needed"], shown["accepted"], shown["changes"]) == (
         True,
-        "2026-12-14.1",
+        "2026-12-24.1",
         ["Prices are in section 4."],
     )
     app.do("terms_accept", version="2027-01-01")
@@ -81,9 +81,21 @@ def test_every_acceptance_is_kept_with_its_time(app: App) -> None:
 
 def test_the_document_names_its_version_and_what_changed() -> None:
     now = terms.current()
-    assert now.version == "2026-12-14.1"
-    assert now.changes and now.changes[0].startswith("Section 5 names every kind of service")
+    assert now.version == "2026-12-24.1"
+    assert now.changes == (
+        "Section 6 says what your AI gets without you asking, and that choosing None for AI sends nothing to any AI.",
+    )
     assert terms.changes_in("# T\n\n## What changed\n\n- one\n- two\n\n## 1. Next\n\n- not this") == ("one", "two")
+
+
+def test_they_say_what_an_ai_gets_without_you_asking() -> None:
+    """24 Dec, the user's answer 1: the terms said your AI "gets what you ask it", while Friday sorts your events with
+    it on its own."""
+    now = " ".join(terms.current().text.split())
+    assert (
+        "Some of it goes without you asking: the names, times and places of your events, so Friday can sort them" in now
+    )
+    assert "If you choose None, no AI gets anything." in now
 
 
 def test_the_copy_on_github_is_the_one_in_the_app() -> None:

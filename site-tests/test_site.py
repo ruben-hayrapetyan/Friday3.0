@@ -469,6 +469,9 @@ def test_privacy_says_what_the_terms_say_about_what_leaves_your_mac() -> None:
         "Tailscale",
     ):
         assert said in privacy and said in terms, said
+    # 24 Dec: what goes to an AI unasked, in both
+    assert "without you asking" in privacy and "without you asking" in terms
+    assert "If you choose None, no AI gets anything" in terms
 
 
 def test_the_pages_say_what_needs_an_ai() -> None:
