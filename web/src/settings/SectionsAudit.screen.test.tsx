@@ -626,8 +626,10 @@ describe("Back up", () => {
   it("says how to restore one, step by step", async () => {
     // "copy it into Friday's data folder", where Friday never looks at a file of that name
     await openFriday("/settings/integrations")
-    const words = (await screen.findByText("Back up")).closest(".fr-well")!.textContent!
-    for (const said of ["quit Friday", "~/Library/Application Support/Friday", "move friday.db, friday.db-wal and friday.db-shm out", "put the backup there, named friday.db", "open Friday"]) expect(words).toContain(said)
+    const well = (await screen.findByText("Back up")).closest(".fr-well")!
+    await waitFor(() => expect(well.textContent).toMatch(/open its data folder \((~\/|\/)[^)]+\), move/)) // this server's own (24 Dec, the audit), not the Mac app's
+    const words = well.textContent!
+    for (const said of ["quit Friday", "move friday.db, friday.db-wal and friday.db-shm out", "put the backup there, named friday.db", "open Friday"]) expect(words).toContain(said)
     expect(words).not.toMatch(/copy it into/)
   })
 })

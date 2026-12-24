@@ -2,8 +2,10 @@
 
 import json
 import os
+import sqlite3
 from collections.abc import Collection
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from typing import Any
 
 from friday.api.commands import (
@@ -803,6 +805,15 @@ def late_work(ctx: Ctx, saved: dict | None, report: dict[str, Any]) -> tuple[lis
     ]
 
 
+def data_folder(conn: sqlite3.Connection) -> str:
+    """Where Friday's data is kept, as you'd read it: your home folder is "~". Empty for a database in no folder."""
+    file = next((r["file"] for r in conn.execute("PRAGMA database_list") if r["name"] == "main"), "")
+    if not file:
+        return ""
+    folder, home = Path(file).resolve().parent, Path.home().resolve()
+    return f"~/{folder.relative_to(home)}" if folder.is_relative_to(home) else str(folder)
+
+
 @query("status")
 def status(ctx: Ctx, inp: Empty) -> StatusOut:
     """The plan generation, the current plan, the timer and whether Friday is set up."""
@@ -832,6 +843,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         server_pid=os.getpid(),
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
+        data_dir=data_folder(ctx.conn),
         suggestions=waiting_count(ctx),
     )
 

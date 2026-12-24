@@ -32,6 +32,7 @@ import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useUnsaved } from "@/dialogs/unsaved"
 
 export function Integrations() {
+  const folder = (useStatus().data as { data_dir?: string } | undefined)?.data_dir
   return (
     <>
       <SectionHead title="Integrations" note="Bring in your calendars, to-dos, deadlines and mail. Open a box to connect it." />
@@ -43,7 +44,8 @@ export function Integrations() {
           <span className="fr-kicker">Your tasks, tags, rules and history in one file.</span>
           {/* the steps that do it (23 Dec, the audit: "copy it into Friday's data folder", where a file of that name is never read) */}
           <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-            To restore one: quit Friday, open its data folder (~/Library/Application Support/Friday on a Mac), move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday.
+            {/* where this one keeps it (24 Dec, the audit: a data folder of your own, or Linux's, isn't in Application Support) */}
+            To restore one: quit Friday, open its data folder{folder ? ` (${folder})` : ""}, move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday.
           </span>
         </span>
         <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>

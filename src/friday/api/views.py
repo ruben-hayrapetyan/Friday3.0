@@ -153,6 +153,7 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
+    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
     generation: int
     plan_id: int | None
     plan_generation: int | None

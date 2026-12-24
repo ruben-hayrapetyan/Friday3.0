@@ -39472,6 +39472,11 @@
       "title": "Generation"
      },
      "plan_id": {
+     "data_dir": {
+      "type": "string",
+      "title": "Data Dir",
+      "default": ""
+     },
       "anyOf": [
        {
         "type": "integer"
