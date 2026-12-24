@@ -265,7 +265,7 @@ VERBS = {
         commands.ItemRef,
         True,
         True,
-        "Drop an item; a timer on it stops (its time kept), and any other goes on.",
+        "Drop an item and what goes with it (a project's steps, an exam's prep).",
     ),
     "duplicates": Verb(
         "GET",

@@ -18,7 +18,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -27,21 +27,22 @@ from friday.api.commands import RangeInput, WhatIfChange, WhatIfInput, WhatIfKee
 from friday.api.types import Empty
 from friday.api.views import FitLate, PlanOut, WhatIfChangeOut, WhatIfDay, WhatIfOut, WhatIfReadyOut
 from friday.commands.fitting import (
+    best_case,
     deadlines,
     dues_ahead,
     hours,
     late_hours,
-    late_minutes,
     late_words,
     later_by,
-    short_minutes,
+    nothing_later,
+    shorter,
     soft_past,
 )
 from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, query, tried_many
 from friday.commands.series import is_external, rule_from
 from friday.commands.shove import listed, parse_range, spoken
 from friday.commands.writer import Writer
-from friday.core.dates import day_words
+from friday.core.dates import day_words, moment_words
 from friday.core.db import rows
 from friday.core.items import FieldError, Item
 from friday.core.recurrence import describe
@@ -140,13 +141,14 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
         raise FieldError("changes", "your plan changed while Friday tried this; try again")
     titles = {i.id: i for i in before.items} | {i.id: i for i in after.items}
     outs = []
+    # each change beside things as they were just before it, and just after
+    states = [{i.id: i for i in s.items} for s in ([before, *steps] if steps else [before, after])]
     for n, ((name, payload), t) in enumerate(zip(changes, done, strict=True)):
-        now = {i.id: i for i in (steps[n] if steps else after).items}  # as it was just after this change
         try:
             given = resolved(payload, [d.created for d in done[:n]])
         except FieldError:
             given = payload
-        words = said(ctx, name, given, t, titles, now)
+        words = said(ctx, name, given, t, titles, *(states[n : n + 2] if steps else states))
         outs.append(WhatIfChangeOut(said=words, error=t.error, created=t.created, changed=t.changed))
     if steps:
         for out, earlier, now, t in zip(outs, [before, *steps[:-1]], steps, done, strict=True):
@@ -244,30 +246,52 @@ def trial_plan(
 
 def newly_short(earlier: Snapshot, now: Snapshot, titles: dict[int | None, Item]) -> list[str]:
     """What one change leaves short of its due, on top of those before it, in the quick check: "Essay 2 h"."""
-    base, ex = deadlines(earlier), deadlines(now)
-    was_late, late = late_minutes(base), late_minutes(ex)
-    was_short, short = short_minutes(base), short_minutes(ex)
+    more = shorter(best_case(deadlines(earlier)), best_case(deadlines(now)))
     out = []
-    for key, minutes in sorted(short.items(), key=lambda kv: -kv[1] + was_short.get(kv[0], 0)):
-        if late[key] > was_late.get(key, 0) + 5 and minutes > was_short.get(key, 0):
-            item = titles.get(id_of(key))
-            out.append(f"{item.title if item else key} {hours(minutes - was_short.get(key, 0))}")
+    for key, minutes in sorted(more.items(), key=lambda kv: -kv[1]):
+        item = titles.get(id_of(key))
+        out.append(f"{item.title if item else key} {hours(minutes)}")
     return out
 
 
+def this_week(ctx: Ctx, day: date) -> bool:
+    """A day its weekday names: today or one of the next six. Any other is said with its date (24 Dec, the audit: a
+    dentist weeks away was "Fri 2pm", and an event moved a week read as the time it already had)."""
+    return 0 <= (day - ctx.today).days < 7
+
+
 def when(ctx: Ctx, stored: str | None) -> str:
-    """ "Fri 7pm"."""
+    """ "Fri 7pm" this week, "Fri, Nov 20, 7pm" else."""
     if not stored:
         return ""
     local = to_local(parse_utc(stored), ctx.tz)
-    return f"{local:%a} {clock_time(f'{local:%H:%M}')}"
+    return f"{local:%a} {clock_time(local)}" if this_week(ctx, local.date()) else moment_words(local)
+
+
+def due_when(ctx: Ctx, stored: str) -> str:
+    """A due, as the pages say it (web/src/lib/format.ts `when`): one as your day turns is the end of the day before."""
+    local = to_local(parse_utc(stored), ctx.tz)
+    if local.hour * 60 + local.minute != ctx.day_start:
+        return when(ctx, stored)
+    return f"{on_day(ctx, local.date() - timedelta(days=1))}, end of day"
+
+
+def on_day(ctx: Ctx, day: date) -> str:
+    """ "Fri" this week, "Fri, Nov 20" else."""
+    return f"{day:%a}" if this_week(ctx, day) else day_words(day)
 
 
 def said(
-    ctx: Ctx, name: str, payload: dict[str, Any], t: Tried, items: dict[int | None, Item], now: dict[int | None, Item]
+    ctx: Ctx,
+    name: str,
+    payload: dict[str, Any],
+    t: Tried,
+    items: dict[int | None, Item],
+    was: dict[int | None, Item],
+    now: dict[int | None, Item],
 ) -> str:
-    """A staged change in words, as things were just after it (`now`): "Add Dinner with Sam, Fri 7pm", "Skip
-    Climbing Club, Wed 6pm"."""
+    """A staged change in words, by what it changed of things as they `was` just before it, and as they were just after
+    (`now`): "Add Dinner with Sam, Fri 7pm", "Skip Climbing Club, Wed 6pm"."""
     if name in ("series_edit", "series_delete"):
         return said_of_repeat(ctx, name, payload, items)
     made = now.get(t.created[0]) if t.created else None
@@ -280,13 +304,11 @@ def said(
         repeats = " (repeating)" if name == "series_add" or made.series_id else ""
         if made.when == "fixed":
             return f"Add {title}, {when(ctx, made.start_utc)}{repeats}"
-        due = f", due {when(ctx, made.due_utc)}" if made.due_utc else ""
+        due = f", due {due_when(ctx, made.due_utc)}" if made.due_utc else ""
         length = (made.duration_units or 0) * 15
         return f"Add {title}{f' ({hours(length)})' if length else ''}{due}{repeats}"
     if name == "edit":
-        moved = target is not None and target.when == "fixed" and ("start" in payload or "end" in payload)
-        new = now.get(target.id) if target is not None else None
-        return f"Move {title} to {when(ctx, new.start_utc if new else None)}" if moved else f"Change {title}"
+        return edit_said(ctx, title, was.get(named), now.get(named))
     if name == "skip":
         return f"Skip {title}, {when(ctx, target.start_utc if target else None)}".rstrip(", ")
     if name in ("event_choice", "event_keep"):
@@ -309,6 +331,21 @@ def said(
     if name == "day_override":
         return f"Change {day_said(ctx, str(payload.get('date', '')))}'s limits"
     return name.replace("_", " ").capitalize()
+
+
+def edit_said(ctx: Ctx, title: str, was: Item | None, now: Item | None) -> str:
+    """An event moved, or made longer or shorter by one of its edges (24 Dec, the audit: its end dragged down was "Move
+    Dinner to Wed 6pm", the time it already had); anything else about it is a change."""
+    if was is None or now is None or now.when != "fixed" or not (was.start_utc and now.start_utc and now.end_utc):
+        return f"Change {title}"
+    starts, ends = was.start_utc != now.start_utc, was.end_utc != now.end_utc
+    if starts and ends:
+        return f"Move {title} to {when(ctx, now.start_utc)}"
+    if not (starts or ends):
+        return f"Change {title}"
+    edge, at, beside = ("start", now.start_utc, was.start_utc) if starts else ("end", now.end_utc, now.start_utc)
+    moment, other = (to_local(parse_utc(x), ctx.tz) for x in (at, beside))
+    return f"Make {title} {edge} at {clock_time(moment) if moment.date() == other.date() else when(ctx, at)}"
 
 
 def range_said(ctx: Ctx, given: str) -> str:
@@ -342,7 +379,8 @@ def said_of_repeat(ctx: Ctx, name: str, payload: dict[str, Any], items: dict[int
         return f"{words} (it stays on your calendar)" if on_calendar else words
     to = repeating(ctx, payload.get("every"))
     start = payload.get("from_date")
-    return f"Change {title}{f' to{to}' if to else ''}{f', from {date.fromisoformat(start):%a} on' if start else ''}"
+    since = f", from {on_day(ctx, date.fromisoformat(start))} on" if start else ""
+    return f"Change {title}{f' to{to}' if to else ''}{since}"
 
 
 def repeating(ctx: Ctx, every: Any) -> str:
@@ -415,7 +453,7 @@ def summed(
         named = " and ".join(date.fromisoformat(d.date).strftime("%A") for d in later_days[:2])
         verdict, words = "tight", f"Fits, with work ending later on {named}"
     else:
-        verdict, words = "fits", "Fits: nothing gets later"
+        verdict, words = "fits", nothing_later(was.report, plan.report, NOISE_H)
     if sooner and verdict != "late":
         words += f"; {sooner[0].title} {'and more ' if len(sooner) > 1 else ''}less late"
     return WhatIfOut(
