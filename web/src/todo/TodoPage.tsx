@@ -506,7 +506,7 @@ function CompactRow({ item, by, fresh, selected, picked, onSelect, dragging, hea
     )}
     {editing === "length" && (
       <InlineEditor onClose={() => setEditing(null)}>
-        <span style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>How long it takes in all{item.done_min ? `, ${dur(item.done_min)} done so far` : ""}</span>
+        <span style={{ fontSize: 12, color: "var(--color-neutral-400)", paddingRight: 40 }}>How long it takes in all{item.done_min ? `, ${dur(item.done_min)} done so far` : ""}</span>
         <LengthInput value={item.duration_min ?? null} onPick={(duration_min) => (edit({ id: item.id, duration_min }), setEditing(null))} width={160} />
       </InlineEditor>
     )}
