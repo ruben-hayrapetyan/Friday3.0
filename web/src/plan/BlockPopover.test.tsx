@@ -288,6 +288,30 @@ describe("an optional event's choices", () => {
   })
 })
 
+// 24 Dec, the audit: marked done, a planned block's card still said "Planned · Friday decides" and offered Pin here and
+// Might not happen, which Friday then refused
+describe("a finished to-do's card", () => {
+  const openDone = async (status_: string, pinned?: string) => {
+    const page = onePage(DAY, <BlockPopover />, { status, settings: {}, item: { item: { ...ESSAY, status: status_ }, progress: [] } })
+    act(() => page.shell().select({ ...BLOCK, pinned } as Block))
+    await settle()
+  }
+  const buttons = () => ["Open again", "Delete", "Pin here", "Unpin", "Unlock", "Might not happen"].filter((name) => screen.queryByRole("button", { name }))
+  it("offers to open it again, or delete it, and nothing to plan", async () => {
+    for (const pinned of [undefined, "preferred", "locked"]) {
+      await openDone("done", pinned)
+      expect(buttons(), String(pinned)).toEqual(["Open again", "Delete"])
+      expect(screen.queryByText(/^Planned · |^Pinned here|^Locked · /)).toBeNull()
+      cleanup()
+    }
+  })
+  it("one still to do has them", async () => {
+    await openDone("todo")
+    expect(buttons()).toEqual(["Delete", "Pin here", "Might not happen"])
+    expect(screen.getByText(/^Planned · /)).toBeTruthy()
+  })
+})
+
 describe("a to-do's card while it's timed", () => {
   const left = () => screen.getByTestId("estimate-text").textContent
   const timer = (item_id: number, minutes: number) => ({ item_id, title: `${item_id}`, elapsed_s: minutes * 60, started: `${DAY}T14:00` }) as unknown as Schemas["TimerOut"]

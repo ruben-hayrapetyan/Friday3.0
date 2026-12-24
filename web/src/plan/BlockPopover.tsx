@@ -147,6 +147,9 @@ export function BlockPopover() {
   const sitting = kind === "timed" || kind === "missed" || kind === "counted" // what happened: nothing to move or pin
   const flexible = kind !== "fixed" && kind !== "due"
   const event = kind === "fixed" ? item : undefined
+  // nothing more to plan: open it again, or delete it (24 Dec, the audit: it was offered a pin, which Friday refused)
+  const finished = flexible && !sitting && item?.status === "done"
+  const planned = flexible && !sitting && !finished
   const dot = event ? eventPaint(event, light) : color(b.area ?? item?.area)
   const date = b.start.slice(0, 10)
   const whenText = kind === "due" ? `Due ${when(b.start, today)}` : `${dayLabel(date)} · ${clock(b.start)}–${clock(b.end)}`
@@ -218,7 +221,7 @@ export function BlockPopover() {
             <BigButton icon="check" label="Done" note="Ticks it off" tight={!!other} onClick={run(() => (timedNow ? stop({ id: b.item_id, done: true }) : done({ id: b.item_id })))} />
           </div>
         )}
-        <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>
+        {!finished && <div style={{ fontSize: 12, color: "var(--color-accent-300)" }}>{KIND[kind]}</div>}
         {why && (
           <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 10%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>
             <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--color-accent-300)" }}>
@@ -271,7 +274,7 @@ export function BlockPopover() {
               Edit
             </button>
           )}
-          {flexible && item && !sitting && (
+          {planned && item && (
             <button
               className="btn btn-ghost"
               onClick={run(() => tentative({ id: b.item_id, certainty: item.certainty === "tentative" ? "planned" : "tentative" }))}
@@ -281,7 +284,7 @@ export function BlockPopover() {
               {item.certainty === "tentative" ? "It will happen" : "Might not happen"}
             </button>
           )}
-          {flexible && !sitting && kind !== "locked" && (
+          {planned && kind !== "locked" && (
             <button
               className="btn btn-secondary"
               onClick={run(() => (kind === "preferred" ? unpin({ id: b.item_id }) : pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end })))}
@@ -290,13 +293,13 @@ export function BlockPopover() {
               {kind === "preferred" ? "Unpin" : "Pin here"}
             </button>
           )}
-          {kind === "locked" && (
+          {planned && kind === "locked" && (
             <button className="btn btn-secondary" onClick={run(() => pin({ id: b.item_id, start: b.start, end: b.end, kind: "preferred", from_start: b.start, from_end: b.end }))}>
               <Icon name="lock-simple-open" />
               Unlock
             </button>
           )}
-          {item?.series_id != null && !event && !asking && (
+          {item?.series_id != null && !event && !finished && !asking && (
             <button className="btn btn-ghost" onClick={runAndClose(() => skip({ id: b.item_id }))}>
               <Icon name="skip-forward" />
               Skip this one
@@ -334,7 +337,7 @@ export function BlockPopover() {
             </button>
           )}
         </div>
-        {flexible && !sitting && <Elsewhere block={b} onMoved={close} />}
+        {planned && <Elsewhere block={b} onMoved={close} />}
         {item?.series_id != null ? (
           <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
             <Icon name="repeat" size={13} />
