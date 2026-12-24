@@ -458,13 +458,16 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Even
         staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
     finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
         image.unlink(missing_ok=True)
-    if not run.past(stop):  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
+    now = restarts_now(conn, user_id)
+    with LOCK:  # one step, for whoever stops or drops it: come half way, they were written over and it went in (24 Dec)
+        going = not stop.is_set()
+        if going:
+            if name and not linux_app.install(staged, now, stop=2.0):  # the page asks each second
+                raise net.UpdateError(NOT_WHOLE)
+            run.staged, run.version, run.stop = staged, newest, None
+            run.state, run.message, run.look_failed = "ready", None, None
+    if not going:  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
         shutil.rmtree(folder, ignore_errors=True)
-        return
-    if name and not linux_app.install(staged, restarts_now(conn, user_id), stop=2.0):  # the page asks each second
-        raise net.UpdateError(NOT_WHOLE)
-    run.staged, run.version = staged, newest
-    run.state, run.message, run.look_failed = "ready", None, None
 
 
 NOT_WHOLE = "the downloaded version isn't a whole Friday: press Update to download it again"
@@ -648,11 +651,13 @@ def update_install(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     run = run_for(ctx.conn)
     if not linux_app.is_linux_app():
         raise FieldError("updates", "the Mac app puts a new version in itself")
-    if run.state != "ready" or not run.staged:
-        raise FieldError("updates", "there's no downloaded version to put in: press Update first")
-    if not linux_app.install(run.staged, restarts_now(ctx.conn, ctx.user_id)):
-        run.state, run.staged = "failed", None
-        run.message = f"{NOT_WHOLE[0].upper()}{NOT_WHOLE[1:]}."
+    now = restarts_now(ctx.conn, ctx.user_id)
+    with LOCK:
+        if run.state != "ready" or not run.staged:
+            raise FieldError("updates", "there's no downloaded version to put in: press Update first")
+        if not linux_app.install(run.staged, now):
+            run.state, run.staged = "failed", None
+            run.message = f"{NOT_WHOLE[0].upper()}{NOT_WHOLE[1:]}."
     return status(ctx)
 
 

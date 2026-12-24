@@ -68,13 +68,14 @@ class Site:
         self.versions = [entry("0.8.0", None), entry("0.7.9", self.tars["0.7.9"]), entry("0.7.8", self.tars["0.7.8"])]
         self.agents: list[str] = []
         self.asked: list[str] = []
+        self.removed = False  # in the hub: the code is nobody's
 
     def __call__(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
         self.agents.append(request.get_header("User-agent"))
         url = request.full_url
         self.asked.append(url)
         if url == FEED:  # with a test user's code, theirs too, and whose code it is
-            mine = request.get_header("X-friday-test-user") is not None
+            mine = request.get_header("X-friday-test-user") is not None and not self.removed
             feed = {"versions": [v for v in self.versions if mine or not v.get("test")]}
             feed |= {"current": feed["versions"][0]["version"]} | ({"test_user": "Ana"} if mine else {})
             return io.BytesIO(json.dumps(feed).encode())
@@ -437,6 +438,70 @@ def test_a_test_version_waiting_to_go_in_doesnt_once_you_leave_the_test(
     assert not (root / "pending").exists(), "not before you press Update"
     assert downloaded(app)["state"] == "ready" and (root / "pending").is_file()
     assert (linux_app.restarting is not None and linux_app.restarting.is_alive()) is (restart == "now")
+
+
+@pytest.mark.parametrize("restart", ["now", "quit"])
+@pytest.mark.parametrize("theirs", [True, False])
+def test_a_test_version_waiting_doesnt_go_in_once_youre_removed_in_the_hub(
+    app: App, site: Site, root: Path, theirs: bool, restart: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 Dec, the user's answer: the look that hears of it, by itself within the hour, drops it as leaving does: the
+    note start.sh goes by, and the version itself. Everyone's goes on waiting."""
+    monkeypatch.setattr(linux_app.threading, "Timer", Restart)
+    app.do("settings_set", key="updates", value={"restart": restart})
+    on_the_test(app, site, theirs)
+    staged = Path(downloaded(app)["staged"])
+    restarting = linux_app.restarting
+    site.removed = True
+    updates.check_due(app.conn, app.now_utc + updates.HOUR_MIN, 1)
+    after = app.do("update_status")
+    assert after["test_user"]["known"] is False
+    assert (root / "pending").is_file() is staged.is_dir() is not theirs
+    assert (after["state"], after["staged"]) == (("idle", None) if theirs else ("ready", str(staged)))
+    assert [v["version"] for v in after["versions"]] == (["0.7.8"] if theirs else ["0.7.9", "0.7.8"])
+    if restart == "now":
+        assert restarting is not None and restarting.is_alive() is not theirs, "nor does Friday restart for it"
+
+
+@pytest.mark.parametrize("how", ["leaving", "removed"])
+def test_dropped_in_the_moment_its_put_in_it_doesnt_go_in(
+    app: App, site: Site, root: Path, stops: list, how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 Dec: past the moment where it can be stopped, what it had been told was written over: it said it was ready,
+    and went in."""
+    on_the_test(app, site, True)
+    accepted, asked = linux_app.accepted, []
+
+    def meanwhile(staged: str | Path) -> Path | None:
+        if not asked:  # as the fetch is about to leave it for the next start
+            asked.append(staged)
+            other = threading.Thread(target=drop)
+            other.start()
+            other.join(0.5)  # it may have to wait for the fetch
+            others.append(other)
+        return accepted(staged)
+
+    def drop() -> None:
+        page = new_app(root.parent)
+        if how == "leaving":
+            page.do("update_test_leave")
+        else:
+            site.removed = True
+            updates.check_due(page.conn, page.now_utc, 1)
+
+    others: list[threading.Thread] = []
+    monkeypatch.setattr(linux_app, "accepted", meanwhile)
+    monkeypatch.setattr(linux_app.threading, "Timer", Restart)
+    app.do("update_start")
+    fetching = updates.run_for(app.conn).thread
+    assert fetching is not None
+    fetching.join(20)
+    assert len(others) == 1
+    others[0].join(20)
+    after = finish(app)
+    assert (after["state"], after["staged"]) == ("idle", None)
+    assert not (root / "pending").exists() and not (root / "updates" / "0.7.9").exists()
+    assert linux_app.restarting is None or not linux_app.restarting.is_alive()
 
 
 @pytest.mark.parametrize("theirs", [True, False])
