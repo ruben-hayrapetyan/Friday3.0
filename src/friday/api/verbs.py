@@ -321,7 +321,7 @@ VERBS = {
         commands.EventGoingInput,
         True,
         False,
-        "You go to this event: Friday stops offering to skip it.",
+        "You go to this event: Friday only offers to skip it again for work that can't be done late.",
     ),
     "event_hold": Verb(
         "POST",

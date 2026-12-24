@@ -2009,7 +2009,7 @@
   },
   "/api/c/event_going": {
    "post": {
-    "summary": "You go to this event: Friday stops offering to skip it.",
+    "summary": "You go to this event: Friday only offers to skip it again for work that can't be done late.",
     "operationId": "event_going",
     "parameters": [
      {
@@ -39472,16 +39472,16 @@
       "title": "Server Orphan",
       "default": false
      },
-     "generation": {
-      "type": "integer",
-      "title": "Generation"
-     },
-     "plan_id": {
      "data_dir": {
       "type": "string",
       "title": "Data Dir",
       "default": ""
      },
+     "generation": {
+      "type": "integer",
+      "title": "Generation"
+     },
+     "plan_id": {
       "anyOf": [
        {
         "type": "integer"

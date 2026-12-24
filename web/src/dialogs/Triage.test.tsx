@@ -31,6 +31,8 @@ function Page({ what }: { what: "triage" | "lighten" }) {
   return (
     <>
       <button onClick={() => setDialog("triage")}>Open</button>
+      <button onClick={() => setDialog("brief")}>Open another window</button>
+      {dialog === "brief" && <p>The other window</p>}
       {dialog === "triage" && (what === "triage" ? <TriageDialog onClose={close} /> : <LightenDialog start="2026-12-23" days={7} label="this week" planned={40} usual={30} late={0} onClose={close} />)}
     </>
   )
@@ -264,4 +266,127 @@ describe("picking an event to work through", () => {
     await waitFor(() => expect(order.at(-1)).toBe("triage"))
     await waitFor(() => expect(order.slice(0, 3)).toEqual(["triage", "event_choice", "triage"]))
   })
+})
+
+// 24 Dec, the audit
+describe("Going, on an event you could skip", () => {
+  const CLUB = triage({ Essay: 9 }, [option("Skip Club", 3, { skip_title: "Club", steps: [{ command: "skip", input: { id: 7 } }] as never })])
+
+  it("is taken back by its Undo, as Skip is", async () => {
+    const { user, sent } = await open({ triage: CLUB })
+    await user.click(await dialog().findByRole("button", { name: "Going" }))
+    await waitFor(() => expect(sent("event_going").map((s) => s.body)).toEqual([{ title: "Club" }]))
+    await user.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(sent("undo")).toHaveLength(1))
+    await waitFor(() => expect(off("Going")).toBe(false))
+    expect(button("Going").getAttribute("aria-pressed")).toBe("false")
+  })
+
+  it("says when it's offered again, which it is for work that can't be done late", async () => {
+    const { user } = await open({ triage: CLUB })
+    await user.click(await dialog().findByRole("button", { name: "Going" }))
+    expect(dialog().getByText("You’re going: only suggested again for work that can’t be done late")).toBeTruthy()
+    expect(button("Going").getAttribute("title")).toMatch(/only suggested again for work that can’t be done late/)
+    expect(await screen.findByText(/^You’re going to Club: only suggested again for work that can’t be done late/)).toBeTruthy()
+    expect(document.body.innerHTML).not.toMatch(/[Ww]on’t suggest skipping|stops suggesting/)
+  })
+
+  it("refused, it's yours to press again", async () => {
+    const { user } = await open({ triage: CLUB, event_going: refused("No event called that") })
+    await user.click(await dialog().findByRole("button", { name: "Going" }))
+    expect(await screen.findByText("No event called that")).toBeTruthy()
+    await waitFor(() => expect(off("Going")).toBe(false))
+  })
+
+  it("in What if it's tried, and Undo takes it out", async () => {
+    const { user, sent } = await open({ triage: CLUB })
+    act(() => (whatIf.start(), whatIf.here(true)))
+    await user.click(await dialog().findByRole("button", { name: "Going" }))
+    await user.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(off("Going")).toBe(false))
+    expect([whatIf.get().changes.length, sent("event_going").length - sent("undo").length]).toEqual([0, 0])
+  })
+})
+
+describe("an event picked to work through, undone", () => {
+  const EVENTS = [7, 8].map((id) => ({ id, title: `Club ${id}`, start: "2026-12-24T18:00", end: "2026-12-24T19:00" }))
+
+  it("is there to press again", async () => {
+    const { user, sent } = await open({ triage: triage({ Essay: 9 }, [], { events: EVENTS }) })
+    await user.click(await dialog().findByRole("button", { name: "Pick an event to work through…" }))
+    await user.click(dialog().getAllByRole("button", { name: "Work through" })[0])
+    expect(await dialog().findByRole("button", { name: "Working through it" })).toBeTruthy()
+    await user.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(dialog().getAllByRole("button", { name: "Work through" })).toHaveLength(2))
+    expect(sent("event_choice").map((s) => s.body)).toEqual([{ id: 7, choice: "through" }])
+  })
+})
+
+describe("opened again when it can't be worked out", () => {
+  for (const what of ["triage", "lighten"] as const) {
+    it(`${what}: shows that, not the last time's options to tick`, async () => {
+      let asked = 0
+      const first = what === "triage" ? triage({ Essay: 9 }, [option("Move Club", 3)]) : { options: [{ action: "Move Club", steps: [{ command: "edit", input: { id: 1 } }], hours_moved: 2, side_effects: [] }] }
+      const { user } = await open({ [what]: () => (asked++ ? refused("Friday is restarting", 500) : first) }, what)
+      await dialog().findByRole("button", { name: /^Move Club/ })
+      await user.click(button("Cancel"))
+      await user.click(screen.getByRole("button", { name: "Open" }))
+      expect(await dialog().findByText("Friday is restarting")).toBeTruthy()
+      expect(dialog().queryByRole("button", { name: /^Move Club/ })).toBeNull()
+      expect(off(/^Apply/)).toBe(true)
+    })
+
+    it(`${what}: the answer in front of you stays when it can't be worked out again`, async () => {
+      let asked = 0
+      const first = what === "triage" ? triage({ Essay: 9 }, [option("Move Club", 3)]) : { options: [{ action: "Move Club", steps: [{ command: "edit", input: { id: 1 } }], hours_moved: 2, side_effects: [] }] }
+      const { client } = await open({ [what]: () => (asked++ ? refused("Friday is restarting", 500) : first) }, what)
+      await dialog().findByRole("button", { name: /^Move Club/ })
+      await act(async () => void (await client.invalidateQueries({ queryKey: [what] })))
+      expect(await dialog().findByText("Friday is restarting")).toBeTruthy()
+      expect(dialog().getByRole("button", { name: /^Move Club/ })).toBeTruthy()
+    })
+  }
+})
+
+describe("two options that set the same thing", () => {
+  const due = (days: number, saved: number, id = 1) => option(`Move Report ${id}'s due ${days} later`, saved, { steps: [{ command: "edit", input: { id, due: `2026-12-2${days}T17:00` } }] as never })
+
+  it("are one or the other: ticking one unticks the one it would undo", async () => {
+    const { user, sent } = await open({ triage: triage({ "Report 1": 27 }, [due(3, 27), due(1, 24), due(2, 1, 5), option("Stay up later", 2, { steps: [{ command: "sleep_night", input: { date: "2026-12-24" } }] as never })]) })
+    await user.click(await dialog().findByRole("button", { name: /^Move Report 1's due 3/ }))
+    await user.click(button(/^Move Report 5's due 2/)) // another thing's
+    await user.click(button(/^Stay up later/))
+    await user.click(button(/^Move Report 1's due 1/))
+    const on = (name: RegExp) => button(name).getAttribute("aria-pressed")
+    expect([on(/^Move Report 1's due 3/), on(/^Move Report 1's due 1/), on(/^Move Report 5's due 2/), on(/^Stay up later/)]).toEqual(["false", "true", "true", "true"])
+    await user.click(button(/^Move Report 1's due 3/))
+    await user.click(button(/^Stay up later/))
+    await user.click(button(/^Apply/))
+    await waitFor(() => expect(sent("edit").map((s) => s.body)).toEqual([{ id: 1, due: "2026-12-23T17:00" }, { id: 5, due: "2026-12-22T17:00" }]))
+  })
+
+  it("don't clash when they change different things about one to-do", async () => {
+    const longer = option("Make Report 1 shorter", 3, { steps: [{ command: "edit", input: { id: 1, duration_min: 30 } }] as never })
+    const { user } = await open({ triage: triage({ "Report 1": 27 }, [due(3, 20), longer]) })
+    await user.click(await dialog().findByRole("button", { name: /^Move Report 1's due 3/ }))
+    await user.click(button(/^Make Report 1 shorter/))
+    expect(button("Apply 2 changes")).toBeTruthy()
+  })
+})
+
+describe("applied after it was closed", () => {
+  for (const what of ["triage", "lighten"] as const) {
+    it(`${what}: leaves the window you opened since, and still says what it did`, async () => {
+      let go!: (x: unknown) => void
+      const first = what === "triage" ? triage({ Essay: 9 }, [option("Move Club", 3)]) : { options: [{ action: "Move Club", steps: [{ command: "edit", input: { id: 1 } }], hours_moved: 2, side_effects: [] }] }
+      const { user } = await open({ [what]: first, edit: () => new Promise((r) => (go = r)) }, what)
+      await user.click(await dialog().findByRole("button", { name: /^Move Club/ }))
+      await user.click(button(/^Apply/))
+      await user.keyboard("{Escape}")
+      await user.click(screen.getByRole("button", { name: "Open another window" }))
+      await act(async () => go(change()))
+      expect(await screen.findByText("Move Club")).toBeTruthy() // the toast
+      expect(screen.getByText("The other window")).toBeTruthy()
+    })
+  }
 })
