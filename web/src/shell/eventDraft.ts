@@ -3,6 +3,7 @@
 import type { Item } from "@/api/client"
 import { clock, weekday } from "@/lib/format"
 import { addDays, fromMin, toMin } from "@/lib/time"
+import { firstAlert } from "./alerts"
 import { movedRule } from "./repeats"
 import type { EventDraft } from "./ShellContext"
 
@@ -123,13 +124,24 @@ export function withEnd(draft: EventDraft, time: string): { end: string } {
 }
 
 /** All day switched on, or off again: back to the time it had, on the day it's on now (23 Dec, the audit: a look at
- * All day made a 2pm event one at nine). One that never had a time gets nine to ten. */
+ * All day made a 2pm event one at nine). One that never had a time gets nine to ten. One of a day or more keeps its days
+ * (24 Dec, the audit: a trip from Friday to Sunday was Friday alone). */
 export function withAllDay(draft: EventDraft, on: boolean): Partial<EventDraft> {
   const day = draft.start.slice(0, 10)
-  if (on) return { allDay: true, start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00`, timed: { start: draft.start, end: draft.end } }
+  const long = toMin(draft.end) - toMin(draft.start) >= 24 * 60
+  const after = long ? fromMin(toMin(draft.end) + 24 * 60 - 1).slice(0, 10) : addDays(day, 1) // to midnight is to the day before's end
+  if (on) return { allDay: true, start: `${day}T00:00`, end: `${after}T00:00`, timed: { start: draft.start, end: draft.end } }
   const had = draft.timed ?? { start: `${day}T09:00`, end: `${day}T10:00` }
   const start = `${day}T${had.start.slice(11, 16)}`
   return { allDay: false, start, end: fromMin(toMin(start) + toMin(had.end) - toMin(had.start)) }
+}
+
+/** Its alert as All day is switched: the other kind's first one goes to this kind's (10 minutes before, the day before
+ * at 9am), and so does one on an all-day event's own day, which would come after a timed one's start (24 Dec, the audit:
+ * 9 hours after it). Switched back, it has the alert it was saved with. */
+export function alertSwitched(draft: EventDraft, on: boolean): Partial<EventDraft> {
+  if (draft.alert !== firstAlert(!on) && (on || (draft.alert ?? 0) >= 0)) return {}
+  return { alert: draft.was?.allDay === on ? draft.was.alert : firstAlert(on) }
 }
 
 /** When it is, in words, under its times: "Thu 12, 2pm–3pm · 1 h"; one of a day or more names the day it ends too. */

@@ -19,7 +19,7 @@ import { placeEvent } from "@/hooks/useDrop"
 import { PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { addDays, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
-import { allOf, changedOf, refreshedDraft, restaged, saidTimes, withAllDay, withEnd } from "./eventDraft"
+import { alertSwitched, allOf, changedOf, refreshedDraft, restaged, saidTimes, withAllDay, withEnd } from "./eventDraft"
 import { CUSTOM, dayOf, daysIn, LETTERS, movedRule, onDays, RRULE_DAYS, repeatChoices, sayRepeat, splitCount, withCount } from "./repeats"
 import { EndsChoice, endOf } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
@@ -168,14 +168,19 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     }
   }
   const remove = async (how: "one" | "all" | "calendar") => {
-    if (draft.id === null) return
+    if (draft.id === null || sending.current) return
     if (staged !== null) return (whatIf.remove(staged), close())
     // never `series_delete`: the number a tried repeat has is only the try's
     if (triedBy !== null && how !== "one") return (whatIf.remove(triedBy), close())
     // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user); "calendar": on its
     // calendar too, for a calendar's own repeat (6 Dec, "Ask each time")
-    const done = how !== "one" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id, ...(how === "calendar" ? { from_calendar: true } : {}) }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
-    if (done) close()
+    sending.current = true // two clicks delete it once
+    try {
+      const done = how !== "one" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id, ...(how === "calendar" ? { from_calendar: true } : {}) }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
+      if (done) close()
+    } finally {
+      sending.current = false
+    }
   }
   // Times are kept as local wall time; moving the date keeps the times, moving the start keeps the length.
   const setDay = (next: string) => {
@@ -194,9 +199,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     if (!time) return
     set(withEnd(draft, time))
   }
-  // an alert at the other kind's first one goes to this kind's (10 minutes before ↔ the day before at 9am)
-  const alertFor = (on: boolean) => (draft.alert === firstAlert(!on) ? { alert: firstAlert(on) } : {})
-  const setAllDay = (on: boolean) => set({ ...withAllDay(draft, on), ...alertFor(on) })
+  const setAllDay = (on: boolean) => set({ ...withAllDay(draft, on), ...alertSwitched(draft, on) })
   const alert = draft.alert === undefined ? firstAlert(draft.allDay) : draft.alert
   return (
     <div
@@ -247,6 +250,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             aria-label="Last day"
             style={field}
           />
+          {lastDay < day && <span style={{ gridColumn: 2, fontSize: 12, color: "var(--fr-warn)" }}>Its last day is before its first</span>}
         </Row>
       ) : (
         <Row label="Time">

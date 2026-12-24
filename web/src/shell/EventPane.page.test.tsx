@@ -108,6 +108,38 @@ describe("an event that repeats already", () => {
   })
 })
 
+describe("Delete, clicked twice before Friday answers", () => {
+  it.each([
+    ["drop", gym(), "Delete"],
+    ["skip", gym({ series_id: 3 }), "Just this one"],
+    ["series_delete", gym({ series_id: 3 }), "From this one on"],
+  ])("sends one %s", async (command, draft, last) => {
+    let answer!: (out: unknown) => void
+    const { user, sent, shell } = open(draft, { [command]: () => new Promise((go) => (answer = go)) })
+    await user.click(screen.getByRole("button", { name: "Delete" }))
+    if (last !== "Delete") await user.click(screen.getByRole("button", { name: last }))
+    await user.click(screen.getByRole("button", { name: last }))
+    await waitFor(() => expect(sent(command)).toHaveLength(1))
+    await act(async () => answer(done))
+    await waitFor(() => expect(shell().event).toBeNull())
+    await act(() => new Promise((r) => setTimeout(r, 30))) // the second would go once the first is answered
+    expect(sent(command)).toHaveLength(1)
+  })
+})
+
+describe("an all-day event's days", () => {
+  it("say why it can't be saved with its last day before its first", () => {
+    open(gym({ start: "2026-11-06T00:00", end: "2026-11-08T00:00" }))
+    const why = "Its last day is before its first"
+    expect(screen.queryByText(why)).toBeNull()
+    fireEvent.change(screen.getByLabelText("Last day"), { target: { value: "2026-11-05" } })
+    expect(screen.getByText(why)).toBeTruthy()
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText("Last day"), { target: { value: "2026-11-06" } })
+    expect(screen.queryByText(why)).toBeNull()
+  })
+})
+
 describe("an event What if made", () => {
   const answered = (created: number[], more: object = {}) =>
     whatIf.learned(whatIf.get().changes, { plan: { blocks: [], fixed: [], day_hours: {}, sessions: [] }, changes: [{ said: "", created, changed: [], ...more }], verdict: "fits", said: "Fits" } as unknown as Schemas["WhatIfOut"])

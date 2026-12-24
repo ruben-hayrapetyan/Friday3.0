@@ -1,7 +1,7 @@
 // An event open in the drawer (eventDraft.ts): what saving it sends, what it takes from the event meanwhile, and what
 // a change to its times does (23 Dec, the audit).
 import { describe, expect, it } from "vitest"
-import { allOf, changedOf, draftAt, draftOf, refreshedDraft, restaged, saidTimes, unsaved, withAllDay, withEnd } from "./eventDraft"
+import { alertSwitched, allOf, changedOf, draftAt, draftOf, refreshedDraft, restaged, saidTimes, unsaved, withAllDay, withEnd } from "./eventDraft"
 
 const item = (more: object = {}) =>
   ({ id: 7, title: "Gym", start: "2026-11-12T14:00", end: "2026-11-12T15:00", series_id: null, color: null, notes: "", calendar: null, saves_to_calendar: false, location: null, alert_min: 10, ...more }) as Parameters<typeof draftOf>[0]
@@ -93,6 +93,17 @@ describe("all day, switched on and off again", () => {
     expect(withAllDay(later, false)).toMatchObject({ start: "2026-11-14T14:00", end: "2026-11-14T16:00" })
   })
 
+  // 24 Dec, the audit: a trip from Friday to Sunday, switched to all day, was Friday alone
+  it("keeps the days of one of a day or more", () => {
+    const trip = open({ start: "2026-10-23T17:00", end: "2026-10-25T14:00" })
+    const on = { ...trip, ...withAllDay(trip, true) }
+    expect(on).toMatchObject({ allDay: true, start: "2026-10-23T00:00", end: "2026-10-26T00:00" })
+    expect(withAllDay(on, false)).toMatchObject({ start: "2026-10-23T17:00", end: "2026-10-25T14:00" })
+    // to midnight is to the end of the day before; a night out is its first day's alone
+    expect(withAllDay(open({ start: "2026-10-23T17:00", end: "2026-10-25T00:00" }), true)).toMatchObject({ end: "2026-10-25T00:00" })
+    expect(withAllDay(open({ start: "2026-10-23T22:00", end: "2026-10-24T01:00" }), true)).toMatchObject({ start: "2026-10-23T00:00", end: "2026-10-24T00:00" })
+  })
+
   it("is nine to ten for one that never had a time", () => {
     expect(withAllDay(open({ start: "2026-11-12T00:00", end: "2026-11-13T00:00" }), false)).toMatchObject({ allDay: false, start: "2026-11-12T09:00", end: "2026-11-12T10:00" })
   })
@@ -145,6 +156,27 @@ describe("a tried event saved again (a weekly one changed once was then tried, a
     // changed once more, from what's beside the words by then
     const thursday = draftOf({ id: 603, title: "Yoga", start: "2026-11-26T10:00", end: "2026-11-26T11:00", series_id: 1, color: null, notes: "" } as never)
     expect(restaged(thursdays, { ...thursday, start: "2026-11-27T10:00", end: "2026-11-27T11:00" }, made)).toMatchObject({ start: "2026-11-13T10:00", every: "rrule:FREQ=WEEKLY;BYDAY=FR" })
+  })
+})
+
+// 24 Dec, the audit: all day off left an all-day event's alert at 9am as one 9 hours after its new start
+describe("its alert, as All day is switched", () => {
+  const allDay = (alert_min: number | null) => open({ start: "2026-11-12T00:00", end: "2026-11-13T00:00", alert_min })
+  const switched = (draft: ReturnType<typeof open>, on: boolean) => ({ ...draft, ...withAllDay(draft, on), ...alertSwitched(draft, on) })
+  it("on the day becomes a timed one's first, 10 minutes before, and is itself again switched back", () => {
+    const timed = switched(allDay(-540), false)
+    expect(timed.alert).toBe(10)
+    expect(changedOf(timed)).toMatchObject({ alert_min: 10 })
+    expect(switched(timed, true).alert).toBe(-540)
+    expect(changedOf(switched(timed, true))).toEqual({})
+    expect(switched(allDay(900), false).alert).toBe(10)
+  })
+  it("one you chose, or none, stays", () => {
+    expect(switched(allDay(null), false).alert).toBeNull()
+    expect(switched(allDay(2340), false).alert).toBe(2340)
+    expect(switched({ ...switched(allDay(-540), false), alert: 30 }, true).alert).toBe(30)
+    expect(switched(open(), true).alert).toBe(900)
+    expect(switched(switched(open(), true), false).alert).toBe(10)
   })
 })
 
