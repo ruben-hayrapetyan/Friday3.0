@@ -281,7 +281,7 @@ VERBS = {
         commands.MergeInput,
         True,
         True,
-        "Keep one copy of each, with the time logged on the others moved onto it; the others leave your list.",
+        "Keep one copy of each, with the others' time logged, timer and steps moved onto it; the others leave your list.",
     ),
     "edit": Verb(
         "POST",

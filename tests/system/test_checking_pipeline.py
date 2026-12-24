@@ -117,7 +117,7 @@ def test_ones_you_say_arent_the_same_stop_being_asked_but_a_third_is_asked(frida
     assert groups(friday, "weekly reading") == []
     third = add(friday, "Weekly Reading")
     (group,) = groups(friday, "weekly reading")
-    assert [i["id"] for i in group["items"]] == [*ids, third]
+    assert [i["id"] for i in group["items"]] == [ids[0], third]  # against one of them: they stay two (24 Dec)
     assert {item(friday, i)["item"]["status"] for i in ids} == {"todo"}  # kept apart, not changed
 
 

@@ -1654,7 +1654,7 @@
   },
   "/api/c/duplicates_merge": {
    "post": {
-    "summary": "Keep one copy of each, with the time logged on the others moved onto it; the others leave your list.",
+    "summary": "Keep one copy of each, with the others' time logged, timer and steps moved onto it; the others leave your list.",
     "operationId": "duplicates_merge",
     "parameters": [
      {

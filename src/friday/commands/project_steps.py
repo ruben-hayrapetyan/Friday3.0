@@ -55,6 +55,17 @@ def rest_renamed(ctx: Ctx, project_id: int, was: str, title: str) -> None:
         ctx.db.update("items", {"id": rest["id"]}, {"title": rest_title(title), "updated_utc": ctx.now_text})
 
 
+def let_rest_go(ctx: Ctx, project_id: int) -> None:
+    """A project that's going, its steps moved to another: its own "More on" step goes too, unless you worked on it."""
+    rests = rest_of(ctx)
+    if str(project_id) not in rests:
+        return
+    rest = one(ctx.conn, "SELECT id, status FROM items WHERE id = ?", [rests.pop(str(project_id))])
+    save(ctx, rests)
+    if rest is not None and rest["status"] == "todo" and not logged(ctx, rest["id"]):
+        ctx.db.update("items", {"id": rest["id"]}, {"status": "dropped", "updated_utc": ctx.now_text})
+
+
 def keep_rest(ctx: Ctx, project_id: int) -> None:
     """Make, resize or let go of a project's "More on" step: its length is the project's beyond its other steps."""
     project = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [project_id, ctx.user_id])
