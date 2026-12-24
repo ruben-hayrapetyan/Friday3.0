@@ -11,7 +11,7 @@ import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
-import { before, notAdded, readFields, useAdd, useParsed } from "@/components/todo/QuickAdd"
+import { before, notAdded, readFields, readLine, unknownIn, useAdd, useParsed } from "@/components/todo/QuickAdd"
 import { useCommand } from "@/hooks/useCommand"
 import { useHorizon, useItems, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
@@ -164,8 +164,11 @@ export function Drawer() {
 export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: string }) {
   const { today } = useShell()
   const [text, setText] = useState("")
-  const parsed = readFields(useParsed(text)?.fields ?? {})
-  const add = useAdd(() => ({ start: parsed.start }))
+  const reading = useParsed(text)
+  const parsed = readFields(reading?.fields ?? {})
+  const unknown = text.trim() ? unknownIn(reading?.warnings) : undefined
+  const hint = useRef<{ title?: string | null; due?: string | null; start?: string | null }>({}) // the line being sent, as it reads
+  const add = useAdd(() => hint.current)
   const toast = useToast()
   const box = useRef<HTMLInputElement>(null)
   const chips = [
@@ -191,9 +194,13 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
               // was typed during the wait was wiped with the line when the answer came)
               const sent = text
               setText((now) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now))
+              // read first, so the list shows it at once by its name and under its due (24 Dec, the audit: by due, it
+              // showed only once Friday had added it)
+              hint.current = (await readLine(sent)) ?? {}
               if (await add({ text: sent })) return
               const back = () => (setText((now) => before(sent, now)), box.current?.focus())
-              if (box.current?.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
+              if (!box.current) toast(notAdded(sent)) // the drawer was closed: said by its words
+              else if (box.current.value.trim()) toast(notAdded(sent, back)) // another is being typed: this one a click away
               else setText(sent)
             }
             if (e.key === "Escape") setText("")
@@ -213,6 +220,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
           ))}
         </div>
       )}
+      {unknown && <span style={{ marginTop: -6, fontSize: 11.5, color: "var(--color-neutral-300)" }}>{unknown}</span>}
     </>
   )
 }

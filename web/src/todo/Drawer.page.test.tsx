@@ -1,0 +1,69 @@
+// @vitest-environment happy-dom
+// The drawer beside the plan with no server (24 Dec, the audit): a line Friday couldn't read whole says so, one still
+// being added is drawn as that and nothing else, a drag let go where it began opens nothing, and an empty list says so.
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Item } from "@/api/client"
+import { DragProvider } from "@/components/calendar/useDrag"
+import { setDayStart } from "@/lib/dayStart"
+import { onePage } from "@/test/onePage"
+import { Drawer } from "./Drawer"
+import { RENAME_WAIT_MS } from "./nameClicks"
+
+const TODAY = "2026-12-23"
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(new Date(2026, 11, 23, 15, 0))
+  setDayStart("04:00")
+  window.innerWidth = 1440
+  document.elementsFromPoint = () => [] // happy-dom has none: a drag let go over nothing
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  window.localStorage.clear()
+})
+
+const todo = (id: number, title: string, more: Partial<Item> = {}) =>
+  ({ id, title, status: "todo", when: "anytime", preset: "Errand", area: null, amount: "fixed", duration_min: 60, remaining_min: 60, done_min: 0, due: null, start: null, firmness: "soft", long_term: false, series_id: null, parent_id: null, tags: [], ...more }) as unknown as Item
+const Where = () => <output>{useLocation().pathname + useLocation().search}</output>
+const where = () => document.querySelector("output")?.textContent
+type Answers = Parameters<typeof onePage>[2]
+
+function drawer(items: Item[], view: "Due" | "When" | "Tag" = "When", answers: Answers = {}) {
+  window.localStorage.setItem("friday-drawer-view", view)
+  const shown = onePage(TODAY, <DragProvider onDrop={() => {}}><Where /><Drawer /></DragProvider>, {
+    items: () => items,
+    settings: { presets: {} },
+    status: { ready: true, timer: null, alongside: [], generation: 1, plan_generation: 1, late_items: [], slipping: [] },
+    plan: { plan_id: 1, blocks: [], fixed: [] },
+    areas: [],
+    projects: [],
+    vacations: { vacations: [] },
+    "*": {},
+    ...answers,
+  })
+  return { ...shown, user: userEvent.setup(), line: () => screen.getByPlaceholderText("Add a to-do") as HTMLInputElement }
+}
+const row = (title: string) => screen.getByText((_, el) => el?.tagName === "SPAN" && el.children.length === 0 && (el.textContent ?? "").trim() === title).closest('[role="button"]') as HTMLElement
+const picked = () => screen.queryByRole("toolbar")?.getAttribute("aria-label") ?? "none"
+const wait = (ms: number) => act(() => new Promise((go) => setTimeout(go, ms)))
+
+describe("a line Friday can't read whole", () => {
+  const BLUE = "“every blue” isn't a repeat Friday knows, so it won't repeat"
+  const parse = { fields: { title: "gym blue moon" }, spans: [], warnings: ["no length given; 1 h assumed", BLUE] }
+  // "gym every blue moon" was added once with nothing said: the To-do page's box had the words, this one didn't
+  it("says so as you type, only what matters of it, and again once it's added", async () => {
+    const { user, line } = drawer([], "When", { parse, add: { command_id: 1, generation: 2, result: { item: todo(3, "gym blue moon"), occurrences: 0, warnings: parse.warnings } } })
+    await user.type(line(), "gym every blue moon")
+    expect(await screen.findByText(BLUE)).toBeTruthy()
+    expect(screen.queryByText(/1 h assumed/)).toBeNull()
+    await user.keyboard("{Enter}")
+    const toast = await waitFor(() => screen.getByText(/^Added gym blue moon/))
+    expect(toast.textContent).toContain(BLUE)
+    expect(toast.textContent).not.toContain("assumed")
+  })
+})

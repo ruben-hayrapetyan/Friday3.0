@@ -125,6 +125,27 @@ def test_a_repeat_makes_occurrences_and_editing_one_detaches_it(app: App) -> Non
     assert app.table("items")[0]["detached"] == 1
 
 
+# 24 Dec, the audit: "water the plants every day" was answered "Added  (120)": its name nowhere, and how many times it
+# had been laid out in its place
+@pytest.mark.parametrize(
+    "line, title, repeats",
+    [
+        ("water the plants every day", "water the plants", "Every day"),
+        ("gym every mon,wed ~1h", "gym", "Every Mon and Wed"),
+        ("run 3 times a week", "run", "Every week, 3 times"),
+    ],
+)
+def test_a_repeat_added_is_said_by_its_name_and_how_it_goes(app: App, line: str, title: str, repeats: str) -> None:
+    out = app.do("add", text=line)
+    assert (out["item"], out["title"], out["repeats"]) == (None, title, repeats)
+    assert repeats == app.do("series_list")[0]["pattern"]  # in the words Settings → Repeating has for it
+
+
+def test_a_to_do_added_once_has_no_repeat_to_say(app: App) -> None:
+    out = app.do("add", text="wash the car")
+    assert (out["item"]["title"], out["title"], out["repeats"]) == ("wash the car", None, None)
+
+
 def test_editing_a_series_from_a_date_keeps_earlier_and_detached_occurrences(app: App) -> None:
     series_id = app.do("add", text="gym every mon,wed ~1h")["series_id"]
     rows = app.conn.execute("SELECT id, occurrence_date FROM items WHERE series_id = ? ORDER BY occurrence_date",

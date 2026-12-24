@@ -43,6 +43,7 @@ from friday.commands.project_steps import keep_rest, last_step_finished, project
 from friday.commands.registry import Ctx, command
 from friday.commands.series import (
     TIME_KEYS,
+    added_repeat,
     calendar_of,
     create_series,
     load_series,
@@ -116,7 +117,8 @@ def add(ctx: Ctx, inp: AddInput, zone: str | None = None) -> AddOutput:
     if "every" in repeat or "rrule" in repeat:
         series_id, made = create_series(ctx, given, repeat, calendar=inp.calendar)
         warnings += [said for change in inp.exceptions if (said := excepted(ctx, series_id, change))]
-        return AddOutput(series_id=series_id, occurrences=made, warnings=warnings)
+        title, repeats = added_repeat(ctx, series_id)
+        return AddOutput(series_id=series_id, title=title, repeats=repeats, occurrences=made, warnings=warnings)
     values = to_item_values(ctx, given)
     values |= estimated_length(ctx, values, given, warnings)
     item = due_is_a_deadline(new_item(ctx, values), values)

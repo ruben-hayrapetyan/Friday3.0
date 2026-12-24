@@ -16035,6 +16035,28 @@
       ],
       "title": "Series Id"
      },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "repeats": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Repeats"
+     },
      "occurrences": {
       "type": "integer",
       "title": "Occurrences",
