@@ -49,11 +49,9 @@ export function Menu<T extends string>(props: { options: readonly Option<T>[]; v
   const escape = useMenuClose(open, setOpen, box, button)
   const list = useRef<HTMLDivElement>(null)
   useMenuPlace(open, button, list) // over the page beside its button: nothing clips it, and it stays on the screen
-  useEffect(() => {
-    if (open) list.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView?.({ block: "nearest" })
-  }, [open])
+  const arrows = useListKeys(open, list)
   return (
-    <div ref={box} className="fr-menu" onKeyDown={escape}>
+    <div ref={box} className="fr-menu" onKeyDown={(e) => (escape(e), arrows(e))}>
       <button ref={button} className="fr-menu-button" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={disabled} onClick={() => setOpen(!open)}>
         <MenuChoice options={options} value={value} />
         <Icon name="caret-down" size={12} />
@@ -140,6 +138,25 @@ export function useMenuClose(open: boolean, setOpen: (open: boolean) => void, bo
     e.stopPropagation()
     shut.current(false)
     button.current?.focus()
+  }
+}
+
+/** An open list's options by the keyboard: the one chosen has the focus as it opens, or the first; the arrows, Home and
+ * End go through them, and only here, so the page neither scrolls nor turns its day. They're buttons, so Return picks.
+ * (24 Dec, the audit: the menus said they were lists, where the arrows are how you choose, and only Tab went through.) */
+export function useListKeys(open: boolean, list: RefObject<HTMLElement | null>): (e: ReactKeyboardEvent) => void {
+  const options = () => [...(list.current?.querySelectorAll<HTMLElement>("[role='option']") ?? [])]
+  const go = (option: HTMLElement | undefined) => (option?.focus({ preventScroll: true }), option?.scrollIntoView?.({ block: "nearest" }))
+  useEffect(() => {
+    if (open) go(options().find((o) => o.getAttribute("aria-selected") === "true") ?? options()[0])
+  }, [open])
+  return (e) => {
+    if (!open || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const all = options()
+    const at = all.indexOf(document.activeElement as HTMLElement)
+    go(all[e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : e.key === "ArrowDown" ? Math.min(at + 1, all.length - 1) : Math.max(at - 1, 0)])
   }
 }
 
