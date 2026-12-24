@@ -119,3 +119,15 @@ it("Shift picks no run from before Escape or the bar's ✕", async () => {
   fireEvent.click(row("Task 2"), { shiftKey: true })
   expect(picked()).toBe("1 task picked")
 })
+
+// by when or tag, an empty list was a blank drawer
+it.each([["When"], ["Tag"]] as const)("with no to-dos says so, by %s", async (view) => {
+  drawer([], view)
+  expect(await screen.findByText("No to-dos. Add one above.")).toBeTruthy()
+})
+
+it("and says nothing of the sort before they've been read", async () => {
+  drawer([], "When", { items: () => new Promise(() => {}) })
+  await wait(50)
+  expect(screen.queryByText("No to-dos. Add one above.")).toBeNull()
+})

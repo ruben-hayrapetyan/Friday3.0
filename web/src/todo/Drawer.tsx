@@ -140,7 +140,7 @@ export function Drawer() {
       {/* it scrolls rather than squeezing its rows (20 Nov: a long list's rows shrank; the layout check found it) */}
       <div className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, flex: 1, display: "flex", flexDirection: "column", gap: 14, paddingBottom: 24 }}>
         {!read.data && read.isError && <Unread of="your to-dos" error={read.error} />}
-        {by === "Due" && read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>Nothing due in the next week, and nothing overdue that still matters.</span>}
+        {read.data && !groups.length && <span style={{ fontSize: 12, color: "var(--color-neutral-500)", padding: "0 4px" }}>{by === "Due" ? "Nothing due in the next week, and nothing overdue that still matters." : "No to-dos. Add one above."}</span>}
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>
