@@ -299,3 +299,36 @@ def test_one_course_of_three_digits_is_one_thing() -> None:
 def test_a_room_of_three_digits_is_still_a_room(title: str, courses: set, places: set) -> None:
     read = read_title(title, RULES)
     assert (set(read.courses), set(read.places)) == (courses, places)
+
+
+# 24 Dec, the audit: a course's number is a room's until its word is known, and a school has more subjects than the list
+# (CSC, ART, HUM): "CSC 110 Homework 3" was set aside as MATH 120's, and "ART 105 Homework 3" moved its due.
+ONE_SUBJECT_KNOWN = [
+    ("MATH 120 Homework 3", "CSC 110 Homework 3"),
+    ("MATH 120 Homework 3", "ART 105 Homework 3"),
+    ("CSE 110 Homework 3", "MATH 120 Homework 3"),
+    ("BIO 101 Discussion Post 3", "ART 120 Discussion Post 3"),
+    ("ENGL 101 Homework 3", "ART 101 Homework 3"),  # the same number in two courses
+    ("Bus 210 Quiz 2", "Econ 101 Quiz 2"),
+    ("Homework 3 [HUM 201]", "ENG 101 Homework 3"),
+    ("MATH-120 Homework 3", "csc110 Homework 3"),
+    ("CSC 101 Weekly Discussion Post 3", "ART 101 Weekly Discussion Post 3"),  # neither known, one number
+]
+STILL_ONE = [
+    ("MATH 120 Homework 3", "Homework 3"),
+    ("CSC 110 Homework 3", "Homework 3 [CSC 110]"),
+    ("CSC 110 Homework 3", "CSC110 HW3"),
+    ("CSC 110 Homework 3", "Homework 3"),
+    ("CHEM 2090 Organic Lecture", "Organic Lecture (Baker 200)"),  # four digits are no room: Baker 200 is
+    ("MATH 120 Lecture", "MATH 120 Lecture (Olin 245)"),
+    ("MATH 120 Chapter 3 Notes", "Chapter 3 Notes, page 120"),
+    ("ENGL 101 Essay 2", "Essay 2 (room 155)"),
+]
+
+
+def test_a_course_is_told_from_another_whose_subject_isnt_known() -> None:
+    check(ONE_SUBJECT_KNOWN, same=False)
+
+
+def test_one_course_with_and_without_its_code_or_a_room_is_one_thing() -> None:
+    check(STILL_ONE, same=True)
