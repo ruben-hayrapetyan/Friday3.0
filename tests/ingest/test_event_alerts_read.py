@@ -48,6 +48,30 @@ def test_an_all_day_ones_alarm_counts_from_its_midnight() -> None:
     assert feed(alarm(":-PT15H"), when=day).event.alert_min == 15 * 60  # the day before at 9am
 
 
+def test_an_all_day_ones_alarm_on_the_day_is_at_its_hour() -> None:
+    """24 Dec, the audit: 9am on the day read "On the day at 12am", as on the Mac until 23 Dec; and one at a moment
+    counted from midnight in UTC, hours off from yours."""
+    day = "DTSTART;VALUE=DATE:20261023\r\nDTEND;VALUE=DATE:20261024\r\n"
+    assert feed(alarm(":PT9H"), when=day).event.alert_min == -9 * 60
+    assert feed(alarm(":-PT15H") + alarm(":PT9H"), when=day).event.alert_min == -9 * 60  # the nearest it
+    assert feed(alarm(":PT30H"), when=day).event.alert_min == 1 - 24 * 60  # as late as Friday says one
+    assert feed(alarm(";VALUE=DATE-TIME:20261023T130000Z"), when=day).event.alert_min == -9 * 60  # 9am in New York
+    assert feed(alarm(";VALUE=DATE-TIME:20261022T130000Z"), when=day).event.alert_min == 15 * 60
+
+
+def test_a_moment_counts_from_the_start_on_your_clock() -> None:
+    mine = "DTSTART:20261023T170000\r\nDTEND:20261023T180000\r\n"  # 5pm, in no zone
+    assert feed(alarm(";VALUE=DATE-TIME:20261023T205000Z"), when=mine).event.alert_min == 10
+    assert feed(alarm(";VALUE=DATE-TIME:20261023T165000"), when=mine).event.alert_min == 10
+    day = "DTSTART;VALUE=DATE:20261023\r\nDTEND;VALUE=DATE:20261024\r\n"
+    assert feed(alarm(";VALUE=DATE-TIME:20261023T090000"), when=day).event.alert_min == -9 * 60
+
+
+def test_a_timed_ones_is_never_after_it_starts() -> None:
+    assert feed(alarm(":PT10M")).event.alert_min == 0
+    assert feed(alarm(";VALUE=DATE-TIME:20261023T213000Z")).event.alert_min == 0
+
+
 def test_of_two_alarms_the_one_nearest_the_event() -> None:
     assert feed(alarm(":-PT10M") + alarm(":-P1D")).event.alert_min == 10
     assert feed(alarm(":-P1D") + alarm(":-PT10M")).event.alert_min == 10

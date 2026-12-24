@@ -62,7 +62,7 @@ export default [
   {
     name: "empty time dragged over offers Show what fits: the server's list for that long; one picked is pinned there",
     async run(t) {
-      const { open, click, has, until, q, c, day, expect } = t
+      const { open, click, has, until, q, c, day, expect, evaluate } = t
       await open("/")
       await has("Plan", "[data-tour=calendar]").catch(() => {})
       let date
@@ -73,9 +73,16 @@ export default [
       const minutes = minutesOf(head.split("·")[1])
       expect(minutes >= 30 && minutes <= 75, `selected ${head}`)
       await click("Show what fits")
-      const fits = await q("fits", { minutes })
+      // what fits then, as the page asks it (23 Dec: Friday 3–4pm offered work due before Friday); the start from the end it says
+      const [, h, m = "00", half] = head.split("·")[0].trim().match(/(\d{1,2})(?::(\d\d))?(am|pm)$/)
+      const from = (Number(h) % 12) * 60 + (half === "pm" ? 720 : 0) + Number(m) - minutes
+      const start = `${date}T${String(Math.floor(from / 60)).padStart(2, "0")}:${String(from % 60).padStart(2, "0")}`
+      const fits = await q("fits", { minutes, start })
       if (!fits.length) return await has("Nothing fits without something going late.")
-      await has(fits[0].title, ".fr-float")
+      const menu = `[...document.querySelectorAll(".fr-float")].find((f) => [...f.querySelectorAll(":scope > .fr-kicker")].some((k) => k.innerText.includes("·")))` // not whatever else floats over the page
+      await until(`!!${menu}?.querySelector("button")`, 10_000, "what fits, in the menu").catch(async (e) => {
+        throw new Error(`${e.message}; the menu says ${await evaluate(`${menu}?.innerText`)}`)
+      })
       const shown = await until(`[...[...document.querySelectorAll(".fr-float")].find((f) => [...f.querySelectorAll(":scope > .fr-kicker")].some((k) => k.innerText.includes("·")))?.querySelectorAll("button") ?? []].map((b) => b.innerText.replace(/\\s+/g, " ").trim())`)
       expect(shown.length === fits.length, `shown ${shown.length}, the server's ${fits.length}`)
       fits.forEach((f, i) => expect(shown[i].startsWith(f.title), `${i}: "${shown[i]}" isn't ${f.title}`))

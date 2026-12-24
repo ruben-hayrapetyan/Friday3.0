@@ -83,8 +83,7 @@ def renamed(ctx: Ctx, source_id: int, ids: dict[str, str]) -> None:
 
 @query("reminder_writes")
 def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
-    """Whether the Mac app should read that app (`unread`: nothing of it is here, so send it all), and what you marked
-    done or opened again here, to make there."""
+    """Whether the Mac app should read that app, and what you marked done or opened again here, to make there."""
     source = connected(ctx, inp.kind)
     if source is None:
         return ReminderWritesOut(wanted=False)
@@ -95,7 +94,12 @@ def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
         [source["id"], sync.MAX_TRIES],
     )
     unread = kv_get(ctx.conn, sync.CONNECTORS[inp.kind].kv, None, ctx.user_id) is None
-    return ReminderWritesOut(wanted=True, unread=unread, jobs=[ReminderJob(**w) for w in waiting])
+    # what the box says now of why it can't be read, in the Mac app's own word for it (24 Dec, the audit: connecting
+    # again clears it, and the Mac app, which had said it, kept it to itself for up to ten minutes)
+    said = {words: what for what, words in zip(("denied", "missing", "failed"), SAID[inp.kind], strict=True)}
+    return ReminderWritesOut(
+        wanted=True, unread=unread, jobs=[ReminderJob(**w) for w in waiting], problem=said.get(source["last_error"])
+    )
 
 
 @command("reminder_written", logged=False)

@@ -14492,7 +14492,7 @@
   },
   "/api/q/reminder_writes": {
    "get": {
-    "summary": "Whether the Mac app should read that app (`unread`: nothing of it is here, so send it all), and what you marked",
+    "summary": "Whether the Mac app should read that app, and what you marked done or opened again here, to make there.",
     "operationId": "reminder_writes",
     "parameters": [
      {
@@ -32342,6 +32342,22 @@
       "type": "array",
       "title": "Jobs",
       "default": []
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "denied",
+         "missing",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Problem"
      }
     },
     "additionalProperties": false,

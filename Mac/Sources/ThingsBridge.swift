@@ -15,8 +15,8 @@ final class ThingsBridge {
     private var poll: Timer?
     private var busy = false
     private var lastRead: Date?  // or last tried, when it didn't answer
-    private var lastSaid: Date?
     private var delivered = false  // Friday was sent a reading, for this connection
+    private var trouble: String?  // why it couldn't be read, the last time
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
@@ -39,12 +39,12 @@ final class ThingsBridge {
         if !wanted || ThingsScript.afresh(unread: said["unread"] as? Bool == true, delivered: delivered) {
             lastRead = nil
             delivered = false
+            trouble = nil
             UserDefaults.standard.removeObject(forKey: Self.openedKey)
         }
         guard wanted else { return }
         guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundle) != nil else {
-            await tell(["missing": true])
-            return
+            return await tell("missing", said)
         }
         if ThingsScript.due(running: running, opened: UserDefaults.standard.bool(forKey: Self.openedKey), last: lastRead, now: Date()) {
             UserDefaults.standard.set(true, forKey: Self.openedKey)
@@ -52,17 +52,18 @@ final class ThingsBridge {
             case .read(let todos):
                 if await Server.took("reminders_sync", ["kind": "things", "reminders": todos, "lists": ThingsScript.lists]) {
                     lastRead = Date()
-                    lastSaid = nil
                     delivered = true
+                    trouble = nil
                 }
             case .refused:
-                await tell(["denied": true])
-                return
+                trouble = "denied"
             case .failed:  // said, and what you ticked still goes there
                 lastRead = Date()
-                await tell(["failed": true])
+                trouble = "failed"
             }
         }
+        if let trouble { await tell(trouble, said) }
+        guard trouble != "denied" else { return }
         guard running else { return }  // what waits for Things waits until it's open
         for job in said["jobs"] as? [[String: Any]] ?? [] {
             let answer = TestUser.isTest ? ThingsScript.refuse(job) : await ThingsScript.apply(job)
@@ -70,10 +71,8 @@ final class ThingsBridge {
         }
     }
 
-    /// Said on the box, again every ten minutes in case it was cleared.
-    private func tell(_ body: [String: Any]) async {
-        guard lastSaid.map({ Date().timeIntervalSince($0) > 600 }) ?? true else { return }
-        if await Server.took("reminders_sync", body.merging(["kind": "things"]) { a, _ in a }) { lastSaid = Date() }
+    private func tell(_ trouble: String, _ said: [String: Any]) async {
+        if MacAppBox.lacks(trouble, said) { await Server.took("reminders_sync", ["kind": "things", trouble: true]) }
     }
 }
 

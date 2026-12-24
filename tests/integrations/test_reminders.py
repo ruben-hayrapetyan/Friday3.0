@@ -37,7 +37,8 @@ def test_it_is_a_to_do_app_on_the_mac_with_no_token_and_both_ways() -> None:
 
 
 def test_the_mac_app_is_asked_to_read_only_while_reminders_is_connected(w: World) -> None:
-    assert w.app.do("reminder_writes") == {"wanted": False, "unread": False, "jobs": []}
+    nothing = {"wanted": False, "unread": False, "jobs": [], "problem": None}
+    assert w.app.do("reminder_writes") == nothing
     with pytest.raises(FieldError, match="isn't connected"):
         w.app.do("reminders_sync", reminders=[])
     source = w.connect()
@@ -125,6 +126,55 @@ def test_undoing_a_disconnect_keeps_the_last_reading(either: World) -> None:
     assert w.app.do("reminder_writes", kind=w.h.kind)["unread"] is False
     read_here(w)
     assert [i["title"] for i in w.items()] == ["Call mom"] and w.ticked_off() == []
+
+
+def test_the_mac_app_is_told_what_its_box_says_so_a_refusal_is_said_again_once_its_cleared(w: World) -> None:
+    """24 Dec, the audit: disconnected and connected again with macOS still refusing, the box read "Reading for the
+    first time…" for up to ten minutes. The Mac app had said it and couldn't know the box was cleared."""
+    source = w.connect()
+    assert w.app.do("reminder_writes")["problem"] is None
+    for kind_of in ("denied", "failed"):
+        w.app.do("reminders_sync", **{kind_of: True})
+        assert w.app.do("reminder_writes")["problem"] == kind_of
+    w.app.do("integration_disconnect", id=source, keep=True)
+    assert w.app.do("reminder_writes")["problem"] is None
+    w.connect()
+    now = {"wanted": True, "unread": True, "jobs": [], "problem": None}
+    assert w.app.do("reminder_writes") == now, "to be said again, now"
+    w.app.do("reminders_sync", denied=True)
+    w.h.add(w.fake, "Call mom", THU)
+    w.sync()
+    assert w.app.do("reminder_writes")["problem"] is None  # read since: nothing wrong
+    w.app.conn.execute("UPDATE sources SET last_error = 'Something else'")
+    assert w.app.do("reminder_writes")["problem"] is None, "another's words aren't the Mac app's"
+
+
+@pytest.mark.parametrize("home", ["America/New_York", "Europe/Vienna"])
+def test_a_timed_due_is_its_moment_wherever_you_are(w: World, home: str) -> None:
+    """24 Dec, the audit: the Mac app sent a reminder due at 5pm in New York as "17:00", so read in Vienna it was due
+    six hours early. It says whose 5pm now; one without a time zone, and a whole day, are as they were."""
+    w.app.do("settings_set", key="time", value={"timezone": home})
+    w.h.add(w.fake, "Send the form", "2026-10-22T17:00:00-04:00")
+    w.h.add(w.fake, "Take the pills", "2026-10-22T17:00")
+    w.h.add(w.fake, "Pay rent", "2026-10-22")
+    w.connect()
+    w.sync()
+    due = {
+        title: w.app.do("item", id=w.item(title)["id"])["item"]["due"]
+        for title in ("Send the form", "Take the pills", "Pay rent")
+    }
+    form = "2026-10-22T17:00" if home == "America/New_York" else "2026-10-22T23:00"
+    assert due == {"Send the form": form, "Take the pills": "2026-10-22T17:00", "Pay rent": "2026-10-22T23:59"}
+
+
+def test_a_timed_due_with_its_zone_said_for_the_first_time_changes_nothing(w: World) -> None:
+    rid = w.h.add(w.fake, "Send the form", "2026-10-22T17:00")
+    w.connect()
+    w.sync()
+    w.app.do("edit", id=w.item("Send the form")["id"], due="2026-10-22T12:00")
+    w.h.move(w.fake, rid, "2026-10-22T17:00:00-04:00")
+    w.sync()
+    assert w.app.do("item", id=w.item("Send the form")["id"])["item"]["due"] == "2026-10-22T12:00"
 
 
 def test_a_change_the_mac_app_couldnt_make_is_kept_tried_again_then_said(w: World) -> None:

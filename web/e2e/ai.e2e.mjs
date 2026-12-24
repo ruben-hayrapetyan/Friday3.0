@@ -64,12 +64,16 @@ export default [
       await openAi(t)
       await click("OpenAI")
       await until(`document.querySelector('[role=radio][aria-checked=true]')?.innerText.startsWith("OpenAI")`, 10_000, "OpenAI chosen")
-      const chosen = (await q("settings")).llm
-      expect(chosen.provider === "openai", `the server reads with ${chosen.provider}, not OpenAI`)
+      // the page shows the choice before Friday has saved it: the server is asked till it has
+      const reads = async (provider) => {
+        for (let i = 0; i < 40 && (await q("settings")).llm.provider !== provider; i++) await new Promise((r) => setTimeout(r, 250))
+        return (await q("settings")).llm.provider
+      }
+      expect((await reads("openai")) === "openai", "the server doesn't read with OpenAI")
       await has("OpenAI API key")
       await click("Claude")
       await has("Friday reads with Claude.")
-      expect((await q("settings")).llm.provider === "claude", "Claude wasn't chosen again on the server")
+      expect((await reads("claude")) === "claude", "Claude wasn't chosen again on the server")
       expect((await llm(q)).ready, "the AI isn't ready again")
     },
   },
