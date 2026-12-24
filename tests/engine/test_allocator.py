@@ -183,16 +183,12 @@ def test_waits_cost_a_few_terms_a_day_not_every_day_before() -> None:
     """20 Nov: a user's plans took three minutes. Each "waits for" link, each day, summed every day before for both
     tasks: 492 links over 84 days were 41 million terms, built again each of 12 rounds. Running totals say the same in
     a few terms a link a day."""
-    from ortools.linear_solver import linear_solver_pb2  # noqa: PLC0415
-
     from friday.engine.allocator import AllocatorLP, DayIndex  # noqa: PLC0415
 
     items, inp = chain()
     caps = day_capacities(inp)
     lp = AllocatorLP(inp, caps, DayIndex(inp.days), items, {})
-    proto = linear_solver_pb2.MPModelProto()
-    lp.lp.ExportModelToProto(proto)
-    terms = sum(len(c.var_index) for c in proto.constraint)
+    terms = len(lp.lp.times)
     links = sum(len(i.depends_on) for i in items)
     assert terms <= 4 * links * len(caps)  # summed afresh it was some 80 a link a day
 
@@ -211,13 +207,19 @@ def test_the_running_totals_find_the_same_best_allocation_as_the_sums() -> None:
                     for d in range(self.A):
                         mine, theirs = self.days_of(one.key, before=d + 1), self.days_of(dep.key, before=d + 1)
                         if mine:
-                            self.lp.Add(self.lp.Sum(mine) * needs[dep.key] <= self.lp.Sum(theirs) * one.need
-                                        if theirs else self.lp.Sum(mine) <= 0)  # fmt: skip
+                            back = dict.fromkeys(theirs, -float(one.need))
+                            self.lp.hold(dict.fromkeys(mine, float(needs[dep.key])) | back, high=0)
 
     def scores(kind: type) -> list[float]:
         got: list[float] = []
         real = kind.minimize
-        kind.minimize = lambda self, terms: got.append(real(self, terms)) or got[-1]  # type: ignore[method-assign]
+
+        def noted(self: allocator.AllocatorLP, terms: dict[int, float]) -> tuple:
+            found = real(self, terms)
+            got.append(found[0])
+            return found
+
+        kind.minimize = noted  # type: ignore[method-assign]
         try:
             items, inp = chain(7, 42)
             items.append(work("late", 30, 3, depends_on=(DepSpec("s2", 1.0, 0, 8, 0),)))
@@ -253,7 +255,7 @@ def users_shape() -> list[EngineItem]:
 def test_a_week_shaped_like_a_users_allocates_in_seconds(capfd: pytest.CaptureFixture[str]) -> None:
     """20 Nov: a user's plans took over three minutes, all but a few seconds of it here. This shape took 55 s summed
     afresh, 30 s with running totals on GLOP and 3 s on HiGHS; and the solver says nothing (HiGHS printed its banner
-    on every solve)."""
+    on every solve). 25 Dec: scipy's HiGHS, 2 s, to the same scores and shares."""
     items = users_shape()
     began = time.perf_counter()
     alloc = run(items, make_days(84, free=40))

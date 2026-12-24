@@ -23,7 +23,7 @@ LAYERS = {
 }
 PURE_CORE_MODULES = {"friday.core.time", "friday.core.items", "friday.core.textnorm", "friday.core.pace"}
 PURE_THIRD_PARTY = {
-    "engine": {"pydantic", "numpy", "numba", "ortools"},
+    "engine": {"pydantic", "numpy", "numba", "scipy", "ortools"},
     "learn": {"pydantic", "numpy", "scipy"},
 }
 LAYER_3_EXCEPTIONS = {

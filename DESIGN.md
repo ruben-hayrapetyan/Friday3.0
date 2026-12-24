@@ -113,7 +113,7 @@ One Python package, `friday`, in layers. A module imports only from its own laye
 
 Extra rules:
 
-1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`, `pace`), the standard library, pydantic, numpy, numba and OR-Tools; `learn/` the same core modules, pydantic, numpy and scipy.
+1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`, `pace`), the standard library, pydantic, numpy, numba, scipy and OR-Tools; `learn/` the same core modules, pydantic, numpy and scipy.
 2. Within layer 3, `commands/` may import the other layer-3 packages. No other layer-3 package imports another, except that `ingest/` may use `estimate/` and `sync/google_auth`, `sim/` may use `commands/`, and `integrations/` may use `commands/`, `ingest/ics`, `sync/google_auth`, `sync/gmail` and `sync/imap_any`.
 3. `cli/` imports only `friday.api`. It talks to the server over HTTP and runs on any machine.
 4. Only `planner/`, `commands/` and `server/` write to the database.
@@ -270,8 +270,8 @@ friday/
 | Package | Used by | Purpose |
 | --- | --- | --- |
 | numpy, numba | engine | the compiled scheduling kernel |
-| scipy | learn | fitting the preference model |
-| ortools | engine | the allocator's LP (HiGHS through OR-Tools' linear solver, GLOP when HiGHS isn't there), CP-SAT for the deadline fallback |
+| scipy | engine, learn | the allocator's linear program (HiGHS), fitting the preference model |
+| ortools | engine | CP-SAT for the deadline fallback |
 | pydantic (v2) | core, api, server | settings, command schemas, validation |
 | python-dateutil | core | RRULE |
 | fastapi, uvicorn | server | HTTP, OpenAPI |
@@ -1076,7 +1076,7 @@ The allocator decides, at day resolution, how much of each item happens on which
 
 ### 13.2 Model
 
-A linear program, solved with HiGHS through OR-Tools' linear solver (`engine/allocator.py` `lp_solver`), or GLOP when HiGHS isn't there: on a user's 103 tasks HiGHS took half GLOP's time to the same scores (20 Nov). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4).
+A linear program, solved with HiGHS as scipy carries it (`engine/linear.py`), which is there in a browser too (25 Dec: until then through OR-Tools; 200 made-up allocations and one shaped like a user's came out the same, scores and shares). On a user's 103 tasks HiGHS took half GLOP's time to the same scores (20 Nov). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4).
 
 - `y[i,d]` ≥ 0 units, for days from the item's first allowed day onward, on days with capacity and not forbidden for it by a whole-day `time_preference`. Hard-due items may run past due (late days are priced).
 - `over_i` ≥ 0.
