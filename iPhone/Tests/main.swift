@@ -2762,7 +2762,8 @@ await test("now and next: never an event you hid, aren't going to, or a break pa
     let at = { (local: String) in Words.date(local, in: ny)! }
     let off: [(String, (inout [String: Any]) -> Void)] = [
         ("one you're not going to", { $0["left_out"] = "skipped" }), ("one a break pauses", { $0["left_out"] = "paused" }),
-        ("a hidden calendar's", { $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs" }),
+        // (one on a calendar you hid that counts as busy ends your free time, unnamed: its own test, 24 Dec)
+        ("a hidden calendar's", { $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs"; $0["left_out"] = "calendar" }),
         ("one your filter hides", { $0["filtered"] = true })]
     for (what, edit) in off {
         let s = withLab(edit)
@@ -4414,6 +4415,60 @@ await test("a day's all-day events fold past three (24 Dec, the audit)") {
     check(Day.allDayRow(3, open: false) == (3, 0) && Day.allDayRow(1, open: false) == (1, 0), "up to three: all")
     check(Day.allDayRow(4, open: false) == (3, 1) && Day.allDayRow(12, open: false) == (3, 9), "\(Day.allDayRow(12, open: false))")
     check(Day.allDayRow(12, open: true) == (12, 0), "opened: all")
+}
+
+await test("work under way is said from when it began, not the last quarter hour (24 Dec, the audit)") {
+    // the Mac's plan cuts a block at now, for its calendar: the Now sheet said "Now 9:45–11am, 5m gone"
+    let s = snapshotOf(changed { json in
+        json["timer"] = NSNull()
+        var plan = json["plan"] as! [String: Any]
+        let essay = (plan["blocks"] as! [[String: Any]]).first { $0["item_id"] as? Int == 1 }!
+        let piece = { (from: String, to: String, state: Any) in
+            essay.merging(["key": "T1@2026-10-19T\(from)", "start": "2026-10-19T\(from)", "end": "2026-10-19T\(to)", "state": state]) { $1 } }
+        plan["blocks"] = [piece("08:00", "08:30", "missed"), piece("09:00", "09:30", "missed"), piece("09:30", "09:45", "done"), piece("09:45", "11:00", NSNull())]
+        json["plan"] = plan
+    })
+    guard case .on(let block) = Day.now(s, at: "2026-10-19T09:50") else { return check(false, "\(Day.now(s, at: "2026-10-19T09:50"))") }
+    check(block.start == "2026-10-19T09:00" && block.end == "2026-10-19T11:00", "from 9: \(block.start)")
+    check(s.day("2026-10-19").map(\.start).contains("2026-10-19T09:45"), "the calendar's own: still in pieces")
+    check(Glance.of(s, at: Words.date("2026-10-19T09:50", in: ny)!).at == "2026-10-19T11:00", "until 11, as before")
+}
+
+await test("not timing: what's next is the next block, the same task's too (24 Dec, the audit)") {
+    // essay 9–11 and again 3:30: the Mac says "then Essay 3:30pm", the phone and its widgets skipped it
+    let s = snapshotOf(changed { json in
+        json["timer"] = NSNull()
+        var plan = json["plan"] as! [String: Any]
+        let essay = (plan["blocks"] as! [[String: Any]]).first { $0["item_id"] as? Int == 1 }!
+        plan["blocks"] = [essay, essay.merging(["key": "T1@2026-10-19T11:30", "start": "2026-10-19T11:30", "end": "2026-10-19T12:30"]) { $1 }]
+        json["plan"] = plan
+    })
+    let g = Glance.of(s, at: Words.date("2026-10-19T09:30", in: ny)!)
+    check(g.kind == .on && g.then.first?.title == "History essay" && g.then.first?.at == "2026-10-19T11:30", "\(g.then)")
+    var timing = s
+    timing.timer = snapshotOf(fixture).timer
+    check(Glance.of(timing, at: at93947).then.first?.title == "Chem lab", "timing it: the next other thing, as before")
+}
+
+await test("busy time on a calendar you hid ends your free time, unnamed (24 Dec, the audit)") {
+    // the Mac: "Free until 2pm, then busy"; the phone said free straight through it
+    let hidden = { (left: Any) in withLab { $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs"; $0["left_out"] = left } }
+    let busy = hidden(NSNull()), noon = Words.date("2026-10-19T12:00", in: ny)!
+    guard case .free(let next) = Day.now(busy, at: "2026-10-19T12:00") else { return check(false, "free till it") }
+    check(next?.title == "Busy" && next?.start == "2026-10-19T13:00" && next?.end == "2026-10-19T15:00", "\(String(describing: next))")
+    let g = Glance.of(busy, at: noon)
+    check(g.kind == .next && g.title == "Busy" && g.at == "2026-10-19T13:00" && g.isEvent && g.itemId == nil, "the widget: \(g)")
+    check(g.then.first?.title == "Late show" && !"\(g)".contains("Chem lab") && !"\(g)".contains("Clubs"), "never named: \(g)")
+    let feed = GlanceFeed.make(busy, from: noon)
+    check(feed.entries.contains { $0.date == Words.date("2026-10-19T13:00", in: ny) && $0.glance.title == "Late show" }, "begun: what's next after it")
+    if case .free(let after) = Day.now(busy, at: "2026-10-19T13:30") { check(after?.title != "Busy", "in it, or past it: as before") }
+    for left in ["calendar", "skipped", "free"] {
+        if case .free(let next) = Day.now(hidden(left), at: "2026-10-19T12:00") { check(next == nil, "\(left): takes none of your time: \(String(describing: next))") }
+        check(Glance.of(hidden(left), at: noon).title == "Late show", "\(left): not on the widget")
+    }
+    let sooner = withLab({ $0["calendar"] = "Clubs"; $0["hidden_calendar"] = "Clubs" },
+                         also: [["id": 90, "title": "Lunch", "when": "fixed", "start": "2026-10-19T12:30", "end": "2026-10-19T12:45", "preset": "Event"]])
+    if case .free(let next) = Day.now(sooner, at: "2026-10-19T12:00") { check(next?.title == "Lunch", "something of yours before it: that") }
 }
 
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {

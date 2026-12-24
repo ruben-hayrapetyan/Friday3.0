@@ -99,12 +99,16 @@ struct Glance: Codable, Equatable {
             return Glance(kind: .on, itemId: block.isFixed ? nil : block.itemId, title: block.title, area: block.area,
                           preset: block.preset, isEvent: block.isFixed, shade: s.shade(of: block), at: block.end,
                           atDate: Words.date(block.end, in: s.timezone),
-                          then: upcoming(s, after: now, besides: [block.itemId]))
+                          then: upcoming(s, after: now, besides: []))  // the same task's next too, as the Mac's (24 Dec, the audit)
         }
         if let day = s.breakDays?.first(where: { $0.date == Words.calendarDay(now) }), let v = day.vacation {
             return Glance(kind: .breakDay, title: v.name, then: upcoming(s, after: now, besides: []), line: Lists.breakToday(day))
         }
         let ahead = upcoming(s, after: now, besides: [], count: 4)
+        if let busy = s.busyUnnamed(after: now, before: ahead.first?.at) {
+            return Glance(kind: .next, title: busy.title, isEvent: true, shade: s.shade(of: busy), at: busy.start,
+                          atDate: Words.date(busy.start, in: s.timezone), then: Array(ahead.prefix(3)))
+        }
         guard let next = ahead.first else { return Glance() }
         let block = s.nextAfter(now, besides: [])
         return Glance(kind: .next, itemId: block.flatMap { $0.isFixed ? nil : $0.itemId }, title: next.title,
@@ -212,7 +216,7 @@ struct GlanceFeed: Codable, Equatable {
     static func make(_ s: Snapshot, from moment: Date, hours: Double = 7 * 24) -> GlanceFeed {
         let until = moment.addingTimeInterval(hours * 3600)
         var moments: Set<Date> = [moment]
-        for block in s.plan.blocks + s.eventsOn {
+        for block in s.plan.blocks + s.eventsOn + s.hiddenBusy {
             for local in [block.start, block.end] {
                 if let date = Words.date(local, in: s.timezone), date > moment, date <= until { moments.insert(date) }
             }

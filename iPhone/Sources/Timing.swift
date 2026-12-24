@@ -72,6 +72,22 @@ extension Snapshot {
             .sorted { $0.start < $1.start }
     }
 
+    /// Busy time on a calendar you hid that begins after `now` and before `end` (none: today), the soonest of it, unnamed: it
+    /// ends your free time, as the Mac's Now bar has it ("Free until 2pm, then busy": web/src/now/Dock.tsx freeLine; 24 Dec,
+    /// the audit: the phone said free straight through it).
+    func busyUnnamed(after now: String, before end: String?) -> Block? {
+        let end = end ?? "\(Words.adding(1, to: Words.calendarDay(now)) ?? "~")T00:00"
+        return hiddenBusy.filter { $0.start > now && $0.start < end }.min { $0.start < $1.start }
+    }
+
+    /// The events of calendars you hid that still count as busy, by their times alone: never named.
+    var hiddenBusy: [Block] {
+        plan.fixed.compactMap { e in
+            guard e.hiddenCalendar != nil, e.leftOut == nil, !e.isAllDay, let start = e.start, let end = e.end else { return nil }
+            return Block(key: "B@\(start)", itemId: 0, title: "Busy", start: start, end: end, fixed: true, paint: "graphite")
+        }
+    }
+
     /// The plan's timed events that are on: those the calendar draws (none your filter or a hidden calendar hides, one
     /// on two calendars once) but not one you're not going to or a break pauses. What the Now bar, the widgets and the
     /// live timer go by (23 Dec, the last audit: they said all of those as on now or next).

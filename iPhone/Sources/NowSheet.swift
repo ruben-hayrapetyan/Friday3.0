@@ -211,7 +211,7 @@ struct NowSheet: View {
             SliceView(slice: DaySlice(from: Words.shifted(block.start, by: -reach), to: Words.shifted(block.end, by: reach)),
                       now: now, words: s.words, lanes: [planned(block, now: now, gone: gone, left: left)], height: 300)
                 .padding(.top, 16)
-            then(s.nextAfter(now, besides: [block.itemId]), today: today)
+            then(s.nextAfter(now, besides: []), today: today)  // the same task's next too, as the Mac's (24 Dec, the audit)
             if !line.words.isEmpty { Text(line.words).font(.body).padding(.top, 12).padding(.horizontal, 4) }
             if block.isWork {
                 wide(WideAction(label: "Start", icon: "play.fill", said: "Start the timer", filled: true) {

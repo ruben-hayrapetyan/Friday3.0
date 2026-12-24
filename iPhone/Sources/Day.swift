@@ -368,8 +368,19 @@ enum Day {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
                            block: at.first { $0.itemId == item })
         }
-        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block) }
-        return .free(next: today.first { $0.start > local })
+        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block.isFixed ? block : whole(block, in: s)) }
+        let next = today.first { $0.start > local }
+        return .free(next: s.busyUnnamed(after: local, before: next?.start) ?? next)
+    }
+
+    /// Work under way, from when it began: the Mac's plan cuts it at the last quarter hour, for its calendar to say what
+    /// became of the part gone by (24 Dec, the audit: planned 9 to 11, at 9:50 the Now sheet said "9:45–11am, 5m gone").
+    private static func whole(_ block: Snapshot.Block, in s: Snapshot) -> Snapshot.Block {
+        var whole = block
+        while let before = s.plan.blocks.first(where: { $0.itemId == whole.itemId && $0.end == whole.start && $0.start < whole.start }) {
+            whole.start = before.start
+        }
+        return whole
     }
 
     /// The line along the Mac's Now bar (web/src/now/lineShare.ts; 11 Dec, the user: "the red dot that fill on the
