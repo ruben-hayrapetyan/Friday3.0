@@ -313,6 +313,7 @@ describe("Ask", () => {
   })
 
   it("sends what you typed, and says so when the AI has nothing to change", async () => {
+    answerAs({ reply: "", actions: [] })
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Ask /)
     await typeAsk(user, "Move my gym to Thursday")
@@ -321,6 +322,15 @@ describe("Ask", () => {
     expect(await screen.findByText(/had no changes to suggest for this. Try saying it another way./, {}, { timeout: 10_000 })).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Ask again" }))
     expect(screen.getByRole("button", { name: "Ask" })).toBeTruthy()
+  })
+
+  it("in the demo, says the stand-in AI can't answer (24 Dec, the audit: \"Try saying it another way\", whatever you asked)", async () => {
+    const { user } = await openFriday("/")
+    await fromPlanMenu(user, /^Ask /)
+    await typeAsk(user, "Move my gym to Thursday")
+    await user.click(screen.getByRole("button", { name: "Ask" }))
+    expect(await screen.findByText(/The demo's stand-in AI can't answer questions./, {}, { timeout: 10_000 })).toBeTruthy()
+    expect(screen.queryByText(/Try saying it another way/)).toBeNull()
   })
 
   it("lists what it would change, ticked, with what can't run unticked; Apply runs the ticked ones as one change", async () => {
