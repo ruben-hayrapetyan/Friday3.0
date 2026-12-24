@@ -12,17 +12,20 @@ export type Choice = "going" | "through" | "skip"
 export const CHOOSABLE = new Set(["skipped", "through", "free"])
 
 /** Whether its card asks what you'll do in its time: not of one hidden or filtered, nor of a whole-day one (a birthday),
- * unless it keeps its day from work (24 Dec, the audit: "Work keeps off its time", which it doesn't). */
+ * unless it keeps its day from work (24 Dec, the audit: "Work keeps off its time", which it doesn't), or did till you
+ * skipped it (24 Dec, the user's answer: skipped, its card had no way back). */
 export const asks = (e: Pick<Fixed, "left_out" | "start" | "end" | "blocks_time">): boolean =>
-  (!e.left_out || CHOOSABLE.has(e.left_out)) && (!wholeDay(e) || !!e.blocks_time)
+  (!e.left_out || CHOOSABLE.has(e.left_out)) && (!wholeDay(e) || !!e.blocks_time || e.left_out === "skipped")
 
 /** Skipped, it's crossed out; worked through, dashed; going, as it was. An optional event (gym) is kept or let go by
  * the same choice, and no longer asks "Skip?" (23 Dec, the audit). */
 export function asChosen(f: Fixed, choice: unknown): Fixed {
   const said = choice === "skip" ? "skipped" : choice === "through" ? "through" : null
   if (!said && f.left_out && !CHOOSABLE.has(f.left_out)) return f
-  if (wholeDay(f)) return { ...f, blocks_time: !said } // it keeps its day from work or doesn't: Friday says no more of it
-  return { ...f, left_out: said, ...(f.optional ? { going: !said, gives_way_to: null } : {}) }
+  const optional = f.optional ? { going: !said, gives_way_to: null } : {}
+  if (!wholeDay(f)) return { ...f, left_out: said, ...optional }
+  // a whole day keeps its day from work or not, and is crossed out when skipped (commands/fields.py event_facts)
+  return asks(f) ? { ...f, blocks_time: !said, left_out: choice === "skip" ? "skipped" : null, ...optional } : f
 }
 
 /** An optional event you say you're going to, or leave to Friday again. */

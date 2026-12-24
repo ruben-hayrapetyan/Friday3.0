@@ -442,6 +442,9 @@ EVENTS_GOING = "events_going"  # kv: the events marked free in their calendar th
 # kv: titles of events you go to, never offered to skip (What gives; rating.event_going). Kept in events_going too
 # before 24 Nov, where ids and titles mixed and sorting them crashed: each reads its own kind from there as well.
 EVENTS_YOU_GO_TO = "events_you_go_to"
+# kv: the whole-day events you skip that kept their day from work, by id: going again, they keep it again (24 Dec, the
+# user's answer; rating.event_choice). One that never kept its day has nothing to skip.
+EVENTS_SKIPPED = "events_skipped"
 
 
 def going_ids(conn: sqlite3.Connection, user_id: int = 1) -> set[int]:

@@ -645,6 +645,21 @@ describe("a whole-day event's card", () => {
 })
 
 describe("a repeating event's card", () => {
+  // 24 Dec, the user's answer: once skipped, its card said nothing of it and had no way back
+  it("that keeps its day is skipped, crossed out, and gone to again from its card", async () => {
+    const { user } = await wholeDay("Career fair", 2, { blocks_time: true })
+    const bar = () => document.querySelector('.fr-whole-day[title="Career fair"]') as HTMLElement
+    const kept = async () => (await friday.q<Item[]>("events", { text: "Career fair", limit: "5" }))[0]
+    await user.click(await inCard().findByRole("button", { name: "Skip it" }, { timeout: 5000 }))
+    expect(inCard().getByText("You're skipping it.")).toBeTruthy()
+    expect(bar().style.textDecoration).toBe("line-through")
+    await waitFor(async () => expect((await kept()).left_out).toBe("skipped"))
+    await user.click(inCard().getByRole("button", { name: "I'm going" }))
+    expect(inCard().getByText("You're going.")).toBeTruthy()
+    expect(bar().style.textDecoration).not.toBe("line-through")
+    await waitFor(async () => expect([(await kept()).left_out, (await kept()).blocks_time]).toEqual([null, true]))
+  })
+
   it("says how it repeats, and nothing about skipping", async () => {
     const day = addDays(await today(), 4)
     await friday.c("add", { title: "Notes repeat check", when: "fixed", start: `${day}T08:00`, end: `${day}T08:30`, every: "rrule:FREQ=WEEKLY" })
