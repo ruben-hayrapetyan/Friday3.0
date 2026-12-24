@@ -341,6 +341,16 @@ await test("to-do: grouped and sorted as the Mac lists it, every grouping and so
         let want = groups.map { "\($0[0] as! String): \($0[1] as! [Int])" }
         check(made == want, "\(key):\n   phone \(made)\n   web   \(want)")
     }
+    // 24 Dec, the audit: work due at the end of a day, kept as the next day's start, is under the day its row says; by
+    // your own day start; and past midnight, while it isn't due yet, still today's
+    let due = { (now: String) in s.todoGroups(ListView(sameAsMac: false, group: "Due"), today: String(now.prefix(10)), now: now) }
+    let under = { (id: Int, now: String) in due(now).first { $0.todos.contains { $0.id == id } }?.name }
+    check(under(19, "2026-10-21T14:00") == "Fri 23" && under(19, "2026-10-22T14:00") == "Tomorrow" && under(19, "2026-10-23T14:00") == "Today",
+          "due Fri, end of day: \(under(19, "2026-10-21T14:00") ?? "nowhere")")
+    check(under(19, "2026-10-24T01:30") == "Today" && under(19, "2026-10-24T04:30") == "Overdue", "in the small hours before it's due, and after")
+    s.dayStart = "09:00"  // 8 is due Thu 22 at 9am: the end of Wednesday for a day that turns then
+    check(under(8, "2026-10-19T14:00") == "Wed 21" && under(19, "2026-10-19T14:00") == "Sat 24", "your own day start")
+    s.dayStart = "04:00"
     // the phone's own: overdue work hidden, everywhere; the Mac's choice followed, or not
     var hide = ListView(sameAsMac: false, group: "Due", sort: "Next up", hideOverdue: true)
     check(!s.todoGroups(hide, today: today, now: now).contains { $0.name == "Overdue" }, "no Overdue group")
@@ -1197,6 +1207,10 @@ await test("to-do: the Mac's sections by when, and a search by words in the titl
     check(Day.section(of: t(1, "2026-10-30T23:00"), next: "2026-10-21T09:00", today: today) == "This week", "next")
     check(Day.section(of: t(1, "2026-10-26T09:00"), next: nil, today: today) == "Later", "a week on")
     check(Day.section(of: t(1, "2026-10-25T09:00"), next: nil, today: today) == "This week", "six days on")
+    check(Day.section(of: t(1, "2026-10-20T04:00"), next: nil, today: today) == "Today"
+          && Day.section(of: t(1, "2026-10-26T04:00"), next: nil, today: today) == "This week"
+          && Day.section(of: t(1, nil), next: "2026-10-20T04:00", today: today) == "This week", "due at the end of today, of the week (24 Dec, the audit)")
+    check(Day.section(of: t(1, "2026-10-20T06:00"), next: nil, today: today, words: Words(dayStart: "06:00")) == "Today", "by your own day start")
     check(Day.section(of: t(1, nil), next: nil, today: today) == "Someday", "no due, no block")
     var open = t(1, nil)
     open.amount = "open"

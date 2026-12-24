@@ -119,6 +119,34 @@ describe("dueSoon's edges", () => {
   })
 })
 
+// 24 Dec, the audit: a weekly problem set ("every friday") is due as Saturday starts, 4am. Its row said "due Fri, end of
+// day" under "Sat 24", and on the Friday itself it was under Tomorrow; one due at the end of the last day was left out
+describe("work due at the end of a day, kept as the next day's start", () => {
+  const FRI_END = "2026-10-24T04:00"
+  const names = (now: string, due = FRI_END) => dueGroups([item(1, due, { series_id: 7 })], toMin(now)).map((g) => g.name)
+  it("is under the day it's the end of, all week", () => {
+    expect(names("2026-10-21T14:00")).toEqual(["Fri 23"])
+    expect(names("2026-10-22T14:00")).toEqual(["Tomorrow"])
+    expect(names("2026-10-23T14:00")).toEqual(["Today"])
+  })
+  it("shares that day with what's due by the clock on it, in order", () => {
+    const groups = dueGroups([item(1, FRI_END, { series_id: 7 }), item(2, "2026-10-23T23:59"), item(3, "2026-10-24T09:00")], toMin("2026-10-21T14:00"))
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([["Fri 23", [2, 1]], ["Sat 24", [3]]])
+  })
+  it("and one due in the small hours, before your day starts, is under the day it says, once each", () => {
+    const groups = dueGroups([item(1, FRI_END, { series_id: 7 }), item(2, "2026-10-24T01:00"), item(3, "2026-10-23T09:00")], toMin("2026-10-21T14:00"))
+    expect(groups.map((g) => [g.name, g.items.map((i) => i.id)])).toEqual([["Fri 23", [3, 1]], ["Sat 24", [2]]])
+  })
+  it("is listed on the last of the seven days, and not a day before its week comes", () => {
+    expect(names("2026-10-17T14:00")).toEqual(["Fri 23"])
+    expect(names("2026-10-16T14:00")).toEqual([])
+  })
+  it("is still today's in the small hours before it's due, never under a day gone by, and overdue after", () => {
+    expect(names("2026-10-24T01:30")).toEqual(["Today"])
+    expect(names("2026-10-24T04:30")).toEqual(["Overdue"])
+  })
+})
+
 describe("the to-do drawer's Due view", () => {
   it("is Overdue in red, then each day by name", () => {
     const groups = dueGroups([item(1, "2026-11-02T23:59"), item(2, "2026-11-03T23:00"), item(3, "2026-11-04T09:00"), item(4, "2026-11-06T12:00")], NOW)

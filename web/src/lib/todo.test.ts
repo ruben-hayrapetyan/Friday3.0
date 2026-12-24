@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Block, Item } from "@/api/client"
-import { nextBlocks, nextOccurrences, projectOf, sections } from "./todo"
+import { nextBlocks, nextOccurrences, projectOf, sectionOf, sections } from "./todo"
 
 const item = (id: number, extra: Partial<Item> = {}): Item =>
   ({ id, title: `T${id}`, amount: "fixed", due: null, waiting_on: [], ...extra }) as Item
@@ -30,6 +30,17 @@ describe("to-do sections", () => {
       Ongoing: [5],
       "Waiting on": [6],
     })
+  })
+})
+
+// 24 Dec, the audit: a problem set due at the end of today, kept as tomorrow's 4am, was in "This week"
+describe("the section of one due at the end of a day", () => {
+  it("is that day's: today, the week's last day, the day a week on", () => {
+    const of = (due: string) => sectionOf(item(1, { due }), undefined, "2026-10-19")
+    expect([of("2026-10-20T04:00"), of("2026-10-20T09:00"), of("2026-10-26T04:00"), of("2026-10-27T04:00")]).toEqual(["Today", "This week", "This week", "Later"])
+  })
+  it("a planned time is where it is, at your day start too", () => {
+    expect(sectionOf(item(1), block(1, "2026-10-20T04:00"), "2026-10-19")).toBe("This week")
   })
 })
 

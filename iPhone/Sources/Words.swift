@@ -60,14 +60,22 @@ struct Words {
     func when(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
-        if local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart, let before = Words.adding(-1, to: date) {
-            return "\(when(before, today: today)), end of day"
-        }
+        if atDayStart(local) { return "\(when(dueDay(local), today: today)), end of day" }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
         if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }
         return time.isEmpty ? Words.dayLabel(date) : "\(Words.dayLabel(date)), \(time)"
     }
+
+    /// The day something due then is due on: its date, or the day before when it's due as your day starts, which is how a
+    /// repeat with no due of its own is kept (web/src/lib/format.ts dueDay; 24 Dec, the audit: "due Fri, end of day" was
+    /// under "Sat 24", and on the Friday itself under Tomorrow).
+    func dueDay(_ due: String) -> String {
+        let date = String(due.prefix(10))
+        return atDayStart(due) ? Words.adding(-1, to: date) ?? date : date
+    }
+
+    private func atDayStart(_ local: String) -> Bool { local.count >= 16 && String(local.dropFirst(11).prefix(5)) == dayStart }
 
     /// "2:30–3pm", "2pm–3:30pm"'s short form "2–3:30pm" when both are pm, or "14:30–15:00".
     func span(_ start: String, _ end: String) -> String {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayLabel, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
+import { dayLabel, dueDay, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
 import { setDayStart } from "./dayStart"
 import { toMin } from "./time"
 
@@ -58,6 +58,26 @@ describe("dates in US order", () => {
   it("keep the end of day after the date", () => {
     expect(when("2026-11-07T04:00", "2026-10-19")).toBe("Fri, Nov 6, end of day")
     expect(when("2026-10-23T04:00", "2026-10-19")).toBe("Thu, end of day")
+  })
+})
+
+// 24 Dec, the audit: "problem set every friday" is due as Saturday starts (4am), and said "Fri, end of day", but the
+// To-do drawer, the sections by when and a break's "Due in it" had it on Saturday
+describe("dueDay", () => {
+  it("one due as your day starts belongs to the day before; any other to its own", () => {
+    expect(dueDay("2026-10-24T04:00")).toBe("2026-10-23")
+    expect(["2026-10-24T03:45", "2026-10-24T04:15", "2026-10-24T23:59", "2026-10-24T00:00", "2026-10-24"].map(dueDay)).toEqual(Array(5).fill("2026-10-24"))
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
+  })
+  it("goes by your own day start, and says the day `when` says", () => {
+    setDayStart("06:30")
+    try {
+      expect(dueDay("2026-10-24T06:30")).toBe("2026-10-23")
+      expect(dueDay("2026-10-24T04:00")).toBe("2026-10-24")
+      expect(when("2026-10-24T06:30", "2026-10-21")).toBe("Fri, end of day")
+    } finally {
+      setDayStart("04:00")
+    }
   })
 })
 

@@ -1,7 +1,7 @@
 import { parseLength as readLength } from "./lengths"
 import { dayStartClock } from "./dayStart"
 import { clockSetting } from "./clock"
-import { ampm, clockTime, fromMin, toMin } from "./time"
+import { addDays, ampm, clockTime, fromMin, toMin } from "./time"
 
 export { ampm, clockTime }
 
@@ -40,9 +40,23 @@ export function dayLabel(date: string, { long = false }: { long?: boolean } = {}
 /** "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off; a bare date has no time ("Tue", "Fri, Nov 6").
  * For a due or an end; when something starts is `startWhen`. */
 export function when(local: string, today: string): string {
-  // A repeat's window ends as the next planning day starts (your day start): that is the end of the day before.
-  if (local.slice(11, 16) === dayStartClock()) return `${startWhen(fromMin(toMin(local.slice(0, 10)) - 1440).slice(0, 10), today)}, end of day`
-  return startWhen(local, today)
+  return atDayStart(local) ? `${startWhen(dueDay(local), today)}, end of day` : startWhen(local, today)
+}
+
+/** The day something due then is due on: its date, or the day before when it's due as your day starts, which is how a
+ * repeat with no due of its own is kept ("problem set every friday" ends as Saturday starts). Every list by day and
+ * every "due inside" goes by this, so none has it on the day after the one its row says (24 Dec, the audit: "due Fri,
+ * end of day" under "Sat 24", and on the Friday itself under Tomorrow). The phone's Words.dueDay. */
+export function dueDay(due: string): string {
+  return atDayStart(due) ? addDays(due.slice(0, 10), -1) : due.slice(0, 10)
+}
+
+/** Whether a due is the end of the day before it: a planning day runs to your day start. */
+const atDayStart = (due: string) => due.slice(11, 16) === dayStartClock()
+
+/** A due with its day in full, for a tooltip: "Fri, Oct 30, 5pm", "Tue, Dec 30, end of day". */
+export function fullDue(due: string): string {
+  return `${dayLabel(dueDay(due))}, ${atDayStart(due) ? "end of day" : clockTime(due)}`
 }
 
 /** When something starts, in the same words: at your day start too, a flight Thursday at 4am is "Thu 4am" (23 Dec, the
