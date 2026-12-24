@@ -197,6 +197,14 @@ struct GlanceFeed: Codable, Equatable {
         return (shown, max(more, now.addingTimeInterval(3600)))
     }
 
+    /// Whether a widget draws anything else from this than from the one it was left `last`, from now on: only then is iOS
+    /// asked to draw it again, which it allows a few dozen times a day (24 Dec, the audit: the Mac's plan, unchanged, comes
+    /// every ten minutes, and each time spent one; the Mac's widgets had this since 23 Dec, GlanceWriter).
+    func redraws(_ last: GlanceFeed?, at now: Date) -> Bool {
+        guard let last else { return true }
+        return look != last.look || timeline(from: now).entries != last.timeline(from: now).entries
+    }
+
     /// Now, each start and end of what's planned within `hours` (the snapshot's whole week, so a widget is right with the
     /// Mac out of reach: 23 Dec, the last audit, it kept showing what was on 12 hours in), and when a timer's estimate
     /// runs out, then every 15 minutes past it for two hours, as its ring goes on into red; and each midnight before the

@@ -4206,5 +4206,33 @@ await test("just gone to bed, the card asks nothing, the Mac's plan new or not (
     check(bed.sleepTap(at: "2026-10-20T07:30") == "up", "in the morning: up")
 }
 
+await test("widgets are drawn again only when what they'd show changes (24 Dec, the audit)") {
+    // the Mac saves an unchanged plan every ten minutes, and each push had iOS draw them again: it allows a few dozen a day
+    let s = snapshotOf(changed { $0["timer"] = NSNull() })
+    let feed = GlanceFeed.make(s, from: nine)
+    let later = nine.addingTimeInterval(600)
+    var beat = s
+    beat.made = "2026-10-19T09:10"
+    check(!GlanceFeed.make(beat, from: later).redraws(feed, at: later), "the same plan ten minutes on")
+    let tomorrow = nine.addingTimeInterval(26 * 3600)
+    check(!GlanceFeed.make(s, from: tomorrow).redraws(feed, at: tomorrow), "and a day on: the moments between have passed")
+    var moved = s
+    moved.plan.fixed[0].start = "2026-10-19T14:00"
+    check(GlanceFeed.make(moved, from: later).redraws(feed, at: later), "an event moved")
+    var dark = s
+    dark.look = Snapshot.LookOut.standard
+    dark.look?.theme = "Dark"
+    check(GlanceFeed.make(dark, from: later).redraws(feed, at: later), "Friday's Appearance changed")
+    check(feed.redraws(nil, at: nine), "none left before: drawn")
+    let left = try JSONDecoder().decode(GlanceFeed.self, from: JSONEncoder().encode(feed))
+    check(!GlanceFeed.make(s, from: later).redraws(left, at: later), "read back from where the widgets have it")
+    let far = nine.addingTimeInterval(30 * 3600)
+    var ahead = s
+    ahead.plan.fixed.append(Snapshot.Event(id: 90, title: "Dinner", start: "2026-10-20T19:00", end: "2026-10-20T20:00", preset: "Event"))
+    check(GlanceFeed.make(ahead, from: far).redraws(GlanceFeed.make(s, from: far), at: far), "something new today")
+    let timing = GlanceFeed.make(snapshotOf(fixture), from: nine)
+    check(!GlanceFeed.make(snapshotOf(fixture), from: later).redraws(timing, at: later), "a timer running on: iOS counts it by itself")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
