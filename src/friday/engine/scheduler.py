@@ -276,14 +276,24 @@ def sittings_placed(
 
     24 Dec: Priya's three hours of grading had no place in a week with several three-hour gaps, each with an hour of
     other work in it. The search moves a piece at a time, so it couldn't clear one, though locking the grading on
-    Saturday morning cost her week nothing. Judged before the rest had settled, no space looked worth it."""
+    Saturday morning cost her week nothing. Judged before the rest had settled, no space looked worth it.
+
+    What's due comes first, soonest first, then what matters most, and FRUITLESS of them in a row that gain nothing end
+    it (24 Dec, the audit: with a full fortnight and a backlog of small errands, each had a search of its own at every
+    replan, 30 seconds of them, and none got in)."""
     items, index = c.problem.items, {k: i for i, k in enumerate(c.keys)}
     left_out = [
         k for k, item in items.items()
         if item.shape == "one_sitting" and item.amount == "fixed" and item.need > 0 and not (owner == index[k]).any()
     ]  # fmt: skip
-    for k in sorted(left_out, key=lambda k: items[k].due_utc or c.problem.grid.horizon_end):
-        if cancel[0]:
+    fruitless = 0
+
+    def turn(k: str) -> tuple:
+        item = items[k]
+        return item.due_utc is None, item.due_utc or 0, -item.importance, item.need
+
+    for k in sorted(left_out, key=turn):
+        if cancel[0] or fruitless == FRUITLESS:
             break
         i, kept = index[k], protected_items(c.m, owner)
         if (owner == i).any():  # it fitted in while another was given its space
@@ -305,9 +315,13 @@ def sittings_placed(
         sampler = replace(config.sampler, chains=len(best))
         settled = anneal(c, [starts[n] for n in best], [guards[n] for n in best], sampler, steps, True, config.warm_t0,
                          cancel)[0].owner  # fmt: skip
+        fruitless += 1
         if stage_values(c, settled) < stage_values(c, owner):
-            owner = settled
+            owner, fruitless = settled, 0
     return owner
+
+
+FRUITLESS = 3  # searches for a sitting's place, one after the other, that found none
 
 
 def clearable_runs(c: Compiled, owner: np.ndarray, key: str) -> list[list[int]]:
