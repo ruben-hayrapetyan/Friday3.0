@@ -65,8 +65,8 @@ def test_a_goal_met_early_has_nothing_more_planned(app: App) -> None:
 
 
 def test_a_goal_partly_met_early_keeps_whats_left(app: App) -> None:
-    app.at("2026-12-15T07:45")
-    app.do("log", id=this_week(app), start="2026-12-14T09:00", end="2026-12-14T17:00")
+    app.at("2026-12-14T16:00")
+    app.do("progress", id=this_week(app), share=0.8)  # 8 of the 10 hours, whatever was planned since the morning
     assert minutes(planned(app)) == pytest.approx(120, abs=30)
 
 
