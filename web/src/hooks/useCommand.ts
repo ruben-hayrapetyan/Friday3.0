@@ -14,8 +14,9 @@ import { type Change as Tried, whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
-// exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2)
-const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "series_list", "event_mode", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day"]
+// exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2); what
+// leaves the Inbox as you answer it (24 Dec, the audit: refused, it stayed gone until something else was changed)
+const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "series_list", "event_mode", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day", "inbox", "to_review", "learning", "questions", "rule_clashes"]
 
 // What these change in the Now bar and the timer, shown before the server answers wherever they're made from: the
 // bar, a block's card, a to-do, Space (now/instant.ts).
@@ -113,7 +114,7 @@ export function clearLanes(): void {
 /** What a command changes, as far as order goes: its id, its setting's key or its block; none, no waiting. */
 export function laneOf(input: unknown): string | null {
   if (!isObject(input)) return null
-  if (typeof input.id === "number") return `id ${input.id}`
+  if (typeof input.id === "number" || typeof input.id === "string") return `id ${input.id}` // a calendar's is text
   if (typeof input.key === "string") return `key ${input.key}`
   if (typeof input.block_key === "string") return `block ${input.block_key}`
   if (typeof input.parent_id === "number") return `steps ${input.parent_id}` // a project's steps are added in the order you typed them
@@ -123,7 +124,7 @@ export function laneOf(input: unknown): string | null {
 // What these change goes by another name than an id (23 Dec, the audit: two quick changes to one rule, one tick or one
 // event were sent at once, and the first to finish last won, as with the hours on 16 Nov). The timer is one thing:
 // Start, then Space, would otherwise find nothing to stop.
-const NAMED: Record<string, (input: Record<string, unknown>) => string> = {
+const NAMED: Record<string, (input: Record<string, unknown>) => string | string[]> = {
   start: () => "timer",
   stop: () => "timer",
   started_at: () => "timer",
@@ -134,13 +135,22 @@ const NAMED: Record<string, (input: Record<string, unknown>) => string> = {
   pace: () => "pace",
   event_optional: (i) => `event ${i.title}`,
   learn_module: (i) => `module ${i.module}`,
+  // 24 Dec, the audit: these were still sent at once, so a slider let go twice could be saved as the first
+  pace_save: (i) => `pace ${i.name}`,
+  pace_delete: (i) => `pace ${i.name}`,
+  week_note: (i) => `week ${i.week}`,
+  rule_win: (i) => [`rule ${i.winner}`, `rule ${i.loser}`],
+  meal_start: () => "meal",
+  meal_end: () => "meal",
+  nap_start: () => "nap",
+  nap_end: () => "nap",
 }
 
 /** Every lane a change waits in. */
 export function lanesOf(name: string, input: unknown): string[] {
   const own = laneOf(input)
   const named = NAMED[name]?.(isObject(input) ? input : {})
-  return [own, named].filter((lane) => lane != null)
+  return [own, named ?? []].flat().filter((lane) => lane != null)
 }
 
 // A change answered by nothing (a server that stopped answering) holds the next only this long, not for ever.
@@ -237,7 +247,7 @@ export async function runCommand<N extends CommandName>(
   // never made again, so a page whose first read it was stayed empty)
   const mine = part ? null : change(shows)
   const answered = shows ? changeSent(client) : () => {}
-  const stopped = shows ? client.getQueryCache().findAll(matches).filter((q) => q.state.fetchStatus === "fetching").map((q) => q.queryKey) : []
+  const stopped = shows ? client.getQueryCache().findAll(matches).filter((q) => q.state.fetchStatus === "fetching").map((q) => String(q.queryKey[0])) : []
   if (shows) {
     await client.cancelQueries(matches)
     // what it lays over the calendar is the command's own: it goes if refused, and stays until a plan has it (18 Dec)
@@ -280,7 +290,9 @@ export async function runCommand<N extends CommandName>(
     return undefined
   } finally {
     answered()
-    for (const key of stopped) void client.invalidateQueries({ queryKey: key, exact: true })
+    // through the same hold as every refresh: not while another change is on its way, which the answer wouldn't have
+    // (24 Dec, the audit: calendars ticked in quickly, and the last tick went off and was never saved)
+    if (stopped.length) staleSoon(client, stopped)
     // A dropped stream's stand-in: while it's live its events refresh what changed (projects and exams too, 12 Nov: a
     // new project or prep didn't show without the stream), and this would only read it all a second time. Without it,
     // what the stream's events would have made stale (the audit, 12 Nov: a hand-kept list left settings, paces, areas,
@@ -368,7 +380,10 @@ function sentence(name: string): string {
 let undoing: Promise<void> | null = null
 
 export function undoLast(client: QueryClient, toast: (toast: Toast) => void): void {
-  const newest = [...onTheirWay].reverse().find((c) => !c.undone)
+  // the newest still on its way, unless something done after it has been answered already (24 Dec, the audit: a tick made
+  // while twenty others were being sent, and ⌘Z took back the twenty)
+  const waiting = [...onTheirWay].reverse().find((c) => !c.undone)
+  const newest = waiting && (!lastCommands.length || waiting.order > lastOrder) ? waiting : undefined
   if (newest) newest.undone = true
   if (!newest && !undoing) return undoKnown(client, toast)
   const mine = (undoing ?? Promise.resolve()).then(() => (newest ? undoOnceAnswered(client, toast, newest) : undoKnown(client, toast)))
