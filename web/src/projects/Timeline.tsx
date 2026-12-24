@@ -120,7 +120,7 @@ function Due({ at, text }: { at: number; text: string }) {
 
 /** One step's sessions, each a bar from its start to its end (never thinner than 6px), the pigment on its spine
  * and a wash of it, as the calendar paints blocks; beside them, when it's planned. */
-function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: number; title: string; bs: Block[]; x: (t: string) => number; skin: { bg: string; stripe: string; sub: string }; done: boolean; later: boolean; why: string | null; today: string }) {
+function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: number; title: string; bs: Block[]; x: (t: string) => number; skin: { bg: string; stripe: string }; done: boolean; later: boolean; why: string | null; today: string }) {
   const quiet = { position: "absolute", top: 0, bottom: 0, display: "flex", alignItems: "center", fontSize: 11, whiteSpace: "nowrap", color: "var(--color-neutral-500)" } as const
   if (!bs.length) {
     return (
@@ -157,7 +157,7 @@ function Lane({ top, title, bs, x, skin, done, later, why, today }: { top: numbe
         )
       })}
       {/* on whichever side of the bars has more room */}
-      <span className="tnum" style={{ ...quiet, ...(100 - to >= from ? { left: `calc(${to}% + 12px)` } : { right: `calc(${100 - from}% + 8px)` }), color: skin.sub }}>
+      <span className="tnum" style={{ ...quiet, ...(100 - to >= from ? { left: `calc(${to}% + 12px)` } : { right: `calc(${100 - from}% + 8px)` }), color: done ? quiet.color : "var(--color-neutral-300)" }}>
         {note}
       </span>
     </div>
