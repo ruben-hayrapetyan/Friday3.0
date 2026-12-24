@@ -1802,14 +1802,20 @@ def read_deadlines(t: str, negated: bool) -> Reading | None:
     return Reading("deadlines", "work") if late and push else None
 
 
-CAP = r"(?:at most|no more than|not more than|more than|max(?:imum)?(?: of)?|up to|less than|under|limit (?:it )?to)"
+CAP = (
+    r"(?:at most|no more than|not more than|more than|max(?:imum)?(?: of)?|up to|less than|under"
+    r"|limit (?:it |me |myself )?to)"
+)
 AMOUNT = r"(\d+(?:\.\d+)?) ?(h|hrs?|hours?|m|mins?|minutes?)"
 PER_DAY = r"(?: (?:a|per|each|every) (?:day|night)|/day| daily| a night)"
+# What may follow a day's limit and add nothing to it: "at most 6 hours a day, total", "… a day max".
+LIMIT_FILLER = r"(?:total|in total|altogether|overall|max(?:imum)?|tops|period|ever|either|at most|no more|and no more)"
 
 
 def read_cap(t: str, negated: bool) -> Reading | None:
     """`at most 6 hours a day`, `no more than 90 minutes of reading a day`, `under 6h of work daily`, `6h/day max`,
     `max 4h a day on weekends`, `don't work more than 4 hours on saturdays`: on those days only."""
+    t = re.sub(rf" (?:per|each|every) ({DAY}|weekdays?|weekend day)\b", r" on \1", t)  # "4 hours of work per weekday"
     upto = rf"(?!{PER_DAY}| on (?:{DAY_WORDS[1:]})"  # "of deep work a day": the subject runs to the day's words
     m = re.search(rf"{CAP} {AMOUNT}(?: of ((?:{upto}[a-z0-9 ])+))?({PER_DAY})?(?: on {DAY_WORDS})?(?: |$)", t)
     if m and not (m[4] or m[5]):  # "at most 2 hours" alone is a sitting, not a day's
@@ -1839,9 +1845,22 @@ def read_cap(t: str, negated: bool) -> Reading | None:
     if subject and subject_of(subject) == "work":  # "deep work" is a kind of work; "studying" is all of it
         subject = None
     days = days_of(m[5]) if m[5] else days_of(lead[1]) if lead else None
-    if not subject and (named := re.search(rf"{PER_DAY} for ([a-z0-9 ]+?) ?$", t)):
-        subject = named[1]  # "at most 4 hrs a day for client work"
-    return Reading("cap", subject_of(subject or "work"), amount=hours_of(m[1], m[2]), days=days)
+    # "2 hours a day on math", "… of reading", "… doing homework": what it's a limit on, said last (24 Dec, the audit:
+    # left out, so everything had two hours a day). Said twice, or with more than a subject, it isn't read.
+    rest = re.sub(PER_DAY, "", re.split(r"[,;:]| - ", t[m.end() - 1 :])[0]).strip()
+    if after := re.search(rf"^(?:(.*?) ?\b)?on {DAY_WORDS}$", rest):
+        rest, days = (after[1] or "").strip(), days or days_of(after[2])
+    rest = re.sub(rf"^{LIMIT_FILLER}$", "", rest)
+    if subject and re.search(r"\bspend(?:ing)?$", subject):
+        subject = None
+    if rest and subject:
+        return None
+    if rest:
+        subject = re.sub(r"^(?:of|on|for|doing|in|to|spent on) ", "", rest)
+    subject = subject_of(subject or "work")
+    if names_events(subject):
+        return None  # "at most 6 hours of class and work a day": Friday plans the work, not the classes
+    return Reading("cap", subject, amount=hours_of(m[1], m[2]), days=days)
 
 
 def hours_of(amount: str, unit: str) -> float:

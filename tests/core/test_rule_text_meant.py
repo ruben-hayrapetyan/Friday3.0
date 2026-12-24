@@ -510,6 +510,23 @@ def test_after_twelve_is_noon_unless_nothing_goes_after_it(text: str, want: str)
 @pytest.mark.parametrize(
     ("text", "want"),
     [
+        ("at most 3 hours of reading, writing and math a day", "At most 3 h of reading or writing or math a day"),
+        ("no math, physics and chem 9pm-11pm", "No math or physics or chem between 9pm and 11pm"),
+        (
+            "essays, projects and papers as late as possible",
+            "Essays or projects or papers as late as possible before it's due",
+        ),
+        ("no more than 6 hours of class and work a day", None),  # Friday plans your work, not your classes
+    ],
+)
+def test_a_list_keeps_every_name_or_isnt_read(text: str, want: str | None) -> None:
+    """Names were dropped ("At most 3 h of reading a day") or glued into one no task has ("physics chem")."""
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
         ("no work from 9 until 11", "No work between 9am and 11am"),
         ("no work from 8 till 10", "No work between 8am and 10am"),
         ("nothing from 7 until 9", "No work between 7am and 9am"),
@@ -540,6 +557,31 @@ def test_from_one_hour_until_another_is_the_time_between(text: str, want: str) -
 )
 def test_work_named_with_something_else_is_never_dropped(text: str, want: str | None) -> None:
     """The first was a rule about chores alone: work was still planned on Sunday."""
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("no more than 2 hours a day on math", "At most 2 h of math a day"),
+        ("no more than 2 hours a day of math", "At most 2 h of math a day"),
+        ("at most 2 hours a day of reading", "At most 2 h of reading a day"),
+        ("max 2h/day reading", "At most 2 h of reading a day"),
+        ("no more than 2 hours a day doing homework", "At most 2 h of homework a day"),
+        ("3 hours max of deep work a day", "At most 3 h of deep work a day"),
+        ("limit me to 2 hours a day of reading", "At most 2 h of reading a day"),
+        ("don't spend more than 2 hours a day on math", "At most 2 h of math a day"),
+        ("no more than 2 hours a day on math on weekends", "At most 2 h of math a day on weekends"),
+        ("no more than 4 hours of work per weekday", "At most 4 h a day on weekdays"),
+        # as before
+        ("at most 2 hours of math a day", "At most 2 h of math a day"),
+        ("at most 2 hours a day for math", "At most 2 h of math a day"),
+        ("at most 6 hours a day", "At most 6 h a day"),
+        ("at most 6 hours a day on weekends", "At most 6 h a day on weekends"),
+    ],
+)
+def test_a_limit_on_one_subject_is_never_a_limit_on_all_work(text: str, want: str) -> None:
+    """ "No more than 2 hours a day on math" left two hours a day for everything."""
     assert said(text) == want
 
 
