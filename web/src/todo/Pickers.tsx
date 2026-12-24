@@ -72,20 +72,23 @@ export function useDueReading(text: string, now: string, today?: string): { due:
   const local = !t ? null : /^(none|no due( date)?|clear|-)$/i.test(t) ? null : readRelative(t, now, today)
   useEffect(() => {
     if (!t || local !== null || /^(none|no due( date)?|clear|-)$/i.test(t)) return
+    // an answer for what was typed before is dropped: come last, it left the box "Reading…" (24 Dec, the audit)
+    let gone = false
+    const read = (due: string | undefined) => gone || setRead({ for: t, due })
     const timer = setTimeout(
       () =>
         query("parse", { text: `x due ${t}` }).then(
-          (out) => {
-            const f = out.fields as Record<string, unknown>
-            const due = (typeof f.due === "string" ? f.due : typeof f.due_local === "string" ? f.due_local : undefined) as string | undefined
-            // A bare time already gone today means tomorrow's, as personal read it.
-            setRead({ for: t, due: due && toMin(due) < toMin(now) && due.startsWith(now.slice(0, 10)) && !/today/i.test(t) ? fromMin(toMin(due) + 1440) : due })
-          },
-          () => setRead({ for: t, due: undefined }),
+          // as Friday reads it: a bare time gone by today is already tomorrow's there, and a date you name stays that
+          // date (24 Dec, the audit: "oct 22 2pm" typed at 4pm that day was the 23rd)
+          ({ fields: f }: { fields: Record<string, unknown> }) => read([f.due, f.due_local].find((d) => typeof d === "string") as string | undefined),
+          () => read(undefined),
         ),
       150,
     )
-    return () => clearTimeout(timer)
+    return () => {
+      gone = true
+      clearTimeout(timer)
+    }
   }, [t, local, now])
   if (!t) return { due: undefined, reading: false }
   if (local !== null || /^(none|no due( date)?|clear|-)$/i.test(t)) return { due: local, reading: false }
