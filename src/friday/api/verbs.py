@@ -1383,7 +1383,7 @@ VERBS = {
         commands.SeriesEditInput,
         True,
         True,
-        "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported",
+        "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported calendar repeat's tag and kind only.",
     ),
     "series_end": Verb("POST", "/api/c/series_end", commands.SeriesEndInput, True, True, "When a repeat stops."),
     "series_list": Verb(

@@ -8681,7 +8681,7 @@
   },
   "/api/c/series_edit": {
    "post": {
-    "summary": "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported",
+    "summary": "Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported calendar repeat's tag and kind only.",
     "operationId": "series_edit",
     "parameters": [
      {
