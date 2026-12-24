@@ -7,13 +7,13 @@ evaluated independently before it is returned, and any disagreement with the ker
 import itertools
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from friday.core.time import UNIT_MIN
+from friday.core.together import side_by_side
 from friday.engine.checker import check
 from friday.engine.compile import Compiled
 from friday.engine.construct import construct, fewest_late_order, prepare_start
@@ -139,11 +139,7 @@ def schedule(
     elif could_be_less_late(c, owner):
         afresh = construct(c)
         begin += [(afresh, False, seed) for seed in seeds]
-    if len(begin) == 1:
-        begun = [started(c, owner, config, cancel, warm, seeds[0])]
-    else:
-        with ThreadPoolExecutor(len(begin)) as pool:
-            begun = list(pool.map(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin))
+    begun = side_by_side(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin, len(begin))
     if warm:
         yours = deadline_value(c, begun[0][0])
         begun = [begun[0], *(b for b in begun[1:] if deadline_value(c, b[0]) < yours)]
@@ -563,9 +559,7 @@ def less_late_beginning(
         return repair(c, other, config.repair_steps, seed, config.mending, cancel)
 
     if config.sampler.threads > 1 and could_be_less_late(c, built):
-        with ThreadPoolExecutor(1) as pool:
-            second = pool.submit(fewest_late)
-            owner, other = as_built(), second.result()
+        owner, other = side_by_side(lambda way: way(), (as_built, fewest_late), 2)
     else:
         owner = as_built()
         other = fewest_late() if could_be_less_late(c, owner) else owner
@@ -678,10 +672,8 @@ def deadline_portfolio(
     watcher = threading.Thread(target=stop_on_cancel, daemon=True)
     watcher.start()
     try:
-        with ThreadPoolExecutor(2) as pool:
-            solves = pool.map(lambda pair: pair[0].solve(pair[1], seconds, workers, config.sampler.seed),
-                              zip(models, hints, strict=True))  # fmt: skip
-            return list(solves)
+        return side_by_side(lambda pair: pair[0].solve(pair[1], seconds, workers, config.sampler.seed),
+                            zip(models, hints, strict=True), 2)  # fmt: skip
     finally:
         finished.set()
 

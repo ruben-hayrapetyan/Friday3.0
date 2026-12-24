@@ -222,6 +222,12 @@ WITHOUT_NUMBA = """
 import sys
 for gone in ("numba", "llvmlite", "ortools", "pandas"):
     sys.modules[gone] = None  # importing it fails, as in a browser
+import subprocess, threading
+from friday.core import together
+together.THREADS = False
+def cannot(*given, **named):
+    raise OSError("not in a browser")
+threading.Thread.start = subprocess.Popen.__init__ = cannot
 from tests.engine.test_rust_search import what_friday_says
 print(what_friday_says())
 """
@@ -232,7 +238,7 @@ def what_friday_says() -> list:
     said = []
     for seed in range(6):
         p = made_up_week(seed)
-        result = schedule(p, fast(steps=3000, seed=seed, fallback=False))
+        result = schedule(p, fast(steps=3000, seed=seed, chains=3, threads=3, fallback=False))
         c = compile_problem(p)
         said.append((result.stage_values, sorted(result.plan.items()), per_rule(c, result.owner)))
         for key, slots in result.plan.items():
@@ -243,8 +249,8 @@ def what_friday_says() -> list:
 
 
 def test_friday_plans_the_same_with_no_numba_at_all() -> None:
-    """The whole of it, in a Python of its own where numba can't be loaded: the big searches by Rust, the small helpers
-    beside them in plain Python."""
+    """The whole of it, in a Python of its own where numba can't be loaded and no thread or other program started, as in
+    a browser: the big searches by Rust, the small helpers beside them in plain Python."""
     env = os.environ | {"FRIDAY_SEARCH_LIB": str(rust_search.library())}
     said = subprocess.run([sys.executable, "-W", "error::RuntimeWarning", "-c", WITHOUT_NUMBA], capture_output=True,
                           text=True, cwd=ROOT, env=env, check=False)  # fmt: skip

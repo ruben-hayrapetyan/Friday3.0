@@ -7,11 +7,11 @@ index, so the plan never depends on how many threads ran the chains.
 
 import os
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from friday.core.together import side_by_side
 from friday.engine.chain import TO_THE_END, run_chain, sample_deltas, tabu
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items
@@ -231,13 +231,7 @@ def anneal(
             begin, guard = extra[index - chains], extra_protected[index - chains]
         return run_one_chain(c, begin, guard, config, steps, t0, index, cancel)
 
-    total, threads = chains + len(extra), config.threads + len(extra)
-    if threads > 1 and total > 1:
-        with ThreadPoolExecutor(min(threads, total)) as pool:
-            outcomes = list(pool.map(run, range(total)))
-    else:
-        outcomes = [run(index) for index in range(total)]
-    return best_first(outcomes)
+    return best_first(side_by_side(run, range(chains + len(extra)), config.threads + len(extra)))
 
 
 def best_first(outcomes: list[ChainOutcome]) -> list[ChainOutcome]:

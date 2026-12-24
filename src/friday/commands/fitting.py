@@ -5,8 +5,8 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
   sleep, before the change and with it: what could no longer be done by its due, and how much free time a new task
   has before it must start. It's the best case (`best_case`: work packed into every free minute), so "late" is certain
   and "fits" means it can.
-- The exact one plans the week as a replan would, without the change and with it, side by side (the engine and
-  CP-SAT run outside Python's lock): what would end later past its due, whether it fits only by working later at
+- The exact one plans the week as a replan would, without the change and with it, side by side (the engine
+  runs outside Python's lock): what would end later past its due, whether it fits only by working later at
   night, and how many blocks would move. Planned at the same moment from the same plan, the two differ only by the
   change; against the saved plan they didn't (it may be hours old, or the night's fresh one).
 - An event that makes work late is offered up to three nearby times that don't (the same day, else the next ones).
@@ -14,7 +14,6 @@ an event (going to an optional one is an event over its time), a shove, a rule, 
 
 import time
 from collections.abc import Collection
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -23,6 +22,7 @@ from friday.api.views import FitLate, FitOut, FitTime
 from friday.commands.registry import Ctx, query, tried
 from friday.core.items import Item
 from friday.core.time import format_local, parse_utc, to_local
+from friday.core.together import side_by_side
 from friday.engine.executor import ExecutorInput, Interval, merge, slack, subtract
 from friday.engine.problem import Problem
 from friday.planner.assemble import AssembledPlan
@@ -266,8 +266,7 @@ def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
 
 
 def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
-    with ThreadPoolExecutor(2) as pool:
-        without, plan = pool.map(lambda snapshot: plan_snapshot(snapshot, warm=True), (before, after))
+    without, plan = side_by_side(lambda snapshot: plan_snapshot(snapshot, warm=True), (before, after), 2)
     # dues ahead, as What if's answer (24 Dec, the audit: of work already overdue it said "would make Old essay finish
     # 14 h 30 min later past its due", late wherever it goes, while What if said the same dinner fits)
     later = later_by(without.report, plan.report, titles, LATER_H, only=dues_ahead(after, "hard"))
