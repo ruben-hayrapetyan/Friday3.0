@@ -404,7 +404,8 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
             else:
                 fetch(conn, run, user_id, stop or threading.Event())
         except net.UpdateError as wrong:
-            went_wrong(f"{str(wrong)[0].upper()}{str(wrong)[1:]}.")
+            if not (isinstance(wrong, net.Refused) and not_yours_now(conn, run, now, user_id)):
+                went_wrong(f"{str(wrong)[0].upper()}{str(wrong)[1:]}.")
         except Exception:  # the database busy, a full disk: left "checking", every later look was ignored (22 Dec)
             log.exception("update %s", work)
             what = "look for an update" if work == "check" else "download the update"
@@ -417,6 +418,25 @@ def in_background(ctx: Ctx, run: Run, work: str) -> None:
 
     run.thread = threading.Thread(target=go, name=f"update-{work}", daemon=True)
     run.thread.start()
+
+
+def not_yours_now(conn: sqlite3.Connection, run: Run, now_utc: int, user_id: int) -> bool:
+    """The site refused a download: whether that's since the version isn't offered to you any more (you were removed as
+    a test user, or it was taken back, after the last look). Looked into at once, so what's then shown is so (24 Dec,
+    the user's answer: it said to check the connection and press Update again, which could only fail again)."""
+    version = run.version or ""
+    try:
+        if not check(conn, now_utc, user_id):  # you joined or left while it looked
+            check(conn, now_utc, user_id)
+    except net.UpdateError:
+        return False
+    look_over(conn, run, user_id)
+    if version in [e["version"] for e in offered(conn, user_id)]:
+        return False
+    with LOCK:
+        if run.state == "idle" and run.message is None:  # Stop, pressed meanwhile, has said its own
+            run.message = f"Friday {net.shown(version)} isn't offered to you any more, so nothing was downloaded."
+    return True
 
 
 def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Event) -> None:
