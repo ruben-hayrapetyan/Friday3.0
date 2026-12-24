@@ -206,6 +206,15 @@
     }
     scrollers.forEach((el, i) => (el.scrollTop = were[i]))
   }
+  // 12. a page's own button past the side of its head (25 Dec, To-do at 390px on a Mac: View options stood 13px out of
+  // the window, 122 with Replanning beside it). A head scrolls sideways for its tabs, whose next one shows at the edge;
+  // nothing shows that a button waits past it
+  for (const el of document.querySelectorAll(".fr-page-head button, .fr-page-head a[href]")) {
+    const head = el.closest(".fr-page-head")
+    if (!shown(el) || el.closest(".fr-seg") || layer(el) !== layer(head)) continue
+    const past = el.getBoundingClientRect().right + head.scrollLeft - Math.min(head.getBoundingClientRect().right, innerWidth)
+    if (past > SLACK) report("a page's button past the side of its head", el, `${Math.round(past)}px`)
+  }
   // 6. an empty box's hint cut off by the box (17 Nov: an ongoing project's hours box showed "e.g. 12h, 2.5 ho"): the
   // hint's width in the box's own font, against the room inside its padding
   // (measured in a span set in the box's font, not a canvas: a canvas reads no "ui-monospace" and measured another font)
