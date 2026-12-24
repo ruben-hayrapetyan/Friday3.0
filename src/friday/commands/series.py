@@ -63,6 +63,7 @@ from friday.core.recurrence import (
     ordinal,
     own_day_of,
     read_repeat,
+    rule_days,
     rule_parts,
     skips_at,
     with_end,
@@ -518,6 +519,10 @@ def edit_series_from(
     begins_on, apart = day, day - shown  # where a new pattern starts, and how far its days are from those you see
     opened = moved_to(ctx, old, shown) if every else None  # the time you're changing, on another day than its own
     since = stood_from(old, opened, day) if opened else day
+    if opened and not values.get("start_utc") and rule_days(rule_from(ctx, str(every)), shown, shown):
+        # one week's moved to 6pm, then "every week on this day": the later weeks are at 6pm too, as long as that one is
+        # (24 Dec, the user's answer: they kept the time it was moved from)
+        values = {"start_utc": opened["start_utc"], "end_utc": opened["end_utc"]} | values
     if values.get("start_utc"):
         # a new pattern with its time (8 Nov: the editor sent the time as an edit first, which split the repeat once,
         # and the pattern split it again: every Wednesday twice): one split, at the new time and length
@@ -607,8 +612,8 @@ def moved_to(ctx: Ctx, row: dict[str, Any], shown: date) -> dict[str, Any] | Non
     lo, hi = (format_utc(to_utc(local_midnight(d), ctx.tz)) for d in (shown, shown + timedelta(days=1)))
     found = rows(
         ctx.conn,
-        "SELECT id, detached, occurrence_date, occurrence_n FROM items WHERE series_id = ? AND status = 'todo' "
-        "AND when_kind = 'fixed' AND start_utc >= ? AND start_utc < ?",
+        "SELECT id, detached, occurrence_date, occurrence_n, start_utc, end_utc FROM items WHERE series_id = ? "
+        "AND status = 'todo' AND when_kind = 'fixed' AND start_utc >= ? AND start_utc < ?",
         [row["id"], lo, hi],
     )
     return found[0] if len(found) == 1 and found[0]["detached"] and found[0]["occurrence_date"] else None
