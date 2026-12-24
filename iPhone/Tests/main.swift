@@ -4651,13 +4651,31 @@ await test("an all-day event asks nothing of its time unless it keeps it (24 Dec
     check(Day.choosable(away), "a whole day that's busy: asked")
     let lab = snapshotOf(fixture).plan.fixed.first { $0.title == "Chem lab" }!
     check(Day.choosable(lab), "at a time: as before")
-    // let go, it holds no time, and the Mac says no more of it than that
     var s = snapshotOf(fixture)
     s.plan.fixed.append(away)
-    for choice in ["skip", "through"] {
-        let e = Phone.apply(.chose(eventId: 70, choice: choice), to: s, local: -1).plan.fixed.last!
-        check(e.blocksTime == false && e.leftOut == nil && !Day.choosable(e), "\(choice): \(e)")
-    }
+    let through = Phone.apply(.chose(eventId: 70, choice: "through"), to: s, local: -1).plan.fixed.last!
+    check(through.blocksTime == false && through.leftOut == nil && !Day.choosable(through), "worked through: \(through)")
+}
+
+await test("a whole-day event you skip has the way back on its card, as the Mac's has (24 Dec, the user's answer)") {
+    var away = Snapshot.Event(id: 70, title: "Fall break", start: "2026-10-21T00:00", end: "2026-10-23T00:00")
+    away.blocksTime = true
+    var s = snapshotOf(fixture)
+    s.plan.fixed.append(away)
+    check(Day.asksOnlyGoing(away), "going or not, and nothing of working through a day")
+    s = Phone.apply(.chose(eventId: 70, choice: "skip"), to: s, local: -1)
+    let skipped = s.plan.fixed.last!
+    check(skipped.blocksTime == false && skipped.leftOut == "skipped" && Day.held(skipped) == "off", "crossed out: \(skipped)")
+    check(Day.choosable(skipped) && Day.asksOnlyGoing(skipped), "its card still asks")
+    let back = Phone.apply(.chose(eventId: 70, choice: "going"), to: s, local: -1).plan.fixed.last!
+    check(back.blocksTime == true && back.leftOut == nil && Day.choosable(back), "going again, it keeps its day again: \(back)")
+    var gym = away
+    gym.optional = true
+    check(!Day.asksOnlyGoing(gym), "an optional one keeps its three")
+    let once = Phone.apply(.chose(eventId: 70, choice: "skip"), to: s, local: -1).plan.fixed.last!
+    check(once == skipped, "said twice: the same")
+    let lab = snapshotOf(fixture).plan.fixed.first { $0.title == "Chem lab" }!
+    check(!Day.asksOnlyGoing(lab), "nor one at a time")
 }
 
 await test("work under way is said from when it began, not the last quarter hour (24 Dec, the audit)") {
