@@ -97,6 +97,27 @@ def test_a_lab_at_a_time_is_on_its_day() -> None:
     assert event("lab 1-2 3pm")[:2] == ("lab", "2027-01-02T15:00")
 
 
+@pytest.mark.parametrize(
+    ("text", "now", "title", "rule"),
+    [
+        ("lab every thursday 1-4", THURSDAY, "lab 1-4", "FREQ=WEEKLY;BYDAY=TH"),
+        ("lab 1-4 every thursday", THURSDAY, "lab 1-4", "FREQ=WEEKLY;BYDAY=TH"),
+        ("choir rehearsal wednesdays 6-8", MAY, "choir rehearsal 6-8", "FREQ=WEEKLY;BYDAY=WE"),
+    ],
+)
+def test_two_numbers_beside_a_days_repeat_may_be_its_hours(text: str, now: datetime, title: str, rule: str) -> None:
+    """ "Lab every thursday 1-4" was due January 4, and "wednesdays 6-8", typed in May, first came in June. Which half
+    of the day isn't said, so they stay in the title."""
+    fields = quick(text, now)
+    assert (fields["title"], fields["rrule"], fields.get("due_local")) == (title, rule, None)
+    assert fields["dtstart_local"] == f"{now:%Y-%m-%d}T04:00"
+
+
+def test_a_due_said_beside_a_repeat_is_its_due() -> None:
+    fields = quick("report every thursday due 1-4")
+    assert (fields["title"], fields["due_local"]) == ("report", "2027-01-04T23:59")
+
+
 # Words read as a day, then a due that says another: they're the title's.
 
 
