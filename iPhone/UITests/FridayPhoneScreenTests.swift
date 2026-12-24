@@ -137,11 +137,11 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(app.buttons["Forgot to stop?"].waitForExistence(timeout: 5))
         app.buttons["Forgot to stop?"].tap()
         XCTAssert(app.buttons["Stop then"].waitForExistence(timeout: 5) && app.buttons["Done then"].exists, "stopped or done, then")
-        // 23 Dec, the audit: a time later than now is yesterday's, before it started: said, and not to be saved
+        // a time later than now (11pm, at 2pm) hasn't come yet: said, and not to be saved
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "11")
         XCTAssert(app.staticTexts["fix.note"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["fix.note"].label, "You started at 1:30pm. Pick a time after that.")
-        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not before it started")
+        XCTAssertEqual(app.staticTexts["fix.note"].label, "It's only 2pm. Pick a time before that.")
+        XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not after now")
         app.buttons["Cancel"].tap()
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")
     }
@@ -316,9 +316,11 @@ final class FridayPhoneScreenTests: XCTestCase {
         app.buttons["View"].tap()
         app.buttons["List"].tap()
         let time = app.staticTexts["4:40–5:10pm"], title = app.staticTexts["Advising appointment"]
-        XCTAssert(time.waitForExistence(timeout: 5) && title.exists)
-        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
+        // so large, the afternoon stands below the screen: scrolled to, as you would
+        for _ in 0..<8 where !(time.exists && title.exists) { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
         shot("list-large")
+        XCTAssert(time.waitForExistence(timeout: 5) && title.exists, "\(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+        XCTAssert(time.frame.maxY <= title.frame.minY + 1, "the time over the title, with the row's width")
     }
 
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
