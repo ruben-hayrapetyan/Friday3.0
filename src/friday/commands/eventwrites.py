@@ -35,6 +35,7 @@ from friday.core.db import one, rows
 from friday.core.html_text import html_text
 from friday.core.items import Item
 from friday.core.plain import kept, passing, status_of
+from friday.core.recurrence import local_rule
 from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import event_links, kv_get, load_item, load_settings
@@ -569,7 +570,11 @@ def repeat_there(conn: sqlite3.Connection, service: Any, link: Any, item: Item, 
         service,
         link.calendar_id,
         link.event_id,
-        {"recurrence": [f"RRULE:{google_rule(rule, tz)}"], "start": body["start"], "end": body["end"]},
+        {
+            "recurrence": [f"RRULE:{google_rule(rule, tz, 'date' in body['start'])}"],
+            "start": body["start"],
+            "end": body["end"],
+        },
     )
     start = datetime.fromtimestamp(parse_utc(item.start_utc) * 60, UTC)
     first_id = (
@@ -594,13 +599,19 @@ def repeat_there(conn: sqlite3.Connection, service: Any, link: Any, item: Item, 
         )
 
 
-def google_rule(rule: str, tz: str) -> str:
-    """A rule as Google takes it for a timed event: an end (`UNTIL`) in UTC, as RFC 5545 asks."""
+def google_rule(rule: str, tz: str, whole_day: bool = False) -> str:
+    """A rule as Google takes it: a timed event's ends (`UNTIL`) in UTC, as RFC 5545 asks, a whole day's on a date (24
+    Dec, the audit: a whole day's was sent as a time)."""
     parts = []
     for part in rule.split(";"):
-        if part.startswith("UNTIL=") and not part.endswith("Z") and "T" in part:
-            local = datetime.strptime(part.removeprefix("UNTIL="), "%Y%m%dT%H%M%S").replace(tzinfo=ZoneInfo(tz))
-            part = f"UNTIL={local.astimezone(UTC):%Y%m%dT%H%M%SZ}"
+        if part.upper().startswith("UNTIL="):
+            until = local_rule(part, tz)[6:]  # on your clock: a date, or a time
+            if whole_day:
+                part = f"UNTIL={until[:8]}"
+            else:
+                at = until if "T" in until else f"{until}T235959"
+                local = datetime.strptime(at, "%Y%m%dT%H%M%S").replace(tzinfo=ZoneInfo(tz))
+                part = f"UNTIL={local.astimezone(UTC):%Y%m%dT%H%M%SZ}"
         parts.append(part)
     return ";".join(parts)
 
