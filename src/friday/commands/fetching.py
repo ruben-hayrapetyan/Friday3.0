@@ -520,6 +520,8 @@ def extract_pending(
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
     for r in command.in_line(pending):
+        if not command.waits(r["id"]):  # its mailbox was removed, or it was, while others were read
+            continue
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
@@ -553,6 +555,8 @@ def extract_pending(
             continue
         command.answered()
         record_spend(conn, user_id, today.isoformat(), tokens)
+        if not command.waits(r["id"]):  # removed while the AI had it: nothing of it is suggested
+            continue
         conn.execute(ANSWERS, [r["source_id"]])
         batch = f"{r['title'] or 'document'} {uuid.uuid4().hex[:6]}" if syllabus else None
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)

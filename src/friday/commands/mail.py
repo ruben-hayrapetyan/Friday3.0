@@ -33,6 +33,7 @@ OLDER = "A newer message in its thread was read instead (it quotes this one)"
 ELSEWHERE = "The same message came to another of your Google accounts and was seen there"
 WITH_PDFS = "To be read on the next reading of your mail, with its PDFs"
 GONE = "That message is no longer in your mailbox"
+REMOVED = "Its mailbox was removed before this was read"
 CANT_READ = "Friday couldn't read this message: it isn't put together as mail should be"
 MOST_LISTED = 2000  # of what the query finds, the newest looked at for ones not read yet
 # What a message's own text can make Python's mail reader raise; a mailbox that fails raises others (OSError, IMAP's)
@@ -95,8 +96,23 @@ def mail_source(
         conn.execute(
             "UPDATE sources SET config = ?, enabled = ? WHERE id = ?", [json.dumps(claimed), enabled, found["id"]]
         )
+        if back:
+            read_after_all(conn, found["id"])
         found = found | {"config": json.dumps(claimed), "enabled": enabled}
     return found
+
+
+def leave_unread(ctx: Ctx, source_id: int, why: str = REMOVED) -> None:
+    """What a source brought that still waits for the AI isn't read once you remove it (24 Dec, the audit: it went to
+    the AI when that next answered, and its tasks came to the Inbox)."""
+    for r in rows(ctx.conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND status = 'new'", [source_id]):
+        ctx.db.update("raw_inputs", {"id": r["id"]}, {"status": "ignored", "error": why})
+
+
+def read_after_all(conn: sqlite3.Connection, source_id: int) -> None:
+    """The mailbox is back: what was left unread when it was removed waits to be read again."""
+    conn.execute("UPDATE raw_inputs SET status = 'new', error = NULL WHERE source_id = ? AND status = 'ignored' "
+                 "AND error = ?", [source_id, REMOVED])  # fmt: skip
 
 
 def read_messages(

@@ -17,10 +17,11 @@ from friday.commands import fetching
 from friday.commands.fetching import sync
 from friday.commands.mail import OLDER, WITH_PDFS
 from friday.core.items import FieldError
+from friday.ingest import llm
 from friday.integrations import oauth, outlook
 from friday.integrations.base import ConnectorError
 from friday.sim.fakes import FakeGmail, mail
-from friday.sync import gmail, imap_any, imap_mail
+from friday.sync import gmail, google_auth, imap_any, imap_mail
 from tests.commands.helpers import App, new_app
 from tests.ingest.fakes import FakeClient
 from tests.integrations.fake_microsoft import TOKENS, FakeGraph
@@ -462,6 +463,102 @@ class TestEveryPdfOfAMessage:
         ]
         got = outlook.GraphMailService(TOKENS, {}, graph.transport).read(sent)
         assert [p.name for p in got.pdfs] == ["a.pdf"] and got.left_out == ["c.pdf"]
+
+
+FOUND = {"is_syllabus": False, "items": [{"title": "Lab report", "preset": "Assignment", "confidence": 0.9}]}
+
+
+class SignedOut:
+    """The AI's command, signed out: it answers nothing, and what it's asked waits."""
+
+    def __init__(self) -> None:
+        self.messages = self
+
+    def create(self, **request: Any) -> Any:
+        raise llm.CommandFailed("claude exited 1: Not logged in")
+
+
+def asked_about(app: App) -> list[str]:
+    return [s["input"]["title"] for s in app.do("inbox")["suggestions"]]
+
+
+class TestRemovedWhileItsMailWaited:
+    """24 Dec, the audit: mail piles up unread while the AI is signed out or none is chosen; the mailbox removed
+    meanwhile, all of it still went to the AI once it answered, and its tasks came to the Inbox."""
+
+    def test_a_mailbox_by_app_password(self, app: App, icloud: FakeMailServer) -> None:
+        add(icloud, "Lab 1")
+        reading(app, client=SignedOut())
+        app.do("mail_app_forget", address=ICLOUD)
+        ai = FakeClient(FOUND)
+        reading(app, 120, ai)
+        assert ai.calls == [] and asked_about(app) == []
+        (seen,) = app.do("mail_log")
+        assert seen["status"] == "skipped" and "removed" in seen["why"]
+        app.do("mail_app_set", provider="icloud", address=ICLOUD, password=APP_PASSWORD)  # back: read after all
+        reading(app, 121, ai)
+        assert len(ai.calls) == 1 and asked_about(app) == ["Lab report"]
+
+    def test_a_gmail_by_app_password(self, app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+        server = FakeImap([(1, 501, gmail_message(PROF, "Lab 1", "Due Friday."))])
+        monkeypatch.setattr(imap_mail, "CONNECT", [lambda host: server])
+        app.do("gmail_app_set", address=GMAIL, password=GMAIL_PASSWORD)
+        reading(app, client=SignedOut())
+        assert [r["status"] for r in app.table("raw_inputs")] == ["new"]
+        app.do("gmail_app_set", address=GMAIL, password="")
+        ai = FakeClient(FOUND)
+        reading(app, 120, ai)
+        assert ai.calls == [] and asked_about(app) == []
+        app.do("gmail_app_set", address=GMAIL, password=GMAIL_PASSWORD)
+        reading(app, 121, ai)
+        assert asked_about(app) == ["Lab report"]
+
+    def test_a_google_account(self, app: App, tmp_path: Path) -> None:
+        def signed_in() -> None:
+            scopes = [*google_auth.LOGIN_SCOPES, google_auth.GMAIL_SCOPE]
+            google_auth.rewrite(tmp_path, lambda found, have: {GMAIL: {"token": "x", "scopes": scopes}})
+
+        signed_in()
+        box = {GMAIL: FakeGmail([mail("a1", PROF, "Lab 1", "<p>Due Friday.</p>")])}
+        sync(app.conn, app.now_utc, client=SignedOut(), mail=box)
+        assert [r["status"] for r in app.table("raw_inputs")] == ["new"]
+        app.do("google_remove", account=GMAIL)
+        ai = FakeClient(FOUND)
+        reading(app, 120, ai)
+        assert ai.calls == [] and asked_about(app) == []
+        signed_in()
+        sync(app.conn, app.now_utc + 121, client=ai, mail=box)
+        assert len(ai.calls) == 1 and asked_about(app) == ["Lab report"]
+
+    def test_another_mailboxs_mail_is_still_read(
+        self, app: App, icloud: FakeMailServer, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        server = FakeImap([(1, 501, gmail_message(PROF, "Lab 2", "Due Friday."))])
+        monkeypatch.setattr(imap_mail, "CONNECT", [lambda host: server if host == "imap.gmail.com" else icloud])
+        app.do("gmail_app_set", address=GMAIL, password=GMAIL_PASSWORD)
+        add(icloud, "Lab 1")
+        reading(app, client=SignedOut())
+        app.do("mail_app_forget", address=ICLOUD)
+        reading(app, 120)
+        assert rows_of(app)["Lab 1"][0] == "ignored" and rows_of(app)["Lab 2"][0] == "extracted"
+
+    @pytest.mark.parametrize("when", [1, 2])  # while its first message is with the AI, or its second
+    def test_removed_while_its_mail_is_being_read_the_rest_isnt(
+        self, app: App, icloud: FakeMailServer, when: int
+    ) -> None:
+        for n in (1, 2, 3):
+            add(icloud, f"Lab {n}")
+
+        class Reading(FakeClient):
+            def create(self, **request: Any) -> Any:
+                answer = super().create(**request)
+                if len(self.calls) == when:
+                    app.do("mail_app_forget", address=ICLOUD)
+                return answer
+
+        ai = Reading(FOUND)
+        reading(app, client=ai)
+        assert len(ai.calls) == when and len(asked_about(app)) == when - 1  # the answer that came after, too late
 
 
 class TestReadItOnAMailboxNoLongerRead:

@@ -11,6 +11,7 @@ from friday.api.commands import Changed, GmailAppInput
 from friday.api.types import Empty
 from friday.commands.ai import toml_of
 from friday.commands.connecting import data_file
+from friday.commands.mail import leave_unread, read_after_all
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.core.db import rows
@@ -90,6 +91,7 @@ def switch_off(ctx: Ctx, kind: str, address: str) -> None:
     for source in of_mailbox(ctx.conn, ctx.user_id, kind, address):
         config = json.dumps(json.loads(source["config"] or "{}") | {"account_removed": True})
         ctx.conn.execute("UPDATE sources SET enabled = 0, config = ? WHERE id = ?", [config, source["id"]])
+        leave_unread(ctx, source["id"])
     gmail = ctx.settings["gmail"]
     if (
         gmail.enabled
@@ -109,6 +111,7 @@ def switch_on(conn: sqlite3.Connection, user_id: int, kind: str, address: str) -
             "config = json_remove(config, '$.account_removed') WHERE id = ?",
             [source["id"]],
         )
+        read_after_all(conn, source["id"])
 
 
 def of_mailbox(conn: sqlite3.Connection, user_id: int, kind: str, address: str) -> list[dict]:
