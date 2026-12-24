@@ -120,3 +120,120 @@ def test_what_fits_the_gap_says_how_much_of_it_a_goal_or_a_side_project_would_ta
     now = app.do("now")
     fits = {f["title"]: f["minutes"] for f in now["fits"]}
     assert now["gap_minutes"] == 120 and fits["Email"] == 30 and 0 < fits["Guitar"] <= 120
+
+
+# 24 Dec, the audit: the Now bar and the Linux tray against the Plan page and the phone, once more.
+
+
+def test_a_block_started_and_paused_is_one_block_on_now_as_in_the_plan(app: App) -> None:
+    """Start at 9:02 and Pause at 9:20 inside Essay's 9 to 11am: the bar said "Now 9am to 9:30am, then Essay 9:30am"."""
+    essay = app.do("add", title="Essay", duration_min=120, due="2026-10-19T13:00")["item"]["id"]
+    lab = app.do("add", title="Lab", duration_min=60, due="2026-10-19T17:00", after=[essay])["item"]["id"]
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:02").do("start", id=essay)
+    app.at("2026-10-19T09:20").do("stop", id=essay)
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:21")
+    shown = [b for b in app.do("plan")["blocks"] if b["end"] > "2026-10-19T09:21"]
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["current"]["end"]) == (essay, shown[0]["end"]) and shown[0][
+        "end"
+    ] > "2026-10-19T11"
+    assert (now["next"]["item_id"], now["next"]["start"], now["then_same"]) == (lab, shown[1]["start"], False)
+    details = [b for b in app.do("item", id=essay)["blocks"] if b["end"] > "2026-10-19T09:21"]
+    assert [b["end"] for b in details] == [shown[0]["end"]]
+    app.do("start", id=essay)  # gone on with: the same block still
+    assert app.do("now")["current"]["end"] == shown[0]["end"]
+
+
+def test_a_sitting_with_one_part_locked_is_one_block_on_now(app: App) -> None:
+    essay = app.do("add", title="Essay", duration_min=120, due="2026-10-19T11:15")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T10:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    app.at("2026-10-19T09:20")
+    assert app.do("plan")["blocks"][-1]["end"] == "2026-10-19T11:00"
+    now = app.do("now")
+    assert (now["current"]["item_id"], now["current"]["end"], now["next"]) == (essay, "2026-10-19T11:00", None)
+
+
+def test_timing_something_not_planned_now_what_comes_next_is_the_next_thing_planned(app: App) -> None:
+    """Essay (3 h, Wednesday's) begun at 9am: the bar said "then Reading 2pm" and walked past Lab report at 10."""
+    essay = pinned(app, "Essay", "2026-10-21T10:00", "2026-10-21T13:00", 180)
+    lab = pinned(app, "Lab report", "2026-10-19T10:00", "2026-10-19T11:00", 60)
+    pinned(app, "Reading", "2026-10-19T14:00", "2026-10-19T15:00", 60)
+    replan(app.conn, app.now_utc)
+    app.do("start", id=essay)
+    for at in ("09:05", "09:45"):
+        now = app.at(f"2026-10-19T{at}").do("now")
+        assert (now["next"]["item_id"], now["next"]["start"]) == (lab, "2026-10-19T10:00"), at
+        assert now["current"]["end"] == "2026-10-19T12:00" and not now["then_same"], at  # all that's left of it
+
+
+def test_timing_what_is_planned_for_later_today_names_what_comes_before_it(app: App) -> None:
+    """Essay's own block at 3pm, Lab report at 10am: "then nothing else today", 40 minutes before Lab report."""
+    essay = pinned(app, "Essay", "2026-10-19T15:00", "2026-10-19T18:00", 180)
+    lab = pinned(app, "Lab report", "2026-10-19T10:00", "2026-10-19T11:00", 60)
+    replan(app.conn, app.now_utc)
+    app.do("start", id=essay)
+    now = app.at("2026-10-19T09:20").do("now")
+    assert (now["next"]["item_id"], now["then_same"]) == (lab, False)
+
+
+def test_an_event_that_begins_during_another_is_next(app: App) -> None:
+    """Lecture 1 to 3pm, Advisor meeting at 2: the bar said "then Club 5pm" until the lecture was over."""
+    event(app, "Lecture", "2026-10-19T13:00", "2026-10-19T15:00")
+    advisor = event(app, "Advisor meeting", "2026-10-19T14:00", "2026-10-19T16:00")
+    club = event(app, "Club", "2026-10-19T17:00", "2026-10-19T18:00")
+    replan(app.conn, app.now_utc)
+    now = app.at("2026-10-19T13:20").do("now")
+    assert (now["current"]["title"], now["next"]["item_id"]) == ("Lecture", advisor)
+    now = app.at("2026-10-19T14:10").do("now")  # both on: the one begun first is shown, and what comes after is next
+    assert (now["current"]["title"], now["next"]["item_id"]) == ("Lecture", club)
+
+
+def test_an_event_during_what_youre_timing_is_next(app: App) -> None:
+    essay = pinned(app, "Essay", "2026-10-19T09:00", "2026-10-19T12:00", 180)
+    replan(app.conn, app.now_utc)
+    call = event(app, "Call", "2026-10-19T10:30", "2026-10-19T11:00")
+    app.do("start", id=essay)
+    assert app.at("2026-10-19T09:10").do("now")["next"]["item_id"] == call
+
+
+def test_an_event_days_away_comes_before_work_planned_after_it(app: App) -> None:
+    """Friday 6pm, Brunch on Sunday, Essay on Monday: the bar said "Free until Mon 9am, then Essay", as events were
+    read for a day only and work for as far as the plan goes."""
+    app.at("2026-10-23T18:00")
+    brunch = event(app, "Brunch", "2026-10-25T10:00", "2026-10-25T12:00")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")  # with no work at all
+    assert (now["next"]["item_id"], now["free_until"]) == (brunch, "2026-10-25T10:00")
+    item = app.do("add", title="Essay", duration_min=60, due="2026-10-27T17:00")["item"]["id"]
+    app.do("pin", id=item, start="2026-10-26T09:00", end="2026-10-26T10:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")
+    assert (now["next"]["item_id"], now["free_until"]) == (brunch, "2026-10-25T10:00")
+    app.do("edit", id=brunch, free=True, blocks_time=False)  # worked through: your free time goes on to the essay
+    assert app.do("now")["next"]["item_id"] == item
+
+
+def hide_office_hours(app: App, count: bool) -> None:
+    categories = app.do("settings")["categories"]
+    categories["filter"] = {"label": "Office hours", "pattern": "office hours"}
+    app.do("settings_set", key="categories", value=categories)
+    app.do("settings_set", key="busy", value=app.do("settings")["busy"] | {"count_filtered": count})
+
+
+@pytest.mark.parametrize("count", [False, True])
+def test_an_event_your_filter_hides_is_never_named(app: App, count: bool) -> None:
+    """Filtered out in Settings, office hours aren't drawn on the Plan page, and the bar had them "on now". Counted as
+    busy all the same, they end your free time unnamed, as a hidden calendar's events do."""
+    hide_office_hours(app, count)
+    event(app, "CS 2112 Office Hours", "2026-10-19T10:00", "2026-10-19T12:00")
+    event(app, "MATH Office Hours", "2026-10-19T13:00", "2026-10-19T14:00")
+    lab = event(app, "Lab", "2026-10-19T15:00", "2026-10-19T16:00")
+    replan(app.conn, app.now_utc)
+    now = app.at("2026-10-19T10:30").do("now")
+    assert (now["current"], now["current_source"]) == (None, "free")
+    assert now["next"]["item_id"] == lab
+    assert now["free_until"] == (None if count else "2026-10-19T15:00")
+    assert app.at("2026-10-19T12:30").do("now")["free_until"] == f"2026-10-19T{13 if count else 15}:00"

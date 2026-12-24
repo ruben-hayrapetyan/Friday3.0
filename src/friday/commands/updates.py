@@ -15,6 +15,7 @@ every look and download from then on; the site answers with the test users' feed
 it is, or that it doesn't know it. Leaving forgets the code, and you're offered everyone's newest version, which can
 have a lower number (16 Dec: the two lines' numbers don't line up), unless it couldn't open your data."""
 
+import json
 import logging
 import os
 import re
@@ -205,8 +206,21 @@ def check(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:
 
 def has_newer_data(conn: sqlite3.Connection) -> bool:
     """Whether the data holds a setting everyone's 0.8.2.0 stops at (sync/updates.py CANT_OPEN_NEWER): your own
-    shortcuts are the only one since."""
-    return one(conn, "SELECT 1 FROM settings WHERE key = 'shortcuts'") is not None
+    shortcuts, or a rule with a part it doesn't know, which left it unable to plan at all (24 Dec, the second
+    audit)."""
+    return (
+        one(
+            conn,
+            "SELECT 1 FROM settings, json_tree(settings.value) AS part WHERE settings.key = 'shortcuts' "
+            "OR (settings.key = 'rules' AND part.key IN (SELECT value FROM json_each(?))) LIMIT 1",
+            [json.dumps(RULE_PARTS_SINCE)],
+        )
+        is not None
+    )
+
+
+# What a rule's scope or params may hold since 0.8.2 (tests/commands/test_rules_of_another_version.py has all it knew)
+RULE_PARTS_SINCE = ("any_of", "other_days")
 
 
 def due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:

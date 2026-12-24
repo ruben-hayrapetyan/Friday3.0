@@ -349,10 +349,13 @@ private actor Questions {
 
 /// Friday's server on this Mac over its own HTTP API.
 final class LocalFriday: FridayAPI {
-    let base: URL
+    private let address: () -> URL
+    private var base: URL { address() }
 
-    init(base: URL) {
-        self.base = base
+    /// `base` is asked for each time: Friday's server may have had to move to another port since (24 Dec, the audit: the
+    /// iPhone's link kept asking the old one).
+    init(base: @autoclosure @escaping () -> URL) {
+        address = base
     }
 
     func query(_ name: String) async -> Any? {

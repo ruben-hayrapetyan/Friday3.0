@@ -23,6 +23,7 @@ HOST = r"^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 
 @command("mail_app_set", logged=False)  # the password is never logged, so there is nothing to undo with
 def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
+    """Connect an iCloud, Yahoo, Fastmail or other mailbox with an app password, to read its mail for things to do."""
     provider = imap_any.PROVIDERS[inp.provider]
     address = inp.address.strip().lower()
     password = inp.password.strip()
@@ -76,6 +77,7 @@ def mail_app_set(ctx: Ctx, inp: MailAppInput) -> Changed:
 
 @command("mail_app_forget", logged=False)
 def mail_app_forget(ctx: Ctx, inp: MailAppForgetInput) -> Changed:
+    """Forget a mailbox connected here (any but Gmail), and stop reading it."""
     address = inp.address.strip().lower()
     with SECRETS_HELD:  # one change to secrets.toml at a time (audit, 12 Nov)
         kept = secrets()

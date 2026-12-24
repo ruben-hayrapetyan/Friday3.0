@@ -358,3 +358,230 @@ def test_one_deleted_before_this_leaves_nothing_behind_either(app: App) -> None:
     app.conn.execute("INSERT INTO kv (user_id, key, value) VALUES (1, 'series_calendars', '{\"1\": \"\"}')")
     weekly(app, "Chess", "2026-10-20T10:00", "2026-10-20T11:00", "tue")
     assert len(app.table("event_writes")) == len(rows(app, "Chess"))
+
+
+# 24 Dec, the audit: a new pattern set together with an earlier day lost the very day you set.
+
+
+def gym(app: App, every: str = "wed", **more: Any) -> int:
+    return weekly(app, "Gym", "2026-10-21T19:00", "2026-10-21T20:00", every, **more)
+
+
+@pytest.mark.parametrize(
+    ("start", "every", "then"),
+    [
+        ("2026-10-27", "tue,thu", ["Wed 10-21", "Tue 10-27", "Thu 10-29", "Tue 11-03"]),
+        ("2026-10-27", "tue", ["Wed 10-21", "Tue 10-27", "Tue 11-03", "Tue 11-10"]),
+        ("2026-10-26", "day", ["Wed 10-21", "Mon 10-26", "Tue 10-27", "Wed 10-28"]),
+        ("2026-10-30", "fri", ["Wed 10-21", "Fri 10-30", "Fri 11-06", "Fri 11-13"]),  # later, as before
+        ("2026-10-21", "day", ["Wed 10-21", "Thu 10-22", "Fri 10-23", "Sat 10-24"]),  # one that's there already stays
+    ],
+)
+def test_a_new_pattern_begins_on_the_earlier_day_you_set(app: App, start: str, every: str, then: list[str]) -> None:
+    series = gym(app)
+    app.do("series_edit", id=series, from_date="2026-10-28", start=f"{start}T19:00", end=f"{start}T20:00", every=every)
+    assert [t[:9] for t in todo(app, "Gym")[:4]] == then
+    one_each_day(app, "Gym")
+
+
+def test_so_from_its_very_first_time(app: App) -> None:
+    series = gym(app)
+    app.do("series_edit", id=series, from_date="2026-10-21", start="2026-10-20T19:00", end="2026-10-20T20:00",
+           every="tue,thu")  # fmt: skip
+    assert [t[:9] for t in todo(app, "Gym")[:3]] == ["Tue 10-20", "Thu 10-22", "Tue 10-27"]
+    assert len(app.table("series")) == 1
+
+
+def test_one_that_ends_after_so_many_times_still_has_as_many(app: App) -> None:
+    series = gym(app, "rrule:FREQ=WEEKLY;BYDAY=WE;COUNT=5")
+    app.do("series_edit", id=series, from_date="2026-10-28", start="2026-10-27T19:00", end="2026-10-27T20:00",
+           every="rrule:FREQ=WEEKLY;BYDAY=TU;COUNT=5")  # fmt: skip
+    assert len(todo(app, "Gym")) == 5
+
+
+# 24 Dec, the audit: this week's time moved alone, then made the pattern ("Every week on Thursday"), was there twice.
+
+
+def moved_alone(app: App, to: str, day: str = "2026-10-28", at: int = 18) -> int:
+    item = on(app, "Gym", day)
+    app.do("edit", id=item, start=f"{to}T{at}:00", end=f"{to}T{at + 1}:00")
+    return item
+
+
+@pytest.mark.parametrize(
+    ("to", "every", "then"),
+    [
+        ("2026-10-29", "thu", ["Wed 10-21 19:00", "Thu 10-29 18:00", "Thu 11-05 19:00"]),  # moved later
+        ("2026-10-26", "mon", ["Wed 10-21 19:00", "Mon 10-26 18:00", "Mon 11-02 19:00"]),  # or earlier
+        ("2026-10-27", "tue,wed", ["Wed 10-21 19:00", "Tue 10-27 18:00", "Wed 10-28 19:00"]),  # its old day too
+        (
+            "2026-10-28",
+            "wed,fri",
+            ["Wed 10-21 19:00", "Wed 10-28 18:00", "Fri 10-30 19:00"],
+        ),  # only its hour, as before
+    ],
+)
+def test_the_time_you_moved_is_the_first_of_the_new_pattern(app: App, to: str, every: str, then: list[str]) -> None:
+    series = gym(app)
+    item = moved_alone(app, to)
+    app.do("series_edit", id=series, from_date=to, every=every)
+    assert todo(app, "Gym")[:3] == then
+    assert next(i for i in rows(app, "Gym") if i["id"] == item)["series_id"] == app.table("series")[-1]["id"]
+    for _ in range(2):  # and the night makes none beside it
+        assert len({t[:9] for t in todo(app, "Gym")}) == len(todo(app, "Gym"))
+        app.do("materialize")
+
+
+def test_what_you_set_with_the_pattern_is_on_that_time_too(app: App) -> None:
+    series = gym(app)
+    item = moved_alone(app, "2026-10-29")
+    app.do("series_edit", id=series, from_date="2026-10-29", every="thu", title="Gym", start="2026-10-29T17:00",
+           end="2026-10-29T17:45", location="Teagle")  # fmt: skip
+    assert todo(app, "Gym")[:3] == ["Wed 10-21 19:00", "Thu 10-29 17:00", "Thu 11-05 17:00"]
+    assert next(i for i in rows(app, "Gym") if i["id"] == item)["location"] == "Teagle"
+    app.do("edit", id=on(app, "Gym", "2026-11-05"), start="2026-11-05T16:00", end="2026-11-05T17:00",
+           from_date="2026-10-29")  # fmt: skip
+    assert todo(app, "Gym")[1] == "Thu 10-29 16:00"  # one of the repeat's own again: a later change takes it along
+
+
+def test_the_only_time_there_was_leaves_no_empty_repeat_behind(app: App) -> None:
+    series = gym(app)
+    moved_alone(app, "2026-10-22", day="2026-10-21")
+    app.do("series_edit", id=series, from_date="2026-10-22", every="thu")
+    assert todo(app, "Gym")[:2] == ["Thu 10-22 18:00", "Thu 10-29 19:00"]
+    assert [r["pattern"] for r in app.do("series_list")] == ["Every Thursday"]
+
+
+def test_a_time_between_them_stays(app: App) -> None:
+    """Wednesday's moved past Thursday's to Friday, and Fridays from there on: Thursday's is before that."""
+    series = gym(app, "wed,thu")
+    moved_alone(app, "2026-10-30")
+    app.do("series_edit", id=series, from_date="2026-10-30", every="fri")
+    assert todo(app, "Gym")[:5] == [
+        "Wed 10-21 19:00", "Thu 10-22 19:00", "Thu 10-29 19:00", "Fri 10-30 18:00", "Fri 11-06 19:00"
+    ]  # fmt: skip
+
+
+def test_one_moved_onto_another_of_its_days_isnt_taken_for_that_days_own(app: App) -> None:
+    series = gym(app, "mon,wed")
+    moved_alone(app, "2026-10-28", day="2026-10-26")
+    app.do("series_edit", id=series, from_date="2026-10-28", every="wed")
+    assert todo(app, "Gym")[1:4] == ["Wed 10-28 18:00", "Wed 10-28 19:00", "Wed 11-04 19:00"]
+
+
+# 24 Dec, the audit: a time moved alone to another day, then moved again with the later ones, was refused ("repeats on
+# set dates") or moved the wrong weekday and doubled one.
+
+
+def test_a_time_moved_alone_can_take_the_later_ones_along(app: App) -> None:
+    gym(app)
+    item = moved_alone(app, "2026-10-29")
+    app.do("edit", id=item, start="2026-10-30T18:00", end="2026-10-30T19:00", from_date="2026-10-29")
+    assert todo(app, "Gym")[:4] == ["Wed 10-21 19:00", "Fri 10-30 18:00", "Fri 11-06 18:00", "Fri 11-13 18:00"]
+    one_each_day(app, "Gym")
+    app.do("edit", id=on(app, "Gym", "2026-11-06"), title="Climbing", from_date="2026-10-30")
+    assert todo(app, "Climbing")[0] == "Fri 10-30 18:00"  # one of the repeat's own again
+
+
+def test_it_moves_its_own_weekday_not_the_one_it_was_put_on(app: App) -> None:
+    gym(app, "mon,wed")
+    item = moved_alone(app, "2026-10-28", day="2026-10-26", at=9)
+    app.do("edit", id=item, start="2026-10-29T09:00", end="2026-10-29T10:00", from_date="2026-10-28")
+    assert [t[:9] for t in todo(app, "Gym")[:5]] == [
+        "Wed 10-21", "Wed 10-28", "Thu 10-29", "Wed 11-04", "Thu 11-05"
+    ]  # fmt: skip
+    one_each_day(app, "Gym")
+
+
+def test_moved_back_to_its_own_day_only_the_hour_changes(app: App) -> None:
+    gym(app)
+    item = moved_alone(app, "2026-10-29")
+    app.do("edit", id=item, start="2026-10-28T17:00", end="2026-10-28T18:00", from_date="2026-10-29")
+    assert todo(app, "Gym")[:3] == ["Wed 10-21 19:00", "Wed 10-28 17:00", "Wed 11-04 17:00"]
+    one_each_day(app, "Gym")
+
+
+# 24 Dec, the audit: a to-do's gap ("at least 5 days after the last") was forgotten when its pattern changed.
+
+
+def test_the_days_apart_go_along_with_a_new_pattern(app: App) -> None:
+    app.do("series_add", title="Laundry", every="week", duration_min=60)
+    app.do("series_spacing", id=1, days=5)
+    app.at("2026-11-04T09:00").do("series_edit", id=1, every="tue")
+    assert [(r["pattern"], r["min_gap_days"]) for r in app.do("series_list")][-1] == ("Every Tuesday", 5)
+    gym(app)
+    app.do("series_spacing", id=app.table("series")[-1]["id"], days=5)
+    app.do("edit", id=on(app, "Gym", "2026-11-11"), start="2026-11-12T19:00", end="2026-11-12T20:00",
+           from_date="2026-11-11")  # fmt: skip
+    assert app.table("series")[-1]["min_gap_days"] == 5
+
+
+# 24 Dec, the audit: 30 minutes read this morning, and Reading made 45 minutes from today on, had all 45 still to do.
+
+
+def reading(app: App, minutes: int = 30) -> tuple[int, int]:
+    series = app.do("series_add", title="Reading", every="day", duration_min=60)["id"]
+    item = on(app, "Reading", "2026-10-19")
+    app.do("log", id=item, start="2026-10-19T08:00", end=f"2026-10-19T08:{minutes}")
+    return series, item
+
+
+def test_todays_work_counts_toward_its_new_length(app: App) -> None:
+    series, item = reading(app)
+    app.do("series_edit", id=series, duration_min=45, from_date="2026-10-19")
+    (today,) = [i for i in app.do("items") if i["title"] == "Reading" and i["id"] == item]
+    assert (today["done_min"], today["duration_min"]) == (30, 45)
+    one_each_day(app, "Reading")
+    assert app.table("items")[0]["series_id"] == app.table("series")[-1]["id"]
+
+
+def test_a_new_pattern_without_today_keeps_the_time_you_put_in_all_the_same(app: App) -> None:
+    series, item = reading(app)
+    app.do("series_edit", id=series, every="tue,thu", from_date="2026-10-19")
+    assert next(i for i in rows(app, "Reading") if i["id"] == item)["status"] == "dropped"
+    assert app.table("progress")[0]["item_id"] == item
+    assert not [i for i in rows(app, "Reading") if i["status"] == "todo" and i["occurrence_date"] == "2026-10-19"]
+
+
+# 24 Dec, the audit: a repeating to-do's due taken off from a day on was an error inside Friday, or was kept.
+
+
+@pytest.mark.parametrize("how", ["edit", "series_edit"])
+def test_taking_the_due_off_leaves_each_time_its_own_window(app: App, how: str) -> None:
+    app.do("add", title="Reflection", duration_min=30, due="2026-10-23T17:00", every="fri")
+    app.do("series_add", title="Plain", duration_min=30, every="fri")  # one that never had a due of its own
+    item, series = on(app, "Reflection", "2026-10-30"), app.table("series")[0]["id"]
+    whose = {"id": item} if how == "edit" else {"id": series, "every": "fri"}
+    app.do(how, due=None, from_date="2026-10-30", **whose)
+    dues = {i["occurrence_date"]: i["due_utc"] for i in rows(app, "Reflection") if i["status"] == "todo"}
+    plain = {i["occurrence_date"]: i["due_utc"] for i in rows(app, "Plain")}
+    assert dues.pop("2026-10-23") == "2026-10-23T21:00Z"  # before that day: as it was
+    assert dues == {d: plain[d] for d in dues} and "2026-10-30" in dues
+
+
+def test_taking_the_due_off_one_that_opens_at_an_hour_still_gives_it_an_end(app: App) -> None:
+    app.do("series_add", title="Lunch", every="day", duration_min=30, release_offset_min=450, due_offset_min=630)
+    app.do("edit", id=on(app, "Lunch", "2026-10-20"), due=None, from_date="2026-10-20")
+    later = [i for i in rows(app, "Lunch") if i["occurrence_date"] >= "2026-10-20"]
+    assert all(i["due_utc"] and i["due_utc"] > i["release_utc"] for i in later)
+    app.do("edit", id=on(app, "Lunch", "2026-10-21"), release=None, from_date="2026-10-21")
+    from_its_day = next(i for i in rows(app, "Lunch") if i["occurrence_date"] == "2026-10-22")
+    assert from_its_day["release_utc"] == "2026-10-22T08:00Z"  # 4am, when its day begins
+
+
+def test_an_event_cant_lose_its_start_and_is_said_so(app: App) -> None:
+    gym(app)
+    with pytest.raises(FieldError, match="say when it starts and ends"):
+        app.do("edit", id=on(app, "Gym", "2026-10-28"), start=None, from_date="2026-10-28")
+
+
+# 24 Dec, the audit: a class that begins on 24 Nov, asked on 19 Oct to be on Tuesdays and Thursdays, began the next day.
+
+
+def test_a_repeat_not_begun_keeps_its_first_day_when_no_date_is_named(app: App) -> None:
+    series = weekly(app, "Class", "2026-11-24T10:00", "2026-11-24T11:00", "tue")
+    app.do("series_edit", id=series, every="tue,thu")
+    assert todo(app, "Class")[:3] == ["Tue 11-24 10:00", "Thu 11-26 10:00", "Tue 12-01 10:00"]
+    assert len(app.table("series")) == 1
+    app.at("2026-11-25T09:00").do("series_edit", id=series, every="wed")  # begun: from today, as it was
+    assert todo(app, "Class")[:3] == ["Tue 11-24 10:00", "Wed 11-25 10:00", "Wed 12-02 10:00"]

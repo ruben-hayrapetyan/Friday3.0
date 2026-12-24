@@ -500,7 +500,7 @@ def test_installing_again_sets_friday_up_only_where_it_says_it_isnt(
         [folder / "setup.sh", "--no-open"], env={**env, **ours}, capture_output=True, text=True, timeout=60
     )
     assert said.returncode == 0 and f"--user restart {UNIT}.service" in asked.read_text(), said.stderr
-    init = "-P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30"
+    init = "-P -m friday.server.main init --bedtime 23:30 --wake 07:30"
     assert [line for line in ran.read_text().splitlines() if " init " in line] == ([init] if sets_up else [])
 
 

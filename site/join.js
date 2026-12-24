@@ -20,12 +20,14 @@
   var at = function (ms, fn) { setTimeout(fn, ms); };
   var asked = local ? new URLSearchParams(location.search).get("state") : null;
   var $ = function (id) { return document.getElementById(id); };
-  // A phone or a tablet, told as download.js does: it can't join this Mac, nor use its download (23 Dec, the audit: the
-  // button opened Friday for iPhone on today, or nothing). A Linux computer: Friday for Linux first.
+  // Anything but a Mac, told as download.js does: it can't join this Mac, nor use its download (23 Dec, the audit: the
+  // button opened Friday for iPhone on today, or nothing; 24 Dec: Windows and Linux were still offered both). A Linux
+  // computer: Friday for Linux first.
   var platform = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
   if (/iphone|ipad|android/i.test(navigator.userAgent) || (platform === "macintel" && navigator.maxTouchPoints > 1)) {
     main.setAttribute("data-system", "phone");
   } else if (/Linux|X11/.test(navigator.userAgent)) main.setAttribute("data-system", "linux");
+  else if (platform.indexOf("mac") !== 0) main.setAttribute("data-system", "other");
   // Another link opened in this tab: only what's after the # differs, so the browser keeps this page as it is, and it
   // went on saying "No invite here" (23 Dec, the audit). Nothing here changes it, so this can't go round.
   window.addEventListener("hashchange", function () { location.reload(); });

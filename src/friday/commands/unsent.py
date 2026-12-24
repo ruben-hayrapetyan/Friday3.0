@@ -127,11 +127,15 @@ def waiting_writes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> 
 def waiting_line(titles: list[str], error: str) -> str:
     several = len(titles) > 1
     whose = f"{titles[0]} and {len(titles) - 1} more" if several else titles[0]
-    them = "them" if several else "it"
-    if OFFLINE.search(error) or NO_ANSWER.search(error):
-        why = f"Friday can't reach the internet. It sends {them} once you're back online."
-    elif SIGN_IN_GONE.search(error):
-        why = f"Google wants you to sign in again. Connect it again in Settings → Integrations and Friday sends {them}."
-    else:
-        why = as_reason(error)
+    why = why_waiting(error, "them" if several else "it")
     return f"Your change{'s' if several else ''} to {whose} {'are' if several else 'is'}n't in Google yet: {why}"
+
+
+def why_waiting(error: str, them: str) -> str:
+    """What keeps `them` from Google, and what sends them after all."""
+    again = "Connect it again in Settings → Integrations and Friday sends"
+    if OFFLINE.search(error) or NO_ANSWER.search(error):
+        return f"Friday can't reach the internet. It sends {them} once you're back online."
+    if SIGN_IN_GONE.search(error):
+        return f"Google wants you to sign in again. {again} {them}."
+    return as_reason(error)

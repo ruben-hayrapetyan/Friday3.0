@@ -182,7 +182,7 @@ def test_your_own_python_settings_never_reach_fridays(computer: Computer) -> Non
     assert {line.strip() for line in seen.read_text().splitlines()} == {"PYTHONNOUSERSITE=1"}
 
 
-INIT = "python3.12 -P -m friday.server.main init --if-new --bedtime 23:30 --wake 07:30"
+INIT = "python3.12 -P -m friday.server.main init --bedtime 23:30 --wake 07:30"
 
 
 @pytest.mark.parametrize(("ended", "sets_up"), [(0, False), (4, True), (1, False), (2, False), (124, False)])

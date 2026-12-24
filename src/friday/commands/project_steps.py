@@ -5,6 +5,7 @@ last step is, and opens again when one does. A project's length beyond its steps
 cover it. A project with no steps is a to-do like any other."""
 
 import json
+import math
 
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
@@ -14,6 +15,12 @@ from friday.planner.store import kv_get
 
 REST = "project_rest"  # kv: project id → its "More on" step's id, or 0 once you deleted that step (not made again)
 SMALLEST_MIN = 15  # less than this left over isn't a step of its own
+# Every step under a project, however deep.
+DESCENDANTS = (
+    "WITH RECURSIVE tree(id) AS (SELECT id FROM items WHERE parent_id = ? "
+    "UNION ALL SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id) "
+    "SELECT i.* FROM items i JOIN tree t ON i.id = t.id"
+)
 
 
 def rest_of(ctx: Ctx) -> dict[str, int]:
@@ -85,10 +92,12 @@ def keep_rest(ctx: Ctx, project_id: int) -> None:
     if left < SMALLEST_MIN:
         if rest is not None and rest["status"] == "todo":
             kept = logged(ctx, rest["id"])
-            if kept:  # time in it stays: it ends at what was done
-                ctx.db.update(
-                    "items", {"id": rest["id"]}, {"duration_units": round(kept / UNIT_MIN), "updated_utc": ctx.now_text}
-                )
+            if kept:  # time in it stays: it ends at what was done, a quarter hour at least (24 Dec, the audit: five
+                # minutes left it with no length, and a smallest piece longer than it, so no change to it was taken)
+                units = max(1, math.ceil(kept / UNIT_MIN))
+                change = {"duration_units": units, "min_chunk_units": min(rest["min_chunk_units"], units),
+                          "updated_utc": ctx.now_text}  # fmt: skip
+                ctx.db.update("items", {"id": rest["id"]}, change)
             else:
                 ctx.db.update("items", {"id": rest["id"]}, {"status": "dropped", "updated_utc": ctx.now_text})
                 save(ctx, {k: v for k, v in rests.items() if k != str(project_id)})

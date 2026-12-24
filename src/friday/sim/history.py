@@ -15,6 +15,7 @@ import json
 import random
 import sqlite3
 import zlib
+from contextlib import suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from friday.commands.fetching import sync
 from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.core.db import connect
+from friday.core.items import FieldError
 from friday.core.settings import DEFAULTS
 from friday.core.time import format_local, parse_local, to_local, to_utc
 from friday.planner.store import kv_set
@@ -243,8 +245,9 @@ def review(life: Life, day: date, outcomes: dict[str, tuple[str, float]]) -> Non
             # straight after its last block, ending by the review at the latest: work is logged once it's done
             begin = min(parse_local(ends.get(item["id"], f"{day}T19:00")),
                         to_local(life.now, ZONE.key) - timedelta(minutes=short))  # fmt: skip
-            life.do("log", id=item["id"], start=f"{begin:%Y-%m-%dT%H:%M}",
-                    end=f"{begin + timedelta(minutes=short):%Y-%m-%dT%H:%M}")  # fmt: skip
+            with suppress(FieldError):  # all of it recorded already: a minute worked counts once (24 Dec)
+                life.do("log", id=item["id"], start=f"{begin:%Y-%m-%dT%H:%M}",
+                        end=f"{begin + timedelta(minutes=short):%Y-%m-%dT%H:%M}")  # fmt: skip
         life.do("done", id=item["id"], actual_min=life.worked.get(item["id"]))
 
 

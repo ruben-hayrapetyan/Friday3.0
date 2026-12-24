@@ -12,6 +12,7 @@ from friday.commands.timer import MAX_AT_ONCE
 from friday.core.items import FieldError
 from friday.core.time import parse_local, to_utc
 from friday.planner.service import replan
+from friday.planner.store import kv_get
 from tests.commands.helpers import App, new_app
 
 LA = "America/Los_Angeles"
@@ -176,6 +177,115 @@ def test_a_plain_stop_of_it_and_a_done_that_names_nothing_say_so_as_before(app: 
     assert app.do("stop", id=essay)["message"] == f"T{essay} isn't being timed"
     assert app.do("stop", done=True)["message"] == "No timer running"
     assert app.do("item", id=essay)["item"]["status"] == "todo"
+
+
+# 24 Dec, the audit: a Start under a minute late counts from when it came, a Pause over a minute late from its tap,
+# which can be before it: the Pause was refused, and the timer went on until you noticed.
+
+
+@pytest.mark.parametrize("done", [False, True])
+def test_a_pause_tapped_before_its_start_came_in_ends_it_with_nothing_counted(app: App, done: bool) -> None:
+    essay = task(app, "essay")
+    app.at("2026-10-19T10:01").do("start", id=essay)  # tapped at 10:00:20
+    out = app.at("2026-10-19T10:03").do("stop", id=essay, at="2026-10-19T10:00:30", done=done)
+    assert running(app) == {} and timed(app, essay) == []
+    assert "0 s, too short to count" in out["message"]
+    assert app.do("item", id=essay)["item"]["status"] == ("done" if done else "todo")
+
+
+def test_a_pause_more_than_a_minute_before_it_leaves_it_running(app: App) -> None:
+    essay = task(app, "essay")
+    app.at("2026-10-19T10:01").do("start", id=essay)
+    with pytest.raises(FieldError, match="must be after you started, at 10:01am"):
+        app.at("2026-10-19T10:03").do("stop", id=essay, at="2026-10-19T09:59:50")
+    assert list(running(app)) == [essay]
+
+
+# 24 Dec, the audit: Start on a meal's routine is that meal eaten, and its tap's time was thrown away: dinner started
+# at 6:10pm with the Mac asleep was "Eating dinner since 8am" the next day, that day's Dinner ticked off by it, and the
+# Done eating behind it was refused as before it.
+
+
+def dinners(app: App) -> dict[str, int]:
+    app.do("settings_set", key="meal_tracking", value={"on": True})
+    app.do("series_add", title="Dinner", preset="Routine", every="every day", duration_min=60,
+           start_date="2026-10-19", release_offset_min=18 * 60, due_offset_min=20 * 60)  # fmt: skip
+    return {i["occurrence_date"]: i["id"] for i in app.table("items") if i["title"] == "Dinner"}
+
+
+def status_of(app: App, item: int) -> str:
+    return next(i["status"] for i in app.table("items") if i["id"] == item)
+
+
+@pytest.mark.parametrize(("arrives", "closed"), [("2026-10-19T19:30", False), ("2026-10-20T08:00", False),
+                                                 ("2026-10-20T08:00", True)])  # fmt: skip
+def test_dinner_started_late_is_from_the_tap_and_that_days(app: App, arrives: str, closed: bool) -> None:
+    ids = dinners(app)
+    app.at(arrives)
+    if closed:  # the night came first, and skipped Monday's dinner as not eaten
+        app.do("close_day")
+        assert status_of(app, ids["2026-10-19"]) == "skipped"
+    app.actor = "phone"
+    out = app.do("start", id=ids["2026-10-19"], at="2026-10-19T18:10:00")
+    assert out["message"] == "Eating dinner since 6:10pm" and running(app) == {}
+    assert app.do("meal_end", at="2026-10-19T18:40:00")["message"] == "Dinner: 30 min"
+    [meal] = app.table("meals")
+    assert meal["date"] == "2026-10-19"
+    assert (meal["start_utc"], meal["end_utc"]) == ("2026-10-19T22:10Z", "2026-10-19T22:40Z")
+    assert status_of(app, ids["2026-10-20"]) == "todo"  # tonight's is still to eat
+    assert status_of(app, ids["2026-10-19"]) == "done"
+
+
+def test_dinner_started_at_a_time_you_say_is_from_then(app: App) -> None:
+    ids = dinners(app)
+    out = app.at("2026-10-19T19:00").do("start", id=ids["2026-10-19"], at="2026-10-19T18:30")
+    assert out["message"] == "Eating dinner since 6:30pm"
+
+
+def test_a_meal_the_night_skipped_isnt_started_now(app: App) -> None:
+    """Only a tap from then says you ate it: pressed today, yesterday's Dinner is over, as before."""
+    ids = dinners(app)
+    app.at("2026-10-20T08:00").do("close_day")
+    with pytest.raises(FieldError, match="isn't something to work on now"):
+        app.do("start", id=ids["2026-10-19"])
+    assert app.table("meals") == []
+
+
+# 24 Dec, the audit: a Start that came late was learned as chosen over what was planned when it came, though it was
+# started in its own time: four of those, and Friday offered to plan the one kind ahead of the other.
+
+
+def two_planned(app: App) -> tuple[int, int]:
+    essay = app.do("add", title="essay", preset="Assignment", duration_min=60, due="2026-10-19T23:00")["item"]["id"]
+    book = app.do("add", title="chapter 4", preset="Reading", duration_min=60, due="2026-10-19T23:00")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T10:00", end="2026-10-19T11:00", kind="locked")
+    app.do("pin", id=book, start="2026-10-19T15:00", end="2026-10-19T16:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    return essay, book
+
+
+def choices(app: App) -> list[dict]:
+    return kv_get(app.conn, "order_choices", [], 1)
+
+
+def test_a_late_start_of_what_was_planned_then_is_no_choice(app: App) -> None:
+    essay, _ = two_planned(app)
+    app.at("2026-10-19T15:05").do("start", id=essay, at="2026-10-19T10:00:05")
+    assert choices(app) == []
+
+
+def test_a_late_start_of_something_else_is_a_choice_made_at_the_tap(app: App) -> None:
+    essay, book = two_planned(app)
+    app.at("2026-10-19T15:05").do("start", id=book, at="2026-10-19T10:20:05")
+    [chose] = choices(app)
+    assert (chose["chose"], chose["over"], chose["at"]) == (book, essay, "2026-10-19T14:20Z")
+
+
+def test_a_start_now_is_compared_with_whats_planned_now(app: App) -> None:
+    essay, book = two_planned(app)
+    app.at("2026-10-19T15:05").do("start", id=essay)
+    [chose] = choices(app)
+    assert (chose["chose"], chose["over"], chose["at"]) == (essay, book, "2026-10-19T19:05Z")
 
 
 # A Mac shut for days

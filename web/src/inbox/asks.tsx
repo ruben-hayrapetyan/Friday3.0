@@ -236,6 +236,12 @@ const lowerFirst = (said: string) => said.charAt(0).toLowerCase() + said.slice(1
 
 type MealRun = { length: (i: { kind: Meal }) => Ran; time: (i: { kind: Meal }) => Ran; plan: (i: { kind: Meal; plan: boolean }) => Ran }
 
+/** When a meal's routine is planned: "6pm–7pm", or "any time" for one with the whole day, which starts and ends at the
+ * same time (24 Dec, the audit: "It's planned 4am–4am"). */
+export function plannedAt(t: { start: string; end: string }): string {
+  return t.start === t.end ? "any time" : `${clockTime(t.start)}–${clockTime(t.end)}`
+}
+
 /** A meal's learned length, time, or whether to plan it, each a question; none for a meal Friday decides itself. */
 export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
   const decided = new Set(meals.decided ?? [])
@@ -249,7 +255,7 @@ export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
   }
   for (const t of meals.times ?? []) {
     if (decided.has(t.kind)) continue
-    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind} around ${clockTime(t.usual_start)}`, why: `It's planned ${clockTime(t.start)}–${clockTime(t.end)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
+    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind} around ${clockTime(t.usual_start)}`, why: `It's planned ${plannedAt(t)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
   }
   for (const p of meals.plans ?? []) {
     if (decided.has(p.kind)) continue

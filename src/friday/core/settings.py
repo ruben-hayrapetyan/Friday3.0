@@ -791,6 +791,32 @@ def validate_value(key: str, value: Any) -> Any:
     return parsed
 
 
+def changed_in_part(key: str, now: Any, given: Any) -> Any:
+    """A setting with only what's named changed, as a table of friday.toml and a change by name (settings_set) mean it
+    (24 Dec, the second audit: a [time] table with only `day_start` took the timezone away, and with it every plan).
+    What isn't named keeps its value, also in a part that has fields of its own (one night, one pace, the breaks'
+    pause); a list, and a mapping of your own names inside a part (the week's paces), is given whole. `now` is the
+    setting as loaded; the answer is still to be validated."""
+    if key == "llm" and isinstance(given, dict) and given.get("provider", now.provider) != now.provider:
+        # Another AI brings its own models and address, unless they're named: Claude's don't run on OpenAI, and OpenAI
+        # isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
+        kept = {k: v for k, v in fields_of(now).items() if k not in ("model", "small_model", "base_url")}
+        return kept | given
+    return laid_over(now, given) if isinstance(now, BaseModel | dict) else given
+
+
+def laid_over(now: BaseModel | dict[str, Any], given: Any) -> Any:
+    if not isinstance(given, dict):
+        return given
+    fields = fields_of(now) if isinstance(now, BaseModel) else now
+    inner = {k: laid_over(fields[k], v) for k, v in given.items() if isinstance(fields.get(k), BaseModel)}
+    return {**fields, **given, **inner}
+
+
+def fields_of(model: BaseModel) -> dict[str, Any]:
+    return {name: getattr(model, name) for name, field in type(model).model_fields.items() if not field.exclude}
+
+
 def known(key: str) -> bool:
     """Whether a stored key is one this version has. One from another version is passed over and stays in the data
     (23 Dec, the audit: back from a test version, Friday stopped while starting, every time, on a setting it didn't

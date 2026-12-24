@@ -8,10 +8,11 @@ import json
 from friday.api.commands import Changed, ItemRef, ProjectRef
 from friday.api.types import Empty
 from friday.api.views import FinishedProject
+from friday.commands.eventwrites import put_back
 from friday.commands.fields import require_item
-from friday.commands.items import reopen, set_status
+from friday.commands.items import drop_with, reopen, set_status, stop_timer_on
+from friday.commands.project_steps import DESCENDANTS
 from friday.commands.registry import Ctx, command, query
-from friday.commands.timer import stop_timer
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.time import UNIT_MIN
@@ -19,12 +20,6 @@ from friday.planner.progress import minutes_by_item
 from friday.planner.store import area_names, kv_get
 
 ARCHIVED = "archived_projects"  # kv, by project id: {"steps": the open steps archiving dropped, "rules": its own}
-# Every step under a project, however deep.
-DESCENDANTS = (
-    "WITH RECURSIVE tree(id) AS (SELECT id FROM items WHERE parent_id = ? "
-    "UNION ALL SELECT i.id FROM items i JOIN tree t ON i.parent_id = t.id) "
-    "SELECT i.* FROM items i JOIN tree t ON i.id = t.id"
-)
 FINISHED_SHOWN = 30
 
 
@@ -57,20 +52,13 @@ def require_project(ctx: Ctx, project_id: int) -> str:
     return project.title
 
 
-def stop_timer_on(ctx: Ctx, item_ids: list[int]) -> None:
-    for item_id in item_ids:
-        if ctx.conn.execute("SELECT 1 FROM timer WHERE user_id = ? AND item_id = ?", [ctx.user_id, item_id]).fetchone():
-            stop_timer(ctx, item_id=item_id)  # its time kept, as drop does
-
-
 @command("project_archive", affects_plan=True)
 def project_archive(ctx: Ctx, inp: ProjectRef) -> Changed:
     """Archive a project: it's done, its steps still open are dropped, and it moves to Finished."""
     title = require_project(ctx, inp.id)
     open_steps = [r["id"] for r in rows(ctx.conn, DESCENDANTS, [inp.id]) if r["status"] == "todo"]
-    stop_timer_on(ctx, [inp.id, *open_steps])
-    for step in open_steps:
-        set_status(ctx, step, "dropped")
+    drop_with(ctx, open_steps)
+    stop_timer_on(ctx, inp.id)
     set_status(ctx, inp.id, "done", ctx.now_text)
     kept = archived(ctx)
     kept[str(inp.id)] = {"steps": open_steps, "rules": put_rules_away(ctx, inp.id)}
@@ -92,6 +80,7 @@ def project_unarchive(ctx: Ctx, inp: ProjectRef) -> Changed:
     for step in steps:
         if rows(ctx.conn, "SELECT 1 FROM items WHERE id = ? AND status = 'dropped'", [step]):
             set_status(ctx, step, "todo")
+            put_back(ctx, step)  # a meeting among them: on its calendar again
     save(ctx, kept)
     return Changed(message=f"{title} is open again")
 
@@ -102,10 +91,7 @@ def project_delete(ctx: Ctx, inp: ProjectRef) -> Changed:
     in your history, and Undo brings it back."""
     title = require_project(ctx, inp.id)
     steps = [r["id"] for r in rows(ctx.conn, DESCENDANTS, [inp.id]) if r["status"] != "dropped"]
-    stop_timer_on(ctx, [inp.id, *steps])
-    for step in steps:
-        set_status(ctx, step, "dropped")
-    set_status(ctx, inp.id, "dropped")
+    drop_with(ctx, [*steps, inp.id])
     put_rules_away(ctx, inp.id)  # deleted, its own rules go with it (Undo brings both back)
     kept = archived(ctx)
     if kept.pop(str(inp.id), None) is not None:

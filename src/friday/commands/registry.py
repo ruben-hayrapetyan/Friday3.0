@@ -7,6 +7,7 @@ list. An idempotency key returns the stored result of an earlier run.
 
 import json
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -156,6 +157,34 @@ log = logging.getLogger("friday.commands")
 REGISTRY: dict[str, Spec] = {}
 
 
+DATED = re.compile(r"\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b|\baudit\b")
+
+
+NOT_AN_END = ("e.g.", "i.e.", " ?")  # the last a button's name ("the ? opens it")
+
+
+def first_sentence(doc: str) -> str:
+    """What a command does, for `friday --help` and the API's page: its description's first sentence, without the
+    bracketed notes of when and why (24 Dec, the second audit: its first line, which stopped where the line did for a
+    third of them)."""
+    text, said, depth, quoted = " ".join(doc.strip().split("\n\n")[0].split()), "", 0, False
+    note = [0]  # where each bracket still open began in `said`
+    for c, after in zip(text, [*text[1:], " "], strict=True):
+        said += c
+        if c == '"':
+            quoted = not quoted
+        elif c == "(":
+            depth += 1
+            note.append(len(said) - 1)
+        elif c == ")" and depth:
+            depth -= 1
+            if DATED.search(said, begun := note.pop()):
+                said = said[:begun].rstrip()
+        elif c in ".?!" and after == " " and not depth and not quoted and not said.endswith(NOT_AN_END):
+            return said
+    return said.rstrip(" ,:;") + "."
+
+
 def command(
     name: str,
     *,
@@ -166,8 +195,8 @@ def command(
 ) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
-        summary = (fn.__doc__ or name).strip().splitlines()[0]
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, summary, logged, work_out)
+        said = first_sentence(fn.__doc__ or name)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, said, logged, work_out)
         return fn
 
     return register

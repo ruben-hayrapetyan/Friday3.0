@@ -101,8 +101,8 @@ def test_now_says_the_block_on_whats_next_and_what_is_safe_to_switch_to(friday: 
     says("add", "reading due tue 17:00 ~1h")
     says("add", "essay due tue 17:00 ~2h")
     says("replan")
-    now, upcoming, switch = says("now")
-    assert now.startswith("Now ") and now.endswith(" left") and upcoming.startswith("Next ")
+    now, upcoming, switch = says("now")  # its day is long gone by this computer's clock, which the line is read by
+    assert now.startswith("Now ") and now.endswith("past its time") and upcoming.startswith("Next ")
     assert switch.startswith("Safe to switch to:  ")
 
 

@@ -265,7 +265,7 @@ def checked_rules(raw: list[dict[str, Any]]) -> tuple:
     try:
         specs = validate_value("rules", raw)
         build_rules(r.model_dump(exclude={"enabled"}) for r in specs if r.type in RULE_TYPES)
-    except ValueError as error:
+    except (TypeError, ValueError) as error:  # a scope with a part that isn't one is a TypeError
         raise FieldError("rules", str(error)) from error
     return specs
 

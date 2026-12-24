@@ -53,6 +53,26 @@ enum LaunchCurve {
     }
 }
 
+/// Where a start is: when it began, and when the app was ready behind it.
+struct Opening: Equatable {
+    private(set) var start = Date()
+    private(set) var readyAt: Date?
+
+    /// Ready, the icon closes and opens out; not ready after all (the server stopped again within that second), it
+    /// starts over (24 Dec, the audit: it had faded to nothing, and the window stayed empty until the server was back).
+    mutating func heard(ready: Bool, at now: Date) {
+        if !ready {
+            self = Opening(start: now)
+        } else if readyAt == nil {
+            readyAt = now
+        }
+    }
+
+    func frame(at now: Date) -> LaunchCurve.Frame {
+        LaunchCurve.frame(at: now.timeIntervalSince(start), readyAt: readyAt.map { $0.timeIntervalSince(start) })
+    }
+}
+
 /// The icon (`FridayIcon`, drawn in SwiftUI so it can move): the F inside its ring on the navy tile.
 struct FridayMark: View {
     var size: CGFloat
@@ -116,8 +136,7 @@ struct LaunchView: View {
     var onOpened: () -> Void
 
     @Environment(\.colorScheme) private var scheme
-    @State private var start = Date()
-    @State private var readyAt: Date?
+    @State private var opening = Opening()
     private let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
     /// Whether it's drawn over the window: until Friday has opened, and again whenever its server isn't there (23 Dec,
@@ -126,8 +145,7 @@ struct LaunchView: View {
 
     var body: some View {
         TimelineView(.animation) { context in
-            let t = context.date.timeIntervalSince(start)
-            let frame = LaunchCurve.frame(at: t, readyAt: readyAt.map { $0.timeIntervalSince(start) })
+            let frame = opening.frame(at: context.date)
             ZStack {
                 // Friday's own page color, so the opening runs into the app rather than a flash.
                 (scheme == .dark ? Color(red: 0x0F / 255, green: 0x11 / 255, blue: 0x13 / 255)
@@ -155,15 +173,15 @@ struct LaunchView: View {
             }
         }
         .ignoresSafeArea()
-        .allowsHitTesting(readyAt == nil)
-        .onAppear { if ready { opening() } }
-        .onChange(of: ready) { _, now in if now { opening() } }
+        .allowsHitTesting(opening.readyAt == nil)
+        .onAppear { hear(ready) }
+        .onChange(of: ready) { _, now in hear(now) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(said)
     }
 
     private var said: String {
-        if readyAt != nil { return "Friday" }
+        if opening.readyAt != nil { return "Friday" }
         switch state {
         case .looking: return "Finding Friday…"
         case .starting: return "Starting Friday…"
@@ -171,9 +189,13 @@ struct LaunchView: View {
         }
     }
 
-    private func opening() {
-        guard readyAt == nil else { return }
-        readyAt = Date()
-        DispatchQueue.main.asyncAfter(deadline: .now() + LaunchCurve.total) { onOpened() }
+    private func hear(_ ready: Bool) {
+        var now = opening
+        now.heard(ready: ready, at: Date())
+        opening = now
+        guard ready else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + LaunchCurve.total) {
+            if opening == now { onOpened() }  // still this opening: not one that started over
+        }
     }
 }

@@ -9,9 +9,9 @@ from typing import Any
 
 import pytest
 
+from friday.commands import registry
 from friday.commands.all import REGISTRY
 from friday.commands.registry import tried, tried_many
-from friday.core import terms
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.core.time import parse_local, to_utc
@@ -53,7 +53,6 @@ KV_STATE = {
     "event_keep",  # the optional events you're going to, kept in kv
     "event_hold",  # the events whose time is for a task, kept in kv
     "lock_keep",  # the locks you kept, kept in kv
-    "terms_accept",  # your acceptances of the terms, kept in kv
     "ask_later",  # the questions you said Not now to, kept in kv
     "late_accept",  # the lateness you accepted, kept in kv
 }  # commands whose whole effect is in kv, which other commands only use for counters
@@ -457,7 +456,6 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     },
     "not_duplicates": lambda app: {"ids": [essay(app), essay(app)]},
     "review_again": lambda app: {},
-    "terms_accept": lambda app: {"version": terms.current().version},
     "ask_later": lambda app: {"key": "durations", "evidence": "8"},
     "reviewed": lambda app: (app.do("review_again"), {"ids": [essay(app)], "keep": False})[1],
     "event_going": lambda app: {"title": "Poker night"},
@@ -756,6 +754,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "mail_app_forget",
         "local_model_use",  # a download or a removal on this Mac: nothing Friday can take back
         "local_model_cancel",
+        "terms_accept",  # the record that you agreed, which no Undo takes back (24 Dec)
         "tour_offered",  # the app's own flag, nothing of yours
         "tip_shown",  # a pro tip shown or closed (#23): what the app showed, nothing of yours to undo
         # Friday's own updater: a look, a download beside the app or the popup put off; nothing of yours to undo
@@ -814,3 +813,31 @@ def test_only_logged_changes_can_be_tried(app: App) -> None:
         None,
     ]
     assert done[2].created and app.do("items") == []
+
+
+# 24 Dec, the second audit: `friday --help` and the API's page showed each command's first line, which stopped in the
+# middle of a sentence ("Undo a command; the ones it"), and seven said only their name.
+
+
+def test_every_command_says_what_it_does_in_a_whole_sentence() -> None:
+    odd = {
+        s.name: s.summary
+        for s in REGISTRY.values()
+        if not s.summary.endswith((".", "?", "!")) or " " not in s.summary or "\n" in s.summary
+        or s.summary.count("(") != s.summary.count(")") or s.summary.count("\"") % 2
+    }  # fmt: skip
+    assert odd == {}
+
+
+@pytest.mark.parametrize(
+    ("doc", "said"),
+    [("Undo a command.\n\nMore.", "Undo a command."),
+     ("Change a setting (one key,\n    checked) for good. Then more.", "Change a setting (one key, checked) for good."),
+     ("Move it (15 Nov, the user: \"it (all) moved. Why?\") to a day. More.", "Move it to a day."),  # no dated notes
+     ("Say \"Do it. Now.\" to it. And more.", "Say \"Do it. Now.\" to it."),
+     ("Read e.g. Todoist, at 3.5 h. More", "Read e.g. Todoist, at 3.5 h."),
+     ("It opens once; the ? opens it whenever. More", "It opens once; the ? opens it whenever."),
+     ("No full stop", "No full stop.")],
+)  # fmt: skip
+def test_the_first_sentence_is_read_whole(doc: str, said: str) -> None:
+    assert registry.first_sentence(doc) == said

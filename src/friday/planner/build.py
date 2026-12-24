@@ -14,6 +14,7 @@ from friday.core.guess import EXAM, course_code, same_course, subject_of, subjec
 from friday.core.items import Firmness, Item
 from friday.core.pace import DayScales, budget_factor
 from friday.core.settings import (
+    RuleSpec,
     SleepDay,
     bedtime_minutes,
     breathing_room,
@@ -38,7 +39,7 @@ from friday.core.time import (
 from friday.core.vacations import is_meal
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
 from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, prune
-from friday.engine.rules import RULE_TYPES, build_rules
+from friday.engine.rules import RULE_TYPES, Scope, build_rules
 from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
@@ -229,17 +230,17 @@ def build_problem(inp: BuildInput) -> Problem:
             item.held = frozenset(grid.slots_in(inp.hold[1], inp.hold[2]))
             item.current = item.current | item.held
     problem.refresh_locks()
-    # A rule whose type a plugin should have defined, but didn't load, is off; the plan report says so.
-    rules = [
-        rule.model_dump(exclude={"enabled"}) for rule in settings["rules"] if rule.type in RULE_TYPES and rule.enabled
-    ]
+    # A rule whose type a plugin should have defined, but didn't load, or that this version can't read, is off; the
+    # plan report says so (assemble.py rules_off).
+    kept = [rule for rule in settings["rules"] if rule.enabled and readable(rule)]
+    rules = [rule.model_dump(exclude={"enabled"}) for rule in kept if rule.type in RULE_TYPES]
     rules = sleep_first(steady(rules))
     problem.rules = build_rules(
         rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
     )
     for rule in problem.rules:
         rule.prepare(problem)
-    set_cutoffs(problem, settings["rules"], settings["time"].timezone)
+    set_cutoffs(problem, kept, settings["time"].timezone)
     for item in problem.items.values():  # nor does long-term work wait for what its rule's last day has gone by
         item.depends_on = tuple(
             d for d in item.depends_on if d.why != "short_term" or not past_cutoff(problem, problem.items[d.key])
@@ -249,6 +250,20 @@ def build_problem(inp: BuildInput) -> Problem:
         prune(problem)
     let_timed_work_be_short(problem)
     return problem
+
+
+def readable(rule: RuleSpec) -> bool:
+    """Whether this version can read a saved rule. One saved by a newer Friday, with a scope or params it doesn't know,
+    would fail every plan (24 Dec, the second audit: back on an older version, nothing was planned again until that
+    rule was deleted, and nothing said so)."""
+    try:
+        if rule.type in RULE_TYPES:
+            build_rules([rule.model_dump(exclude={"enabled"})])
+        elif rule.scope:
+            Scope(**rule.scope)  # one of the planner's own (PLANNER_RULES)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def break_rules(inp: BuildInput) -> list[dict[str, Any]]:

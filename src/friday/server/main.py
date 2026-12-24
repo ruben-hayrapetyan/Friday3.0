@@ -20,7 +20,7 @@ from friday.core import linux_app
 from friday.core.db import connect
 from friday.core.paths import config_path
 from friday.engine.sampler import default_chains
-from friday.planner.store import load_settings
+from friday.planner.store import kv_get, kv_set, load_settings
 from friday.server import desktop_calendars, logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
@@ -69,7 +69,6 @@ def main(argv: list[str] | None = None) -> None:
     init.add_argument("--bedtime", default="23:30")
     init.add_argument("--wake", default="07:30")
     init.add_argument("--margin-min", type=int, default=60, help="time past bedtime used only when a deadline needs it")
-    init.add_argument("--if-new", action="store_true", help="only a first start: does nothing once both are set")
     commands.add_parser("mcp", help="an MCP server on stdio for a local assistant (FRIDAY_TOKEN; daemon running)")
     login = commands.add_parser(
         "google-login",
@@ -105,7 +104,7 @@ def main(argv: list[str] | None = None) -> None:
             args.data_dir.chmod(0o700)
     db_path = args.data_dir / "friday.db"
     if args.command == "init":
-        initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min, args.if_new)
+        initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
     elif args.command == "mcp":
         conn = connect(db_path)
         port = linux_app.port_beside() or load_settings(conn)["server"].port
@@ -207,13 +206,12 @@ class Quick(uvicorn.Server):
             self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 
-def initialize(
-    db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int, if_new: bool = False
-) -> None:
-    """`if_new`: Friday for Linux's own first start (Linux/friday-open, setup.sh), never over what you chose (23 Dec,
-    the audit: a Friday too busy to answer them was given the first start's sleep and time zone again)."""
-    if timezone is None:
-        raise SystemExit("couldn't detect your timezone; pass --timezone, e.g. America/New_York")
+def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:
+    """The first setup: what isn't there yet, and nothing you have (24 Dec, the second audit: the Mac app sets up a
+    Friday whose timezone has gone, and would have put 11:30pm to 7:30am over your nights)."""
+    unknown = "couldn't detect your timezone; pass --timezone, e.g. America/New_York"
+    if timezone is None and not db_path.exists():
+        raise SystemExit(unknown)
     conn = connect(db_path)
     now = wall_clock()
 
@@ -221,15 +219,26 @@ def initialize(
         run(conn, "settings_set", {"key": key, "value": value}, now_utc=now, actor="cli", provisional=False)
 
     settings = load_settings(conn)
-    if if_new and settings["time"].timezone is not None and settings["sleep"] is not None:
-        conn.close()
-        return
-    setting("time", settings["time"].model_dump() | {"timezone": timezone})
-    setting("sleep", dict.fromkeys(WEEKDAYS, {"bedtime": bedtime, "wake": wake, "margin_min": margin_min}))
+    zone, nights, chains = settings["time"].timezone, settings["sleep"], settings["engine"].chains
+    if zone is None:
+        if timezone is None:
+            raise SystemExit(unknown)
+        setting("time", {"timezone": timezone})
+    if nights is None:
+        setting("sleep", dict.fromkeys(WEEKDAYS, {"bedtime": bedtime, "wake": wake, "margin_min": margin_min}))
     # Plans depend on the chain count, so it is written down rather than detected at every start.
-    setting("engine", settings["engine"].model_dump() | {"chains": settings["engine"].chains or default_chains()})
+    if chains is None and "engine" not in kv_get(conn, "config_keys", []):
+        setting("engine", settings["engine"].model_dump() | {"chains": default_chains()})
+    if zone is None or nights is None:
+        kv_set(conn, "config_stamp", None)  # friday.toml is laid over what's now there (server/config.py)
+    settings = load_settings(conn)
     conn.close()
-    print(f"Friday is set up in {db_path} ({timezone}, sleep {bedtime}–{wake}). Start it with `fridayd`.")
+    night = settings["sleep"]["mon"]
+    has = f"{db_path} ({settings['time'].timezone}, sleep {night.bedtime}–{night.wake})"
+    if zone is None or nights is None:
+        print(f"Friday is set up in {has}. Start it with `fridayd`.")
+    else:
+        print(f"Friday was set up already in {has}. Change these in Settings.")
 
 
 def google_login(db_path: Path, client_file: Path | None) -> None:

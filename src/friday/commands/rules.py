@@ -59,6 +59,9 @@ from friday.planner.views import rule_clashes as find_clashes_of
 
 DEFAULT_WEIGHT = {r.name: r.weight for r in REFERENCE_RULES}
 LEARNED_WEIGHT = 1.0  # a rule a yes to a proposal adds (`learn/proposals.py`) starts at this weight
+# "Finish Essay 3 days early", set on the project's page (`project_options`): three times what a rule of this kind
+# weighs (17 Nov: at 1, other prices beat it with room to spare)
+EARLY_WEIGHT = 3.0
 ALWAYS = {"late_work", "late_tasks", "quota"}  # deadlines: they never bend
 SAID = {
     "late_work": "Deadlines come first",
@@ -635,9 +638,12 @@ def restrength(ctx: Ctx, rule: dict[str, Any], strength: str) -> None:
 
 def base_weight(name: str) -> float | None:
     """A rule's weight at Prefer: a default's, or a learned rule's (12 Nov: each Strongly on a learned rule tripled
-    it again, and Prefer never brought it back), None for one Friday doesn't know the start of."""
+    it again, and Prefer never brought it back), or that of a project's own (24 Dec, the audit: the same of it), None
+    for one Friday doesn't know the start of."""
     if name in DEFAULT_WEIGHT:
         return DEFAULT_WEIGHT[name]
+    if name.startswith("you:project:"):
+        return EARLY_WEIGHT
     return LEARNED_WEIGHT if name.startswith("learned:") else None
 
 
