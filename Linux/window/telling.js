@@ -29,8 +29,27 @@ export function weekday(local) {
   return Number.isNaN(day.getTime()) ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day.getUTCDay()]
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/** "Oct 23", for a local date or time. */
+const date = (local) => `${MONTHS[Number(local.slice(5, 7)) - 1]} ${Number(local.slice(8, 10))}`
+
+/** How many days the second's date is after the first's, each a local date or time. */
+const days = (from, to) => Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / 86400_000)
+
+/** "Fri", or "Oct 23" from a week after `from`, when a weekday would read as a nearer one. */
+const dayFrom = (from, local) => (days(from, local) >= 7 ? date(local) : weekday(local))
+
+/** "1pm" on the day `from`; on another, "Fri 1pm" or "Oct 23, 1pm". */
+export function timeFrom(from, local, clock) {
+  const off = days(from, local)
+  return `${off === 0 ? "" : `${dayFrom(from, local)}${off >= 7 ? "," : ""} `}${time(local, clock)}`
+}
+
+/** "1pm · Baker 200"; an all-day one, "Thu, all day". One told on another day names the event's (24 Dec, the audit: a day
+ * before, it said "1pm", as if today; as Mac/Shared/Telling.swift). */
 export function eventBanner(e, clock) {
-  const when = e.all_day ? `${weekday(e.start)}, all day` : time(e.start, clock)
+  const when = e.all_day ? `${dayFrom(e.at, e.start)}, all day` : timeFrom(e.at, e.start, clock)
   const place = (e.location ?? "").trim()
   return { title: e.title, body: place ? `${when} · ${place}` : when }
 }

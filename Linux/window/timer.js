@@ -1,7 +1,7 @@
 // The icon in the top bar and its menu's first line, as the Mac's menu bar (Mac/Sources/MenuBarTimer.swift). Linux's
 // top bars show an icon only, so the name and the time are the menu's first line (approved: UI/linux-app).
 
-import { time, weekday } from "./telling.js"
+import { time, timeFrom } from "./telling.js"
 
 /** "1h 2m"; whole minutes: a menu rebuilt each second would close under your pointer. */
 export function long(seconds) {
@@ -29,8 +29,7 @@ export function firstLine({ timing, now, next, clock = "12h", today = "", off = 
   if (timing) return `${short(timing.title)} · ${long(timing.seconds)}${timing.more ? ` +${timing.more}` : ""}` // more timed beside it, as the page's pill
   if (now) return `Now: ${short(now.title)} · until ${time(now.end, clock)}`
   if (!next) return "Nothing planned next"
-  const day = next.start.slice(0, 10) === today ? "" : `${weekday(next.start)} `
-  return `Next: ${short(next.title)} · ${day}${time(next.start, clock)}`
+  return `Next: ${short(next.title)} · ${timeFrom(today, next.start, clock)}`
 }
 
 /** What the menu can do to the timer, and what each asks of the server: for the one the menu names, not whichever was

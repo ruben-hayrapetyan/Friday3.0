@@ -33,6 +33,24 @@ test("the banners", () => {
   assert.deepEqual(eventBanner(day, "12h"), { title: "Remy's Birthday", body: "Thu, all day" })
 })
 
+test("an alert told on another day says which day its event is, as on the Mac and iPhone", () => {
+  // 24 Dec, the audit: told a day before, an interview said "1pm", as if it were now; told a week before, "Thu, all day"
+  const interview = { ...lab, start: "2026-12-25T13:00", location: null }
+  const told = (at, e = interview, clock = "12h") => eventBanner({ ...e, at }, clock).body
+  assert.equal(told("2026-12-25T12:50:00-05:00"), "1pm")
+  assert.equal(told("2026-12-24T13:00:00-05:00"), "Fri 1pm")
+  assert.equal(told("2026-12-24T13:00:00-05:00", interview, "24h"), "Fri 13:00")
+  assert.equal(told("2026-12-24T23:30:00-05:00", { ...interview, start: "2026-12-25T00:15", location: "Baker 200" }), "Fri 12:15am · Baker 200", "less than an hour before, on the day before")
+  assert.equal(told("2026-12-19T13:00:00-05:00"), "Fri 1pm", "six days before")
+  assert.equal(told("2026-12-18T13:00:00-05:00"), "Dec 25, 1pm", "a week before: this Friday is another")
+  const trip = { ...day, start: "2026-12-31T00:00" }
+  assert.equal(told("2026-12-31T09:00:00-05:00", trip), "Thu, all day")
+  assert.equal(told("2026-12-25T09:00:00-05:00", trip), "Thu, all day")
+  assert.equal(told("2026-12-24T09:00:00-05:00", trip), "Dec 31, all day")
+  assert.equal(told("2026-12-17T09:00:00-05:00", { ...trip, start: "2027-01-01" }), "Jan 1, all day", "another year")
+  assert.equal(told("2026-10-26T00:30:00-04:00", { ...interview, start: "2026-11-02T00:30" }), "Nov 2, 12:30am", "a week with the clocks changed in it")
+})
+
 test("times as Friday says them", () => {
   assert.equal(time("2026-10-19T00:05", "12h"), "12:05am")
   assert.equal(time("2026-10-19T12:00", "12h"), "12pm")

@@ -42,6 +42,14 @@ test("the menu's first line: what's timed and for how long, else what's on now, 
   assert.equal(firstLine({ off: true }), "Friday isn't running")
 })
 
+test("what's next a week or more away has its date: a weekday would be this week's (24 Dec, the audit)", () => {
+  const next = (start, today = "2026-12-24") => firstLine({ next: { title: "Essay", start }, clock: "12h", today })
+  assert.equal(next("2026-12-24T10:00"), "Next: Essay · 10am")
+  assert.equal(next("2026-12-30T10:00"), "Next: Essay · Wed 10am", "six days")
+  assert.equal(next("2026-12-31T10:00"), "Next: Essay · Dec 31, 10am", "a week: today is a Thursday too")
+  assert.equal(next("2027-01-07T10:00"), "Next: Essay · Jan 7, 10am")
+})
+
 test("the first line says when more is timed beside it, as the page's pill and the Mac's menu bar do (23 Dec, the audit)", () => {
   assert.equal(firstLine({ timing: { title: "Essay", seconds: 62, more: 1 } }), "Essay · 1m +1")
   assert.equal(firstLine({ timing: { title: "x".repeat(41), seconds: 0, more: 2 } }), `${"x".repeat(39)}… · just started +2`, "a long title is cut, never this")
