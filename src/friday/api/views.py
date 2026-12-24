@@ -668,11 +668,12 @@ class SetAsideOut(Model):
 
 
 class ArchivedOut(Model):
-    """Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks."""
+    """Work archived when its due passed, pointless after it, or an exam's prep when the exam began
+    (commands/pointless.py): in the Inbox for two weeks."""
 
     id: int
     title: str
-    why: str  # "Its exam is over"
+    why: str  # "Its exam is over", "Its exam has started"
     at: str  # when, UTC
 
 

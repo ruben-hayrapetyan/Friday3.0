@@ -370,7 +370,8 @@ class FadingLate(Model):
 
 
 class PointlessLate(Model):
-    """Work that's pointless once its deadline has passed: never planned after it."""
+    """Work that's pointless once its deadline has passed: never planned after it (exam prep due before its exam: never
+    once the exam starts, planner/prep.py)."""
 
     kinds: tuple[str, ...] = ("Exam prep",)  # prep for an exam is no use after the exam
     titles: tuple[str, ...] = ()  # patterns (regular expressions, any case), from rules like "no point … after …"

@@ -34,6 +34,7 @@ from friday.core.steps import KEY as STEP_WAITS
 from friday.core.steps import listed, waits_of
 from friday.core.steps import read as read_waits
 from friday.core.time import UNIT_MIN, format_utc, parse_utc, planning_date
+from friday.planner.prep import PREP
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.store import current_plan, kv_get
 
@@ -239,6 +240,8 @@ NO_ROOM = {
     "due": ("No room before its due", "has no room before its due"),
     "past": ("Its last day under your rule has passed", "is past its last day under your rule"),
     "ahead": ("No room before the last day your rule gives it", "has no room before the last day your rule gives it"),
+    # an exam's prep past its own due, open until the exam starts (24 Dec: planner/prep.py)
+    "exam": ("No room before its exam", "has no room before its exam"),
 }
 
 
@@ -252,9 +255,11 @@ def step_notes(ctx: Ctx, behind: dict[int, int]) -> dict[str, str]:
     if not wanted:
         return {}
     marks = ",".join("?" * len(wanted))
-    found = rows(ctx.conn, f"SELECT id, title FROM items WHERE id IN ({marks})", list(wanted))  # noqa: S608 (only ?s)
+    asked = f"SELECT id, title, preset, due_utc FROM items WHERE id IN ({marks})"  # noqa: S608 (only ?s)
+    found = rows(ctx.conn, asked, list(wanted))
     titles = {r["id"]: r["title"] for r in found}
-    last_day = {int(k): str(v) for k, v in (report.get("last_day") or {}).items()}  # its rule's (late_cutoff.py)
+    last_day = {r["id"]: "exam" for r in found if r["preset"] in PREP and (r["due_utc"] or "9") <= ctx.now_text}
+    last_day |= {int(k): str(v) for k, v in (report.get("last_day") or {}).items()}  # its rule's (late_cutoff.py)
     out = {str(i): NO_ROOM[last_day.get(i, "due")][0] for i in no_room(ctx)}
     for i, loop in loops.items():
         others = [f"“{titles.get(j, 'another step')}”" for j in loop if j != i]

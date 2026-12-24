@@ -271,7 +271,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         ) : (
           <Seg options={FIRMNESS} value={item.firmness} onPick={(v) => edit({ id, firmness: v as "hard" | "soft" | "none" })} />
         )}
-        <span className="fr-kicker" title="Never planned after its due: pointless once late">After it's due</span>
+        <span className="fr-kicker" title="Whether it's still worth doing once it's due">After it's due</span>
         <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <Seg
             options={[
@@ -284,7 +284,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           />
           <span className="fr-kicker">
             {item.expires != null ? "Your choice for this one. " : item.pointless_late && late ? `${whyLate(item.preset, late.pointless_late)}. ` : ""}
-            {item.pointless_late ? "Never planned after it's due." : item.fading_late ? fadingSaid(item.preset, halfLife, whyLate(item.preset, late?.fading_late)) : "Planned late if it can't be on time."}
+            {item.pointless_late ? (item.preset === "Exam prep" ? "Never planned once it's due, or once its exam starts if that's later." : "Never planned after it's due.") : item.fading_late ? fadingSaid(item.preset, halfLife, whyLate(item.preset, late?.fading_late)) : "Planned late if it can't be on time."}
           </span>
         </span>
         <span className="fr-kicker" title="Laundry, a long simulation, a download: you start it, then it runs while you do other work">

@@ -375,7 +375,7 @@ Presets live in settings as data: name → facet defaults. You can edit them and
 | Assignment | window | fixed | split, min 30 min | hard | deep | importance 3 |
 | Project | window | fixed | split, min 60 min | hard | deep | pacing linear; may have children |
 | Reading | window | fixed | split, min 30 min | soft | light | |
-| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it (12.6) |
+| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it, or after the exam when its own due is sooner (12.6) |
 | Class | fixed | — | — | — | — | event_kind class; usually a series |
 | Exam | fixed | — | — | — | — | event_kind exam (15 min kept free before); prep comes `before:` it |
 | Meeting | fixed | — | — | — | — | event_kind meeting |
@@ -1042,7 +1042,7 @@ Every new type also gets the kernel-vs-evaluator differential test (24.1). Anyth
 
 Some rule types are read by the planner rather than compiled into the kernel (`PLANNER_RULES`: `travel`, `meal_learned`, `late_cutoff`, `exam_focus`, `even_cut`). With two settings, they decide what may be late, and how late:
 
-- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
+- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam; prep due before its exam stays open, and is planned, until the exam starts (`planner/prep.py`, 24 Dec).
 - **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
 - **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all, and it and what waits for it say why.
 - **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
