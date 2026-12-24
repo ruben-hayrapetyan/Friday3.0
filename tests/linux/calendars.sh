@@ -22,7 +22,8 @@ OUT="$HERE/results"
 mkdir -p "$OUT"
 
 one() {  # SYSTEM
-  local image="localhost/friday-test-calendars-$1:$$" name="friday-calendars-$1-$$" log="$OUT/calendars-$1.txt" status
+  local image="localhost/friday-test-calendars-$1:${FRIDAY_LINUX_RUN:-$$}" name="friday-calendars-$1-$$"
+  local log="$OUT/calendars-$1.txt" status
   {
     case "$1" in
       ubuntu) cat <<'IMAGE' ;;
@@ -38,8 +39,8 @@ IMAGE
     esac
     echo 'RUN ln -sf /usr/share/zoneinfo/America/New_York /etc/localtime && useradd -m -u 1001 -s /bin/bash person'
   } | podman build -q -t "$image" - >"$log" 2>&1 || { tail -20 "$log"; return 1; }
-  podman run -d --name "$name" --network=none --cap-add=NET_ADMIN -v "$TAR:/tmp/friday.tar.gz:ro" \
-    -v "$HERE/in-desktop.sh:/tmp/in-desktop.sh:ro" -v "$HERE/desktop.py:/tmp/desktop.py:ro" "$image" sleep 3600 >/dev/null
+  podman run -d --label "friday-linux-run=${FRIDAY_LINUX_RUN:-alone}" --name "$name" --network=none \
+    --cap-add=NET_ADMIN -v "$TAR:/tmp/friday.tar.gz:ro" -v "$HERE/in-desktop.sh:/tmp/in-desktop.sh:ro" -v "$HERE/desktop.py:/tmp/desktop.py:ro" "$image" sleep 3600 >/dev/null
   podman exec "$name" bash /tmp/in-desktop.sh >>"$log" 2>&1
   status=$?
   podman rm -f "$name" >/dev/null 2>&1

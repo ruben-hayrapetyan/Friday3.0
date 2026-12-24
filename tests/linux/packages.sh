@@ -23,7 +23,7 @@ DNF="systemd dbus-daemon xdg-utils desktop-file-utils glib2 xorg-x11-server-Xvfb
 ZYPPER="systemd dbus-1 dbus-1-daemon xdg-utils desktop-file-utils glib2-tools xorg-x11-server-Xvfb xfwm4 xprop xwininfo xwd \
   ImageMagick python3-gobject procps util-linux which shadow tar gzip"
 try() {  # NAME IMAGE SETUP PACKAGE
-  local image="localhost/friday-test-$1:$$" name="friday-package-$1-$$" file code
+  local image="localhost/friday-test-$1:${FRIDAY_LINUX_RUN:-$$}" name="friday-package-$1-$$" file code
   podman build -q -t "$image" -f - "$HERE" >"$OUT/package-$1.txt" 2>&1 <<EOF || { echo "the image wasn't made"; tail -15 "$OUT/package-$1.txt"; return 1; }
 FROM $2
 RUN $3
@@ -32,7 +32,8 @@ CMD ["/sbin/init"]
 EOF
   file="/tmp/$(basename "$4")"
   # seccomp and the masked parts of /proc are podman's; without them Chrome's sandbox works in here as on a real desktop
-  podman run -d --name "$name" --systemd=always --shm-size=512m --security-opt seccomp=unconfined --security-opt unmask=ALL \
+  podman run -d --label "friday-linux-run=${FRIDAY_LINUX_RUN:-alone}" --name "$name" --systemd=always \
+    --shm-size=512m --security-opt seccomp=unconfined --security-opt unmask=ALL \
     -v "$4:$file:ro" -v "$HERE/window/desktop.py:/tmp/desktop.py:ro" -v "$HERE/in-package.sh:/tmp/in-package.sh:ro" "$image" >/dev/null
   for _ in $(seq 1 60); do podman exec "$name" test -S /run/user/1001/bus 2>/dev/null && break; sleep 1; done
   timeout 420 podman exec "$name" bash /tmp/in-package.sh "$file" >"$OUT/package-$1.txt" 2>&1

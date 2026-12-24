@@ -17,7 +17,7 @@ TAR="${1:-$(ls "$REPO"/Linux/build/Friday-*-linux-x86_64.tar.gz 2>/dev/null | ta
 [ -f "$TAR" ] || { echo "No Friday for Linux to test: build one (Linux/build.sh) or name it" >&2; exit 2; }
 OUT="$HERE/results"
 mkdir -p "$OUT"
-IMAGE="localhost/friday-test-systemd:$$"
+IMAGE="localhost/friday-test-systemd:${FRIDAY_LINUX_RUN:-$$}"
 NAME="friday-systemd-$$"
 cleanup() {
   podman rm -f "$NAME" >/dev/null 2>&1
@@ -35,7 +35,7 @@ RUN useradd -m -u 1001 -s /bin/bash tester && useradd -m -u 1002 -s /bin/bash ot
       && touch /var/lib/systemd/linger/tester /var/lib/systemd/linger/other
 CMD ["/sbin/init"]
 EOF
-podman run -d --name "$NAME" --systemd=always --network=none -v "$TAR:/tmp/friday.tar.gz:ro" \
+podman run -d --label "friday-linux-run=${FRIDAY_LINUX_RUN:-alone}" --name "$NAME" --systemd=always --network=none -v "$TAR:/tmp/friday.tar.gz:ro" \
   -v "$HERE/in-systemd.sh:/tmp/in-systemd.sh:ro" -v "$HERE/two-people.sh:/tmp/two-people.sh:ro" "$IMAGE" >/dev/null
 for _ in $(seq 1 60); do
   podman exec "$NAME" test -S /run/user/1001/bus 2>/dev/null && break

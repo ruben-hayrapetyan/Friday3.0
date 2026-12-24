@@ -28,8 +28,8 @@ for image in "${IMAGES[@]}"; do
   log="$OUT/$(echo "$image" | sed 's|.*/||; s|:|-|').txt"
   echo "== $image"
   podman pull -q "$image" >/dev/null || { echo "   couldn't get $image"; failed=1; continue; }
-  podman run -d --name "$name" --network=none -v "$TAR:/tmp/friday.tar.gz:ro" \
-    -v "$HERE/in-container.sh:/tmp/in-container.sh:ro" "$image" sleep 3600 >/dev/null
+  podman run -d --label "friday-linux-run=${FRIDAY_LINUX_RUN:-alone}" --name "$name" --network=none \
+    -v "$TAR:/tmp/friday.tar.gz:ro" -v "$HERE/in-container.sh:/tmp/in-container.sh:ro" "$image" sleep 3600 >/dev/null
   # a desktop always has these; a container image sometimes doesn't (said, so it's never mistaken for Friday's)
   podman exec "$name" sh -c 'for t in tar gzip ldd; do command -v $t >/dev/null || echo "image lacks $t"; done' | tee "$log"
   podman exec --user 1000:1000 -e HOME=/tmp/home "$name" bash /tmp/in-container.sh >>"$log" 2>&1

@@ -2,9 +2,12 @@
 steps side by side. Run here on a throwaway tree with stand-ins for each step, for what it must never do: say it
 passed when a part of it didn't (22 Dec: one line running them side by side ended 0 with the update test failed)."""
 
+import contextlib
 import os
 import re
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -41,16 +44,47 @@ def real_disk(tree: Path) -> Path:
     return tree.with_name(f"{tree.name}-disk")
 
 
-def run(tree: Path, *args: str, disk: str = "ext2/ext3") -> subprocess.CompletedProcess[str]:
-    """`disk`: what the tree is on, as `stat -f -c %T` says it: "tmpfs" is memory, as debian's /tmp."""
-    bin_ = tree / "stand-ins"
-    bin_.mkdir(exist_ok=True)
-    (bin_ / "stat").write_text(f"#!/bin/sh\necho {disk}\n")
-    (bin_ / "stat").chmod(0o755)
+def stand_in(tree: Path, name: str, does: str) -> None:
+    """A program of the computer's own, in its place on the tree's PATH."""
+    (tree / "stand-ins").mkdir(exist_ok=True)
+    (tree / "stand-ins" / name).write_text(f"#!/bin/sh\n{does}\n")
+    (tree / "stand-ins" / name).chmod(0o755)
+
+
+# podman as the clean-up sees it: each container and image is a file holding what it was made with
+PODMAN = """ROOT=ROOT_HERE
+case "$1 $*" in
+  "run "*) shift; echo "$*" > "$ROOT/podman/container-$$" ;;
+  "ps "*) echo "$*" >> "$ROOT/asked.txt"
+    for f in "$ROOT"/podman/container-*; do [ -e "$f" ] || continue
+      all="$*"; want="${all##*label=}"
+      case "$want" in friday-linux-run=*) grep -q -- "$want" "$f" && basename "$f" ;; esac
+    done ;;
+  "rm "*) shift 2; for c; do echo "$c" >> "$ROOT/removed.txt"; unlink "$ROOT/podman/$c"; done ;;
+esac
+exit 0"""
+
+
+def started(tree: Path, *args: str, disk: str = "ext2/ext3") -> subprocess.Popen[str]:
+    """`disk`: what the tree is on, as `stat -f -c %T` says it: "tmpfs" is memory, as debian's /tmp. In a process
+    group of its own, as remote-run starts it."""
+    stand_in(tree, "stat", f"echo {disk}")
+    (tree / "podman").mkdir(exist_ok=True)
+    stand_in(tree, "podman", PODMAN.replace("ROOT_HERE", str(tree)))
     real_disk(tree).mkdir(exist_ok=True)
-    env = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(tree), "FRIDAY_REAL_DISK": str(real_disk(tree))}
-    return subprocess.run(["bash", str(tree / "tests" / "linux" / "all.sh"), *args], capture_output=True, text=True,
-                          timeout=60, env=env)  # fmt: skip
+    env = {
+        "PATH": f"{tree / 'stand-ins'}:{os.environ['PATH']}",
+        "HOME": str(tree),
+        "FRIDAY_REAL_DISK": str(real_disk(tree)),
+    }
+    return subprocess.Popen(["bash", str(tree / "tests" / "linux" / "all.sh"), *args], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, env=env, start_new_session=True)  # fmt: skip
+
+
+def run(tree: Path, *args: str, disk: str = "ext2/ext3") -> subprocess.CompletedProcess[str]:
+    ran = started(tree, *args, disk=disk)
+    out, err = ran.communicate(timeout=60)
+    return subprocess.CompletedProcess(ran.args, ran.returncode, out, err)
 
 
 def test_builds_then_tries_every_way(tree: Path) -> None:
@@ -133,3 +167,86 @@ def test_results_that_cant_be_brought_back_fail_it(tree: Path) -> None:
         .splitlines()[-1]
         .startswith("Friday for Linux failed: what it built couldn't be brought back")
     )
+
+
+# ---- 23 Dec, the second audit: a release that stops partway has remote-run TERM the run and KILL it a second later.
+# The copy of the project, the app's keys in it, was only half removed, and the containers it had started went on.
+
+
+def until(done, seconds: float = 20) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if done():
+            return True
+        time.sleep(0.05)
+    return bool(done())
+
+
+@pytest.mark.parametrize("disk", ["tmpfs", "ext2/ext3"])
+def test_a_run_cut_short_leaves_nothing_behind(tree: Path, disk: str) -> None:
+    stand_in(tree, "rm", 'sleep 1.3\nexec /bin/rm "$@"')  # a whole project takes a while to remove
+    for keys in ("app_keys.json", "google_client.json"):
+        (tree / "Linux" / keys).write_text("{}")
+    (tree / "podman").mkdir()
+    (tree / "podman" / "container-of-another").write_text("-d --label friday-linux-run=1-2 ubuntu")
+    (tree / "tests" / "linux" / "systemd.sh").write_text(
+        f'podman run -d --label "friday-linux-run=$FRIDAY_LINUX_RUN" ubuntu\ntouch {tree}/up\nsleep 60\n'
+    )
+    run_ = started(tree, disk=disk)
+    try:
+        assert until((tree / "up").exists), "it got as far as the containers"
+        assert len(list((tree / "podman").iterdir())) == 2
+        os.killpg(run_.pid, signal.SIGTERM)
+        time.sleep(1)
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # all of it may have ended by now
+            os.killpg(run_.pid, signal.SIGKILL)
+    run_.communicate(timeout=20)
+    assert until(lambda: not list(real_disk(tree).iterdir())), "the copy, its keys with it"
+    assert until(lambda: [p.name for p in (tree / "podman").iterdir()] == ["container-of-another"]), "its containers"
+    assert (tree / "Linux" / "app_keys.json").exists(), "only what the run made is its to take away"
+
+
+def test_the_keys_go_first(tree: Path) -> None:
+    """Whatever stops the clean-up, the keys aren't what's left."""
+    stand_in(tree, "rm", f'echo "$*" >> {tree}/rm.txt\nexec /bin/rm "$@"')
+    (tree / "Linux" / "app_keys.json").write_text("{}")
+    assert run(tree, disk="tmpfs").returncode == 0
+    said = [line for line in (tree / "rm.txt").read_text().splitlines() if str(real_disk(tree)) in line]
+    first = next(i for i, line in enumerate(said) if "app_keys.json" in line and "google_client.json" in line)
+    whole = next(i for i, line in enumerate(said) if "/" not in line.partition("/friday-linux-all.")[2])
+    assert first < whole
+
+
+def test_what_a_run_killed_outright_left_goes_a_day_later(tree: Path) -> None:
+    now = int(time.time())
+    real_disk(tree).mkdir()
+    for name in (f"friday-linux-all.{now - 90_000}-7.abc", f"friday-linux-all.{now - 600}-8.def", "friday-vm"):
+        (real_disk(tree) / name).mkdir()
+    assert run(tree, disk="tmpfs").returncode == 0
+    left = {p.name for p in real_disk(tree).iterdir()}
+    assert left == {f"friday-linux-all.{now - 600}-8.def", "friday-vm"}, "one still running, and what isn't its"
+    first = (tree / "asked.txt").read_text().splitlines()[0]
+    assert "label=friday-linux-run" in first and "until=24h" in first
+
+
+def test_every_container_says_which_run_its_of() -> None:
+    """A container is outside the run's processes: only its label finds it."""
+    starts = 0
+    for script in sorted((REPO / "tests" / "linux").glob("*.sh")):
+        for line in re.findall(r"^\s*podman (?:run|create)\b.*$", script.read_text(), re.MULTILINE):
+            starts += 1
+            assert '--label "friday-linux-run=${FRIDAY_LINUX_RUN:-alone}"' in line, (script.name, line)
+    assert starts >= 4
+
+
+def test_every_image_a_run_makes_is_named_after_it() -> None:
+    made = [
+        (script.name, name)
+        for script in sorted((REPO / "tests" / "linux").glob("*.sh"))
+        for name in re.findall(r'"(localhost/[^"]+)"', script.read_text())
+        if script.name != "all.sh"
+    ]
+    assert len(made) >= 3
+    for script, name in made:
+        assert re.fullmatch(r"localhost/friday-test-[^:]+:\$\{FRIDAY_LINUX_RUN:-\$\$\}", name), (script, name)

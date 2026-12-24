@@ -19,9 +19,34 @@ rm -rf "$OUT"/all-*
 # Where remote-run puts the project is debian's /tmp: memory, shared with everything else there, and it filled during a
 # run (22 Dec), which read as Friday failing. So it's built and tried in a copy on the real disk, and only what it made
 # and said comes back.
+#
+# Its containers, its images and that copy are gone afterwards, a run cut short included. remote-run stops one with TERM
+# and, a second later, KILL, to the whole process group (23 Dec: the copy, the app's keys in it, was half removed, and the
+# containers, which belong to no group of ours, went on). So the clean-up is a group of its own (`set -m`), waits until
+# that KILL is over, and starts with the keys. What a run killed outright left goes with the next one, a day later.
+if [ -z "${FRIDAY_LINUX_RUN:-}" ]; then
+  export FRIDAY_LINUX_RUN="$(date +%s)-$$"
+  COPY=""
+  DISK="${FRIDAY_REAL_DISK:-/var/tmp}"
+  gone() {  # FILTER...: containers, then images
+    podman ps -aq --filter "$1" ${3:+--filter "$3"} | xargs -r podman rm -f
+    podman images -q --filter "$2" ${3:+--filter "$3"} | xargs -r podman rmi -f
+  }
+  clear_up() {
+    [ -z "$COPY" ] || rm -f "$COPY/Linux/app_keys.json" "$COPY/Linux/google_client.json"
+    sleep 2
+    gone "label=friday-linux-run=$FRIDAY_LINUX_RUN" "reference=localhost/friday-test-*:$FRIDAY_LINUX_RUN"
+    [ -z "$COPY" ] || rm -rf "$COPY"
+  }
+  trap 'set -m; clear_up >/dev/null 2>&1 </dev/null & wait $!' EXIT
+  gone "label=friday-linux-run" "reference=localhost/friday-test-*" "until=24h" >/dev/null 2>&1
+  for old in "$DISK"/friday-linux-all.*; do
+    began="${old##*/friday-linux-all.}"; began="${began%%-*}"
+    case "$began" in "" | *[!0-9]*) ;; *) [ "$began" -gt $(($(date +%s) - 86400)) ] || rm -rf "$old" ;; esac
+  done
+fi
 if [ "$(stat -f -c %T "$REPO" 2>/dev/null)" = tmpfs ] && [ -z "${FRIDAY_ON_REAL_DISK:-}" ]; then
-  COPY="$(mktemp -d "${FRIDAY_REAL_DISK:-/var/tmp}/friday-linux-all.XXXXXX")" || exit 1
-  trap 'rm -rf "$COPY"' EXIT
+  COPY="$(mktemp -d "$DISK/friday-linux-all.$FRIDAY_LINUX_RUN.XXXXXX")" || exit 1
   (cd "$REPO" && tar -cf - .) | tar -xf - -C "$COPY" || { echo "Friday for Linux failed: no room for a copy in $COPY"; exit 1; }
   FRIDAY_ON_REAL_DISK=1 bash "$COPY/tests/linux/all.sh" "$@"
   CODE=$?
