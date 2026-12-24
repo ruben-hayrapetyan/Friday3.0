@@ -402,5 +402,5 @@ pages = ["/"]
 [[feature]]
 id = "whatif"
 name = "What if"
-commands = ["whatif", "whatif_keep", "whatif_ready"]
+commands = ["whatif", "whatif_keep", "whatif_ready", "whatif_shove"]
 pages = ["/"]

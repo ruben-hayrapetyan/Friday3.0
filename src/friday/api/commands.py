@@ -330,6 +330,19 @@ class WhatIfInput(Model):
     with_hidden: bool = False  # the calendar's events of calendars you hid too, as `plan` gives them
 
 
+class WhatIfShoveInput(Model):
+    """A shove about to be tried in What if: what it would ask, after the changes tried so far."""
+
+    changes: list[WhatIfChange]
+    range: str  # as `shove` takes it
+    decision: Literal["ask", "keep_must_dos"] = "ask"
+
+
+class WhatIfShoveOut(Model):
+    must_do: list[MustDo] = []  # what it would make late: the question to ask before it's tried
+    nothing: str | None = None  # why nothing would be kept free, its must-dos kept
+
+
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
 

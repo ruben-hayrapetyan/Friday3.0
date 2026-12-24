@@ -44,7 +44,7 @@ export interface CalendarPlace {
 }
 
 /** What Shove asks before it clears a time that holds work: which time, and what would be late. */
-export type ShoveAsk = { range: string; list: Schemas["MustDo"][] }
+export type ShoveAsk = { range: string; list: Schemas["MustDo"][]; trying?: boolean } // trying: asked in What if
 
 interface Shell {
   today: string

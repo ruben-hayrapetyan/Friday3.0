@@ -214,7 +214,8 @@ export function WhatIfPanel() {
                   <span style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 13, minWidth: 0 }}>
                     <span style={{ textWrap: "pretty", opacity: said ? 1 : 0.7 }}>{said?.said ?? describe(c)}</span>
                     {said?.error && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>Can’t be done: {said.error}</span>}
-                    {!!said?.late?.length && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>On its own: leaves {said.late.join(", ")} short</span>}
+                    {/* a shove's own line says what goes late, as its question did */}
+                    {!!said?.late?.length && !(c.command === "shove" && said.said.endsWith(" late")) && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>On its own: leaves {said.late.join(", ")} short</span>}
                   </span>
                   <span style={{ display: "flex", gap: 2 }}>
                     {event && (
@@ -290,6 +291,8 @@ function describe(c: Change): string {
   const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))}, ${clockTime(input.start.slice(11, 16))}` : ""
   const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day", repeat: "Make an event repeat", series_edit: "Change a repeat", series_delete: input.from_id ? "Delete a repeat, from one time on" : "Delete a repeat" }
   if (c.command === "event_choice") return CHOSEN[String(input.choice)] ?? "Choose what you’ll do in an event’s time"
+  if (c.command === "shove" && input.decision === "keep_must_dos") return "Keep a stretch free, your must-dos kept there"
+  if (c.command === "shove" && input.decision === "shove_anyway") return "Keep a stretch free, whatever goes late"
   if (c.command === "event_keep") return input.going === false ? "Let Friday decide on an event" : CHOSEN.going
   return `${verb[c.command] ?? c.command}${named ? ` ${named}` : ""}${when}`
 }

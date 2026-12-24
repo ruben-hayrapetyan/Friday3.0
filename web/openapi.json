@@ -15386,6 +15386,44 @@
     }
    }
   },
+  "/api/q/whatif_shove": {
+   "post": {
+    "summary": "What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free.",
+    "operationId": "whatif_shove",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WhatIfShoveInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WhatIfShoveOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/why": {
    "get": {
     "summary": "Why a block is where it is: its cost by rule and one plain sentence.",
@@ -44591,6 +44629,64 @@
     ],
     "title": "WhatIfReadyOut",
     "description": "What if's plan without your changes, made ready as What if opens: whether one had to be planned."
+   },
+   "WhatIfShoveInput": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/WhatIfChange"
+      },
+      "type": "array",
+      "title": "Changes"
+     },
+     "range": {
+      "type": "string",
+      "title": "Range"
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "ask",
+       "keep_must_dos"
+      ],
+      "title": "Decision",
+      "default": "ask"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "changes",
+     "range"
+    ],
+    "title": "WhatIfShoveInput",
+    "description": "A shove about to be tried in What if: what it would ask, after the changes tried so far."
+   },
+   "WhatIfShoveOut": {
+    "properties": {
+     "must_do": {
+      "items": {
+       "$ref": "#/components/schemas/MustDo"
+      },
+      "type": "array",
+      "title": "Must Do",
+      "default": []
+     },
+     "nothing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nothing"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "WhatIfShoveOut"
    },
    "WhatifKeepResult": {
     "properties": {

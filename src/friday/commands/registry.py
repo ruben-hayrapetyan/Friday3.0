@@ -498,9 +498,10 @@ def run_in_transaction(
 
 
 def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
-    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
-    read as "Fits: nothing gets later" and was kept as nothing)."""
+    """A change's input as it's tried, or kept from What if. A shove's question is asked before it's tried
+    (commands/whatif.py whatif_shove, 24 Dec); one tried without an answer, with nothing to ask or by your AI, is made
+    as "Shove anyway", and what it makes late is what the try says (23 Dec, the audit: asking, it cleared nothing, and
+    that read as "Fits: nothing gets later" and was kept as nothing)."""
     asks = name == "shove" and payload.get("decision", "ask") == "ask"
     return payload | {"decision": "shove_anyway"} if asks else payload
 
