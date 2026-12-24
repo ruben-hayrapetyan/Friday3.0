@@ -40,7 +40,7 @@ import { Count } from "./onboard/Visuals"
 import { forget, keep, resumed } from "./setupKept"
 import { Unsaved } from "./unsaved"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
-import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, KEPT, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
+import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
 import { clockFace, STOPS } from "./walk/stops"
 import type { World } from "./walk/World"
 
@@ -101,17 +101,10 @@ export function storyFor(answers: Answers): string[] {
   return STORY.filter((id) => id !== "calendars" || (answers.calendars ?? []).length > 0)
 }
 
-/** All of an evening, or of a weekend day, as the hours of it Friday keeps when that's less than all of it. */
-function allOf(a: Answers, day: number, whole: string): string {
-  const free = freeOf(a, day)
-  const from = day >= 5 ? wakeOf(a, day) >= KEPT.from : true
-  return !free || (from && bedOf(a, day) <= KEPT.to) ? whole : `${clockOf(free[0])}–${clockOf(free[1])}`
-}
-
 /** Your answers as the end shows them, each a way back to where it was asked. */
 export function badgesOf(a: Answers): { label: string; value: string; step: string }[] {
-  const free = a.evening_free <= 0 ? "none" : a.evening_free >= ALL_EVENING ? allOf(a, 0, `from ${clockTime(a.evening_from)}`) : `${hoursLabel(a.evening_free)} from ${clockTime(a.evening_from)}`
-  const weekend = a.weekend_free <= 0 ? "none" : a.weekend_free >= ALL_WEEKEND ? allOf(a, 5, "all day") : `${hoursLabel(a.weekend_free)} a day`
+  const free = a.evening_free <= 0 ? "none" : a.evening_free >= ALL_EVENING ? `from ${clockTime(a.evening_from)}` : `${hoursLabel(a.evening_free)} from ${clockTime(a.evening_from)}`
+  const weekend = a.weekend_free <= 0 ? "none" : a.weekend_free >= ALL_WEEKEND ? "all day" : `${hoursLabel(a.weekend_free)} a day`
   return [
     { label: "Up", value: clockTime(a.wake), step: "wake" },
     { label: "Bed", value: clockTime(a.bedtime), step: "bed" },
@@ -705,10 +698,11 @@ function YourDays({ a }: { a: Answers }) {
         const bed = bedOf(a, day)
         const free = freeOf(a, day)
         const workFrom = Math.min(wake + 60, bed)
+        const upTo = free ? Math.min(workFrom, Math.max(wake, free[0])) : workFrom // a day all yours is yours from getting up
         const workTo = Math.max(workFrom, free ? Math.min(free[0], bed - 60) : bed - 60)
         const parts: { from: number; to: number; kind: string; name: string }[] = [
           { from: VIEW.from, to: wake, kind: "sleep", name: "Asleep" },
-          { from: wake, to: workFrom, kind: "up", name: a.brief ? "Brief" : "Up" },
+          { from: wake, to: upTo, kind: "up", name: a.brief ? "Brief" : "Up" },
           { from: workFrom, to: workTo, kind: "work", name: row === 0 ? `Work, up to ${hoursLabel(a.normal_hours)}` : "Work if needed" },
           { from: workTo, to: free ? free[0] : bed, kind: "wind", name: "Evening" },
           ...(free ? [{ from: free[0], to: free[1], kind: "free", name: "Yours" }] : []),

@@ -375,7 +375,7 @@ Presets live in settings as data: name → facet defaults. You can edit them and
 | Assignment | window | fixed | split, min 30 min | hard | deep | importance 3 |
 | Project | window | fixed | split, min 60 min | hard | deep | pacing linear; may have children |
 | Reading | window | fixed | split, min 30 min | soft | light | |
-| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it (12.6) |
+| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it, or after the exam when its own due is sooner (12.6) |
 | Class | fixed | — | — | — | — | event_kind class; usually a series |
 | Exam | fixed | — | — | — | — | event_kind exam (15 min kept free before); prep comes `before:` it |
 | Meeting | fixed | — | — | — | — | event_kind meeting |
@@ -404,7 +404,7 @@ A **series** creates items. It stores:
 
 - Each occurrence is an ordinary `items` row with `series_id`, `occurrence_date` and `occurrence_n` (1 … per_window). These are UNIQUE together.
 - Fixed series give fixed items at the rule's local time.
-- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
+- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). A month too short for its day has it on its last day, and the month after on its own day again ("every month on the 31st": Jan 31, Feb 28, Mar 31; 24 Dec); a fixed series passes such a month over, as Google Calendar does. With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
 - A target typed with no window and no repeat ("MCAT practice /goal ~6h") is a weekly series, its length the target (M15).
 - No backfilling: occurrences whose due is before the series was created are not made.
 - A flexible window that opened before today and is still open comes in: a weekly problem set added on Wednesday,
@@ -1018,6 +1018,8 @@ rules = [
 ]
 ```
 
+Free time that is all of it (Setup's "All of it": 5 h or more of a weekday evening, 13 h or more of a weekend day, with the hours above) follows your own hours instead: from when the evening starts, or from getting up, to bedtime (`planner/free_time.py`).
+
 This is `REFERENCE_RULES` in `core/settings.py`. Personal examples (rest day, area days, after-class habits) are added through the Rules page (17.5), not shipped as defaults.
 
 ### 12.5 Adding a rule type
@@ -1044,7 +1046,7 @@ Every new type also gets the kernel-vs-evaluator differential test (24.1). Anyth
 
 Some rule types are read by the planner rather than compiled into the kernel (`PLANNER_RULES`: `travel`, `meal_learned`, `late_cutoff`, `exam_focus`, `even_cut`). With two settings, they decide what may be late, and how late:
 
-- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
+- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam; prep due before its exam stays open, and is planned, until the exam starts (`planner/prep.py`, 24 Dec).
 - **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
 - **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all, and it and what waits for it say why.
 - **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
@@ -1339,7 +1341,7 @@ The Preferences screen maps controls to rules. Strength "a little / some / a lot
 | Prefer [area/preset] on [days] | `time_preference` days_except, scoped |
 | Never [area/preset] between [times] | `time_preference` FORBID |
 | Good / okay / poor hours (paint on a week grid) | `energy_map` cells 0 / 2 / 6 |
-| Keep free: weekday evenings [h], weekends [h] | `reserve` rules |
+| Keep free: weekday evenings [h], weekends [h] | `reserve` rules; "All of it" is to bedtime by your own hours |
 | Finish [area] [n] days early | `finish_early` |
 | Work in longer chunks: a little / some / a lot | `chunk_cost` on presets 0.05 / 0.15 / 0.3 |
 | Longest deep stretch [h] | `deep_run` threshold |

@@ -340,7 +340,7 @@ function Archived({ items }: { items: { id: number; title: string; why: string }
             </span>
             <span className="fr-kicker">{a.why}</span>
           </span>
-          <button className="btn btn-ghost" onClick={() => restore({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }} title="Still worth doing after its due: open it again">
+          <button className="btn btn-ghost" onClick={() => restore({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }} title="Still worth doing: open it again">
             Bring back
           </button>
           <button className="btn btn-secondary" onClick={() => ok({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }}>

@@ -157,7 +157,8 @@ describe("a task's detail", () => {
       (await items()).find((i) => i.status === "todo" && i.preset === "Exam prep" && i.expires === null) ??
       (await friday.c<{ result: { item: Item } }>("add", { title: "Prep: practice quiz", preset: "Exam prep", due: `${ymd(5)}T19:00`, duration_min: 60 })).result.item
     const { aside } = await detailOf(prep.title)
-    expect(within(aside).getByText(/As for all exam prep\. Never planned after it's due\./)).toBeTruthy()
+    // 24 Dec, the user's answer: prep due before its exam stays open until the exam starts
+    expect(within(aside).getByText(/As for all exam prep\. Never planned once it's due, or once its exam starts if that's later\./)).toBeTruthy()
     expect(within(aside).getByRole("button", { name: "⏳ Pointless" }).getAttribute("aria-pressed")).toBe("true")
   })
 

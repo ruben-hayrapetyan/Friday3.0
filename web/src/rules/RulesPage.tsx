@@ -22,7 +22,7 @@ import { WeekPaces } from "./WeekPaces"
 import { NOTE_EXAMPLES, useNotes } from "@/settings/AboutYou"
 import { dockRoom } from "@/now/dockRoom"
 import { useShell } from "@/shell/ShellContext"
-import { inOrder } from "./order"
+import { inOrder, showsViolated } from "./order"
 
 type Strength = "Prefer" | "Strongly" | "Always"
 // Kinds of reading with nothing to correct under them, and those with only a strength to pick
@@ -91,7 +91,7 @@ export function RulesPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <H size={22}>Rules and notes</H>
               <span style={{ color: "var(--color-neutral-400)", textWrap: "pretty" }}>
-                Tell Friday how you work, in your own words. A rule changes how it plans ("no work after 10pm"); a note changes how it reads your mail, calendars and documents ("labs are done in the lab session"). Rules marked Always never bend; the rest bend when they must.
+                Tell Friday how you work, in your own words. A rule changes how it plans ("no work after 10pm"); a note changes how it reads your mail, calendars and documents ("labs are done in the lab session"). Hours marked Always are never planned in. Most other rules, even at Always, give way when work would be late.
               </span>
             </div>
             {owned ? <span className="fr-kicker">Your rules are set in friday.toml; change them there.</span> : <NewRule editing={editing} start={params.get("text") ?? ""} onDone={close} />}
@@ -426,7 +426,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 all.length === 1 && !NO_BOXES.includes(reading.kind) && !(yours && reading.kind === "spacing") && <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
               ) : all.length > 1 ? (
                 <>
-                  <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
+                  <span className="fr-kicker">{preview.effect}{firmly(all, chosen)}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span className="fr-kicker">Strength</span>
                     <Seg options={STRENGTHS} value={chosen} onPick={setStrength} onBg />
@@ -445,7 +445,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}.</span>
               ) : STRENGTH_ONLY.includes(reading.kind) ? (
                 <>
-                  <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}{chosen === "Always" ? ". It never bends." : ", unless work would be late."}</span>
+                  <span className="fr-kicker" style={{ textWrap: "pretty" }}>{preview.effect}{firmly(all, chosen)}</span>
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span className="fr-kicker">Strength</span>
                     <Seg options={STRENGTHS} value={chosen} onPick={setStrength} onBg />
@@ -453,7 +453,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 </>
               ) : (
                 <>
-                  <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
+                  <span className="fr-kicker">{preview.effect}{firmly(all, chosen)}</span>
                   <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span className="fr-kicker">Strength</span>
@@ -486,22 +486,32 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   )
 }
 
+/** How firmly the rules read hold at that strength, after what they do, in the server's words: the plan's (24 Dec, the
+ * user's answer: a daily limit at Always said it "never bends"). Of several at once, those of one that gives way. */
+function firmly(read: Schemas["RuleReadOut"][], strength: string): string {
+  const each = read.map((r) => (r as { holds?: Record<string, string> }).holds?.[strength] ?? ".")
+  return each.find((said) => !said.includes("never bends")) ?? each[0] ?? "."
+}
+
 /** A built-in rule in the box (14 Nov): its words stay, its number (hours of focused work in a row, days early) and
  * its strength change. The sentence shows the new number as you change it. */
 function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
   const box = useRef<HTMLDivElement>(null)
-  const n = rule.number
+  const n = rule.number as (NonNullable<RuleOut["number"]> & { whole?: number | null; whole_said?: string | null }) | null | undefined
   const [value, setValue] = useState(n?.value ?? 0)
   const [strength, setStrength] = useState(rule.strength as Strength)
   const save = useRuleCommand("rule_edit", (o) => o.result.message ?? "Saved")
   useEffect(() => box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), [])
   const fits = !n || (Number.isFinite(value) && value >= n.low && value <= n.high)
-  const said = !n ? rule.sentence : value === 1 ? n.one : n.said.replace("{n}", String(value))
+  // breathing room goes in quarter hours, as the plan does: an amount typed in between is kept as the next one (24 Dec)
+  const kept = n?.unit === "min" ? Math.ceil(value / n.step) * n.step : value
+  const all = n?.whole != null && kept >= n.whole // all of an evening or a weekend day, from its own hour to bed (24 Dec)
+  const said = !n ? rule.sentence : all ? (n.whole_said ?? rule.sentence) : kept === 1 ? n.one : n.said.replace("{n}", String(kept))
   const options = rule.strength === "Always" ? (["Always"] as Strength[]) : (["Prefer", "Strongly"] as Strength[])
   const submit = async () => {
     if (!fits) return
-    const input = { name: rule.name, strength, ...(n && value !== n.value ? { number: value } : {}) }
-    const number = n ? { ...n, value } : n
+    const input = { name: rule.name, strength, ...(n && kept !== n.value ? { number: kept } : {}) }
+    const number = n ? { ...n, value: kept } : n
     if (await save(input, changed(rule.name, { sentence: said, strength, number }))) onDone()
   }
   return (
@@ -528,7 +538,7 @@ function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
               <input type="number" className="input" aria-label={n.label} min={n.low} max={n.high} step={n.step} value={Number.isFinite(value) ? value : ""} onChange={(e) => setValue(e.target.value === "" ? Number.NaN : Number(e.target.value))} onKeyDown={(e) => (e.key === "Enter" ? submit() : e.key === "Escape" ? onDone() : undefined)} style={{ width: 90, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
               <span className="fr-kicker" style={{ color: fits ? undefined : "var(--fr-warn)" }}>
                 {n.unit}
-                {fits ? "" : `: from ${n.low} to ${n.high}`}
+                {fits ? (kept === value ? "" : `, kept as ${kept}`) : `: from ${n.low} to ${n.high}`}
               </span>
             </span>
           </>
@@ -628,7 +638,7 @@ function RuleRow(props: { rule: RuleOut; locked: boolean; byName: Map<string, Ru
   const win = useCommand("rule_win", { label: (o) => o.result.message ?? "Saved" })
   const [asking, setAsking] = useState(false)
   // 14 Nov: "Violated on Tue, Thu" and a Why? that says plainly what took the time, not "Gives way" and "What to?"
-  const bends = rule.enabled && rule.strength !== "Always" && (rule.violated ?? []).length > 0
+  const bends = showsViolated(rule)
   const [icon, source] = SOURCES[rule.source] ?? SOURCES.default
   const options = rule.type === "exam_focus" ? (["Always"] as Strength[]) : rule.source === "you" ? STRENGTHS : rule.strength === "Always" ? (["Always"] as Strength[]) : (["Prefer", "Strongly"] as Strength[])
   return (

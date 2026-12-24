@@ -400,6 +400,8 @@ def test_one_that_ends_after_so_many_times_still_has_as_many(app: App) -> None:
 
 
 # 24 Dec, the audit: this week's time moved alone, then made the pattern ("Every week on Thursday"), was there twice.
+# 24 Dec, the user's answer: one week's moved to 6pm and made the pattern makes the later weeks 6pm too (they kept their
+# old 7pm).
 
 
 def moved_alone(app: App, to: str, day: str = "2026-10-28", at: int = 18) -> int:
@@ -411,13 +413,13 @@ def moved_alone(app: App, to: str, day: str = "2026-10-28", at: int = 18) -> int
 @pytest.mark.parametrize(
     ("to", "every", "then"),
     [
-        ("2026-10-29", "thu", ["Wed 10-21 19:00", "Thu 10-29 18:00", "Thu 11-05 19:00"]),  # moved later
-        ("2026-10-26", "mon", ["Wed 10-21 19:00", "Mon 10-26 18:00", "Mon 11-02 19:00"]),  # or earlier
-        ("2026-10-27", "tue,wed", ["Wed 10-21 19:00", "Tue 10-27 18:00", "Wed 10-28 19:00"]),  # its old day too
+        ("2026-10-29", "thu", ["Wed 10-21 19:00", "Thu 10-29 18:00", "Thu 11-05 18:00"]),  # moved later
+        ("2026-10-26", "mon", ["Wed 10-21 19:00", "Mon 10-26 18:00", "Mon 11-02 18:00"]),  # or earlier
+        ("2026-10-27", "tue,wed", ["Wed 10-21 19:00", "Tue 10-27 18:00", "Wed 10-28 18:00"]),  # its old day too
         (
             "2026-10-28",
             "wed,fri",
-            ["Wed 10-21 19:00", "Wed 10-28 18:00", "Fri 10-30 19:00"],
+            ["Wed 10-21 19:00", "Wed 10-28 18:00", "Fri 10-30 18:00"],
         ),  # only its hour, as before
     ],
 )
@@ -430,6 +432,33 @@ def test_the_time_you_moved_is_the_first_of_the_new_pattern(app: App, to: str, e
     for _ in range(2):  # and the night makes none beside it
         assert len({t[:9] for t in todo(app, "Gym")}) == len(todo(app, "Gym"))
         app.do("materialize")
+
+
+def test_the_later_weeks_are_as_long_as_the_one_you_moved(app: App) -> None:
+    series = gym(app)
+    app.do("edit", id=on(app, "Gym", "2026-10-28"), start="2026-10-29T18:00", end="2026-10-29T19:30")
+    app.do("series_edit", id=series, from_date="2026-10-29", every="thu", location="Teagle")
+    later = [i for i in rows(app, "Gym") if (i["occurrence_date"] or "") >= "2026-10-29"]
+    assert {parse_utc(i["end_utc"]) - parse_utc(i["start_utc"]) for i in later} == {90}
+    assert {i["location"] for i in later} == {"Teagle"}
+    app.do("series_edit", id=later[0]["series_id"], from_date="2026-11-05", title="Climbing")  # and they stay so
+    assert todo(app, "Climbing")[:2] == ["Thu 11-05 18:00", "Thu 11-12 18:00"]
+
+
+def test_so_for_one_moved_on_another_places_clock(app: App) -> None:
+    """After a move to Vienna: 6pm there, on the repeat's New York clock."""
+    series = gym(app)
+    app.do("settings_set", key="time", value={"timezone": VIENNA})
+    app.do("edit", id=on(app, "Gym", "2026-10-28"), start="2026-10-29T18:00", end="2026-10-29T19:00")
+    app.do("series_edit", id=series, from_date="2026-10-29", every="thu")
+    assert todo(app, "Gym", VIENNA)[1:3] == ["Thu 10-29 18:00", "Thu 11-05 19:00"]  # New York's clocks go back 1 Nov
+
+
+def test_a_pattern_without_its_day_leaves_the_later_ones_as_they_were(app: App) -> None:
+    series = gym(app)
+    moved_alone(app, "2026-10-29")
+    app.do("series_edit", id=series, from_date="2026-10-29", every="mon")
+    assert todo(app, "Gym")[:3] == ["Wed 10-21 19:00", "Thu 10-29 18:00", "Mon 11-02 19:00"]
 
 
 def test_what_you_set_with_the_pattern_is_on_that_time_too(app: App) -> None:
@@ -448,7 +477,7 @@ def test_the_only_time_there_was_leaves_no_empty_repeat_behind(app: App) -> None
     series = gym(app)
     moved_alone(app, "2026-10-22", day="2026-10-21")
     app.do("series_edit", id=series, from_date="2026-10-22", every="thu")
-    assert todo(app, "Gym")[:2] == ["Thu 10-22 18:00", "Thu 10-29 19:00"]
+    assert todo(app, "Gym")[:2] == ["Thu 10-22 18:00", "Thu 10-29 18:00"]
     assert [r["pattern"] for r in app.do("series_list")] == ["Every Thursday"]
 
 
@@ -458,7 +487,7 @@ def test_a_time_between_them_stays(app: App) -> None:
     moved_alone(app, "2026-10-30")
     app.do("series_edit", id=series, from_date="2026-10-30", every="fri")
     assert todo(app, "Gym")[:5] == [
-        "Wed 10-21 19:00", "Thu 10-22 19:00", "Thu 10-29 19:00", "Fri 10-30 18:00", "Fri 11-06 19:00"
+        "Wed 10-21 19:00", "Thu 10-22 19:00", "Thu 10-29 19:00", "Fri 10-30 18:00", "Fri 11-06 18:00"
     ]  # fmt: skip
 
 

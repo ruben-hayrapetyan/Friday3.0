@@ -10,7 +10,7 @@ import { useNavigate } from "react-router"
 import type { Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useMeals } from "@/hooks/queries"
-import { plannedAt, useAsks } from "@/inbox/asks"
+import { onItsDays, plannedAt, useAsks } from "@/inbox/asks"
 import { clockTime, clock, dayLabel, dur, weekday, zoneNote } from "@/lib/format"
 import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
@@ -175,7 +175,8 @@ function Offers({ meals }: { meals: Schemas["MealsOut"] }) {
       {changes.map((c) => (
         <span key={`length-${c.kind}`} style={row}>
           <span>
-            {named(c.kind)} takes you about <b style={{ fontWeight: 500 }}>{dur(c.usual_min)}</b>
+            {named(c.kind)}
+            {onItsDays(c)} takes you about <b style={{ fontWeight: 500 }}>{dur(c.usual_min)}</b>
             <span style={{ color: "var(--color-neutral-500)" }}>; Friday plans {dur(c.planned_min)}</span>
           </span>
           {act(c.kind)}
@@ -184,7 +185,8 @@ function Offers({ meals }: { meals: Schemas["MealsOut"] }) {
       {times.map((t) => (
         <span key={`time-${t.kind}`} style={row}>
           <span>
-            You usually have {t.kind} around <b style={{ fontWeight: 500 }}>{clockTime(t.usual_start)}</b>
+            You usually have {t.kind}
+            {onItsDays(t)} around <b style={{ fontWeight: 500 }}>{clockTime(t.usual_start)}</b>
             <span style={{ color: "var(--color-neutral-500)" }}>; it's planned {plannedAt(t)}</span>
           </span>
           {act(t.kind)}
@@ -200,6 +202,7 @@ function Offers({ meals }: { meals: Schemas["MealsOut"] }) {
           ) : (
             <span>
               You usually skip {p.kind}
+              {onItsDays(p)}
               <span style={{ color: "var(--color-neutral-500)" }}>; Friday still plans it</span>
             </span>
           )}

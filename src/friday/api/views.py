@@ -668,11 +668,12 @@ class SetAsideOut(Model):
 
 
 class ArchivedOut(Model):
-    """Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks."""
+    """Work archived when its due passed, pointless after it, or an exam's prep when the exam began
+    (commands/pointless.py): in the Inbox for two weeks."""
 
     id: int
     title: str
-    why: str  # "Its exam is over"
+    why: str  # "Its exam is over", "Its exam has started"
     at: str  # when, UTC
 
 
@@ -737,6 +738,9 @@ class RuleReadOut(Model):
     strength: str
     sentence: str
     effect: str
+    # How firmly it holds at each strength, to follow `effect` as it stands (". It never bends."); empty for a kind with
+    # no strength to pick
+    holds: dict[str, str] = {}
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
     also: list["RuleReadOut"] = []  # the sentence's other rules, when it says more than one (`read_all`)
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
@@ -787,6 +791,8 @@ class RuleNumber(Model):
     step: float
     said: str
     one: str
+    whole: float | None = None  # this many or more is all of it (Setup's "All of it"), said as `whole_said`
+    whole_said: str | None = None
 
 
 class SetupOut(Model):
@@ -1030,6 +1036,8 @@ class MealChangeOut(Model):
     planned_min: int  # the routine's length now
     usual_min: int  # what you take
     new_min: int  # what it would be planned at: what you take, up to the quarter hour
+    # "weekdays" or "weekends": which of the meal's two routines it's about; None for its only one
+    days: str | None = None
 
 
 class MealTimeOut(Model):
@@ -1041,6 +1049,7 @@ class MealTimeOut(Model):
     end: str
     new_start: str  # the window offered
     new_end: str
+    days: str | None = None  # which of the meal's two routines, as MealChangeOut has it
 
 
 class MealPlanOut(Model):
@@ -1050,6 +1059,7 @@ class MealPlanOut(Model):
     plan: bool
     usual_start: str | None = None  # HH:MM: when you usually have it
     usual_min: int | None = None
+    days: str | None = None  # the days you skip it on, when its other routine stays; None for all of it
 
 
 class MealsOut(Model):

@@ -79,7 +79,7 @@ class ItemOut(Model):
     long_term: bool = False
     background: bool = False  # runs by itself once started: other work is planned on top of it
     expires: bool | None = None  # your own say on pointless-if-late; None follows the kinds in settings
-    pointless_late: bool = False  # what's in effect: never planned after its due
+    pointless_late: bool = False  # what's in effect: never planned after its due (exam prep: its exam, if later)
     fading_late: bool = False  # matters less the longer it's overdue (settings `fading_late`)
     cushion: float = 1.0  # how far over you consistently run on work like this; the plan reserves that much more
     calendar: str | None = None  # the calendar an event came from

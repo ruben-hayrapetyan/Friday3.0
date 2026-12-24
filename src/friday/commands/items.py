@@ -76,6 +76,7 @@ from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
 from friday.estimate.durations import bias_ratio, history
+from friday.planner.prep import is_exam
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
 
@@ -481,7 +482,7 @@ def steps_of(ctx: Ctx, item: Item) -> list[Item]:
     """What takes a project's or an exam's new tag along with it: its steps, an exam's prep (15 Nov, your choice on a
     client's notes: a project's or exam's tag changed, its steps that had the old tag or none take the new one; one
     tagged otherwise keeps its own). Done ones too, not deleted ones."""
-    from friday.commands.exams import is_exam, prep_of  # exams imports horizon, which imports this module
+    from friday.commands.exams import prep_of  # exams imports horizon, which imports this module
 
     kids = [item_from_row(r) for r in rows(
         ctx.conn, "SELECT * FROM items WHERE user_id = ? AND parent_id = ? AND status IN ('todo', 'done') ORDER BY id",
@@ -609,7 +610,7 @@ def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
 
 def exam_prep(ctx: Ctx, item_id: int) -> list[Item]:
     """An exam's open prep, as its popup lists it; none for anything else."""
-    from friday.commands.exams import is_exam, prep_of  # exams imports horizon, which imports this module
+    from friday.commands.exams import prep_of  # exams imports horizon, which imports this module
 
     row = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [item_id, ctx.user_id])
     item = item_from_row(row) if row else None

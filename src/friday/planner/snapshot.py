@@ -200,7 +200,12 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         items=items,
         dependencies=tuple(
             (r["item_id"], r["depends_on_id"], r["fraction"], r["lag_min"])
-            for r in rows(conn, "SELECT * FROM dependencies WHERE user_id = ?", [user_id])
+            for r in rows(  # but what an event that's over, or gone, waited for
+                conn,
+                "SELECT * FROM dependencies WHERE user_id = ? AND item_id NOT IN (SELECT id FROM items WHERE "
+                "user_id = ? AND when_kind = 'fixed' AND (status != 'todo' OR end_utc <= ?))",
+                [user_id, user_id, format_utc(now_utc)],
+            )
         ),
         pins=tuple(
             PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])

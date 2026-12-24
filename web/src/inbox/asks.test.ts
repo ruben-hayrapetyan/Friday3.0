@@ -90,6 +90,23 @@ describe("meals' questions", () => {
     expect(mealAsks(meals, run)[1].why).toBe("It's planned 6pm–7pm. Plan it 6:45pm–7:45pm instead?")
   })
 
+  // 24 Dec, the user's answer: with a breakfast for weekdays and another for weekends, the question didn't say which
+  it("says which of a meal's two routines it's about", () => {
+    const two = {
+      ...meals,
+      changes: [{ ...meals.changes![0], days: "weekends" }],
+      times: [{ ...meals.times![0], days: "weekdays" }],
+      plans: [{ ...meals.plans![0], days: "weekdays" }],
+    } as unknown as Schemas["MealsOut"]
+    expect(mealAsks(two, run).map((a) => a.title)).toEqual([
+      "Lunch on weekends takes you about 40m",
+      "You usually have dinner on weekdays around 7pm",
+      "You usually skip breakfast on weekdays",
+    ])
+    const one = { ...meals, changes: [{ ...meals.changes![0], days: null }] } as unknown as Schemas["MealsOut"]
+    expect(mealAsks(one, run)[0].title).toBe("Lunch takes you about 40m")
+  })
+
   it("leaves out a meal Friday decides itself", () => {
     expect(mealAsks({ ...meals, decided: ["lunch", "dinner"] } as Schemas["MealsOut"], run).map((a) => a.key)).toEqual(["meal-plan:breakfast"])
   })

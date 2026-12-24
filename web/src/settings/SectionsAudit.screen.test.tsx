@@ -189,7 +189,7 @@ describe("Schedule", () => {
     expect(sentAs("settings_set")).toEqual([])
   })
 
-  it("a buffer picked while its rule is off turns it on; off, it reads None; one set in Rules is among the choices", async () => {
+  it("a buffer picked while its rule is off turns it on; off, it reads None; one saved in between reads as the quarter hours the plan keeps", async () => {
     // "Buffer saved", and the plan had none: the rule stayed off
     const { rules } = await settings()
     const others = (rules as Settings[]).filter((r) => r.type !== "buffer")
@@ -207,11 +207,12 @@ describe("Schedule", () => {
     await answered(client)
     await friday.c("settings_set", { key: "rules", value: buffer({ params: { minutes: "10m", by_area: { "CHEM 2090": "20m" }, by_preset: {} } }) })
     await client.invalidateQueries()
-    await waitFor(() => expect(pressed()).toEqual(["10 min"]))
-    expect(within(field("Buffer between blocks")).getAllByRole("button").slice(0, 5).map((b) => b.textContent)).toEqual(["None", "10 min", "15 min", "30 min", "45 min"])
+    // 24 Dec, the user's answer: quarter hours only (this pinned "10 min", and "20 min" for the tag)
+    await waitFor(() => expect(pressed()).toEqual(["15 min"]))
+    expect(within(field("Buffer between blocks")).getAllByRole("button").slice(0, 4).map((b) => b.textContent)).toEqual(["None", "15 min", "30 min", "45 min"])
     await user.click(screen.getByRole("link", { name: "Tags/Kinds" }))
     const chem = await waitFor(() => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === "CHEM 2090")!.closest(".fr-row") as HTMLElement)
-    expect(within(chem).getByRole("button", { name: "20 min" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(chem).getByRole("button", { name: "30 min" }).getAttribute("aria-pressed")).toBe("true")
     await friday.c("settings_set", { key: "rules", value: rules })
   })
 })
