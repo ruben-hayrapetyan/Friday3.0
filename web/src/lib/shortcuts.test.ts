@@ -1,6 +1,6 @@
 // Friday's shortcuts, as kept and as pressed (21 Dec, approved: UI/shortcuts/index.html).
 import { describe, expect, it } from "vitest"
-import { ANYWHERE, actionOf, asInApp, caps, clash, FIXED, IN_APP, keymap, placed, pressed, said, stays } from "./shortcuts"
+import { ANYWHERE, actionOf, asInApp, caps, clash, FIXED, IN_APP, keymap, ONLY_MODIFIERS, placed, pressed, said, stays } from "./shortcuts"
 
 describe("the in-app keys", () => {
   it("are Friday's until you change one", () => {
@@ -42,6 +42,16 @@ describe("an in-app press as the keyboard has it (22 Dec)", () => {
   it("+ is a key like the others, though + joins them", () => {
     expect(pressed({ key: "+", metaKey: true })).toBe("cmd+plus")
     expect(caps("cmd+plus")).toEqual(["⌘", "+"])
+  })
+})
+
+// 24 Dec, the audit: on a German keyboard AltGr+8 types "[", and the shortcut was saved as "altgraph" the moment AltGr
+// went down (Linux's browsers name it so)
+describe("a key that only modifies", () => {
+  it("is no shortcut yet: AltGr waits for its character, as ⇧ does", () => {
+    for (const key of ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "ScrollLock", "Fn"]) expect(ONLY_MODIFIERS.has(key), key).toBe(true)
+    expect(ONLY_MODIFIERS.has("[")).toBe(false)
+    expect(pressed({ key: "[", code: "Digit8" })).toBe("[")
   })
 })
 
