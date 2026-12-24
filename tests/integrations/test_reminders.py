@@ -35,7 +35,7 @@ def test_it_is_a_to_do_app_on_the_mac_with_no_token_and_both_ways() -> None:
 
 
 def test_the_mac_app_is_asked_to_read_only_while_reminders_is_connected(w: World) -> None:
-    assert w.app.do("reminder_writes") == {"wanted": False, "jobs": []}
+    assert w.app.do("reminder_writes") == {"wanted": False, "jobs": [], "problem": None}
     with pytest.raises(FieldError, match="isn't connected"):
         w.app.do("reminders_sync", reminders=[])
     source = w.connect()
@@ -49,6 +49,26 @@ def test_macos_saying_no_is_said_on_the_box_with_where_to_allow_it(w: World) -> 
     w.app.do("reminders_sync", denied=True)
     (said,) = [c["last_error"] for c in w.app.do("integrations") if c["id"] == source]
     assert said == DENIED and "Privacy & Security → Reminders" in said
+
+
+def test_the_mac_app_is_told_what_its_box_says_so_a_refusal_is_said_again_once_its_cleared(w: World) -> None:
+    """24 Dec, the audit: disconnected and connected again with macOS still refusing, the box read "Reading for the
+    first time…" for up to ten minutes. The Mac app had said it and couldn't know the box was cleared."""
+    source = w.connect()
+    assert w.app.do("reminder_writes")["problem"] is None
+    for kind_of in ("denied", "failed"):
+        w.app.do("reminders_sync", **{kind_of: True})
+        assert w.app.do("reminder_writes")["problem"] == kind_of
+    w.app.do("integration_disconnect", id=source, keep=True)
+    assert w.app.do("reminder_writes")["problem"] is None
+    w.connect()
+    assert w.app.do("reminder_writes") == {"wanted": True, "jobs": [], "problem": None}, "to be said again, now"
+    w.app.do("reminders_sync", denied=True)
+    w.h.add(w.fake, "Call mom", THU)
+    w.sync()
+    assert w.app.do("reminder_writes")["problem"] is None  # read since: nothing wrong
+    w.app.conn.execute("UPDATE sources SET last_error = 'Something else'")
+    assert w.app.do("reminder_writes")["problem"] is None, "another's words aren't the Mac app's"
 
 
 def test_a_change_the_mac_app_couldnt_make_is_kept_tried_again_then_said(w: World) -> None:

@@ -15,8 +15,14 @@ final class CalendarBridge {
     private var lastPlan: Int?  // the plan the "Friday" calendar holds (C113)
     private var sending = false  // this Mac's calendars go to Friday (read once, as Friday opens)
     private var watching = false
-    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
-    private var refused = false
+    private lazy var access = StoreAccess(
+        status: { EKEventStore.authorizationStatus(for: .event) },
+        ask: { [store] in
+            await withCheckedContinuation { done in
+                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
+            }
+        },
+        reset: { [store] in store.reset() })
     private let turns = InTurn()  // a reading, a change or the plan, one at a time
     static let weeks = 52  // a year: Friday makes its own weeks' events its own, and shows the rest (commands/ahead.py)
     static let denied = "macOS didn't let Friday use your calendars: System Settings → Privacy & Security → Calendars → Friday"
@@ -54,7 +60,7 @@ final class CalendarBridge {
 
     /// Reads and writes your calendars once macOS lets it: from then on, every change of theirs and every ten minutes.
     private func look() async {
-        guard sending, !watching, await allowed(), !watching else { return }
+        guard sending, !watching, await access.allowed(), !watching else { return }
         watching = true
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
             MainActor.assumeIsolated { self.soon() }
@@ -68,26 +74,9 @@ final class CalendarBridge {
         soon()
     }
 
-    /// Whether macOS lets Friday use your calendars now; asks, the first time.
-    private func allowed() async -> Bool {
-        switch CalendarAccess.step(EKEventStore.authorizationStatus(for: .event), asked) {
-        case .go:
-            if refused { store.reset() }  // it was opened without them: what it knows is nothing
-            refused = false
-            return true
-        case .wait:
-            return false
-        case .refused:
-            refused = true
-            return false
-        case .ask:
-            asked = true
-            let granted = await withCheckedContinuation { done in
-                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
-            }
-            refused = !granted
-            return granted
-        }
+    /// Friday's server is there (again): a reading it wasn't there to take is sent now, not in up to ten minutes.
+    func again() {
+        if watching { soon() }
     }
 
     /// Friday's waiting changes, one at a time; each answer goes back before the next (and before the change's own
@@ -110,8 +99,8 @@ final class CalendarBridge {
             guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
             let wanted = said["wanted"] as? Bool == true
             guard wanted || PlanCalendar.identifier != nil else { return }
-            guard await self.allowed() else {
-                if wanted, self.refused { await self.tell(Self.denied, known: said["problem"]) }
+            guard await self.access.allowed() else {
+                if wanted, self.access.refused { await self.tell(Self.denied, known: said["problem"]) }
                 return
             }
             guard wanted else {
@@ -197,6 +186,41 @@ enum CalendarAccess {
         case .fullAccess: return .go
         case .notDetermined: return asked ? .wait : .ask
         default: return .refused
+        }
+    }
+}
+
+/// macOS's say over your calendars, or your reminders. A store opened while it refused them knows of none, so it reads
+/// them afresh once they're allowed (24 Dec, the audit: Reminders allowed later could come in empty until Friday was
+/// opened again, as the calendars had).
+@MainActor
+final class StoreAccess {
+    private let status: () -> EKAuthorizationStatus
+    private let ask: () async -> Bool
+    private let reset: () -> Void
+    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
+    private(set) var refused = false
+
+    init(status: @escaping () -> EKAuthorizationStatus, ask: @escaping () async -> Bool, reset: @escaping () -> Void) {
+        (self.status, self.ask, self.reset) = (status, ask, reset)
+    }
+
+    /// Whether macOS lets Friday use them now; asks, the first time.
+    func allowed() async -> Bool {
+        switch CalendarAccess.step(status(), asked) {
+        case .go:
+            if refused { reset() }
+            refused = false
+            return true
+        case .wait:
+            return false
+        case .refused:
+            refused = true
+            return false
+        case .ask:
+            asked = true
+            refused = !(await ask())
+            return !refused
         }
     }
 }

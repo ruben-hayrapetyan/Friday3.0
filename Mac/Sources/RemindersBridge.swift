@@ -12,10 +12,19 @@ final class RemindersBridge {
     private var poll: Timer?
     private var busy = false
     private var watching = false
-    private var asked = false  // macOS asked this launch: it answers once, from Settings after that
+    /// macOS asks only once; after a no (or a switch turned off) only System Settings can allow it, which the box in
+    /// Settings links to.
+    private lazy var access = StoreAccess(
+        status: { EKEventStore.authorizationStatus(for: .reminder) },
+        ask: { [store] in
+            NSApp.activate()  // its question comes up in front, not behind another app's window
+            return await withCheckedContinuation { done in
+                store.requestFullAccessToReminders { granted, _ in done.resume(returning: granted) }
+            }
+        },
+        reset: { [store] in store.reset() })
     private var pending: Task<Void, Never>?
     private var lastSent: (body: Data, at: Date)?
-    private var lastDenied: Date?
 
     func start() {
         poll = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { _ in
@@ -33,32 +42,16 @@ final class RemindersBridge {
             lastSent = nil  // connected again later: sent afresh at once
             return
         }
-        guard await allowed() else {
-            // said on the box, again every ten minutes in case the box was cleared
-            if lastDenied.map({ Date().timeIntervalSince($0) > 600 }) ?? true,
-               await Server.took("reminders_sync", ["denied": true]) {
-                lastDenied = Date()
-            }
+        guard await access.allowed() else {
+            lastSent = nil  // allowed later: sent afresh at once, which clears the box
+            if access.refused, MacAppBox.lacks("denied", said) { await Server.took("reminders_sync", ["denied": true]) }
             return
         }
-        lastDenied = nil
         if !watching { watch() }
         if lastSent == nil { await send() }
         for job in said["jobs"] as? [[String: Any]] ?? [] {
             let answer = TestUser.isTest ? ReminderWriter.refuse(job) : ReminderWriter.apply(job, in: store)
             if answer["id"] != nil { await Server.post("reminder_written", answer) }
-        }
-    }
-
-    private func allowed() async -> Bool {
-        if EKEventStore.authorizationStatus(for: .reminder) == .fullAccess { return true }
-        // macOS asks only once; after a no (or a switch turned off) only System Settings can allow it, which the box
-        // in Settings links to
-        guard EKEventStore.authorizationStatus(for: .reminder) == .notDetermined, !asked else { return false }
-        asked = true
-        NSApp.activate()  // its question comes up in front, not behind another app's window
-        return await withCheckedContinuation { done in
-            store.requestFullAccessToReminders { granted, _ in done.resume(returning: granted) }
         }
     }
 
@@ -96,6 +89,14 @@ final class RemindersBridge {
         if let lastSent, MacPayload.unchanged(sent, since: lastSent, now: now) { return }
         if await Server.took("reminders_sync", body) { lastSent = (sent, now) }
     }
+}
+
+/// The box of an app on this Mac (Reminders, Things) in Settings, as `reminder_writes` says it.
+enum MacAppBox {
+    /// Whether it doesn't say now what keeps the app from being read ("denied", "missing", "failed"), so that's said:
+    /// connecting again clears the box (24 Dec, the audit: said again only every ten minutes, a refusal left it at
+    /// "Reading for the first time…" till then).
+    static func lacks(_ trouble: String, _ said: [String: Any]) -> Bool { said["problem"] as? String != trouble }
 }
 
 /// What `reminders_sync` takes for one reminder (api/commands.py MacReminder) and for your lists (MacList). A list is

@@ -191,6 +191,43 @@ func calendarTests() {
         }
     }
 
+    test("calendars or reminders allowed later are read afresh, not from a store that knew of none (24 Dec)") {
+        onMain {
+            var status = EKAuthorizationStatus.denied, resets = 0, asked = 0, may = false
+            let access = StoreAccess(status: { status }, ask: { asked += 1; return false }, reset: { resets += 1 })
+            may = await access.allowed()
+            check(!may && access.refused && resets == 0, "refused")
+            status = .fullAccess
+            may = await access.allowed()
+            check(may && !access.refused && resets == 1, "allowed in System Settings: read afresh")
+            may = await access.allowed()
+            check(may && resets == 1, "once")
+            status = .denied
+            may = await access.allowed()
+            check(!may && access.refused, "switched off again")
+            status = .fullAccess
+            may = await access.allowed()
+            check(may && resets == 2, "and on: afresh again")
+            check(asked == 0, "macOS isn't asked what it has answered")
+
+            var answer = false
+            status = .notDetermined
+            let new = StoreAccess(status: { status }, ask: { asked += 1; return answer }, reset: { resets += 1 })
+            may = await new.allowed()
+            check(!may && new.refused && asked == 1, "asked, and you said no")
+            may = await new.allowed()
+            check(!may && new.refused && asked == 1, "once a launch")
+            answer = true
+            let other = StoreAccess(status: { status }, ask: { asked += 1; return answer }, reset: { resets += 1 })
+            may = await other.allowed()
+            check(may && !other.refused && resets == 2, "a yes: nothing to read afresh")
+        }
+        for bridge in ["CalendarBridge", "RemindersBridge"] {
+            let source = (try? String(contentsOfFile: "Sources/\(bridge).swift", encoding: .utf8)) ?? ""
+            check(source.contains("reset: { [store] in store.reset() })") && source.contains("await access.allowed()"), "\(bridge) goes by it")
+        }
+    }
+
     test("a reading and Friday's changes take turns (23 Dec)") {
         onMain {
             let turns = InTurn()
@@ -259,6 +296,17 @@ func reminderAndThingsTests() {
         check(RemindersPayload.body(found: nil, lists: [home]) == nil, "nothing came back: nothing to say")
         check((RemindersPayload.body(found: [], lists: [home])?["reminders"] as? [Any])?.isEmpty == true, "none open: said")
         check((RemindersPayload.body(found: [milk], lists: [home])?["reminders"] as? [Any])?.count == 1, "one open")
+    }
+
+    test("why Reminders or Things can't be read is said whenever its box doesn't (24 Dec)") {
+        // disconnected and connected again, macOS still refusing: "Reading for the first time…" for up to ten minutes
+        check(MacAppBox.lacks("denied", ["wanted": true]) && MacAppBox.lacks("denied", ["problem": NSNull()]), "cleared: said again, at once")
+        check(!MacAppBox.lacks("denied", ["problem": "denied"]), "said: not again")
+        check(MacAppBox.lacks("denied", ["problem": "missing"]), "something else now: said")
+        for bridge in ["RemindersBridge", "ThingsBridge"] {
+            let source = (try? String(contentsOfFile: "Sources/\(bridge).swift", encoding: .utf8)) ?? ""
+            check(source.contains("MacAppBox.lacks(") && !source.contains("lastDenied") && !source.contains("lastSaid"), "\(bridge) goes by it")
+        }
     }
 
     test("Things is asked for its to-dos directly, by its lists' names or their ids (23 Dec)") {
