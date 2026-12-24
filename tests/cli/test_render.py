@@ -35,6 +35,15 @@ def test_work_that_doesnt_fit_before_its_due_isnt_told_to_start_by_a_time_gone_b
     assert render.now(answer) == ["Nothing planned.", "! Doesn't fit before its due:  essay"]
 
 
+def test_a_repeat_added_is_said_by_its_name_and_how_it_goes() -> None:
+    # 24 Dec, the audit: "Repeats as S7: 120 occurrences so far", how many times it had been laid out ahead.
+    answer = {"item": None, "series_id": 7, "title": "Lab report", "repeats": "Every Fri", "occurrences": 120}
+    assert render.added(answer | {"warnings": ["No room this week"]}) == [
+        "Added S7  Lab report   Every Fri",
+        "! No room this week",
+    ]
+
+
 def test_a_block_that_cant_move_says_why() -> None:
     answer = {"key": "T4@2026-10-20T14:00", "to_start": "2026-10-21T09:00", "wall": "it's locked there"}
     assert render.why_not(answer) == ["Can't move T4@Tue14:00 to Wed, Oct 21, 9am: it's locked there"]
