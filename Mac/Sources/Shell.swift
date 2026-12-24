@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 
@@ -15,10 +16,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let calendars = CalendarBridge()
     private let reminders = RemindersBridge()
     private let things = ThingsBridge()
+    private var whenReady: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if TestUser.isTest { dockIcon.ribbon = "TEST" }
         dockIcon.start()
+        timer.openFriday = { [weak self] in self?.show(then: nil) }
+        whenReady = Server.shared.$state.removeDuplicates().filter { $0 == .ready }.sink { [weak self] _ in self?.serverReady() }
         Task {
             if TestUser.current != nil, TestUser.fresh { await StartOver.forget() }  // before the new user's page loads
             await Server.shared.ensureRunning()
@@ -40,6 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await PhoneLinkService.shared.start()  // Friday on your iPhone, through your iCloud (Friday Test for now)
         }
         if !TestUser.isTest { LoginItem.enableOnFirstLaunch() }
+    }
+
+    /// Each time Friday's server is there: what it missed is said again at once (24 Dec, the audit: after a first start
+    /// that needed Try again, this Mac's calendars came in up to ten minutes later, the keys from any app up to a minute).
+    private func serverReady() {
+        calendars.again()
+        ShortcutKeeper.shared.again()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -216,10 +227,19 @@ struct MacSettings: View {
                     if panel.runModal() == .OK, let url = panel.url { fridaydPath = url.path }
                 }
             }
-            Text("Friday's server. Left empty, the one inside this app.")
+            Text(Server.pathWords(fridaydPath))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
         .frame(width: 560)
+        .onAppear(perform: look)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
+    }
+
+    /// Open at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit: back
+    /// from there, it still said macOS had it off).
+    private func look() {
+        opensAtLogin = LoginItem.isEnabled
+        if opensAtLogin { whyNot = nil }
     }
 }

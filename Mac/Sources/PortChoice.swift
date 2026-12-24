@@ -130,12 +130,15 @@ enum PortChoice {
     }
 
     /// Stops a Friday server that holds the port and doesn't answer: asked to stop, then made to, a few seconds in all.
+    /// Until it's gone itself, not only off the port, which it lets go of first (24 Dec, the audit: Try again took the
+    /// one still on its way out for one starting, and said it had stopped).
     static func stop(_ pid: Int32, until free: () -> Bool) {
+        func gone() -> Bool { kill(pid, 0) != 0 && free() }
         kill(pid, SIGTERM)
-        for _ in 0 ..< 30 where !free() { usleep(100_000) }
-        if !free() {
+        for _ in 0 ..< 30 where !gone() { usleep(100_000) }
+        if !gone() {
             kill(pid, SIGKILL)
-            for _ in 0 ..< 20 where !free() { usleep(100_000) }
+            for _ in 0 ..< 20 where !gone() { usleep(100_000) }
         }
     }
 

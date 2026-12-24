@@ -14,9 +14,10 @@ enum Downloads {
     }
 
     /// Where it's written while it comes: on the same disk as the place you chose, so a full one says so before what's
-    /// there is touched.
-    static func folder(for chosen: URL) -> URL? {
-        try? FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: chosen, create: true)
+    /// there is touched. Throws why when none can be made there (24 Dec, the audit: that was taken for Cancel, and you
+    /// were left thinking you had a backup).
+    static func folder(for chosen: URL) throws -> URL {
+        try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: chosen, create: true)
     }
 
     /// The whole file, put where you chose; what was there goes only now (the panel asked about replacing it).

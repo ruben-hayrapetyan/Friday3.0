@@ -90,7 +90,12 @@ def reminder_writes(ctx: Ctx, inp: MacAppInput) -> ReminderWritesOut:
         "ORDER BY id",
         [source["id"], sync.MAX_TRIES],
     )
-    return ReminderWritesOut(wanted=True, jobs=[ReminderJob(**w) for w in waiting])
+    # what the box says now of why it can't be read, in the Mac app's own word for it (24 Dec, the audit: connecting
+    # again clears it, and the Mac app, which had said it, kept it to itself for up to ten minutes)
+    said = {words: what for what, words in zip(("denied", "missing", "failed"), SAID[inp.kind], strict=True)}
+    return ReminderWritesOut(
+        wanted=True, jobs=[ReminderJob(**w) for w in waiting], problem=said.get(source["last_error"])
+    )
 
 
 @command("reminder_written", logged=False)
