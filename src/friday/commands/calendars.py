@@ -14,7 +14,7 @@ from friday.commands import copies
 from friday.commands.mail import leave_unread
 from friday.commands.registry import Ctx, command, query
 from friday.core.calendars import nearest_pigment
-from friday.core.db import one, rows
+from friday.core.db import joined, one, rows
 from friday.core.items import FieldError
 from friday.core.time import format_local, format_utc, parse_utc, to_local
 from friday.planner.store import event_links, kv_get
@@ -145,25 +145,27 @@ def source_of(ctx: Ctx, calendar_id: str, kind: str = "gcal") -> dict[str, Any] 
 def let_go(ctx: Ctx, account: str, remaining: list[str]) -> None:
     """After an account is removed: a calendar only it had leaves the list and stops being read, what it suggested
     that you haven't answered withdrawn (as when you switch one off; what you accepted stays), and is read again if
-    the account comes back. One another account has too is read through that one. Its mail stops the same way."""
-    kept = []
-    for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id):
-        others = [a for a in c.get("accounts", []) if a != account and a in remaining]
-        if c.get("account", LEGACY) != account:
-            kept.append(c)
-        elif others:
-            kept.append(c | {"account": others[0], "accounts": others})
-        elif (source := source_of(ctx, c["id"])) is not None and source["enabled"]:
-            config = json.loads(source["config"]) | {"account_removed": True}
-            ctx.db.update("sources", {"id": source["id"]}, {"enabled": 0, "config": json.dumps(config)})
-            forget_unanswered(ctx, source["id"])
-    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "google_calendars"}, {"value": json.dumps(kept)})
-    for source in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gmail'", [ctx.user_id]):
-        config = json.loads(source["config"])
-        if config.get("account", LEGACY) == account and source["enabled"]:
-            changes = {"enabled": 0, "config": json.dumps(config | {"account_removed": True})}
-            ctx.db.update("sources", {"id": source["id"]}, changes)
-            leave_unread(ctx, source["id"])
+    the account comes back. One another account has too is read through that one. Its mail stops the same way. All of it
+    at once: a calendar a sync brought in between the list read here and written back was lost (25 Dec)."""
+    with joined(ctx.conn):
+        kept = []
+        for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id):
+            others = [a for a in c.get("accounts", []) if a != account and a in remaining]
+            if c.get("account", LEGACY) != account:
+                kept.append(c)
+            elif others:
+                kept.append(c | {"account": others[0], "accounts": others})
+            elif (source := source_of(ctx, c["id"])) is not None and source["enabled"]:
+                config = json.loads(source["config"]) | {"account_removed": True}
+                ctx.db.update("sources", {"id": source["id"]}, {"enabled": 0, "config": json.dumps(config)})
+                forget_unanswered(ctx, source["id"])
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "google_calendars"}, {"value": json.dumps(kept)})
+        for source in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gmail'", [ctx.user_id]):
+            config = json.loads(source["config"])
+            if config.get("account", LEGACY) == account and source["enabled"]:
+                changes = {"enabled": 0, "config": json.dumps(config | {"account_removed": True})}
+                ctx.db.update("sources", {"id": source["id"]}, changes)
+                leave_unread(ctx, source["id"])
 
 
 def reread_calendars(ctx: Ctx) -> None:

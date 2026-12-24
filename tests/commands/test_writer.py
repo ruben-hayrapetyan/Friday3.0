@@ -1,13 +1,21 @@
 """Writes recorded for undo (commands/writer.py): a row already gone, a row that isn't there to change, and an undo
 refused after something no command made changed the row."""
 
+import sqlite3
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from friday.commands import calendars
+from friday.commands.connecting import data_file
 from friday.commands.writer import Writer
+from friday.core.db import connect
 from friday.core.items import FieldError
+from friday.planner.store import kv_get, kv_set
+from friday.sync import google_auth
 from tests.commands.helpers import App, new_app
 
 
@@ -32,6 +40,82 @@ def test_an_undo_after_a_change_no_command_made_says_only_that_it_changed(app: A
     app.conn.execute("UPDATE items SET title = 'Essay (from the calendar)'")
     with pytest.raises(FieldError, match=r"changed since$"):
         app.do("undo", command_id=added.command_id)
+
+
+# 25 Dec, the whole check on debian: a Google account removed while a sync listed the calendars, and "Something went
+# wrong inside Friday (IntegrityError)". Its command isn't logged: nothing held the database from its look to its write
+
+
+class Meanwhile:
+    """Another part of Friday, on its own connection, that writes the moment it's let: done at once where nothing holds
+    the database, else once what holds it is through."""
+
+    def __init__(self, app: App, write: Callable[[sqlite3.Connection], None]):
+        self.path, self.write = data_file(app.conn), write
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.begun = False
+
+    def run(self) -> None:
+        conn = connect(self.path)
+        try:
+            self.write(conn)
+        finally:
+            conn.close()
+
+    def now(self) -> None:
+        if not self.begun:
+            self.begun = True
+            self.thread.start()
+            self.thread.join(0.5)
+
+    def over(self) -> None:
+        self.thread.join(20)
+        assert self.begun and not self.thread.is_alive()
+
+
+def test_a_row_another_part_makes_between_the_look_and_the_write_is_changed_not_made_twice(
+    app: App, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sync = Meanwhile(app, lambda conn: kv_set(conn, "google_calendars", ["from the sync"]))
+    look = Writer.fetch
+
+    def looked(self: Writer, table: str, key: dict[str, Any]) -> dict[str, Any] | None:
+        found = look(self, table, key)
+        sync.now()
+        return found
+
+    monkeypatch.setattr(Writer, "fetch", looked)
+    Writer(app.conn, 1).upsert("kv", {"user_id": 1, "key": "google_calendars"}, {"value": '["from you"]'})
+    sync.over()
+    assert kv_get(app.conn, "google_calendars", None) in (["from you"], ["from the sync"])
+
+
+def test_a_row_made_where_a_transaction_is_open_stays_part_of_it(app: App) -> None:
+    app.conn.execute("BEGIN IMMEDIATE")
+    Writer(app.conn, 1).upsert("kv", {"user_id": 1, "key": "mine"}, {"value": "1"})
+    app.conn.execute("ROLLBACK")
+    assert kv_get(app.conn, "mine", None) is None
+
+
+def test_a_calendar_that_comes_in_while_an_account_is_removed_stays(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = data_file(app.conn).parent
+    for account in ("me@gmail.com", "b@x.edu"):
+        google_auth.rewrite(folder, lambda found, saved, a=account: saved | {a: {"token": a, "scopes": []}})
+    mine, other = ({"id": a, "name": a, "account": a, "accounts": [a]} for a in ("me@gmail.com", "b@x.edu"))
+    kv_set(app.conn, "google_calendars", [mine])
+    sync = Meanwhile(app, lambda conn: kv_set(conn, "google_calendars", [other]))
+    read = calendars.kv_get
+
+    def reads(conn: sqlite3.Connection, key: str, *rest: Any) -> Any:
+        found = read(conn, key, *rest)
+        if key == "google_calendars":
+            sync.now()
+        return found
+
+    monkeypatch.setattr(calendars, "kv_get", reads)
+    app.do("google_remove", account="me@gmail.com")
+    sync.over()
+    assert [c["id"] for c in kv_get(app.conn, "google_calendars", [])] == ["b@x.edu"]
 
 
 # In words a person knows (23 Dec, the audit: "items {'id': 4} changed since; undo C11 (edit) first": the app shows no

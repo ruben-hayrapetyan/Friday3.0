@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
 
-from friday.core.db import one
+from friday.core.db import joined, one
 
 # What Friday's own jobs keep in a row beside what a command wrote there: when a calendar was last read and how that
 # went, how sending a change to it goes, the rule a calendar gives its repeat, what it says of an event. When a job
@@ -136,10 +136,13 @@ class Writer:
         self.changes.append({"op": "delete", "table": table, "key": key, "before": before})
 
     def upsert(self, table: str, key: Key, values: Row) -> None:
-        if self.fetch(table, key) is None:
-            self.insert(table, key | values)
-        else:
-            self.update(table, key, values)
+        # Held from the look to the write: a command that isn't logged has no transaction of its own, and a sync that
+        # made the row in between made this one an error (25 Dec)
+        with joined(self.conn):
+            if self.fetch(table, key) is None:
+                self.insert(table, key | values)
+            else:
+                self.update(table, key, values)
 
     @contextmanager
     def together(self) -> Iterator[None]:

@@ -76,6 +76,7 @@ const WAITS: Record<string, string> = {
   repeats_import: "reads a calendar's repeats",
   setup_save: "setup's next step needs Friday's answer",
   terms_accept: "the app opens once the terms are kept",
+  backup_restore: "your data is put back whole: it says Going back… until it is",
   rule_add: "Friday reads your words",
   repeat: "Friday works out its times",
   template_apply: "makes a project and opens it: needs its id",
