@@ -68,7 +68,8 @@ def test_the_one_offered_is_the_whole_day_and_the_days_work_is_planned(system: t
     remy = friday.c("ask_claude", text="Remy")["actions"][1]
     friday.c(remy["command"], **remy["input"])
     friday.c("add", title="essay", duration_min=120, release=f"{day}T00:00", due=f"{day}T23:00")
-    friday.c("replan")
+    # a machine's first plan compiles the planner: 80 s on one core of debian (24 Dec: given 30, it failed run alone)
+    assert friday.http.post("/api/c/replan", json={}, timeout=240).status_code == 200
     plan = friday.q("plan", start=f"{day}T00:00", end=next_midnight(day))
     (birthday,) = [f for f in plan["fixed"] if f["title"] == "Remy's Birthday"]
     assert (birthday["start"], birthday["end"]) == (f"{day}T00:00", next_midnight(day))
