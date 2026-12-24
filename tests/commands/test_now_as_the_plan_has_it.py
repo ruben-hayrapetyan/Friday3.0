@@ -214,3 +214,26 @@ def test_an_event_days_away_comes_before_work_planned_after_it(app: App) -> None
     assert (now["next"]["item_id"], now["free_until"]) == (brunch, "2026-10-25T10:00")
     app.do("edit", id=brunch, free=True, blocks_time=False)  # worked through: your free time goes on to the essay
     assert app.do("now")["next"]["item_id"] == item
+
+
+def hide_office_hours(app: App, count: bool) -> None:
+    categories = app.do("settings")["categories"]
+    categories["filter"] = {"label": "Office hours", "pattern": "office hours"}
+    app.do("settings_set", key="categories", value=categories)
+    app.do("settings_set", key="busy", value=app.do("settings")["busy"] | {"count_filtered": count})
+
+
+@pytest.mark.parametrize("count", [False, True])
+def test_an_event_your_filter_hides_is_never_named(app: App, count: bool) -> None:
+    """Filtered out in Settings, office hours aren't drawn on the Plan page, and the bar had them "on now". Counted as
+    busy all the same, they end your free time unnamed, as a hidden calendar's events do."""
+    hide_office_hours(app, count)
+    event(app, "CS 2112 Office Hours", "2026-10-19T10:00", "2026-10-19T12:00")
+    event(app, "MATH Office Hours", "2026-10-19T13:00", "2026-10-19T14:00")
+    lab = event(app, "Lab", "2026-10-19T15:00", "2026-10-19T16:00")
+    replan(app.conn, app.now_utc)
+    now = app.at("2026-10-19T10:30").do("now")
+    assert (now["current"], now["current_source"]) == (None, "free")
+    assert now["next"]["item_id"] == lab
+    assert now["free_until"] == (None if count else "2026-10-19T15:00")
+    assert app.at("2026-10-19T12:30").do("now")["free_until"] == f"2026-10-19T{13 if count else 15}:00"

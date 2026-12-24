@@ -39,7 +39,7 @@ from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
 from friday.commands.vacations import paused_events
-from friday.core.calendars import calendar_counts
+from friday.core.calendars import calendar_counts, is_filtered
 from friday.core.db import rows
 from friday.core.guess import course_of, guess_preset
 from friday.core.pace import dials_on, pace_label
@@ -146,7 +146,8 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         if key_of(b.item_id) in state.problem.items and b.end_utc > ctx.now_utc and not away(b.start_utc)
     )
     covering = next((b for b in planned if b.start_utc <= ctx.now_utc), None)
-    # A hidden calendar's events are never named (planner/hidden.py); one it counts as busy still ends the free time.
+    # A hidden calendar's events are never named (planner/hidden.py), nor are those your filter hides; one counted as
+    # busy still ends the free time.
     events, walls = fixed_events(ctx)
     # One a break pauses isn't on that day, as the calendar draws it (23 Dec, the audit: the Now bar said a class was
     # "on now" on Fall break).
@@ -251,11 +252,14 @@ def fixed_events(ctx: Ctx) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         "AND end_utc > ? AND start_utc < ? ORDER BY start_utc",
         [ctx.user_id, format_utc(ctx.now_utc), format_utc(until)],
     )
-    away = ctx.hidden
-    walls = [
-        r for r in found if away.calendar(r["id"]) and calendar_counts(away.calendar(r["id"]), ctx.settings["busy"])
-    ]
-    return [r for r in found if not away.calendar(r["id"])], walls
+    named, walls = [], []
+    for r in found:
+        hidden = ctx.hidden.calendar(r["id"])
+        if not hidden and not is_filtered(r["title"], ctx.settings["categories"]):
+            named.append(r)
+        elif calendar_counts(hidden, ctx.settings["busy"]) if hidden else takes_time(ctx, r):
+            walls.append(r)
+    return named, walls
 
 
 def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
