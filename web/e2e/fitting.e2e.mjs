@@ -50,7 +50,7 @@ export default [
       await until(`/Fits|Tight|Late|late/.test(document.querySelector("main").innerText) && !document.querySelector("main").innerText.includes("Checking whether you have time")`, 10_000, "the check under the line")
       const shown = await text("main")
       const quick = answers.find((a) => a && shown.includes(line(a)))
-      expect(quick && !quick.exact, `the page's check matches none of the server's: ${JSON.stringify(answers.map((a) => a?.said))}`)
+      expect(quick && !quick.exact, `the page says "${shown.match(/.{0,80}(Fits|Tight|[Ll]ate).{0,120}/)?.[0]}", the server ${JSON.stringify([...new Set(answers.map((a) => a?.said))])}`)
       await click("Check exactly")
       const kind = kinds[answers.indexOf(quick)]
       const exact = await fit(base, { command: "add", input: { text: line0, ...(kind ? { preset: kind } : {}) }, exact: true })
