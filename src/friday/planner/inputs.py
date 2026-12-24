@@ -22,7 +22,9 @@ def busy_until(inp: BuildInput, problem: Problem, end: int) -> list[Interval]:
     days = (end - grid.now) // 1440 + 2
     fixed, _ = fixed_occurrences(inp, grid.now, end)
     cores = [night.core for night in nights(inp, grid.spec, grid.slots[0].date, days).values()]
-    return merge([(f.blocked_lo, f.blocked_hi) for f in fixed if f.blocks_time] + cores)
+    # The part of an event a to-do of yours is planned in ("Work through it") is time for that to-do.
+    events = [part for f in fixed if f.blocks_time for part in subtract([(f.blocked_lo, f.blocked_hi)], [f.given])]
+    return merge(events + cores)
 
 
 def overlap(free: list[Interval], lo: int, hi: int) -> int:

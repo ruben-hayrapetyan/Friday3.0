@@ -28,6 +28,7 @@ from friday.planner.assemble import AssembledPlan, assemble
 from friday.planner.build import BuildInput, build_problem, cap_hours_on, expires, key_of, sleep_on
 from friday.planner.build import held as slots_of
 from friday.planner.contradictions import twins
+from friday.planner.holds import all_given
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
 from friday.planner.prepare import build_input, day_of
@@ -493,10 +494,12 @@ def skip_actions(
     if until is None:
         return []
     rank = {"optional": 0, "likely": 1}
-    found = []
+    found, given = [], all_given(snapshot.items, snapshot.pins)
     for event in snapshot.items:
         if event.when != "fixed" or not event.blocks_time or event.status != "todo" or not event.start_utc:
             continue
+        if event.id in given:
+            continue  # all of its time is a to-do's of yours already
         if event.id in snapshot.hidden:
             continue  # a calendar you hid isn't offered to skip: it isn't named (planner/hidden.py)
         start, end = parse_utc(event.start_utc), parse_utc(event.end_utc or event.start_utc)

@@ -85,7 +85,7 @@ def prune(problem: Problem) -> None:
                 continue
             if item.cutoff_utc is not None and int(grid.start[s]) >= item.cutoff_utc:
                 continue
-            if problem.blocked[s] or problem.core[s]:
+            if problem.taken(item, s) or problem.core[s]:
                 continue
             if not yours and item.amount == "open" and problem.scales[grid.slots[s].day].open_value_slopes == 0:
                 continue  # at growth 0 an open item is worth nothing that day, so it isn't placed at all

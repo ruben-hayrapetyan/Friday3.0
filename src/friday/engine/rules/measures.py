@@ -610,7 +610,12 @@ class Buffer(Rule):
                     continue
                 # g = w × (a chunk starts here) + work in the buffer, w its slots' units; above w only when something
                 # starts (window_units)
-                fixed = sum(int(grid.units[w]) for w in window if problem.blocked[w] and not problem.core[w])
+                # The part of an event a to-do is locked in is that to-do's work, counted with the rest.
+                fixed = sum(
+                    int(grid.units[w])
+                    for w in window
+                    if problem.blocked[w] and not problem.core[w] and w not in problem.lock_owner
+                )
                 w = window_units(grid, window)
                 expr = starts * w + ctx.busy_units(window) + fixed
                 yield Measure(f"{self.name}:b{b}@{s}", expr, "units", (Hinge("above", w, 1.0),))

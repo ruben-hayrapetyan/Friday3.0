@@ -92,6 +92,7 @@ class EngineItem:
     capped: bool = True
     focus_utc: int | None = None  # exam focus: Friday places none of it before this; what you place yourself may be
     kept_clear: frozenset[int] = frozenset()  # its breathing room beside its pinned pieces: never its own work
+    in_event: frozenset[int] = frozenset()  # slots of the events whose time is for it: their wall isn't for it
     depends_on: tuple[DepSpec, ...] = ()
     quotas: dict[int, int] = field(default_factory=dict)  # week → units, from the allocator
     pacing: Literal["linear", "front", "back", "none"] = "none"
@@ -163,6 +164,9 @@ class FixedOcc:
     norm_title: str = ""
     skippable: bool = False  # optional (`skippable` rule): its time is priced, not walled off
     hidden: bool = False  # on a calendar you hid: planned around as it is, but never named in the plan's notes
+    held_by: str | None = None  # the to-do its time is for ("Work through it", planner/holds.py), by item key
+    given: tuple[int, int] = (0, 0)  # the part of it that to-do needs, in whole quarter hours
+    loose: bool = False  # you let that to-do move when it made work late: its part is any work's
 
     @property
     def blocked_lo(self) -> int:
@@ -239,6 +243,10 @@ class Problem:
                 (f.start_utc, f.end_utc) for f in self.fixed if f.blocks_time and f.kind != "shove"
             )
         self.refresh_locks()
+
+    def taken(self, item: EngineItem, s: int) -> bool:
+        """Whether an event keeps the slot from this to-do: any that blocks it, but the ones whose time is for it."""
+        return bool(self.blocked[s]) and s not in item.in_event
 
     def asleep_at(self, t: int) -> bool:
         """Whether UTC minute t is in a night's core: asleep, or in the morning routine after waking."""

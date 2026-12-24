@@ -261,7 +261,7 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
     settings, user_id = read.settings, read.user_id
     set_up = settings["time"].timezone is not None  # nothing is planned, nor taken as done, before Friday is set up
     done = progress_minutes(read)[0] if set_up else {k: recorded_minutes(list(v)) for k, v in read.progress.items()}
-    items, pins = held(
+    pins = held(
         read.items,
         read.pins,
         event_holds(conn, user_id),
@@ -272,7 +272,7 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
     )
     calendars = break_calendars(conn, user_id) if read.vacations else {}
     locked = breaks.locked_ahead(((p.item_id, p.kind, p.end_utc) for p in pins), read.now_utc)
-    items, paused = breaks.on_break(items, read.vacations, settings, calendars, locked)
+    items, paused = breaks.on_break(read.items, read.vacations, settings, calendars, locked)
     carried = carried_minutes(conn, read.now_utc, user_id, done)
     return replace(read, items=items, pins=pins, paused=paused, carried=carried)
 

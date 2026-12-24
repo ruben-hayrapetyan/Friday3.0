@@ -217,6 +217,7 @@ def build_problem(inp: BuildInput) -> Problem:
     )
     problem.done_today = done_today(inp, grid, items, fixed_items)
     problem.gone = gone_today(inp, problem)
+    open_holds(problem, pins)
     problem.day_caps = repair_locks(problem, pins, inp)
     room_of = breathing_room(settings["rules"])
     for key, item in items.items():
@@ -330,6 +331,7 @@ def fixed_occurrences(inp: BuildInput, now: int, end: int) -> tuple[list[FixedOc
         for t in r.params.get("titles", [])
         if t.strip()
     ]
+    held = {-p.created: p for p in inp.pins if p.want_min}  # an event whose time is for a to-do is one you're at
     out, by_id = [], {}
     for item in inp.items:
         if item.when != "fixed":
@@ -349,10 +351,27 @@ def fixed_occurrences(inp: BuildInput, now: int, end: int) -> tuple[list[FixedOc
         # the plan starts at 10:00 (the next quarter hour from 9:51); dropped as over, its buffer went with it.
         if end_at + after <= now:
             continue
-        skippable = item.blocks_time and item.id not in inp.going and any(has_words(title, o) for o in optional)
-        out.append(FixedOcc(item.title, item.event_kind or "other", start, end_at, tuple(item.tags), before, after,
-                            item.blocks_time and not skippable, title, skippable, item.id in inp.hidden))  # fmt: skip
+        skippable = item.blocks_time and not going_to(inp, item) and any(has_words(title, o) for o in optional)
+        occ = FixedOcc(item.title, item.event_kind or "other", start, end_at, tuple(item.tags), before, after,
+                       item.blocks_time and not skippable, title, skippable, item.id in inp.hidden)  # fmt: skip
+        if (pin := held.get(item.id)) is not None:
+            # no gap before it: the to-do is there already
+            occ = replace(occ, buffer_before=0, held_by=key_of(pin.item_id), given=part_of(pin),
+                          loose=pin.kind == "preferred")  # fmt: skip
+        out.append(occ)
     return out, by_id
+
+
+def part_of(hold: Pin) -> tuple[int, int]:
+    """The whole quarter hours of an event that its to-do needs, from the first."""
+    lo, hi = hold.start_utc + -hold.start_utc % UNIT_MIN, hold.end_utc - hold.end_utc % UNIT_MIN
+    return lo, max(lo, min(hi, lo + hold.want_min + -hold.want_min % UNIT_MIN))
+
+
+def going_to(inp: BuildInput, event: Item) -> bool:
+    """You said you're going, or gave its time to a to-do ("Work through it"): an optional one of either isn't Friday's
+    to decide any more."""
+    return event.id in inp.going or any(p.want_min and p.created == -(event.id or 0) for p in inp.pins)
 
 
 def optional_titles(inp: BuildInput) -> list[str]:
@@ -371,7 +390,7 @@ def optional_titles(inp: BuildInput) -> list[str]:
 def optional_unchosen(inp: BuildInput, item: Item, optional: list[str]) -> bool:
     """An optional event you haven't said you're going to: Friday decides, so it holds no time of its own."""
     title = identity_text(norm(item.title, inp.settings["text"].rules()))
-    return item.id not in inp.going and any(has_words(title, o) for o in optional)
+    return not going_to(inp, item) and any(has_words(title, o) for o in optional)
 
 
 def flexible_items(inp: BuildInput, grid: Grid, fixed: Mapping[int, Item]) -> dict[str, EngineItem]:
@@ -777,9 +796,9 @@ def held_parts(item: Item, inp: BuildInput, progress: int) -> tuple[list[int], i
     parts = []
     for pin in inp.pins:
         if pin.item_id == item.id and pin.want_min and pin.kind == "locked":
-            first, last = pin.start_utc + (-pin.start_utc) % UNIT_MIN, pin.end_utc - pin.end_utc % UNIT_MIN
-            if (inside := min((last - first) // UNIT_MIN, -(-pin.want_min // UNIT_MIN))) > 0:
-                parts.append(inside)
+            first, last = part_of(pin)
+            if last > first:
+                parts.append((last - first) // UNIT_MIN)
     return parts, (item.duration_units or 0) - progress - sum(parts)
 
 
@@ -1207,10 +1226,12 @@ def beside(grid: Grid, pinned: frozenset[int], gap: int) -> set[int]:
 
 def wanted(grid: Grid, pin: Pin) -> list[int]:
     """The slots a pin holds: every whole one inside it; an event's hold, as many of those from the first as cover
-    what the task wants (the grid's slots are quarter or half hours, an event may start at 9:05)."""
+    what the task wants (the grid's slots are quarter or half hours, an event may start at 9:05). Where the grid is
+    half hours and none lies inside the event (9:05 to 9:55), those it's in (24 Dec, the audit: it held nothing)."""
     inside = grid.slots_in(pin.start_utc, pin.end_utc)
     if not pin.want_min:
         return inside
+    inside = inside or [s for s in grid.slots_overlapping(pin.start_utc, pin.end_utc) if int(grid.units[s]) > 1]
     out, got = [], 0
     for s in inside:
         if got >= pin.want_min:
@@ -1218,6 +1239,24 @@ def wanted(grid: Grid, pin: Pin) -> list[int]:
         out.append(s)
         got += int(grid.end[s]) - int(grid.start[s])
     return out
+
+
+def open_holds(problem: Problem, pins: Mapping[str, Mapping[str, set[int]]]) -> None:
+    """An event whose time is for one of your to-dos is that to-do's, and still nobody else's (24 Dec, the audit: given
+    up by the event for the to-do, its first and last ten minutes, and nine days out all of it, went to other work;
+    and an early one no longer woke you). Another event over it is still in the way. Once you've let the to-do move
+    ("Let it move", when its hold made work late), the part it asked for is any work's."""
+    for f in problem.fixed:
+        if f.held_by not in problem.items:
+            continue
+        item = problem.items[f.held_by]
+        others = problem.slots_covered(
+            (g.blocked_lo, g.blocked_hi) for g in problem.fixed if g.blocks_time and g.held_by != f.held_by
+        )
+        its = {s for s in problem.grid.slots_overlapping(f.start_utc, f.end_utc) if not others[s]}
+        item.in_event = item.in_event | its
+        if f.loose:
+            problem.blocked[list(its & pins[item.key]["preferred"])] = False
 
 
 def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: BuildInput) -> list[int]:
@@ -1232,7 +1271,7 @@ def repair_locks(problem: Problem, pins: dict[str, dict[str, set[int]]], inp: Bu
                 pins[older]["preferred"].add(s)
             owner[s] = key
     for key, slots in pins.items():
-        over_fixed = {s for s in slots["locked"] if problem.blocked[s]}
+        over_fixed = {s for s in slots["locked"] if problem.taken(problem.items[key], s)}
         slots["locked"] -= over_fixed
         slots["preferred"] |= over_fixed
         if over_fixed:  # said in the plan's notes: a lock you made, not kept, and why
