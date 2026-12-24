@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 ASK = Path(__file__).resolve().parents[1] / "Linux" / "ask.py"
+LONG = "read the chapter and " * 60 + "send notes"
 spec = importlib.util.spec_from_file_location("friday_ask", ASK)
 assert spec and spec.loader
 
@@ -284,6 +285,8 @@ def test_a_port_file_cut_short_or_changed_by_hand_is_the_usual_port(ask, compute
         ("friday://add?text=essay 3h & notes", [("/api/c/add", {"text": "essay 3h & notes"})], "-"),
         ("friday://add?text=100%25 C%2B%2B+x", [("/api/c/add", {"text": "100% C+++x"})], "-"),
         ("friday://add?text=", [], "-"),
+        # 24 Dec, the audit: over 500 letters, a pasted paragraph, it was left without a word
+        (f"friday://add?text={LONG}", [("/api/c/add", {"text": LONG})], "-"),
         ("friday://open?page=inbox", [], "/inbox"),
         ("friday://open", [], "/"),
         ("friday://open?page=nowhere", [], "-"),
@@ -324,6 +327,12 @@ def test_a_to_do_friday_refused_is_said_with_its_reason(ask, friday, capsys, mon
     port, sent = friday
     assert said(ask, capsys, "link", str(port), "friday://add?text=due%20fri") == (1, f"“due fri” wasn't added. {why}")
     assert len(sent) == 1, "asked again, it would say the same"
+
+
+def test_a_long_to_do_is_said_by_how_it_begins(ask, friday, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(Friday, "refuses", {"field": None, "message": "No"})
+    answer = said(ask, capsys, "link", str(friday[0]), f"friday://add?text={LONG}")
+    assert answer == (1, f"“{LONG[:59]}…” wasn't added. No")
 
 
 def test_a_to_do_whose_answer_was_lost_is_asked_again_as_the_same_one(ask, friday, capsys, monkeypatch) -> None:

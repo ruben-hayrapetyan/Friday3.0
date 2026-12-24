@@ -89,19 +89,20 @@ def link(port: str, asked: str) -> tuple[int, str]:
     given = {k: unquote(v) for k, _, v in (part.partition("=") for part in reversed(query.split("#")[0].split("&")))}
     if what == "add":
         text = unquote(re.sub(r"^.*?(?:^|&)text=|^(?!.*(?:^|&)text=).*$", "", query, count=1, flags=re.DOTALL)).strip()
-        if not text or len(text) > 500:
+        if not text:
             return 0, "-"
+        named = f"“{text if len(text) <= 60 else text[:59] + '…'}”"  # a long one by how it begins
         once = str(uuid.uuid4())  # both tries' key: Friday adds it once, though its first answer was lost
         for _ in range(2):
             try:
                 ask(port, "/api/c/add", {"text": text}, timeout=30, once=once)
             except urllib.error.HTTPError as refused:
                 # 24 Dec, the audit: "due fri" has no title, as Friday said, and this said it didn't answer
-                return 1, f"“{text}” wasn't added. {why(refused)}"
+                return 1, f"{named} wasn't added. {why(refused)}"
             except (OSError, ValueError):
                 continue
             return 0, "-"
-        return 1, f"“{text}” wasn't added: Friday didn't answer."
+        return 1, f"{named} wasn't added: Friday didn't answer."
     if what == "open":
         return 0, PAGES.get((given.get("page") or "plan").lower(), "-")
     if what == "new":

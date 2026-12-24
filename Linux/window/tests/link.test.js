@@ -54,9 +54,12 @@ test("the text is everything after text=, & and # included", () => {
   assert.deepEqual(linkOf("friday://open?page=inbox&x=1"), open("go", "/inbox"))
 })
 
-test("a to-do is 500 characters at most", () => {
-  assert.deepEqual(linkOf(`friday://add?text=${"x".repeat(500)}`), add("x".repeat(500)))
-  assert.equal(linkOf(`friday://add?text=${"x".repeat(501)}`), null)
+test("a to-do can be as long as you like, and is said by how it begins (24 Dec)", async () => {
+  // over 500 letters, a pasted paragraph, it was left without a word
+  const long = "read the chapter and ".repeat(60) + "send notes"
+  assert.deepEqual(linkOf(`friday://add?text=${encodeURIComponent(long)}`), add(long))
+  const { why } = await adding(long, [{ status: 422, said: { field: null, message: "No" } }])
+  assert.equal(why, `“${long.slice(0, 59)}…” wasn't added. No`)
 })
 
 test("the link among what a desktop starts the app with", () => {

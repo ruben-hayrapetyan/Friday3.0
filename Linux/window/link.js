@@ -50,7 +50,7 @@ export function linkOf(link) {
   switch (found[1].toLowerCase()) {
     case "add": {
       const text = decoded(/(?:^|&)text=([\s\S]*)$/.exec(query.replace(/^(?!text=)[\s\S]*?&(?=text=)/, ""))?.[1] ?? "").trim()
-      return text === "" || text.length > 500 ? null : { add: text }
+      return text === "" ? null : { add: text }
     }
     case "open": {
       const page = pageOf(asked(query, "page") || "plan")
@@ -69,6 +69,9 @@ export function linkOf(link) {
 
 const TRIES = 5
 
+/** A to-do in a sentence: a long one by how it begins, as all of it is back in the add box (Mac/Sources/FridayLink.swift). */
+const named = (text) => `“${text.length > 60 ? `${text.slice(0, 59)}…` : text}”`
+
 /** What Friday said to a command it won't do, as its pages show it (web/src/api/client.ts withoutKeys). */
 function inWords({ message, field }) {
   const said = message.startsWith(`${field}: `) ? message.slice(field.length + 2) : message
@@ -81,7 +84,7 @@ function inWords({ message, field }) {
  * starts Friday where it isn't running, and says why it can't. */
 export async function addLinked(text, { ready, post, pause }) {
   const key = randomUUID()
-  const not = (why) => `“${text}” wasn't added. ${why}`
+  const not = (why) => `${named(text)} wasn't added. ${why}`
   let why = "Friday didn't answer"
   for (let tries = 0; tries < TRIES; tries++) {
     if (tries > 0) await pause()
