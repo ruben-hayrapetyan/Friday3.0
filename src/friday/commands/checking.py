@@ -25,7 +25,7 @@ from friday.core.items import FieldError
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import parse_utc
-from friday.planner.progress import minutes_by_item
+from friday.planner.progress import done_by_item
 from friday.planner.store import kv_get
 
 SAME_DUE_MIN = 24 * 60  # copies of one task are due within a day of each other (Canvas's 11:59pm, a calendar's date)
@@ -49,7 +49,7 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
         words = identity_text(norm(r["title"], rules))
         if words:
             by_words[words].append(r)
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     projects = with_steps(ctx)
     sources = made_from(ctx)
     read = reading(ctx)
@@ -60,8 +60,8 @@ def duplicates(ctx: Ctx, inp: Empty) -> DuplicatesOut:
             ids = sorted(r["id"] for r in copies)
             if len(copies) < 2:
                 continue
-            keep = max(ids, key=lambda i: (done.get(i, 0), i in projects, sources.get(i) in read, -i))
-            items = [item_out(ctx, item_from_row(r), done.get(r["id"], 0)) for r in copies]
+            keep = max(ids, key=lambda i: (done[i].minutes, i in projects, sources.get(i) in read, -i))
+            items = [item_out(ctx, item_from_row(r), done[r["id"]]) for r in copies]
             # each set's own (23 Dec, the audit: "HW 5" twice for each of two courses had one key between them, so
             # "Keep one of each" kept one homework of the four)
             key = words if len(sets) == 1 else f"{words}:{ids[0]}"
@@ -227,9 +227,9 @@ def to_review(ctx: Ctx, inp: Empty) -> ToReviewOut:
         f"SELECT * FROM items WHERE id IN ({marks}) AND status = 'todo' ORDER BY due_utc IS NULL, due_utc, id",
         ids,
     )
-    done = minutes_by_item(ctx.conn, ctx.user_id)
+    done = done_by_item(ctx.conn, ctx.user_id)
     sources = made_from(ctx)
-    items = [item_out(ctx, item_from_row(r), done.get(r["id"], 0)) for r in found]
+    items = [item_out(ctx, item_from_row(r), done[r["id"]]) for r in found]
     return ToReviewOut(items=items, sources={i.id: sources.get(i.id, "you") for i in items}, started=bool(items))
 
 

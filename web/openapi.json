@@ -23419,6 +23419,20 @@
        }
       ],
       "title": "Cut"
+     },
+     "left_if": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left If"
      }
     },
     "additionalProperties": false,
@@ -23884,6 +23898,50 @@
        }
       ],
       "title": "Remaining Min"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "timed_min": {
+      "type": "integer",
+      "title": "Timed Min",
+      "default": 0
+     },
+     "length_range": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length Range"
+     },
+     "left_after": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left After"
      },
      "estimate": {
       "anyOf": [

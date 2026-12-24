@@ -142,3 +142,26 @@ def test_what_is_left_is_always_a_range_from_nothing_up(
     assert 0 <= left.low <= left.middle <= left.high < math.inf
     if share == 1:
         assert left.high == 0
+
+
+# --- how much you said is done, then worked on (24 Dec, change 7: the sentence under a to-do's progress) --------------
+
+
+def test_said_once_and_worked_on_since_there_is_less_left_each_quarter_hour() -> None:
+    left = [still_to_do(FOUR, 150 + more, 0.5, 150).middle for more in range(0, 90, 15)]
+    assert left == sorted(left, reverse=True) and left[0] == still_to_do(FOUR, 150, 0.5).middle
+
+
+def test_said_with_nothing_timed_that_share_of_the_guess_is_done() -> None:
+    """Many never press Start: "half done" of four hours is two hours left, not all four."""
+    left = still_to_do(FOUR, 0, 0.5)
+    assert (left.low, left.middle, left.high) == pytest.approx((80, 120, 180))
+    assert 45 < still_to_do(FOUR, 60, 0.5, 0).middle < 75  # and an hour of it timed after that
+
+
+@given(st.floats(1.05, 6), st.floats(0, 3000), st.floats(0.01, 0.99), st.floats(0, 3000))
+def test_worked_on_past_what_was_said_something_is_always_left(
+    off: float, said_at: float, share: float, since: float
+) -> None:
+    left = still_to_do(Range(120, 120 / off, 120 * off), said_at + since, share, said_at)
+    assert 0 < left.middle < math.inf

@@ -23,6 +23,8 @@ import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
 import { clock, dur, sittings, startWhen, when } from "@/lib/format"
 import { replanning, useWantedPlan } from "@/lib/replan"
 import { addDays, nearestAt } from "@/lib/time"
+import { fridays } from "@/lib/whatsLeft"
+import { progress } from "@/todo/groups"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
 import { useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
@@ -383,16 +385,17 @@ function Expected({ itemId }: { itemId: number }) {
 
 /** The time put in, the sitting under way counted as the line above it counts it; nothing when there's none. */
 function DoneSoFar({ item, paint }: { item: Item; paint: string }) {
-  const { done_min: worked } = underWay(item, useRunningMin(item.status === "done" ? null : item.id))
+  const now = underWay(item, useRunningMin(item.status === "done" ? null : item.id))
+  const worked = now.done_min
   if (!worked) return null
   return (
     <>
       <span style={{ color: "var(--color-neutral-500)" }}>Done so far</span>
       <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <span>{dur(worked)}</span>
-        {item.duration_min ? (
+        {now.duration_min ? (
           <span style={{ height: 4, borderRadius: 2, background: "color-mix(in srgb, var(--color-text) 10%, transparent)", overflow: "hidden" }}>
-            <span style={{ display: "block", height: "100%", width: `${Math.min(100, (worked / item.duration_min) * 100)}%`, background: paint }} />
+            <span style={{ display: "block", height: "100%", width: `${fridays(item) ? progress(now).pct : Math.min(100, (worked / now.duration_min) * 100)}%`, background: paint }} />
           </span>
         ) : null}
       </span>

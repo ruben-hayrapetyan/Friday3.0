@@ -22,7 +22,7 @@ from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion
 from friday.planner.hidden import moving_to, written_to
-from friday.planner.progress import remaining_minutes
+from friday.planner.progress import NOTHING, Done, left_after, stand
 from friday.planner.snapshot import going_ids, with_steps
 from friday.planner.store import EventLink, area_names, event_links, kv_get, load_item
 
@@ -408,9 +408,11 @@ def is_whole_day(ctx: Ctx, item: Item) -> bool:
     return bool(start and end and start.endswith("T00:00") and end.endswith("T00:00"))
 
 
-def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
+def item_out(ctx: Ctx, item: Item, done: Done = NOTHING) -> ItemOut:
     area = area_names(ctx.conn, ctx.user_id).get(item.area_id) if item.area_id else None
     start, end = times_of(ctx, item)
+    now = stand(item, done)
+    units = item.duration_units
     return ItemOut(
         id=item.id or 0,
         title=item.title,
@@ -425,7 +427,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         release=ctx.local(item.release_utc),
         due=ctx.local(item.due_utc),
         amount=item.amount,
-        duration_min=item.duration_units * UNIT_MIN if item.duration_units is not None else None,
+        duration_min=now.whole if now.whole is not None or units is None else units * UNIT_MIN,
         firmness=item.firmness,
         importance=item.importance,
         energy=item.energy,
@@ -442,8 +444,12 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         event_kind=item.event_kind,
         status=item.status,
         series_id=item.series_id,
-        done_min=done_minutes,
-        remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
+        done_min=now.done,
+        remaining_min=now.left if item.when != "fixed" else None,
+        share=now.share,
+        timed_min=now.timed,
+        length_range=[now.least, now.most] if now.least and now.most else None,
+        left_after=left_after(item, done),
         estimate=item.estimate_detail,
         guess_min=item.friday_estimate_units * UNIT_MIN if item.friday_estimate_units else None,
         length_by=length_by(ctx, item),

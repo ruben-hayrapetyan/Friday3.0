@@ -258,10 +258,11 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
     in a longer event was given its whole length again every quarter hour, up to the event's end; and on Mondays an
     ongoing project asked for Sunday's hour a second time)."""
     from friday.planner.holds import held  # both build on what's defined here
-    from friday.planner.prepare import progress_minutes
+    from friday.planner.prepare import as_it_stands, progress_minutes
 
     settings, user_id = read.settings, read.user_id
     set_up = settings["time"].timezone is not None  # nothing is planned, nor taken as done, before Friday is set up
+    read = as_it_stands(read) if set_up else read
     done = progress_minutes(read)[0] if set_up else {k: recorded_minutes(list(v)) for k, v in read.progress.items()}
     pins = held(
         read.items,

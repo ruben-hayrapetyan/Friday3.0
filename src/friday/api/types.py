@@ -69,6 +69,8 @@ class ItemOut(Model):
     release: str | None
     due: str | None
     amount: str
+    # How long it takes in all. A length of Friday's under way moves with the time so far and how much is done of it
+    # (planner/progress.py `stand`), so it's always `done_min` and what's left; one you typed stays as you typed it.
     duration_min: int | None
     firmness: str
     importance: int
@@ -110,6 +112,12 @@ class ItemOut(Model):
     series_id: int | None
     done_min: int  # recorded progress
     remaining_min: int | None  # None for open items
+    share: float | None = None  # how much of it is done, 0 to 1, as you said and moved on by what you did since
+    timed_min: int = 0  # of `done_min`, what was really timed or logged
+    length_range: list[int] | None = None  # a length of Friday's: two times in three it takes between these minutes
+    # While a length of Friday's is being timed: what will be left after each further quarter hour of this sitting
+    # (minutes, the first as it began). Past the guess it's never nothing, so don't count `remaining_min` down.
+    left_after: list[float] | None = None
     estimate: dict[str, Any] | None = None
     guess_min: int | None = None  # Friday's own guess at its length, beside yours when you gave one
     length_by: Literal["you", "friday"] | None = None  # whose length; edit it with null: Friday decides

@@ -7134,6 +7134,8 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+            /** Left If */
+            left_if?: number[] | null;
         };
         /** ItemDone */
         ItemDone: {
@@ -7283,6 +7285,17 @@ export interface components {
             done_min: number;
             /** Remaining Min */
             remaining_min: number | null;
+            /** Share */
+            share?: number | null;
+            /**
+             * Timed Min
+             * @default 0
+             */
+            timed_min?: number;
+            /** Length Range */
+            length_range?: number[] | null;
+            /** Left After */
+            left_after?: number[] | null;
             /** Estimate */
             estimate?: {
                 [key: string]: unknown;

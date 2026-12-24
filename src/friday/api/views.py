@@ -33,6 +33,9 @@ class ItemDetail(Model):
     depends_on: list[dict[str, Any]]
     note: str | None = None  # with no time: why, in the plan's words ("No room before its due", "Waits for …")
     cut: str | None = None  # exam prep your rule cut with every exam's: "Cut to 27 h of 60 h: your rule cuts …"
+    # A length of Friday's under way: the minutes left if you said now that so much is done, for each twentieth of it
+    # (`progress`), as the bar shows while you move it. None: one of yours, which counts down from what you typed.
+    left_if: list[int] | None = None
 
 
 class ParseOutput(Model):
