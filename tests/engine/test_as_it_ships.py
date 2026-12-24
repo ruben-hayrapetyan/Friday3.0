@@ -9,6 +9,7 @@ from friday.core.settings import DEFAULTS
 from friday.engine import scheduler
 from friday.engine.scheduler import schedule
 from friday.planner.build import scheduler_config
+from tests.bench.race import dragged
 from tests.bench.yardstick import weeks
 
 # how late each week's plan was with the planner before (the deadlines stage's value, race of 24 Dec)
@@ -53,3 +54,13 @@ def test_a_packed_week_is_no_later_than_before_and_no_solver_is_asked(
     plan = schedule(week, scheduler_config(DEFAULTS))
     assert plan.stage_values["deadlines"] <= BEFORE[name] * 1.001
     assert plan.fallback == "none"
+
+
+@pytest.mark.parametrize("name", ["broken-104", "broken-102", "chains-103"])
+def test_a_replan_is_no_later_than_planning_afresh(name: str) -> None:
+    """One block dragged a day later, on a plan the planner before this one had made: the replan began only from that
+    plan, and stayed as late as it was (broken-104, 24 Dec: 12.1 million where a plan made afresh had 11.4)."""
+    again = dragged(name)
+    config = scheduler_config(DEFAULTS)
+    replan, afresh = schedule(again(), config, warm=True), schedule(again(), config)
+    assert replan.stage_values["deadlines"] <= afresh.stage_values["deadlines"] * 1.002

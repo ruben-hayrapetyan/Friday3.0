@@ -123,15 +123,26 @@ def schedule(
     trace = {"construct": deadline_value(c, owner)}
     least = c.least if trace["construct"] else 0  # before the starts, which share it
     seconds["construct"], clock = time.perf_counter() - clock, time.perf_counter()
-    # Cold: several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the
-    # plan you have is the one start.
-    count = 1 if warm else max(1, min(config.starts, config.sampler.chains))
-    seeds = [config.sampler.seed + START_SEED_STEP * k for k in range(count)]
-    if count == 1:
+    # Several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the plan you
+    # have is the one start; with work late in it, every start of a plan made afresh is tried beside it, and searched
+    # from where it's less late: from a poor plan alone a replan stayed about as late as it was (24 Dec).
+    seeds = [
+        config.sampler.seed + START_SEED_STEP * k for k in range(max(1, min(config.starts, config.sampler.chains)))
+    ]
+    begin = [(owner, warm, seeds[0])]
+    if not warm:
+        begin = [(owner, False, seed) for seed in seeds]
+    elif could_be_less_late(c, owner):
+        afresh = construct(c)
+        begin += [(afresh, False, seed) for seed in seeds]
+    if len(begin) == 1:
         begun = [started(c, owner, config, cancel, warm, seeds[0])]
     else:
-        with ThreadPoolExecutor(count) as pool:
-            begun = list(pool.map(lambda seed: started(c, owner, config, cancel, warm, seed), seeds))
+        with ThreadPoolExecutor(len(begin)) as pool:
+            begun = list(pool.map(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin))
+    if warm:
+        yours = deadline_value(c, begun[0][0])
+        begun = [begun[0], *(b for b in begun[1:] if deadline_value(c, b[0]) < yours)]
     owners = [o for o, _ in begun]
     extra: list[np.ndarray] = []
     if warm and (have := plan_you_have(c)) is not None and stage_values(c, have) < stage_values(c, owners[0]):
@@ -144,7 +155,7 @@ def schedule(
         trace["kept"] = deadline_value(c, have)
     if (on := with_what_youre_on(c, owners[0])) is not None:
         extra.append(on)
-    first = min(range(count), key=lambda k: deadline_value(c, owners[k]))  # the least late start, the fallback's
+    first = min(range(len(owners)), key=lambda k: deadline_value(c, owners[k]))  # the least late start, the fallback's
     trace |= begun[first][1]
     owner = owners[first]
     seconds["repair"], clock = time.perf_counter() - clock, time.perf_counter()

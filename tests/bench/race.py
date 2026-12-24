@@ -73,7 +73,9 @@ def dragged(name: str) -> Callable[[], Problem]:
     kind, seed = name.split("-")
     week = MADE[kind](int(seed))
     p = week.build()
-    plan, grid = schedule(p, way({"fallback": False, "chains": 4, "starts": 2, "steps": 60_000})).plan, p.grid
+    # by the planner before change 6, quickly: the plans people have when they get it, and the same drag every time
+    quickly = {"before": True, "fallback": False, "chains": 4, "starts": 2, "steps": 60_000}
+    plan, grid = schedule(p, way(quickly)).plan, p.grid
     current = {}
     for key, slots in plan.items():
         spans: list[tuple[int, int]] = []
