@@ -58,3 +58,28 @@ describe("blocks drawn without a fill, whatever the block style", () => {
     }
   })
 })
+
+describe("the \"Skip?\" on an optional event", () => {
+  const badge = (color: string | null) => {
+    const event = { id: 20, title: "Gym", start: `${DAY}T14:00`, end: `${DAY}T15:00`, status: "todo", tags: [], gives_way_to: "Essay", color } as unknown as Item & { start: string; end: string }
+    onePage(DAY, <FixedBox p={placed(event, 60)} onOpen={() => {}} />)
+    const { color: words, background } = given(screen.getByText("Skip?"))
+    cleanup()
+    return { words: String(words), background: String(background) }
+  }
+  const [page, card, ink] = PAPER.light
+  const hex = (css: string): string => {
+    const theme: Record<string, string> = { "var(--color-bg)": page, "var(--fr-ink)": card, "var(--color-text)": ink }
+    const mixed = /^color-mix\(in srgb, (#\w+) (\d+)%, var\(--color-text\)\)$/.exec(css)
+    return theme[css] ?? (mixed ? `#${mixSrgb(mixed[1], ink, Number(mixed[2])).map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}` : css)
+  }
+  it("reads in the light theme on every color an event can have, and with none", () => {
+    wear({ theme: "Light" } as Partial<Look>)
+    const faint = [...PIGMENTS.map((p) => p.id), null].flatMap((color) => {
+      const { words, background } = badge(color)
+      const reads = contrast(hex(words), hex(background))
+      return reads < 4.5 ? [`${color ?? UNMARKED}: ${reads.toFixed(2)}`] : []
+    })
+    expect(faint).toEqual([])
+  })
+})

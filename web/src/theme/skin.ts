@@ -51,10 +51,10 @@ export function skin(kind: Kind, col: string, look: Look, light: boolean, x: Mar
 
 const READS = 4.5 // to 1, as every word (UI-PRINCIPLES 4; readable.test.ts holds every paint to it)
 
-/** A block filled with its paint, its title and time both in whichever of paper and ink reads on it; on paper a paint
+/** A box filled with its paint, its title and time both in whichever of paper and ink reads on it; on paper a paint
  * neither reads on (Verdigris, Payne's Gray) is a little deeper (23 Dec, the audit: near-white on every paint was
  * 2.6:1 on meals' Ochre). The dark page's paints are all light enough for its own dark. */
-function solid(col: string, light: boolean): Pick<Skin, "bg" | "fg" | "sub"> {
+export function solid(col: string, light: boolean): Pick<Skin, "bg" | "fg" | "sub"> {
   const words = (bg: string, ink: string) => ({ bg, fg: ink, sub: ink })
   const [, paper, ink] = PAPER.light
   if (!light || !col.startsWith("#") || contrast(paper, col) >= READS) return words(col, "var(--fr-ink)")

@@ -11,7 +11,7 @@ import { type Placed, type Span, toMin } from "@/lib/time"
 import { rangeText, readTimeRange } from "@/lib/timeRange"
 import { useJustShoved } from "@/pops/shoved"
 import { useLook } from "@/theme/LookProvider"
-import type { Kind } from "@/theme/skin"
+import { type Kind, solid } from "@/theme/skin"
 import { isOff } from "./layers"
 import { clamped, detailLines, TITLE_LINE, titleLines, oneLine } from "./lines"
 
@@ -199,6 +199,8 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   const skipped = proposed || cancelled
   // An event whose time is for a task holds the task's block: drawn as a frame round it, dashed (planner/holds.py).
   const holds = !!it.holds
+  // "Skip?" in words that read on its paint (24 Dec, the audit: near-white, it was 2.3:1 on yellow in the light theme)
+  const badge = light ? solid(paint, light) : { bg: paint, fg: "var(--color-bg)" }
   const s = proposed
     ? { ...painted, bd: `1.5px dotted ${paint}` }
     : cancelled
@@ -261,7 +263,7 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
     >
       <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: cancelled ? "transparent" : s.stripe }} />
       {proposed && (
-        <span aria-hidden style={{ position: "absolute", bottom: 3, right: 3, padding: "0 5px", borderRadius: 4, fontSize: 11, fontWeight: 600, lineHeight: "15px", color: "var(--color-bg)", background: paint }}>
+        <span aria-hidden style={{ position: "absolute", bottom: 3, right: 3, padding: "0 5px", borderRadius: 4, fontSize: 11, fontWeight: 600, lineHeight: "15px", color: badge.fg, background: badge.bg }}>
           Skip?
         </span>
       )}
