@@ -394,6 +394,29 @@ describe("the card gone on to another thing with the keyboard", () => {
   })
 })
 
+describe("when an event is, on its card", () => {
+  // 24 Dec, the audit: a holiday's said "12am–12am", and a trip from Friday 5pm to Sunday 2pm "5pm–2pm"
+  const said = async (start: string, end: string) => {
+    await openEvent({ ...EVENT, start, end } as Item)
+    const line = screen.getByText("Lecture").nextElementSibling?.textContent
+    cleanup()
+    return line
+  }
+  it("a whole day is all day, several to the last of them", async () => {
+    expect(await said("2026-10-19T00:00", "2026-10-20T00:00")).toBe("Mon, Oct 19 · all day")
+    expect(await said("2026-10-19T00:00", "2026-10-24T00:00")).toBe("Mon, Oct 19 to Fri, Oct 23 · all day")
+  })
+  it("one that ends a day or more on says the day it ends", async () => {
+    expect(await said("2026-10-23T17:00", "2026-10-25T14:00")).toBe("Fri, Oct 23 · 5pm–Sun, Oct 25, 2pm")
+    expect(await said("2026-10-23T17:00", "2026-10-24T17:00")).toBe("Fri, Oct 23 · 5pm–Sat, Oct 24, 5pm")
+  })
+  it("any other its two times, past midnight too", async () => {
+    expect(await said("2026-10-23T17:00", "2026-10-23T18:30")).toBe("Fri, Oct 23 · 5pm–6:30pm")
+    expect(await said("2026-10-23T22:00", "2026-10-24T01:00")).toBe("Fri, Oct 23 · 10pm–1am")
+    expect(await said("2026-10-23T00:00", "2026-10-23T09:00")).toBe("Fri, Oct 23 · 12am–9am")
+  })
+})
+
 describe("the card of time gone by", () => {
   // 24 Dec, the audit: a piece you had timed said "Planned · Friday decides" and offered to pin the work back there
   const past = async (state: Block["state"], extra: Partial<Block> = {}) => {

@@ -18,7 +18,7 @@ import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queri
 import { whose } from "@/lib/aiName"
 import { spanOn } from "@/lib/ampm"
 import { likelyTask, openAt, ranked, wholeDay } from "@/lib/holds"
-import { clock, dayLabel, dur, sittings, startWhen, when } from "@/lib/format"
+import { clock, dur, sittings, startWhen, when } from "@/lib/format"
 import { replanning, useWantedPlan } from "@/lib/replan"
 import { addDays, nearestAt } from "@/lib/time"
 import { eventPaint, PIGMENTS, pigment, UNMARKED } from "@/lib/pigments"
@@ -34,6 +34,7 @@ import { CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
 import { useSaid } from "./said"
+import { cardTime } from "./wholeDay"
 
 const KIND: Record<string, string> = {
   planned: "Planned · Friday decides",
@@ -155,7 +156,7 @@ export function BlockPopover() {
   const event = kind === "fixed" ? item : undefined
   const dot = event ? eventPaint(event, light) : color(b.area ?? item?.area)
   const date = b.start.slice(0, 10)
-  const whenText = kind === "due" ? `Due ${when(b.start, today)}` : `${dayLabel(date)} · ${clock(b.start)}–${clock(b.end)}`
+  const whenText = kind === "due" ? `Due ${when(b.start, today)}` : cardTime(b)
   // What you do in the card leaves it open, showing what changed (12 Nov: "the sidebar shouldn't close ... don't have
   // that be a thing for any sidebar"); what takes the block away, or opens it elsewhere, closes it
   const run = (f: () => void) => () => f()

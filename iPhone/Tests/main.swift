@@ -3460,6 +3460,11 @@ await test("an all-day event opens its card, which says its days and follows it 
     check(words.cardTime(away) == "Monday, Oct 19 to Wednesday, Oct 21 · all day", "its last day is the one before its end: \(words.cardTime(away))")
     let lab = s.day("2026-10-19").first { $0.title == "Chem lab" }!
     check(words.cardTime(lab) == "Monday, Oct 19 · 1–3pm", "one at a time: as before: \(words.cardTime(lab))")
+    // 24 Dec, the audit: a trip from Friday 5pm to Sunday 2pm read "5–2pm", as if it ended the same day
+    let from = { (start: String, end: String) in words.cardTime(Snapshot.block(of: Snapshot.Event(id: 80, title: "Trip", start: start, end: end))!) }
+    check(from("2026-10-23T17:00", "2026-10-25T14:00") == "Friday, Oct 23 · 5pm–Sunday, Oct 25, 2pm", from("2026-10-23T17:00", "2026-10-25T14:00"))
+    check(from("2026-10-23T17:00", "2026-10-24T17:00") == "Friday, Oct 23 · 5pm–Saturday, Oct 24, 5pm", "a whole day long: \(from("2026-10-23T17:00", "2026-10-24T17:00"))")
+    check(from("2026-10-23T22:00", "2026-10-24T01:00") == "Friday, Oct 23 · 10pm–1am", "a night out, its two times: \(from("2026-10-23T22:00", "2026-10-24T01:00"))")
     // its card reads it as it is now: renamed, moved, given a time
     @MainActor func edit(_ title: String?, _ start: String?, _ end: String?) -> Snapshot.Block {
         Phone.apply(.eventEdited(eventId: 74, title: title, start: start, end: end, location: nil, notes: nil), to: s, local: -1).live(holiday)
