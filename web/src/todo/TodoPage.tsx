@@ -168,6 +168,7 @@ export function TodoPage() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && order.length) {
         e.preventDefault()
         setPicked(order)
+        if (selected) select(null) // as picking any does: deleted with the rest, its panel stayed open over it
       }
     }
     window.addEventListener("keydown", key)

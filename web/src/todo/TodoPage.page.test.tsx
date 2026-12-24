@@ -89,6 +89,30 @@ describe("Shift takes the run from the row you clicked last", () => {
   })
 })
 
+describe("a to-do deleted while it's open", () => {
+  it("⌘A closes the one open, as picking any does, so Delete leaves no panel of it", async () => {
+    page(seven)
+    await rows(7)
+    fireEvent.click(row(5))
+    await waitFor(() => expect(panel()?.textContent).toContain("Task 5"))
+    fireEvent.keyDown(window, { key: "a", metaKey: true })
+    expect(picked()).toBe("7 tasks picked")
+    expect(panel()).toBeNull()
+  })
+
+  it("says so, with a way back, and none of what Friday would refuse", async () => {
+    const item = todo(5, "Task 5", { status: "dropped" as Item["status"] })
+    const shown = details(item, { reopen: () => ((item.status = "todo"), said({ item })) })
+    expect(await screen.findByText("This was deleted.")).toBeTruthy()
+    for (const name of [/Start/, /Mark done/, /^Delete$/, /Log time/]) expect(screen.queryByRole("button", { name })).toBeNull()
+    expect(screen.queryByText(/Nothing planned/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Close" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+    await waitFor(() => expect(shown.asked.find((a) => a.name === "reopen")?.body).toEqual({ id: 5 }))
+    await screen.findByRole("button", { name: /Mark done/ }) // to do again, at once
+  })
+})
+
 // Two dragged to another section are one change: ⌘Z while the second was on its way took back only that one
 it("⌘Z in the middle of a drag of several takes back all of them", async () => {
   const waiting: (() => void)[] = []

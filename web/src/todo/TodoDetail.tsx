@@ -121,6 +121,25 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const item = detail.item
   const p = progress(item)
   const isDone = item.status === "done"
+  if (item.status === "dropped")
+    // deleted while it was open, here or on the phone: what else there was to press, Friday refuses (24 Dec, the audit)
+    return (
+      <Aside>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+            <span className="fr-h" style={{ fontSize: 30, lineHeight: 1, overflowWrap: "anywhere" }}>
+              {item.title}
+            </span>
+            <span style={{ fontSize: 13, color: "var(--color-neutral-400)" }}>This was deleted.</span>
+          </div>
+          <Close onClose={onClose} />
+        </div>
+        <button className="btn btn-secondary" onClick={() => reopen({ id })} style={{ alignSelf: "flex-start" }}>
+          <Icon name="arrow-counter-clockwise" />
+          Open again
+        </button>
+      </Aside>
+    )
   // being timed, alone or beside another, as the plan's card decides it: Pause; else always a start (23 Dec, the audit:
   // none while the plan had it on now, and "Start now" for one timed alongside, which stopped the other)
   const timedNow = status?.timer?.item_id === id || !!status?.alongside?.some((t) => t.item_id === id)
