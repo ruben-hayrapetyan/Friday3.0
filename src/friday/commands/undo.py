@@ -2,6 +2,7 @@
 of the change already is told to it too (23 Dec, the audit)."""
 
 import json
+import sqlite3
 from datetime import date
 from typing import Any
 
@@ -13,9 +14,10 @@ from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
 from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
 from friday.commands.writer import CantUndo, LaterCommands, StaleUndo
-from friday.core.db import one
+from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import parse_utc, to_local
+from friday.planner.hidden import CALENDAR_KINDS
 from friday.planner.store import event_links, load_item
 
 
@@ -43,6 +45,8 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
     except CantUndo as why:
         said = in_words(ctx, why) if isinstance(why, StaleUndo) else str(why)
         raise FieldError("command_id", f"That can't be undone any more: {said}") from why
+    except sqlite3.IntegrityError as why:
+        raise FieldError("command_id", f"That can't be undone any more: {what_is_gone(ctx, changes)}") from why
     if any(c["table"] == "sources" for c in changes):
         # what Friday reads: its events go or come back here, and each calendar keeps its own (23 Dec: undoing a switch
         # on deleted the events made here from the calendar too)
@@ -81,6 +85,11 @@ def in_words(ctx: Ctx, stale: StaleUndo) -> str:
     """What was changed since, and how: "Essay was edited since. Undo that first". The command line and an assistant
     undo by number, so they're told it."""
     row, by = stale.row, stale.by
+    if stale.table == "kv":  # what you said of an event, a pair of to-dos, a token: kept with no name of its own
+        if by is None:
+            return "the same thing was changed since"
+        how = f"undo C{by.id} ({by.command}) first" if by_number(ctx) else "Undo that first"
+        return f"the same thing was changed since{': ' if by_number(ctx) else '. '}{how}"
     of = ctx.db.fetch("items", {"id": row["item_id"]}) if row.get("item_id") else None
     if stale.table == "series":
         what = template_title(row)
@@ -92,10 +101,31 @@ def in_words(ctx: Ctx, stale: StaleUndo) -> str:
         return f"{what} changed since"
     how = HOW.get(by.command, "changed") if stale.table in ("items", "pins") else "changed"
     if by.actor.startswith("sync:"):
-        return f"{what} was changed in your calendar since"
-    if ctx.actor == "cli" or ctx.actor.startswith("mcp:"):
+        app = by.actor.removeprefix("sync:")
+        kinds = {r["kind"] for r in rows(ctx.conn, "SELECT kind FROM sources WHERE user_id = ? AND name = ?",
+                                         [ctx.user_id, app])}  # fmt: skip
+        if kinds <= {*CALENDAR_KINDS}:
+            return f"{what} was changed in your calendar since"
+        return f"{what} {how} in {app} since"  # a to-do app (24 Dec, the audit: "in your calendar", of a Todoist one)
+    if by_number(ctx):
         return f"{what} {how} since: undo C{by.id} ({by.command}) first"
     return f"{what} {how} since. Undo that first"
+
+
+def by_number(ctx: Ctx) -> bool:
+    """Whether they undo by number: the command line, and an assistant."""
+    return ctx.actor == "cli" or ctx.actor.startswith("mcp:")
+
+
+def what_is_gone(ctx: Ctx, changes: list[dict[str, Any]]) -> str:
+    """Why the database couldn't have it back: what it belongs to has gone since, or something else has its name (24
+    Dec, the audit: "FOREIGN KEY constraint failed", and to try again, which never helps)."""
+    back = {c["key"].get("id") for c in changes if c["table"] == "items"}
+    for row in [c["before"] for c in changes if c["op"] == "delete"]:
+        for of in {row.get("item_id"), row.get("parent_id")} - {None} - back:
+            if ctx.db.fetch("items", {"id": of}) is None:
+                return "the to-do it belongs to was removed since"
+    return "something it belongs to was removed, or made again, since"
 
 
 def was_sent(ctx: Ctx, change: dict[str, Any]) -> bool:
