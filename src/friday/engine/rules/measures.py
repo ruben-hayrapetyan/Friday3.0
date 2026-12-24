@@ -74,14 +74,39 @@ class Reserve(Rule):
         end: Clock | None = None
         free: Units = 8
 
+    had = 0  # units of today's free time in these hours already gone by
+
+    def prepare(self, problem):
+        super().prepare(problem)
+        self.had = sum(
+            in_hour_window(minute, self.p.start, self.p.end) and not any(self.applies(item) for item in worked_on)
+            for minute, worked_on in problem.gone
+        )
+
+    def on(self, weekday: int) -> bool:
+        return weekday in matching_weekdays(self.p.days, self.p.days_except)
+
+    def still(self, scale: float, today: bool) -> int:
+        """The units still to keep free on a day at that pace: today, less the free time you've had (24 Dec, the audit:
+        with an essay from 8pm and the two hours before it free, the plan moved it to another day as they went by, to
+        keep two more)."""
+        return max(0, round(self.p.free * scale) - (self.had if today else 0))
+
+    def free_still(self, d: int) -> int:
+        return self.still(self.problem.scales[d].reserve_free, d == 0)
+
     def measures(self, ctx):
         grid, problem = ctx.grid, ctx.problem
-        weekdays = matching_weekdays(self.p.days, self.p.days_except)
         for d in range(grid.n_days):
             slots = grid.day_slots[d]
-            if not slots or grid.slots[slots[0]].weekday not in weekdays:
+            if not slots or not self.on(grid.slots[slots[0]].weekday):
                 continue
-            window = [s for s in slots if in_hour_window(grid.slots[s].local_minute, self.p.start, self.p.end)]
+            # An event's time isn't free, nor is the work in one whose time is for a to-do taking any of it.
+            window = [
+                s
+                for s in slots
+                if in_hour_window(grid.slots[s].local_minute, self.p.start, self.p.end) and not problem.blocked[s]
+            ]
             if not window:
                 continue
             # An evening kept free until 11:59pm keeps the rest of that night too: otherwise the work it holds off
@@ -89,11 +114,13 @@ class Reserve(Rule):
             night = []
             end = 1440 if self.p.end == 0 else self.p.end  # until midnight is the end of the evening, not its start
             if self.p.start is not None and end is not None and self.p.start < end >= NIGHT_FROM:
-                night = [s for s in slots if grid.slots[s].day_minute >= end and s not in window]
+                night = [
+                    s for s in slots if grid.slots[s].day_minute >= end and s not in window and not problem.blocked[s]
+                ]
             window += night
-            free_units = sum(int(grid.units[s]) for s in window if not (problem.blocked[s] or problem.core[s]))
-            free_night = sum(int(grid.units[s]) for s in night if not (problem.blocked[s] or problem.core[s]))
-            theta = max(0, free_units - round(self.p.free * problem.scales[d].reserve_free) - free_night)
+            free_units = sum(int(grid.units[s]) for s in window if not problem.core[s])
+            free_night = sum(int(grid.units[s]) for s in night if not problem.core[s])
+            theta = max(0, free_units - self.free_still(d) - free_night)
             items = self.scoped_items()  # all work by default; a meal in the evening isn't work taking the evening
             workable = sum(int(grid.units[s]) for s in window if any(s in it.allowed_set for it in items))
             if workable > theta:

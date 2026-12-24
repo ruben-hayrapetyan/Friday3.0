@@ -167,15 +167,19 @@ def measure_rule_cost(p: Problem, rule: Rule, items: list[EngineItem], X: dict[s
                 hinges.append(("above", limit, 1.0, "units", 1.0, sum(units_in(U, X, it, range(a, b)) for it in items)))
     elif kind == "reserve":
         days = matching_weekdays(rule.p.days, rule.p.days_except)
+        # quarter hours of today's window gone by with none of the rule's work in them
+        had = [w for m, w in p.gone if in_hour_window(m, rule.p.start, rule.p.end) and not any(map(rule.applies, w))]
         for d in range(grid.n_days):
             day_slots = grid.day_slots[d]
             if grid.slots[day_slots[0]].weekday not in days:
                 continue
             window = [s for s in day_slots if in_hour_window(grid.slots[s].local_minute, rule.p.start, rule.p.end)]
+            window = [s for s in window if not p.blocked[s]]  # an event's time is neither free nor work's
             if not window:
                 continue
-            free = sum(int(U[s]) for s in window if not (p.blocked[s] or p.core[s]))
-            theta = max(0, free - round(rule.p.free * p.scales[d].reserve_free))
+            free = sum(int(U[s]) for s in window if not p.core[s])
+            keep = max(0, round(rule.p.free * p.scales[d].reserve_free) - (len(had) if d == 0 else 0))
+            theta = max(0, free - keep)
             if reach(window, items) <= theta:
                 continue
             busy = sum(int(U[s]) for s in window for it in items if X[it.key][s])

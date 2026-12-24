@@ -19,7 +19,7 @@ from ortools.linear_solver import pywraplp
 from friday.core.pace import DayScales, budget_factor
 from friday.core.time import Grid
 from friday.engine.problem import EngineItem
-from friday.engine.rules import Rule, matching_weekdays
+from friday.engine.rules import Rule
 from friday.engine.rules.measures import Reserve, pace_of, pacing_fraction, window_share
 from friday.engine.waits import Waits, topological
 
@@ -80,11 +80,11 @@ def usable_units(inp: AllocatorInput) -> list[int]:
     """The time that may be planned each day: utilization × free time, less what reserves keep free."""
     reserves = [r for r in inp.rules if isinstance(r, Reserve)]
     out = []
-    for day in inp.days:
+    for d, day in enumerate(inp.days):
         free = day.free_units
         for rule in reserves:
-            if day.date.weekday() in matching_weekdays(rule.p.days, rule.p.days_except):
-                free -= min(round(rule.p.free * day.scales.reserve_free), free)
+            if rule.on(day.date.weekday()):
+                free -= min(rule.still(day.scales.reserve_free, d == 0), free)
         utilization = min(0.95, inp.utilization * day.scales.utilization)
         out.append(math.floor(utilization * free))
     return out

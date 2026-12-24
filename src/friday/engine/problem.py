@@ -225,6 +225,9 @@ class Problem:
     # for a rule's scope). Today's limits are for the whole day (23 Dec, the audit).
     done_today: list[tuple[EngineItem, int]] = field(default_factory=list)
     even_cut: Any = None  # what your "cut exam prep evenly" rule did (planner/even_cut.Cut), for the plan's report
+    # Today's quarter hours before the plan begins with no event and no sleep in them: the minute of the day each began,
+    # on your clock, and what you worked on in it. What a rule keeps free of a day counts the free time you've had.
+    gone: list[tuple[int, tuple[EngineItem, ...]]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.blocked is None:

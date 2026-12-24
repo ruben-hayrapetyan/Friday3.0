@@ -221,6 +221,22 @@ def scales_gone(snapshot: Snapshot) -> list[DayScales]:
     return [scales_on(snapshot, first - timedelta(days=d)) for d in range(back, 0, -1)]
 
 
+def worked(snapshot: Snapshot) -> list[tuple[int, int, int]]:
+    """What you've worked on and when, as the plan counts it: the times on record, the blocks taken as done, the timers
+    running; of what runs by itself, the quarter hour it asked of you."""
+    found = [
+        (item_id, parse_utc(r["start_utc"]), parse_utc(r["end_utc"]))
+        for item_id, records in snapshot.progress.items()
+        for r in records
+        if r["start_utc"] and r["end_utc"] and r["minutes"] > 0
+    ]
+    found += [(b.item_id, b.start_utc, b.end_utc) for b in assumed_blocks(snapshot)]
+    timed = [*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])]
+    found += [(item_id, since, snapshot.now_utc) for item_id, since in timed]
+    background = by_themselves(snapshot)
+    return [(i, lo, min(hi, lo + UNIT_MIN) if i in background else hi) for i, lo, hi in found]
+
+
 def by_themselves(snapshot: Snapshot) -> set[int]:
     """What runs by itself (laundry), those marked done today too."""
     return {i.id for i in (*snapshot.items, *snapshot.finished) if i.background and i.id is not None}
@@ -346,6 +362,7 @@ def build_input(snapshot: Snapshot, end_utc: int | None = None, work_out_spacing
         current=current,
         day_scales=day_scales(snapshot),
         scales_gone=scales_gone(snapshot),
+        worked=worked(snapshot),
         minimize_changes_scale=stability,
         hold=timer_hold(snapshot),
         away=away_hold(snapshot),

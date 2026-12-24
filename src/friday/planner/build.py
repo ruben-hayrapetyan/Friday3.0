@@ -33,6 +33,7 @@ from friday.core.time import (
     parse_utc,
     planning_date,
     planning_day_start_utc,
+    to_local,
     wake_utc,
 )
 from friday.core.vacations import is_meal
@@ -156,6 +157,7 @@ class BuildInput:
     current: Mapping[int, Sequence[tuple[int, int]]] = field(default_factory=dict)  # item id → (start, end) blocks
     day_scales: Sequence[DayScales] | None = None
     scales_gone: Sequence[DayScales] = ()  # of the days before today, the latest last: a goal's week has them too
+    worked: Sequence[tuple[int, int, int]] = ()  # what you've worked on and when, up to now: item id, start, end
     debt_hours: Mapping[date, float] = field(default_factory=dict)
     multipliers: Mapping[str, float] = field(default_factory=dict)
     minimize_changes_scale: float = 1.0
@@ -212,6 +214,7 @@ def build_problem(inp: BuildInput) -> Problem:
         text=settings["text"].rules(),
     )
     problem.done_today = done_today(inp, grid, items, fixed_items)
+    problem.gone = gone_today(inp, problem)
     problem.day_caps = repair_locks(problem, pins, inp)
     room_of = breathing_room(settings["rules"])
     for key, item in items.items():
@@ -998,6 +1001,22 @@ def still_kept(problem: Problem, goal: EngineItem, planned: frozenset[int]) -> f
             kept.update(take)
             left -= got
     return frozenset(kept | (planned & yours))
+
+
+def gone_today(inp: BuildInput, problem: Problem) -> list[tuple[int, tuple[EngineItem, ...]]]:
+    """Today's quarter hours before the plan begins, but for events and sleep (`Problem.gone`)."""
+    grid = problem.grid
+    start = planning_day_start_utc(grid.slots[0].date, grid.spec.timezone, grid.spec.day_start)
+    busy = [(f.blocked_lo, f.blocked_hi) for f in fixed_occurrences(inp, start, grid.now)[0] if f.blocks_time]
+    busy += [night.core for night in problem.nights.values()]
+    known = {item.key: item for item, _ in problem.done_today}
+    out = []
+    for t in range(start, grid.now, UNIT_MIN):
+        if not any(lo < t + UNIT_MIN and t < hi for lo, hi in busy):
+            here = {key_of(i) for i, lo, hi in inp.worked if lo < t + UNIT_MIN and t < hi}
+            at = to_local(t, grid.spec.timezone)
+            out.append((at.hour * 60 + at.minute, tuple(known[k] for k in sorted(here & known.keys()))))
+    return out
 
 
 def dependency_specs(
