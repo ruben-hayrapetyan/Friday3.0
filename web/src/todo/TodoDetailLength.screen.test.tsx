@@ -66,6 +66,13 @@ describe("how long it takes, in its details", () => {
     const aside = await opened(item.id)
     expect(seen(aside).left).toBe(`You’re halfway: about ${dur(now.remaining_min as number)} left.`)
     expect(within(aside).getByText("Done so far: half")).toBeTruthy()
+    // 25 Dec, looked at in a browser: with time on it they were three narrow columns, "Log / time" and "Start / over"
+    const line = within(aside).getByText("Done so far: half").parentElement as HTMLElement
+    expect(line.style.flexWrap).toBe("wrap") // a second line, never words broken in two
+    for (const said of ["Log time", "Start over"]) {
+      const piece = within(line).getByRole("button", { name: said }).parentElement as HTMLElement
+      expect([piece.parentElement, piece.style.whiteSpace]).toEqual([line, "nowrap"])
+    }
     expect(seen(aside).number).toBe(dur(now.duration_min as number))
   })
 

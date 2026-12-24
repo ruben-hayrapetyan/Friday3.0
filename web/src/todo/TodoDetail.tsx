@@ -185,9 +185,10 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         <Close onClose={onClose} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-          <span style={{ color: "var(--color-neutral-300)" }}>{far?.done ?? p.text}</span>
-          <span style={{ display: "flex", gap: 8, color: "var(--color-neutral-500)" }}>
+        {/* two lines where they don't fit on one, never a piece broken in two (25 Dec) */}
+        <div className="tnum" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 8px", fontSize: 12 }}>
+          <span style={{ whiteSpace: "nowrap", color: "var(--color-neutral-300)" }}>{far?.done ?? p.text}</span>
+          <span style={{ display: "flex", gap: 8, whiteSpace: "nowrap", color: "var(--color-neutral-500)" }}>
             {far ? far.timed : shown.remaining_min != null ? `${dur(shown.remaining_min)} left${shown.done_min ? ` · ${dur(shown.done_min)} done` : ""}` : ""}
             {!isDone && (
               <button className="fr-link" onClick={() => setLogging(!logging)} title="Time you worked on it without the timer" style={{ fontSize: 12 }}>
