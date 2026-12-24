@@ -23,7 +23,8 @@ TITLE_WORDS = ["essay", "laundry", "PS5", "report", "notes", "groceries", "salsa
 DATES = ["fri", "friday", "next friday", "tomorrow", "tmrw", "10/30", "oct 30", "today", "in 3d", "2026-11-02",
          "eow", "eom", "tue", "tues", "11-02", "sat", "next week", "11/15", "thurs", "dec 1", "10/30/26"]  # fmt: skip
 TIMES = ["3pm", "6:15", "6:15pm", "9:30am", "noon", "15:00", "10am", "7pm", "8:45am", "12pm", "06:30"]
-RANGES = ["3-4pm", "6:15-7:30pm", "11-1pm", "7:30pm-9pm", "10:10-11:25", "9-10am", "6:15-7:30", "1-2:30pm"]
+RANGES = ["3-4pm", "6:15-7:30pm", "11-1pm", "7:30pm-9pm", "10:10-11:25", "9-10am", "6:15-7:30", "1-2:30pm",
+          "10pm-1", "8pm-12"]  # fmt: skip
 TILDE_LENGTHS = ["~2h", "~30m", "~1.5h", "~1h30m", "~20m-45m", "~1h-2h"]
 BARE_LENGTHS = ["30-45m", "1-2h", "45m", "2h", "90m", "1.5h", "1h30m"]
 REPEATS = ["every week", "every day", "every mon,wed", "every mon wed fri", "every tue and thu", "every other week",
@@ -259,8 +260,15 @@ def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str,
     span = parse_time_range(f"{h1}{m1}{s1}-{h2}{m2}{s2}")
     if span is not None:
         assert 0 <= span[0] < 24 * 60 and span[0] < span[1] < span[0] + 24 * 60
-        if span[1] >= 24 * 60:  # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit)
-            assert span[0] >= 12 * 60 and s1 != "am" and s2 == "am"
+        # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit), and from a start that says pm to
+        # the first such time after it: 10pm-1, 8pm-12 (24 Dec, the user's answer)
+        if span[1] >= 24 * 60:
+            assert span[0] >= 12 * 60 and s1 != "am" and (s2 == "am" or (s1 == "pm" and s2 == ""))
+        if s1 == "pm" and s2 == "":
+            ends = h2 * 60 + int(m2[1:] or 0)
+            assert (span[1] - ends) % (12 * 60) == 0 and span[1] <= span[0] + 12 * 60
+    else:  # a pm start says enough for any end that says less
+        assert not (s1 == "pm" and s2 == "")
 
 
 @settings(max_examples=200, deadline=None)

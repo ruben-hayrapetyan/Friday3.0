@@ -46,6 +46,10 @@ describe("readTimeRange", () => {
 
   it("runs past midnight into the next day", () => {
     expect(read("10pm-1am")).toBe("22:00–01:00 +1")
+    // with no am or pm too, as the add box reads them (24 Dec, the user's answer; core/dates.py)
+    expect(read("10pm-1")).toBe("22:00–01:00 +1")
+    expect(read("8pm-12")).toBe("20:00–00:00 +1")
+    expect(read("9pm-11")).toBe("21:00–23:00")
   })
 
   it("reads the 24-hour clock and squeezed times", () => {
