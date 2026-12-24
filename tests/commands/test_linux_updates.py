@@ -12,7 +12,7 @@ import tarfile
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from email.message import Message
 from pathlib import Path
 
@@ -508,6 +508,12 @@ def test_a_new_install_forgets_a_version_put_back(root: Path, stops: list) -> No
 # Once it answers
 
 
+def comes_up(answers: Callable[[], bool] = lambda: True) -> threading.Thread:
+    """This server starts (server/main.py), and what's done once it `answers` is under way."""
+    linux_app.came_up(answers, lambda: False, every=0.01)
+    return next(t for t in threading.enumerate() if t.name == "linux-came-up")
+
+
 def test_once_it_answers_nothing_is_put_back_and_only_two_versions_stay(root: Path) -> None:
     for number in ("0.7.5", "0.7.6", "0.7.8"):
         (root / "versions" / number).mkdir()
@@ -516,10 +522,98 @@ def test_once_it_answers_nothing_is_put_back_and_only_two_versions_stay(root: Pa
     (root / "updates" / "0.7.8" / "friday-0.7.8").mkdir(parents=True)  # downloaded, then not used
     (root / "updates" / "0.7.9" / "friday-0.7.9").mkdir(parents=True)
     (root / "pending").write_text(f"{root / 'updates' / '0.7.9' / 'friday-0.7.9'}\n")  # waits for the next start
-    linux_app.started()
+    comes_up().join(10)
     assert not (root / "trying").exists()
     assert sorted(p.name for p in (root / "versions").iterdir()) == ["0.7.6", "0.7.7"]
     assert sorted(p.name for p in (root / "updates").iterdir()) == ["0.7.9"]
+
+
+# 24 Dec, the whole Linux run: 9.0.2.0 had just been put back, and while 9.0.1.0 was clearing its versions away the next
+# one was downloaded. What wasn't waiting for the next start was cleared then too, the new version with it, half
+# unpacked: "The download didn't hold this version of Friday"
+
+
+@pytest.mark.parametrize("cleared", ["while it downloads", "once it's unpacked"])
+def test_an_update_begun_while_old_versions_are_cleared_away_is_left_alone(
+    app: App, site: Site, root: Path, monkeypatch: pytest.MonkeyPatch, cleared: str
+) -> None:
+    (root / "versions" / "0.7.6").mkdir()
+    (root / "updates" / "0.7.8" / "friday-0.7.8").mkdir(parents=True)  # downloaded, then not used
+    launch(app)
+    heard = threading.Event()
+    coming = comes_up(heard.is_set)
+
+    def clear() -> None:
+        heard.set()
+        coming.join(10)
+        assert not (root / "versions" / "0.7.6").exists()
+
+    if cleared == "while it downloads":
+
+        def serve(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+            answer = site(request, timeout)
+            if request.full_url.endswith(".tar.gz"):
+                clear()
+            return answer
+
+        monkeypatch.setattr("urllib.request.urlopen", serve)
+    else:
+        unpack = tarfile.TarFile.extractall
+
+        def unpacked(self: tarfile.TarFile, *rest: object, **named: object) -> None:
+            unpack(self, *rest, **named)  # type: ignore[arg-type]
+            clear()
+
+        monkeypatch.setattr(tarfile.TarFile, "extractall", unpacked)
+    shown = downloaded(app)
+    assert (shown["state"], shown["message"]) == ("ready", None)
+    assert linux_app.waiting_version() == "0.7.9", "whole, and it goes in at the next start"
+    assert [found.name for found in (root / "updates").iterdir()] == ["0.7.9"]
+
+
+def test_one_begun_before_this_server_has_been_heard_to_answer_is_too(app: App, site: Site, root: Path) -> None:
+    launch(app)
+    heard = threading.Event()
+    coming = comes_up(heard.is_set)
+    assert downloaded(app)["state"] == "ready"
+    heard.set()
+    coming.join(10)
+    assert linux_app.waiting_version() == "0.7.9"
+
+
+def test_what_a_stopped_friday_left_half_unpacked_goes_though_the_same_version_comes_again(
+    app: App, site: Site, root: Path
+) -> None:
+    (root / "updates" / "0.7.9" / "friday-0.7.9").mkdir(parents=True)
+    (root / "updates" / "0.7.9" / "half.part").write_text("half of it")
+    launch(app)
+    heard = threading.Event()
+    coming = comes_up(heard.is_set)
+    assert not list((root / "updates").iterdir()), "out of the way before anyone can ask for an update"
+    assert downloaded(app)["state"] == "ready"
+    heard.set()
+    coming.join(10)
+    assert linux_app.waiting_version() == "0.7.9" and not (root / "updates" / "0.7.9" / "half.part").exists()
+    assert sorted(p.name for p in root.iterdir()) == ["current", "pending", "updates", "versions"], "nothing left over"
+
+
+def test_a_full_disk_at_the_start_never_keeps_friday_from_starting(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (root / "updates" / "0.7.8").mkdir(parents=True)
+    (root / "trying").write_text("1\n")
+
+    def full(**where: object) -> str:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(linux_app.tempfile, "mkdtemp", full)
+    comes_up().join(10)
+    assert not (root / "trying").exists(), "it came up, and nothing is put back"
+
+
+def test_what_waits_for_the_next_start_is_never_moved(app: App, site: Site, root: Path) -> None:
+    launch(app)
+    assert downloaded(app)["state"] == "ready"
+    comes_up().join(10)
+    assert linux_app.waiting_version() == "0.7.9"
 
 
 def test_the_macs_server_touches_no_folder_of_friday_for_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

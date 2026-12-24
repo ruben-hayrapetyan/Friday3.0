@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -24,6 +25,7 @@ from typing import Literal
 
 log = logging.getLogger("friday.linux")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, its last saying whose line it is
+ASIDE = ".unused-"  # beside updates/: updates that weren't used, on their way out
 RESTART = 75  # how this server ends to be started again: the service's RestartForceExitStatus (Linux/service.sh)
 stopping: Callable[[], None] | None = None  # this server's own way to shut down (server/main.py Quick)
 restart_asked = False
@@ -66,7 +68,12 @@ def port_beside() -> int | None:
 
 def came_up(answers: Callable[[], bool], over: Callable[[], bool], every: float = 0.5) -> None:
     """`started`, once `answers` says this server does: asked beside it, until it does or is `over`. Its port being open
-    isn't enough (23 Dec, the audit): one whose every answer failed counted as up, and was never put back."""
+    isn't enough (23 Dec, the audit): one whose every answer failed counted as up, and was never put back.
+
+    Updates unpacked and then not used are set aside here, before anyone can ask for one. They were looked for once it
+    had answered and dropped its old versions, seconds in, and an update begun by then went with them, half unpacked:
+    "The download didn't hold this version of Friday" (24 Dec)."""
+    set_aside()
 
     def ask() -> None:
         while not over():
@@ -79,9 +86,28 @@ def came_up(answers: Callable[[], bool], over: Callable[[], bool], every: float 
         threading.Thread(target=ask, name="linux-came-up", daemon=True).start()
 
 
+def set_aside() -> None:
+    """Everything in updates/ but what waits for the next start, moved out of the way in an instant; `started` drops
+    it. On a full disk it stays: Friday starts whatever becomes of it."""
+    folder = root()
+    updates = folder / "updates" if folder else None
+    if folder is None or updates is None or not updates.is_dir():
+        return
+    pending = waiting()
+    unused = [f for f in updates.iterdir() if pending is None or not pending.resolve().is_relative_to(f.resolve())]
+    if not unused:
+        return
+    try:
+        aside = Path(tempfile.mkdtemp(prefix=ASIDE, dir=folder))
+        for found in unused:
+            found.rename(aside / found.name)
+    except OSError as wrong:
+        log.info("updates that weren't used stay: %s", wrong)
+
+
 def started() -> None:
     """This server has answered: the version it is came up, so start.sh has nothing to put back; versions older than the
-    one before are dropped, as are updates unpacked and then not used."""
+    one before are dropped, as are updates unpacked and then not used (`set_aside`)."""
     folder = root()
     if folder is None:
         return
@@ -91,11 +117,8 @@ def started() -> None:
     for found in versions.iterdir() if versions.is_dir() else []:
         if found.is_dir() and VERSION.fullmatch(found.name) and found.resolve() not in keep:
             shutil.rmtree(found, ignore_errors=True)
-    pending = waiting()
-    updates = folder / "updates"
-    for found in updates.iterdir() if updates.is_dir() else []:
-        if pending is None or not pending.resolve().is_relative_to(found.resolve()):
-            shutil.rmtree(found, ignore_errors=True) if found.is_dir() else found.unlink(missing_ok=True)
+    for aside in folder.glob(f"{ASIDE}*"):  # and what a server that stopped here had left
+        shutil.rmtree(aside, ignore_errors=True)
 
 
 def waiting() -> Path | None:
