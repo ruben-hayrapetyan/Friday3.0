@@ -1030,6 +1030,8 @@ class MealChangeOut(Model):
     planned_min: int  # the routine's length now
     usual_min: int  # what you take
     new_min: int  # what it would be planned at: what you take, up to the quarter hour
+    # "weekdays" or "weekends": which of the meal's two routines it's about; None for its only one
+    days: str | None = None
 
 
 class MealTimeOut(Model):
@@ -1041,6 +1043,7 @@ class MealTimeOut(Model):
     end: str
     new_start: str  # the window offered
     new_end: str
+    days: str | None = None  # which of the meal's two routines, as MealChangeOut has it
 
 
 class MealPlanOut(Model):
@@ -1050,6 +1053,7 @@ class MealPlanOut(Model):
     plan: bool
     usual_start: str | None = None  # HH:MM: when you usually have it
     usual_min: int | None = None
+    days: str | None = None  # the days you skip it on, when its other routine stays; None for all of it
 
 
 class MealsOut(Model):
