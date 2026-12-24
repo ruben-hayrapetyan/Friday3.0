@@ -1122,7 +1122,19 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 left=coming(ctx, row["id"]) if ends else None,
             )
         )
-    return out
+    return once_each(out)
+
+
+def once_each(found: list[SeriesRow]) -> list[SeriesRow]:
+    """A repeat two calendars have is one row, that of the calendar its times are read from now (24 Dec, the audit:
+    with one of them switched off it was listed as off while its weeks came in from the other)."""
+    live = {(r.title, r.pattern) for r in found if r.external and r.next}
+    last = {(r.title, r.pattern): r.id for r in found if r.external}
+    return [
+        r
+        for r in found
+        if not r.external or r.next or ((r.title, r.pattern) not in live and last[r.title, r.pattern] == r.id)
+    ]
 
 
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
