@@ -3886,5 +3886,94 @@ await test("a break day's empty list says so for whichever day it is (23 Dec, th
     check(Lists.breakEmpty(v("light")) == "Nothing to do.", Lists.breakEmpty(v("light")))
 }
 
+// MARK: - the second audit, 24 Dec: the zone, and what a change shows at once
+
+await test("an answer read with a plan saved just before it: the change stays till a plan has it (24 Dec, the audit)") {
+    // the answers of a read were heard before its plans: a to-do just added, or a Pause, went from the screen for
+    // seconds while the toast said it was done
+    let (phone, zone) = await linked()
+    await phone.add("Milk")
+    await phone.stop(done: false)
+    let sent = zone.inOrder
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:01" })  // the round before the answers
+    zone.macAnswers(sent[0], ok: true, message: "Added Milk", id: 1)
+    zone.macAnswers(sent[1], ok: true, message: "Timer stopped", id: 2)
+    await phone.refresh()
+    check(phone.shown!.todos.contains { $0.title == "Milk" }, "added: still there")
+    check(phone.shown!.timer == nil, "paused: still paused")
+    check(!zone.records.keys.contains { $0.hasPrefix("result/") }, "the answers taken out")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:02"; $0["timer"] = NSNull() })
+    await phone.refresh()
+    check(phone.sent.isEmpty, "a plan made after them: in it now: \(phone.sent.map(\.name))")
+    // done, shown on the plan's blocks: its to-do doesn't come back open with a plan from before the answer
+    await phone.done(5)
+    let done = zone.commands[0]
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:03"; $0["timer"] = NSNull() })
+    zone.macAnswers(done, ok: true, message: "Marked done", id: 3, generation: 90_000)
+    await phone.refresh()
+    check(!phone.shown!.todos.contains { $0.id == 5 }, "done: still off the list")
+    // another Mac's plan is weighed after all of it
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:40" }, mac: "mac-2")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:39"; $0["generation"] = 90_001 })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:39", "its own, though the other's came before it: \(phone.shown?.made ?? "")")
+}
+
+await test("opened again before the next plan came, what the Mac has made still shows (24 Dec, the audit)") {
+    // the kept plan was taken for one just come: it dropped every change answered since it was made, so offline the
+    // to-do just added wasn't there, and the timer just started had stopped
+    let keep = MemoryKeep(), zone = MemoryZone()
+    zone.macSaves(fixture)
+    let first = Phone(store: zone, keep: keep)
+    await first.refresh()
+    await first.add("Milk")
+    await first.done(5)
+    for command in zone.inOrder { zone.macAnswers(command, ok: true, message: "Done", id: 1, generation: 90_000) }
+    await first.refresh()
+    zone.offline = true
+    let again = Phone(store: zone, keep: keep)
+    check(again.shown?.todos.contains { $0.title == "Milk" } == true, "the to-do added")
+    check(again.shown?.todos.contains { $0.id == 5 } == false, "the one done, off the list")
+    check(again.sent.count == 2 && again.shown?.made == "2026-10-19T09:00", "both kept: \(again.sent.map(\.name))")
+    await again.refresh()
+    zone.offline = false
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:01"; $0["generation"] = 90_000 })
+    await again.refresh()
+    check(again.sent.isEmpty, "and gone once a plan has them")
+    // what a kept plan is still weighed by: a shape this phone doesn't know
+    keep.kept = Kept(snapshot: ["version": "99", "body": "x"], token: nil, sent: [], counter: 0)
+    check(Phone(store: zone, keep: keep).newerMac, "a newer Friday's: said")
+    keep.kept = Kept(snapshot: ["version": "1", "body": "x"], token: nil, sent: [], counter: 0)
+    let odd = Phone(store: zone, keep: keep)
+    check(odd.unreadable && odd.shown == nil, "one it can't read: said")
+}
+
+await test("a refusal read while Friday was closed is said when it opens (24 Dec, the audit)") {
+    // the change went, its words were only in memory, and iOS had closed Friday by the time it was opened
+    let keep = MemoryKeep(), zone = MemoryZone()
+    zone.macSaves(fixture)
+    let behind = Phone(store: zone, keep: keep)
+    await behind.refresh()
+    await behind.add("One")
+    await behind.add("Two")
+    let sent = zone.inOrder
+    zone.macAnswers(sent[0], ok: false, message: "One: no")
+    zone.macAnswers(sent[1], ok: false, message: "Two: no")
+    await behind.refresh()  // iCloud's push, with no window
+    let opened = Phone(store: zone, keep: keep)
+    check(opened.said == Said(message: "One: no", ok: false, undo: nil), "said: \(String(describing: opened.said))")
+    opened.dismiss(opened.said)
+    check(opened.said?.message == "Two: no", "then the next")
+    let third = Phone(store: zone, keep: keep)
+    check(third.said?.message == "Two: no", "one seen isn't said again: \(String(describing: third.said))")
+    third.dismiss(third.said)
+    check(Phone(store: zone, keep: keep).said == nil, "all seen")
+    // a file kept by the Friday before this says none
+    var kept = try JSONSerialization.jsonObject(with: JSONEncoder().encode(keep.kept!)) as! [String: Any]
+    kept["refused"] = nil
+    let old = try JSONDecoder().decode(Kept.self, from: JSONSerialization.data(withJSONObject: kept))
+    check(old.snapshot != nil && old.refused == nil, "an older kept file still reads")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

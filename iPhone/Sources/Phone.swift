@@ -75,12 +75,13 @@ extension Change {
 
 /// What the phone keeps between launches (13 Dec, the review: offline, a launch showed nothing, and what was changed
 /// offline was lost when iOS closed the app): the Mac's last snapshot as it came, where the zone was read to, the
-/// changes not yet in a snapshot, and the count that names them.
+/// changes not yet in a snapshot, the count that names them, and the refusals not yet seen.
 struct Kept: Codable, Equatable {
     var snapshot: [String: String]?  // the snapshot record's fields: its body, made, version
     var token: String?
     var sent: [Sent]
     var counter: Int
+    var refused: [String]? = nil  // in the Mac's words (24 Dec, the audit); none in one kept before
 }
 
 /// Where it's kept: a file on this phone (FileKeep), or memory in the tests.
@@ -184,7 +185,10 @@ final class Phone: ObservableObject {
         token = kept.token
         counter = kept.counter
         sent = kept.sent
-        if let fields = kept.snapshot { seen(LinkRecord(type: "Snapshot", name: "snapshot/kept", fields: fields)) }
+        saying = (kept.refused ?? []).map { Said(message: $0, ok: false, undo: nil) }
+        // as it was kept, with the changes on it: one the Mac has made since is in the next plan, not this one (24 Dec, the
+        // audit: taken for a plan just come, it dropped them, and offline a to-do just added wasn't there)
+        if let fields = kept.snapshot, let read = readable(fields) { (snapshot, snapshotFields) = (read, fields) }
     }
 
     /// Tells `hear` each time what's shown changes, whether or not a window draws it: iOS starts Friday in the background,
@@ -202,7 +206,8 @@ final class Phone: ObservableObject {
 
     /// What's kept between launches, written after each change to it.
     private func remember() {
-        keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter))
+        keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter,
+                        refused: saying.filter { !$0.ok }.map(\.message)))
     }
 
     /// What a to-do or event added here says until the Mac has it: in the sample, it stays here.
@@ -270,8 +275,7 @@ final class Phone: ObservableObject {
         }
         if !reachable { reachable = true }
         if failed != nil { failed = nil }
-        let read = found.records.filter { $0.type == "Result" && heard($0) }.map(\.name)
-        take(found.records.filter { $0.type == "Snapshot" })
+        let read = take(found.records)
         let lost = unsendLost()
         let moved = found.token != token || !read.isEmpty || lost
         token = found.token
@@ -437,7 +441,9 @@ final class Phone: ObservableObject {
 
     /// `what` has been seen: the next is said. Named, as two toasts can show the same one (the calendar's and a sheet's).
     func dismiss(_ what: Said?) {
-        if let i = saying.firstIndex(where: { $0 == what }) { saying.remove(at: i) }
+        guard let i = saying.firstIndex(where: { $0 == what }) else { return }
+        saying.remove(at: i)
+        if what?.ok == false { remember() }  // seen: not said again on the next launch
     }
 
     // MARK: - the actions each screen offers, with the Mac's commands (registry.PHONE_COMMANDS)
@@ -764,28 +770,50 @@ final class Phone: ObservableObject {
     /// ever is (it saves its own every 10 minutes at the least, PhoneLink.heartbeat).
     static let quiet: TimeInterval = 15 * 60
 
-    /// The snapshots read: on a first look the newest; then this phone keeps to that Mac's, and shows another's once its
-    /// own has been quiet (23 Dec, the audit: with Friday on two Macs it went from one's plan to the other's and back).
-    private func take(_ records: [LinkRecord]) {
+    /// What a round read, in the zone's order, oldest first: the answers, and the snapshots, each weighed against the
+    /// answers before it alone (24 Dec, the audit: a plan saved just before an answer, read with it, was taken for one
+    /// that has the change, and it went from the screen till the next plan). On a first look the newest snapshot; then
+    /// this phone keeps to that Mac's, and shows another's, weighed last, once its own has been quiet (23 Dec, the audit:
+    /// with Friday on two Macs it went from one's plan to the other's and back). The names of the answers it heard.
+    private func take(_ records: [LinkRecord]) -> [String] {
         let own = mac
-        // its own first: another's is weighed against the last of them
-        for record in records.filter({ $0.fields["mac"] == own }) + records.filter({ $0.fields["mac"] != own }) {
-            seen(record, after: own == nil || record.fields["mac"] == nil || record.fields["mac"] == own ? 0 : Phone.quiet)
+        var read: [String] = []
+        var others: [LinkRecord] = []
+        for record in records {
+            switch record.type {
+            case "Result":
+                if heard(record) { read.append(record.name) }
+            case "Snapshot" where own == nil || record.fields["mac"] == nil || record.fields["mac"] == own:
+                seen(record)
+            case "Snapshot":
+                others.append(record)
+            default:
+                break
+            }
         }
+        for record in others { seen(record, after: Phone.quiet) }
+        return read
+    }
+
+    /// A snapshot record's fields read, when this phone can: a newer Friday's, or a shape it doesn't know, is said, never a
+    /// blank screen.
+    private func readable(_ fields: [String: String]) -> Snapshot? {
+        guard let body = fields["body"] else { return nil }
+        if let version = fields["version"].flatMap({ Int($0) }), version > Snapshot.version {
+            if !newerMac { newerMac = true }
+            return nil
+        }
+        guard let read = Snapshot.read(body) else {
+            if !unreadable { unreadable = true }
+            return nil
+        }
+        if unreadable { unreadable = false }
+        return read
     }
 
     /// A snapshot, shown when it was made no earlier than `after` seconds past the one that shows.
     private func seen(_ record: LinkRecord, after: TimeInterval = 0) {
-        guard let body = record.fields["body"] else { return }
-        if let version = record.fields["version"].flatMap({ Int($0) }), version > Snapshot.version {
-            if !newerMac { newerMac = true }
-            return
-        }
-        guard let read = Snapshot.read(body) else {  // a shape this phone doesn't know: said, never a blank screen
-            if !unreadable { unreadable = true }
-            return
-        }
-        if unreadable { unreadable = false }
+        guard let read = readable(record.fields) else { return }
         // another Mac's older one, by the moment it was made (13 Dec, the review: compared as the Mac's local times,
         // a snapshot made after the Mac's clock went back (flying west, autumn's change) was taken for an older one)
         if let current = snapshot?.moment, let then = read.moment, then < current + after { return }
