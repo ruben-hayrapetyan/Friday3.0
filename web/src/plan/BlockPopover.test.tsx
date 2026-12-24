@@ -255,7 +255,15 @@ describe("a whole-day event's choices", () => {
     expect(sent("event_choice")).toEqual([{ id: 22, choice: "skip" }])
     expect(calendar(), "an all-day one isn't crossed out: Friday says no more of it").toBe("Away: automatic, on")
     await readAgain({ blocks_time: false } as unknown as Partial<Item>)
-    expect(choices()).toBeNull()
+    expect(choices(), "they go from the open card too").toBeNull()
+  })
+  it("go from any event's open card once it's hidden, and come back once, with one of each part", async () => {
+    const { readAgain } = await openEvent()
+    for (const left_out of ["calendar", null, "skipped", "calendar", null] as unknown as Item["left_out"][]) {
+      await readAgain({ left_out })
+      expect(screen.queryAllByRole("radiogroup", { name: "What you'll do in its time" }), `left out: ${left_out}`).toHaveLength(left_out === ("calendar" as unknown) ? 0 : 1)
+      expect(screen.getAllByRole("button", { name: /^Color: / })).toHaveLength(1)
+    }
   })
 })
 

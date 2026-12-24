@@ -181,7 +181,8 @@ export function BlockPopover() {
             <Icon name="x" />
           </button>
         </div>
-        {event && event.event_kind !== "shove" && asks(event) && <EventChoice key={event.id} event={event} read={read} />}
+        {/* each its own key: two alike, and one that goes stays drawn (24 Dec: the choices of an event that asks no more) */}
+        {event && event.event_kind !== "shove" && asks(event) && <EventChoice key={`choice${event.id}`} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -231,8 +232,8 @@ export function BlockPopover() {
             <div style={{ textWrap: "pretty" }}>{why.sentence}</div>
           </div>
         )}
-        {event && <EventFacts key={event.id} event={event} read={read} paint={dot} />}
-        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={event.id} event={event} read={read} />}
+        {event && <EventFacts key={`facts${event.id}`} event={event} read={read} paint={dot} />}
+        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={`held${event.id}`} event={event} read={read} />}
         {item && !event && (
           <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px", fontSize: 12 }}>
             <span style={{ color: "var(--color-neutral-500)" }}>Due</span>
