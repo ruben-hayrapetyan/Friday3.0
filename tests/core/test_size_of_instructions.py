@@ -10,7 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from friday.estimate.instructions import work_in
-from friday.estimate.size import size_of
+from friday.estimate.size import counted, size_of
 
 WRITE = "pages to write"
 
@@ -467,6 +467,23 @@ def test_its_title_says_whether_its_pages_are_written() -> None:
 def test_its_title_says_its_chapters_are_a_reading() -> None:
     assert work_in("<p>Ch. 4–6</p>", "Week 3 reading") == {"chapters": 3}
     assert work_in("<p>Ch. 4–6</p>", "Midterm") == {}
+
+
+@pytest.mark.parametrize("title", ["Chapter 1 reading", "Ch. 4 Reading", "BIO 101: Chapter 12 readings", "Read ch. 7",
+                                   "Reading: Chapter 3", "Finish chapter 9 reading for Monday"])  # fmt: skip
+def test_one_chapters_reading_is_a_chapter(title: str) -> None:
+    """24 Dec, change 7: "Chapter 1 reading" was a chapter's hour, and for a moment, with instructions counted more
+    carefully, held nothing (tests/system/test_learned_pipeline.py)."""
+    assert counted(title) == {"chapters": 1}
+
+
+@pytest.mark.parametrize("title", ["Chapter 4 quiz", "Chapter 4 reading guide", "Chapter 4 reading quiz", "Chapter 4"])
+def test_a_chapters_other_work_isnt_reading_it(title: str) -> None:
+    assert counted(title) == {}
+
+
+def test_some_chapters_reading_is_all_of_them() -> None:
+    assert counted("Chapters 4-6 reading") == {"chapters": 3}
 
 
 def test_long_instructions_are_read_in_a_moment() -> None:

@@ -245,8 +245,3 @@ def spread(spans: list[Span]) -> set[Number]:
 
 def last(pattern: re.Pattern[str], text: str) -> re.Match[str] | None:
     return max(pattern.finditer(text), key=lambda m: m.start(), default=None)
-
-
-def place_of(pattern: re.Pattern[str], text: str) -> int:
-    found = last(pattern, text)
-    return found.start() if found else -1

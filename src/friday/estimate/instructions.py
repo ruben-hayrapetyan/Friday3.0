@@ -74,6 +74,9 @@ DO = words(
 )
 READ = words(r"\b(?:re-?)?read\b|\b(?:skim|finish)\b")
 READING = words(r"\b(?:readings?|articles?|excerpts?|novel)\b")
+THEIR_READING = words(  # "Chapter 4 reading", but not its reading quiz
+    r"^\W*readings?\b(?!\W+(?:guide|quiz|questions?|notes?|responses?|checks?|logs?|journal|worksheet|comprehension))"
+)
 WRITING = words(
     r"\b(?:writ(?:e|es|ing|ten)|essays?|papers?|reports?|draft|memo|respon(?:se|d)s?|reflections?|proposals?"
     r"|summar(?:y|ize)|analysis|double[\s-]spaced|single[\s-]spaced|typed|handwritten|journal|abstract|statement|letter"
@@ -210,7 +213,8 @@ def judge_list(m: Mention, joined: Mention | None, near: str, title: str, own: b
         return
     if m.unit == "chapters":
         listed = ends and not re.search(r"[a-z]", m.before, re.I)  # "Ch. 4–6", under "Week 3 reading"
-        m.told = reads or (own and ends and not alone) or (listed and bool(READING.search(title)))
+        readings = own and bool(THEIR_READING.match(m.after))
+        m.told = reads or readings or (own and ends and not alone) or (listed and bool(READING.search(title)))
     elif m.unit == "slides":
         m.told = not alone and not MAKING.search(near)
     elif not (alone and UP_TO.search(near)):  # "read to page 60": from where?
