@@ -1241,7 +1241,7 @@ class Parser:
         if "start_local" not in self.fields:
             return False
         self.fields["release_local"] = self.fields.pop("start_local")
-        self.fields["due_local"] = self.fields.pop("end_local")
+        self.fields["due_local"], self.due_day = self.fields.pop("end_local"), None  # in a due's place, its day's too
         # the hour assumed was the window's, not the work's: say so (24 Nov: "run 7am ~30m" warned "no length given")
         if NO_LENGTH in self.result.warnings:
             until = datetime.fromisoformat(self.fields["due_local"])
