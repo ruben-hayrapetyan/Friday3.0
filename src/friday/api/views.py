@@ -33,6 +33,10 @@ class ItemDetail(Model):
     depends_on: list[dict[str, Any]]
     note: str | None = None  # with no time: why, in the plan's words ("No room before its due", "Waits for …")
     cut: str | None = None  # exam prep your rule cut with every exam's: "Cut to 27 h of 60 h: your rule cuts …"
+    # What an event's calendar has of it that another service's can't take along ("Its 3 guests and video call stay
+    # behind"), and the calendars it goes to whole (24 Dec: commands/moving.stays_behind)
+    stays_behind: str | None = None
+    whole_to: list[str] = []
 
 
 class ParseOutput(Model):

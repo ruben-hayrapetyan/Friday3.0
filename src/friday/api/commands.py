@@ -1162,6 +1162,8 @@ class MacEvent(Model):
     zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
+    guests: int = Field(0, ge=0)  # people invited, without you or a room (24 Dec); what it has stays in its account
+    call: bool = False  # its link is a video call's
     location: str = ""  # where it is, as Calendar has it
     # its first alarm, minutes before it starts; none: no alarm (21 Dec); a whole day's may be after its midnight
     # (-540: 9am on the day)

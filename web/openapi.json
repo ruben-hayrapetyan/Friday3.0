@@ -23457,6 +23457,25 @@
        }
       ],
       "title": "Cut"
+     },
+     "stays_behind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stays Behind"
+     },
+     "whole_to": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Whole To",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -25857,6 +25876,17 @@
      "declined": {
       "type": "boolean",
       "title": "Declined",
+      "default": false
+     },
+     "guests": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Guests",
+      "default": 0
+     },
+     "call": {
+      "type": "boolean",
+      "title": "Call",
       "default": false
      },
      "location": {

@@ -7151,6 +7151,13 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+            /** Stays Behind */
+            stays_behind?: string | null;
+            /**
+             * Whole To
+             * @default []
+             */
+            whole_to?: string[];
         };
         /** ItemDone */
         ItemDone: {
@@ -7989,6 +7996,16 @@ export interface components {
              * @default false
              */
             declined?: boolean;
+            /**
+             * Guests
+             * @default 0
+             */
+            guests?: number;
+            /**
+             * Call
+             * @default false
+             */
+            call?: boolean;
             /**
              * Location
              * @default
