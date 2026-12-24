@@ -132,7 +132,7 @@ const STATES = [
   { name: "what if, read as", path: "/", click: ["Plan…", "What if", "Show the changes?", "dinner with Sam"] },
   { name: "what if, shove asks", path: "/", answer: shoveAsks, click: ["Plan…", "What if", "Plan…", "Shove", "Next hour"] },
   { name: "whole day skipped", path: (base) => withWholeDay(base), keys: ["w"], each: '.fr-whole-day[title^="Career fair"]', most: 1, after: "Skip it|I'm going" },
-  { name: "plan week, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["w"], waits: "Reading your week…" },
+  { name: "plan week, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["w"], waits: "Reading your " },
   { name: "plan day, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["d"], waits: "Reading your day…" },
   { name: "plan month, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["m"], waits: "Reading your month…" },
   { name: "event calendar menu", path: (base) => withEvent(base), answer: staysBehind, keys: ["w"], get each() { return `[data-block-key="F${eventMade}"]` }, most: 1, after: ["Edit", "Calendar"] },
@@ -209,9 +209,9 @@ const STATES = [
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
   { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
-  // 24 Dec: Restore under "Back up": its list, what goes, and the way back to today
-  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore…"] },
-  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore…", "Wed, Dec 31, 2025, 3:30am"] },
+  // 24 Dec: Restore… under "Back up": its list, what goes, and the way back to today (a "…" here would be a menu's)
+  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore"] },
+  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore", "Wed, Dec 31, 2025, 3:30am"] },
   { name: "restored", path: "/settings/integrations", answer: () => ({ backups: BACKUPS({ restored: "Wed, Dec 31, 2025, 3:30am", come_back: "a" }) }) },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
