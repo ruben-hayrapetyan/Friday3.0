@@ -32,7 +32,8 @@ export function MailLog() {
               {m.sender} · {when(m.received, today)}
               {m.status === "read" && ` · ${m.found ? `${m.found} suggested` : "nothing to plan"}`}
             </span>
-            {m.status !== "read" && m.why && <span style={{ fontSize: 12, color: m.status === "failed" ? "var(--fr-due)" : "var(--color-neutral-400)", textWrap: "pretty" }}>{m.why}</span>}
+            {/* of a read one too: what in it was left out (24 Dec, the audit: "nothing to plan" stood alone over a syllabus too big to read) */}
+            {m.why && <span style={{ fontSize: 12, color: m.status === "failed" ? "var(--fr-due)" : m.status === "read" ? "var(--fr-warn)" : "var(--color-neutral-400)", textWrap: "pretty" }}>{m.why}</span>}
           </span>
           {m.status === "skipped" || m.status === "failed" || (m.status === "read" && !m.found) ? (
             <button className="fr-link" onClick={() => retry({ id: m.id })} style={{ fontSize: 12, whiteSpace: "nowrap" }}>

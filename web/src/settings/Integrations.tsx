@@ -505,6 +505,7 @@ function Gmail() {
   const gmail = usePart<{ enabled: boolean }>("gmail")
   const access = useGoogleAccess()
   const granted = !!access?.gmail
+  const gmailRead = useGmailRead()
   const allowed = (access?.accounts ?? []).filter((a) => a.gmail)
   const expired = !access?.justNow && allowed.some((a) => wantsSignIn(a.mail_error))
   const trouble = allowed.some((a) => a.mail_error && !offline(a.mail_error))
@@ -516,7 +517,7 @@ function Gmail() {
     <Card icon="envelope-simple" title="Gmail through Google's connection" status={state} note="Friday suggests due dates and events from new mail; it never sends or deletes. Works only for accounts Google allows; an app password works for any Gmail.">
       <GmailSwitch />
       {gmail?.enabled && <GmailConnect done="Friday reads its new mail within the minute." />}
-      {gmail?.enabled && granted && <MailFilters />}
+      {gmail?.enabled && granted && <MailFilters last={gmailRead} />}
     </Card>
   )
 }
@@ -524,25 +525,35 @@ function Gmail() {
 /** The filters in the box of mail that isn't Gmail, once a mailbox is read there (23 Dec, the audit: with only iCloud or
  * Outlook its box sent you to Gmail's for them, which didn't show them). */
 function BoxFilters({ provider }: { provider: string }) {
-  const read = (useMailAccounts().data ?? []).some((a) => a.provider === provider)
-  if (!read) return null
+  const mine = (useMailAccounts().data ?? []).filter((a) => a.provider === provider)
+  if (!mine.length) return null
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <MailFilters search={false} />
+      <MailFilters search={false} last={lastRead(mine)} />
     </div>
   )
 }
 
+/** When these mailboxes were last read: the newest time, null before the first, undefined when none could be, whose
+ * time is of the try that failed (24 Dec, the audit: "Last read" was any mailbox's, an unread one's too). */
+function lastRead(boxes: { last_sync?: string | null; last_error?: string | null }[]): string | null | undefined {
+  const reads = boxes.filter((b) => !b.last_error)
+  return reads.length || !boxes.length ? (reads.map((b) => b.last_sync).filter((t) => !!t).sort().at(-1) ?? null) : undefined
+}
+
+/** The same, of the Gmails read. */
+function useGmailRead() {
+  return lastRead((useInbox().data?.sources ?? []).filter((s) => s.kind === "gmail" && s.enabled))
+}
+
 /** Which mail the AI reads, and what it read lately, however the mail comes in; `search`, with the Gmail search it's
- * found by. */
-function MailFilters({ search = true }: { search?: boolean }) {
+ * found by; `last`, when this box's mail was read (`lastRead`). */
+function MailFilters({ search = true, last }: { search?: boolean; last: string | null | undefined }) {
   const status = useStatus().data
   const gmail = usePart<{ enabled: boolean; query: string; sender_domains: string[]; keywords: string[] }>("gmail")
   const owned = status?.config_keys ?? []
   const save = useCommand("settings_set", { label: () => "Saved" })
   const { today } = useShell()
-  const read = (useInbox().data?.sources ?? []).filter((s) => (s.kind === "gmail" || s.kind === "mail") && s.enabled) // one for each account
-  const last = read.map((s) => s.last_sync).filter(Boolean).sort().at(-1)
   const sync = useCommand("sync_now", { label: (o) => o.result.message ?? "Syncing" })
   if (!gmail) return null
   return (
@@ -562,7 +573,7 @@ function MailFilters({ search = true }: { search?: boolean }) {
           <ListField label="Always read mail from" placeholder="cornell.edu" value={gmail.sender_domains} locked={owned.includes("gmail")} onSave={(sender_domains) => save({ key: "gmail", value: { ...gmail, sender_domains } })} />
           <MailLog />
           <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12, color: "var(--color-neutral-500)" }}>
-            <span>{last ? `Last read ${when(last, today)}` : "Not read yet"}</span>
+            {last !== undefined && <span>{last ? `Last read ${when(last, today)}` : "Not read yet"}</span>}
             <button className="btn btn-ghost" onClick={() => sync({})} style={{ fontSize: 12, padding: "2px 8px" }}>
               <Icon name="arrows-clockwise" />
               Sync now
@@ -584,6 +595,7 @@ function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
   // nothing, and ann@ got joann@'s trouble); one from before accounts were kept is the only mailbox's
   const mine = sources.filter((s) => s.enabled)
   const errorOf = (a: string) => (mine.find((s) => s.account?.toLowerCase() === a) ?? (list.length === 1 ? mine.find((s) => !s.account) : undefined))?.last_error
+  const gmailRead = useGmailRead()
   const through = useThroughGoogle(list)
   const trouble = list.some((a) => errorOf(a))
   const state: [string, string] = !list.length ? ["Off", "var(--color-neutral-500)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : ["Reading", "var(--color-accent-300)"]
@@ -635,7 +647,7 @@ function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
           </button>
         </span>
       )}
-      {list.length > 0 && <MailFilters />}
+      {list.length > 0 && <MailFilters last={gmailRead} />}
     </Card>
   )
 }
@@ -790,6 +802,9 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
   const links = useLinkSources()
   const [busy, once] = useOnce()
   const [url, setUrl] = useState("")
+  useUnsaved(url.trim() ? "Add the calendar link first, or clear the box." : null)
+  // Return as the button (24 Dec, the audit: it did nothing here, and does in every other box that takes a link)
+  const submit = () => once(async () => isFeedLink(url) && (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))
   return (
     <div style={{ display: "flex", gap: 6 }}>
       <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="Calendar link" aria-label="Calendar link" style={{ flex: 1, maxWidth: 380, padding: "5px 8px", minHeight: 0 }} />
@@ -804,9 +819,6 @@ export function AddFeed({ trusted = false }: { trusted?: boolean }) {
 export function Upload() {
   const add = useCommand("document_add", { label: (o) => o.result.message ?? "Reading it" })
   const file = useRef<HTMLInputElement>(null)
-  useUnsaved(url.trim() ? "Add the calendar link first, or clear the box." : null)
-  // Return as the button (24 Dec, the audit: it did nothing here, and does in every other box that takes a link)
-  const submit = () => once(async () => isFeedLink(url) && (await add({ kind: "ics", name: freeName(feedName(url), links.map((s) => s.name)), url: feedUrl(url), trusted })) && setUrl(""))
   const send = async (picked: File) => {
     const isText = picked.type.startsWith("text/") || picked.type === "" || /\.html?$/i.test(picked.name)
     const content = isText ? await picked.text() : toBase64(new Uint8Array(await picked.arrayBuffer()))

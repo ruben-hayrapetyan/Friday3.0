@@ -68,3 +68,14 @@ def test_removing_without_forgetting_keeps_everything(app: App) -> None:
     source, _ = accepted_one(app)
     app.do("source_remove", id=source)
     assert len(app.table("suggestions")) == 4 and app.table("raw_inputs")  # the feed's Fall break too, all day
+
+
+def test_what_came_in_by_itself_isnt_said_to_be_accepted_by_you(app: App) -> None:
+    # 24 Dec, the audit: a job's shifts go straight in, and removing its link said "the 2 you accepted stay"
+    source, _ = accepted_one(app)
+    forgot = app.full("source_remove", payload={"id": source, "forget": True})
+    assert "the one you accepted stays" in forgot.result["message"]
+    app.do("undo", command_id=forgot.command_id)
+    app.do("source_edit", id=source, trusted=True)
+    said = app.do("source_remove", id=source, forget=True)["message"]
+    assert said == "Removed Canvas and what it brought in; the one already in your plan stays"
