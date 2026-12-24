@@ -10,7 +10,7 @@ import pytest
 
 from friday.core.items import FieldError
 from friday.ingest.llm import CliClient, pdf_text
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 
 PDF = Path(__file__).parents[1] / "fixtures" / "syllabus-line.pdf"
 
@@ -18,7 +18,7 @@ PDF = Path(__file__).parents[1] / "fixtures" / "syllabus-line.pdf"
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> App:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")  # with no AI at all, a document says it waits for one (23 Dec)
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 def test_each_upload_says_what_it_became(app: App) -> None:

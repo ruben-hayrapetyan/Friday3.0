@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/backup_restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go back to a backup: Friday is as it was then. */
+        post: operations["backup_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/batch_accept": {
         parameters: {
             query?: never;
@@ -3084,6 +3101,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/backup_look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What going back to a backup would undo: what you did since it was made. */
+        get: operations["backup_look"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The backups Friday keeps, newest first: one from each night, and one from just before each time you went back. */
+        get: operations["backups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/beat_plan": {
         parameters: {
             query?: never;
@@ -4989,6 +5040,69 @@ export interface components {
             later: {
                 [key: string]: string;
             };
+        };
+        /** BackupInput */
+        BackupInput: {
+            /** File */
+            file: string;
+        };
+        /**
+         * BackupLook
+         * @description What going back to a backup would undo.
+         */
+        BackupLook: {
+            /** File */
+            file: string;
+            /** Name */
+            name: string;
+            /** Said */
+            said: string;
+            /** Nothing */
+            nothing: boolean;
+        };
+        /** BackupOut */
+        BackupOut: {
+            /** File */
+            file: string;
+            /** Name */
+            name: string;
+            /** At */
+            at: string | null;
+            /** Before */
+            before: boolean;
+        };
+        /** BackupRestoreResult */
+        BackupRestoreResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Restored"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /**
+         * BackupsOut
+         * @description The backups Friday keeps, newest first, and the one it went back to today, if it did.
+         */
+        BackupsOut: {
+            /** Backups */
+            backups: components["schemas"]["BackupOut"][];
+            /** Restored */
+            restored?: string | null;
+            /** Come Back */
+            come_back?: string | null;
         };
         /** BatchAcceptResult */
         BatchAcceptResult: {
@@ -10733,6 +10847,15 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** Restored */
+        Restored: {
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            /** Come Back */
+            come_back: string | null;
+        };
         /** ReviewAgainResult */
         ReviewAgainResult: {
             /** Command Id */
@@ -14785,6 +14908,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AskLaterResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    backup_restore: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreResult"];
                 };
             };
             /** @description Validation Error */
@@ -21100,6 +21260,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AsksLaterOut"];
+                };
+            };
+        };
+    };
+    backup_look: {
+        parameters: {
+            query: {
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupLook"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsOut"];
                 };
             };
         };

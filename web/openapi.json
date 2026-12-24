@@ -651,6 +651,77 @@
     }
    }
   },
+  "/api/c/backup_restore": {
+   "post": {
+    "summary": "Go back to a backup: Friday is as it was then.",
+    "operationId": "backup_restore",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BackupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupRestoreResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/batch_accept": {
    "post": {
     "summary": "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so prep can come before them.",
@@ -12897,6 +12968,63 @@
     }
    }
   },
+  "/api/q/backup_look": {
+   "get": {
+    "summary": "What going back to a backup would undo: what you did since it was made.",
+    "operationId": "backup_look",
+    "parameters": [
+     {
+      "name": "file",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "File"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupLook"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/backups": {
+   "get": {
+    "summary": "The backups Friday keeps, newest first: one from each night, and one from just before each time you went back.",
+    "operationId": "backups",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupsOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/beat_plan": {
    "get": {
     "summary": "Work your plans showed late that you finished on time: how, and what Friday would change.",
@@ -17256,6 +17384,196 @@
     ],
     "title": "AsksLaterOut",
     "description": "Questions you said \"Not now\" to, each with the evidence it was based on (C75)."
+   },
+   "BackupInput": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file"
+    ],
+    "title": "BackupInput"
+   },
+   "BackupLook": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "nothing": {
+      "type": "boolean",
+      "title": "Nothing"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "name",
+     "said",
+     "nothing"
+    ],
+    "title": "BackupLook",
+    "description": "What going back to a backup would undo."
+   },
+   "BackupOut": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
+     "before": {
+      "type": "boolean",
+      "title": "Before"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "name",
+     "at",
+     "before"
+    ],
+    "title": "BackupOut"
+   },
+   "BackupRestoreResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Restored"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "BackupRestoreResult"
+   },
+   "BackupsOut": {
+    "properties": {
+     "backups": {
+      "items": {
+       "$ref": "#/components/schemas/BackupOut"
+      },
+      "type": "array",
+      "title": "Backups"
+     },
+     "restored": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Restored"
+     },
+     "come_back": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Come Back"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "backups"
+    ],
+    "title": "BackupsOut",
+    "description": "The backups Friday keeps, newest first, and the one it went back to today, if it did."
    },
    "BatchAcceptResult": {
     "properties": {
@@ -33857,6 +34175,37 @@
      "result"
     ],
     "title": "ResolveResult"
+   },
+   "Restored": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "come_back": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Come Back"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "name",
+     "come_back"
+    ],
+    "title": "Restored"
    },
    "ReviewAgainResult": {
     "properties": {

@@ -20,6 +20,7 @@ import "@fontsource/pixelify-sans/700.css"
 import "./walkDigits"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -27,7 +28,7 @@ import { useInbox } from "@/inbox/InboxPage"
 import { SLEEP_HOURS } from "@/lib/ampm"
 import { inAnotherDialog, keepTabInside } from "@/lib/focusTrap"
 import { clockTime, dur, parseLength } from "@/lib/format"
-import { AiConnect, useAi, useLocal } from "@/settings/AiConnect"
+import { AiConnect, CHOOSE_AI, NoAi, useAi, useLocal } from "@/settings/AiConnect"
 import { CHOICES, choiceOf, fromChoice, saying } from "@/settings/calendarChoice"
 import { ConnectedAccounts } from "@/settings/GoogleAccounts"
 import { APP_PASSWORDS, GmailAppForm } from "@/settings/GmailAppForm"
@@ -108,7 +109,8 @@ export function badgesOf(a: Answers): { label: string; value: string; step: stri
   return [
     { label: "Up", value: clockTime(a.wake), step: "wake" },
     { label: "Bed", value: clockTime(a.bedtime), step: "bed" },
-    { label: "Work", value: a.most_hours > a.normal_hours ? `${hoursLabel(a.normal_hours)}, up to ${hoursLabel(a.most_hours)}` : hoursLabel(a.normal_hours), step: "work" },
+    { label: "Work", value: hoursLabel(a.normal_hours), step: "work" },
+    { label: "Heavy days", value: `up to ${hoursLabel(a.most_hours)}`, step: "heavy" },
     { label: "Focus", value: hoursLabel(a.focus_hours), step: "focus" },
     { label: "Done", value: daysEarly(a.finish_early_days), step: "deadline" },
     { label: "Evenings free", value: free, step: "evening" },
@@ -116,6 +118,12 @@ export function badgesOf(a: Answers): { label: string; value: string; step: stri
     { label: "Morning brief", value: a.brief ? "yes" : "no", step: "brief" },
     { label: "In school", value: a.school === false ? "no" : "yes", step: "school" },
   ]
+}
+
+/** The question an answer changed at the end opens, asked before going back there: a normal day now past the most a
+ * heavy one could take (the most went up with it). */
+export function followUp(before: Answers, now: Answers): string | null {
+  return now.normal_hours > before.most_hours ? "heavy" : null
 }
 
 /** Your week in four numbers, for the reveal: sleep a night, work a week, hours kept yours, and done early. */
@@ -138,6 +146,7 @@ interface Own {
 interface Ctx {
   events: Record<string, number>
   go: (id: string) => void
+  chooseAi: () => void // where an AI is chosen: Setup's own step, or Settings for one question alone
   own: Own
   setOwn: (change: Partial<Own>) => void
 }
@@ -335,7 +344,7 @@ const STEPS: Record<string, Step> = {
   bring: {
     title: () => "Where are your classes and deadlines now?",
     note: () => "Each happens right away and is optional; they're all in Settings → Integrations too.",
-    control: () => <BringIn />,
+    control: (_a, _set, ctx) => <BringIn chooseAi={ctx.chooseAi} />,
     wide: true,
   },
   calendars: {
@@ -350,7 +359,7 @@ const STEPS: Record<string, Step> = {
     ),
     wide: true,
   },
-  reveal: { title: () => "Here's your week.", go: "Continue" },
+  reveal: { title: () => "Here's your week.", note: () => "Press an answer to change it.", go: "Continue" },
   start: { title: () => "Ready when you are.", note: () => "Your week is planned. Change anything here later in Settings.", go: "Start planning" },
 }
 
@@ -416,6 +425,8 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const [back, setBack] = useState(false)
   const [saving, setSaving] = useState(false)
   const [own, setOwn] = useState<Own>({ wake: false, bed: false })
+  // an answer pressed at the end (24 Dec): what the answers were, and the questions asked since; then straight back
+  const [visit, setVisit] = useState<{ before: Answers; asked: string[] } | null>(null)
   const [leaving, setLeaving] = useState(false) // closing, with answers changed: whether to save them
   const opened = useRef<Answers | null>(null) // the answers it opened with
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -451,9 +462,9 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
   const done = !!setup?.done
   const first = !!setup && !done && !only
   useEffect(() => {
-    if (first && draft && !saving) keep({ id, answers: draft })
+    if (first && draft && !saving) keep({ id: visit ? "reveal" : id, answers: draft })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [first, id, draft])
+  }, [first, id, draft, visit])
   // the walk goes where the question is, and shows the answers as they change
   useEffect(() => {
     if (world && draft) world.go(id, draft, back)
@@ -489,6 +500,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     world?.setExtra({ ai: llmKnown ? now : null, reading, brought })
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
+  const navigate = useNavigate()
   const settled = (a: Answers) => step.leave?.(a) ?? a
   // What the step's own boxes hold that isn't saved (dialogs/unsaved.ts), and that said, once it kept you here
   const held = useRef(new Map<string, string>())
@@ -522,6 +534,19 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     setPos({ id: ids[i], n: i })
     if (draft) setDraft(settled(draft))
   }
+  /** From the last page to an answer's question, and back there: that question's gold button, Back and Return alike (24
+   * Dec, the user's answer: it walked on from there through every question after it). */
+  const change = (s: string) => {
+    if (draft) setVisit({ before: draft, asked: [s] })
+    to(ids.indexOf(s))
+  }
+  const home = () => {
+    if (!visit || !draft || stays()) return
+    const more = followUp(visit.before, settled(draft))
+    const ask = more && !visit.asked.includes(more) ? more : null
+    setVisit(ask ? { ...visit, asked: [...visit.asked, ask] } : null)
+    to(ids.indexOf(ask ?? "reveal"))
+  }
   /** Close, or Escape: a Setup gone through again asks about what you changed first (23 Dec, the audit: it was all
    * dropped without a word); the first time's Skip saves it, and one question has its own Cancel. */
   const leave = () => {
@@ -529,7 +554,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     if (only || !draft || !opened.current || sameAnswers(draft, opened.current)) return onClose()
     setLeaving(true)
   }
-  const next = () => (only && draft ? finish(draft) : id === "start" && draft ? finish(draft) : to(n + 1))
+  const next = () => (visit ? home() : only && draft ? finish(draft) : id === "start" && draft ? finish(draft) : to(n + 1))
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -548,7 +573,11 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     return () => window.removeEventListener("keydown", key)
   })
   const set = (change: Partial<Answers>) => draft && setDraft({ ...draft, ...change })
-  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)), own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
+  const chooseAi = () => {
+    if (!only) return to(ids.indexOf("ai"))
+    if (!stays()) (onClose(), navigate(CHOOSE_AI))
+  }
+  const ctx: Ctx = { events: setup?.events ?? {}, go: change, chooseAi, own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
   const title = leaving ? "Save what you changed?" : id === "hello" && done ? "Fit Friday to your week again." : step.title(draft ?? ({} as Answers))
   const note = leaving ? undefined : id === "hello" && done ? "Your answers are filled in: change what's different." : draft ? step.note?.(draft) : undefined
   return (
@@ -609,7 +638,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
           ) : (
             <footer className="wk-foot">
               {n > 0 && (
-                <button type="button" className="wk-back" onClick={() => to(n - 1)} disabled={saving}>
+                <button type="button" className="wk-back" onClick={() => (visit ? home() : to(n - 1))} disabled={saving}>
                   Back
                 </button>
               )}
@@ -619,7 +648,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
                 </button>
               )}
               <button ref={go} type="button" className="wk-go" onClick={next} disabled={saving}>
-                {step.go ?? "Next stop"}
+                {visit ? "Back to your week" : (step.go ?? "Next stop")}
                 <i aria-hidden />
               </button>
             </footer>
@@ -776,7 +805,7 @@ function BriefExample({ on }: { on: boolean }) {
  * comes in, so Google is added to the Mac, as your own Friday reads your Gmail calendar; elsewhere a calendar's
  * private link does it. Google's own connection, a key file from Google Cloud, is only for Gmail, under More. Each is
  * done the moment you do it, not with the answers. */
-function BringIn() {
+function BringIn({ chooseAi }: { chooseAi: () => void }) {
   const mac = useQuery({ queryKey: ["mac_calendars"], queryFn: () => query("mac_calendars"), refetchInterval: 3000 }).data ?? []
   const feeds = (useInbox().data?.sources ?? []).filter((s) => s.kind === "ics")
   const access = useGoogleAccess()
@@ -820,6 +849,7 @@ function BringIn() {
         <span>
           <Upload />
         </span>
+        <NoAi onChoose={chooseAi}>No AI is chosen, so it waits unread.</NoAi>
         <Documents compact />
       </Source>
       {!direct && (
@@ -832,6 +862,7 @@ function BringIn() {
           </span>
           <span className="st-source-note">Name it Friday (Google asks for 2-Step Verification first, if it isn't on), then paste it here with your address.</span>
           <GmailAppForm />
+          <NoAi onChoose={chooseAi}>No AI is chosen, so mail waits unread.</NoAi>
         </Source>
       )}
       {direct && (

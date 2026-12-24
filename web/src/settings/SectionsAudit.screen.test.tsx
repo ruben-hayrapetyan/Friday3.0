@@ -624,13 +624,12 @@ describe("Google's own connection", () => {
 })
 
 describe("Back up", () => {
-  it("says how to restore one, step by step", async () => {
-    // "copy it into Friday's data folder", where Friday never looks at a file of that name
+  it("restores one with a button beside it, with no files to move by hand", async () => {
+    // "copy it into Friday's data folder", where Friday never looks at a file of that name; then four steps in Finder,
+    // until 24 Dec, the user's answer: Restore
     await openFriday("/settings/integrations")
     const well = (await screen.findByText("Back up")).closest(".fr-well")!
-    await waitFor(() => expect(well.textContent).toMatch(/open its data folder \((~\/|\/)[^)]+\), move/)) // this server's own (24 Dec, the audit), not the Mac app's
-    const words = well.textContent!
-    for (const said of ["quit Friday", "move friday.db, friday.db-wal and friday.db-shm out", "put the backup there, named friday.db", "open Friday"]) expect(words).toContain(said)
-    expect(words).not.toMatch(/copy it into/)
+    expect(within(well as HTMLElement).getByRole("button", { name: "Restore…" })).toBeTruthy()
+    expect(well.textContent).not.toMatch(/copy it into|friday\.db|quit Friday/)
   })
 })

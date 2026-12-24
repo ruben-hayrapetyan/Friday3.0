@@ -33,7 +33,7 @@ def ai_check(ctx: Ctx, inp: Empty) -> list[ModelCheck]:
     for model, job in jobs:
         if client is None:
             said = llm.missing(budget)
-            out.append(ModelCheck(model=model, job=job, ok=False, said=said))
+            out.append(ModelCheck(model=model or "None", job=job, ok=False, said=said))
             continue
         try:
             found, _ = extract.call(client, model, "Answer ok: true.", [{"type": "text", "text": "Ping"}], PING)

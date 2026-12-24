@@ -22,6 +22,12 @@ commands = ["ask_later", "asks_later"]
 pages = ["/inbox"]
 
 [[feature]]
+id = "backups"
+name = "Going back to a backup"
+commands = ["backup_look", "backup_restore", "backups"]
+pages = ["/settings/integrations"]
+
+[[feature]]
 id = "beat_plan"
 name = "Beating the plan (Insights)"
 commands = ["beat_plan"]

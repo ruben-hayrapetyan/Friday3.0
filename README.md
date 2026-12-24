@@ -31,8 +31,8 @@ building the code.
 - **Quiet by design.** Anything that needs you waits in the Inbox, with a count, and tells you once.
 - **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
   `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
-  and to read your mail, syllabi and Slack; on its own it sorts your events by their names. If Claude Code is on your
-  Mac, Friday uses it until you choose another. Without one, planning and everything else work. What it gets, and when:
+  and to read your mail, syllabi and Slack; on its own it sorts your events by their names. Friday asks
+  none, not even Claude Code on your Mac, until you choose one. Without one, planning and everything else work. What it gets, and when:
   <https://friday-scheduler.com/privacy.html#ai>.
 
 ## How it's built
@@ -93,7 +93,7 @@ Settings and keys live beside each other: `friday.toml` (see [`friday.example.to
 | --- | --- |
 | ⌃⌥⌘F | Friday, from any app; again to put it away |
 | ⌃⌥⌘N | A new event, from any app |
-| ⌃⌥⌘A | Ask Claude, from any app |
+| ⌃⌥⌘A | Ask the AI, from any app |
 | ⌘N, ⇧⌘N | A new event, a new to-do |
 | ⌘F | Search |
 | ⌘1, ⌘2, ⌘3 | Day, week, month |
@@ -101,7 +101,7 @@ Settings and keys live beside each other: `friday.toml` (see [`friday.example.to
 | ⌃⌘T | The to-do drawer |
 | ⌥⌘1 … ⌥⌘6 | Plan, To-do, Projects, Inbox, Insights, Rules |
 | ⌥⌘, | Friday's settings |
-| ⌘J | Ask Claude |
+| ⌘J | Ask the AI |
 
 The three from any app and every key inside Friday are changed, or the three switched off, in Friday's Settings →
 Shortcuts. Friday never takes keys your Mac's own shortcuts use (System Settings → Keyboard → Keyboard Shortcuts): it

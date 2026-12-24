@@ -146,6 +146,7 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    alone: bool = False  # True: nothing else of Friday's runs meanwhile (server/gate.py): it goes back to a backup
     # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
     # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
     # failed after five seconds of waiting).
@@ -190,12 +191,14 @@ def command(
     mutates: bool = True,
     affects_plan: bool = False,
     logged: bool = True,
+    alone: bool = False,
     work_out: Callable[[Ctx, Any], Any] | None = None,
 ) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         said = first_sentence(fn.__doc__ or name)
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, said, logged, work_out)
+        given = (mutates, affects_plan, said, logged, alone, work_out)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], *given)
         return fn
 
     return register
@@ -263,6 +266,7 @@ YOURS_ONLY = frozenset({
     "integration_connect", "integration_disconnect", "mail_app_set", "mail_app_forget",
     # which versions this Friday is offered (H224): yours to choose, however you join
     "update_test_join", "update_test_invite", "update_test_leave",
+    "backups", "backup_look", "backup_restore",  # everything you did since goes (24 Dec)
 })  # fmt: skip
 YOURS_ONLY_SETTINGS = frozenset({"phone", "llm", "webhooks", "google", "gcal", "gmail", "server", "updates", "notify"})
 

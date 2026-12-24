@@ -68,7 +68,7 @@ export type AnywhereAction = "open" | "new_event" | "ask_claude"
 export const ANYWHERE: { action: AnywhereAction; label: string; key: string }[] = [
   { action: "open", label: "Open Friday, or tuck it away", key: "ctrl+alt+cmd+KeyF" },
   { action: "new_event", label: "New event", key: "ctrl+alt+cmd+KeyN" },
-  { action: "ask_claude", label: "Ask Claude", key: "ctrl+alt+cmd+KeyA" },
+  { action: "ask_claude", label: "Ask the AI", key: "ctrl+alt+cmd+KeyA" },
 ]
 
 export function keymap(keys: Partial<Record<string, string>> | undefined): Record<InAppAction, string> {

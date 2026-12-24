@@ -82,7 +82,8 @@ describe("setup", () => {
     expect(badges.map((b) => [b.label, b.value])).toEqual([
       ["Up", "7:30am"],
       ["Bed", "11:30pm"],
-      ["Work", "8h, up to 10h"],
+      ["Work", "8h"], // a badge for each question (24 Dec: a press goes to that one alone and straight back)
+      ["Heavy days", "up to 10h"],
       ["Focus", "3h"],
       ["Done", "a day early"],
       ["Evenings free", "2h from 6pm"],
@@ -90,9 +91,9 @@ describe("setup", () => {
       ["Morning brief", "yes"],
       ["In school", "yes"], // C97: asked first, after hello
     ])
-    expect(new Set(badges.map((b) => b.step))).toEqual(new Set(["wake", "bed", "work", "focus", "deadline", "evening", "weekend", "brief", "school"]))
+    expect(new Set(badges.map((b) => b.step))).toEqual(new Set(["wake", "bed", "work", "heavy", "focus", "deadline", "evening", "weekend", "brief", "school"]))
     const plain = badgesOf({ ...ANSWERS, evening_free: 0, weekend_free: 13, most_hours: 8, finish_early_days: 0, brief: false }).map((b) => b.value)
-    expect(plain).toEqual(["7:30am", "11:30pm", "8h", "3h", "on the day", "none", "all day", "no", "yes"])
+    expect(plain).toEqual(["7:30am", "11:30pm", "8h", "up to 8h", "3h", "on the day", "none", "all day", "no", "yes"])
     expect(badgesOf({ ...ANSWERS, school: false }).at(-1)?.value).toBe("no")
     expect([hoursWords(1), hoursWords(1.5), hoursWords(0.75)]).toEqual(["an hour", "1.5 hours", "45 minutes"])
   })

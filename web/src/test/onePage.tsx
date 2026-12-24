@@ -34,7 +34,7 @@ export function onePage(today: string, children: ReactNode, answers: Record<stri
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), "http://friday.test")
     const name = url.pathname.split("/").pop() as string
-    const body = init?.body ? JSON.parse(String(init.body)) : {}
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : {} // a file sent is none of these
     asked.push({ name, params: url.searchParams, body })
     if (!(name in answers || "*" in answers)) return refused(`${name} isn't given in this test`, 404)
     const given = answers[name in answers ? name : "*"]

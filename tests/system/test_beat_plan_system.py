@@ -45,12 +45,13 @@ def free_port() -> int:
 
 
 class Friday:
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, **env: str) -> None:
         self.port, self.folder = free_port(), folder
         self.env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY") and k != "FRIDAY_AI_KEY"}
         self.env |= {"FRIDAY_DATA_DIR": str(folder / "data"), "FRIDAY_CONFIG": str(folder / "config" / "friday.toml"),
                      "FRIDAY_CLAUDE": "none", "OLLAMA_HOST": "127.0.0.1:9",
                      "FRIDAY_API_GRAPH": "http://127.0.0.1:9"}  # an Outlook mailbox a test writes down  # fmt: skip
+        self.env |= env
         (folder / "config").mkdir(parents=True)
         fridayd = [sys.executable, "-m", "friday.server.main", "--data-dir", str(folder / "data")]
         subprocess.run([*fridayd, "init", "--timezone", TZ], cwd=REPO, env=self.env, check=True, capture_output=True)

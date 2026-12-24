@@ -115,6 +115,7 @@ def test_a_message_read_with_nothing_found_can_be_read_again(app: App) -> None:
 
 
 def test_without_an_api_key_mail_waits_and_the_source_says_why(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    app.do("settings_set", key="llm", value={"provider": "claude"})  # with None chosen it's no trouble (24 Dec)
     monkeypatch.setattr(llm, "client", lambda *_: None)
     sync(app.conn, app.now_utc, mail=inbox())
     assert "an Anthropic API key" in next(s for s in app.table("sources") if s["kind"] == "gmail")["last_error"]

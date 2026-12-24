@@ -1,5 +1,7 @@
 """The AI Friday reads with (DESIGN §22.5), chosen in Settings → Integrations → AI (`llm.provider`):
 
+- None: no AI is asked anything, whatever is installed or saved here (24 Dec, the user's answer). `client` is the one
+  place an AI is reached from, so with None it doesn't even look for a command, a key or Ollama.
 - Claude: the `claude` command first, signed in as you, the way personal's Mac app used it, so no key is needed while
   the server runs on your Mac: PDFs and images too, handed to it as files it may only read (`CliClient`); the Anthropic
   API when a key is set and the command fails, and wherever it isn't installed.
@@ -57,10 +59,15 @@ SECRETS = {p: (info.section, info.variable) for p, info in PROVIDERS.items()}
 NAMES = {p: info.name for p, info in PROVIDERS.items()}
 
 
+def provider_of(settings: Any) -> str:
+    """The provider the AI's settings choose; "none" where nothing says one."""
+    return getattr(settings, "provider", "none")
+
+
 def spoken(settings: Any = None) -> str:
     """The AI you chose as said in a sentence: "Gemini", or "the AI" for one Friday has no name for (3 Nov: "for
     non-claude systems, does it still say ask claude?"). The web app's lib/aiName.ts says it the same way."""
-    name = NAMES.get(getattr(settings, "provider", "claude"), "AI")
+    name = NAMES.get(provider_of(settings), "AI")
     return "the AI" if name == "AI" else name
 
 
@@ -70,6 +77,8 @@ def api_key(provider: str = "claude") -> str | None:
 
 def key_source(provider: str = "claude") -> tuple[str | None, str]:
     """The provider's key and where it came from, for saying which one a refusal was about."""
+    if provider == "none":
+        return None, ""  # a key kept from the AI before is left where it is, unread
     section, variable = SECRETS[provider]
     path = secrets_path()
     found = tomllib.loads(path.read_text()).get(section, {}).get("api_key") if path.exists() else None
@@ -134,12 +143,14 @@ def named_cli(chosen: str) -> Path | None:
 
 
 def client(settings: Any = None, mail: bool = False) -> Any | None:
-    """The AI `settings` (`llm`) choose; None when it can't be asked yet (`missing` says why). Claude, OpenAI and
-    Gemini: their command when installed (the API behind it when there's a key), else the API. The others speak
-    OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this Mac. For a
-    `mail`, never Google's `agy` (24 Dec, the user's answer: "don't offer it for mail"; `on_show` says why): only the
-    key behind it."""
-    provider = getattr(settings, "provider", "claude")
+    """The AI `settings` (`llm`) choose; None when you chose none, or it can't be asked yet (`missing` says why).
+    Claude, OpenAI and Gemini: their command when installed (the API behind it when there's a key), else the API. The
+    others speak OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this
+    Mac. For a `mail`, never Google's `agy` (24 Dec, the user's answer: "don't offer it for mail"; `on_show` says why):
+    only the key behind it."""
+    provider = provider_of(settings)
+    if provider == "none":
+        return None
     if provider == "local":
         model = getattr(settings, "model", "")
         installed = local_models.Ollama().models() if model else None
@@ -177,7 +188,7 @@ def is_agy(path: Path) -> bool:
 def on_show(settings: Any) -> bool:
     """Whether what the AI is asked can be seen on this computer: any program here can list `agy`'s command line,
     whoever's account it runs in; every other command has it on its stdin."""
-    path = None if by_key(settings) else command_for(getattr(settings, "provider", "claude"))
+    path = None if by_key(settings) else command_for(provider_of(settings))
     return path is not None and is_agy(path)
 
 
@@ -193,14 +204,16 @@ def no_mail(settings: Any) -> str | None:
 
 def address_of(settings: Any) -> str | None:
     """Where a provider's chat API is: the address you gave, else its own."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     return getattr(settings, "base_url", None) or PROVIDERS[provider].address
 
 
 def missing(settings: Any = None, mail: bool = False) -> str:
     """Why there's no AI to ask, in words to act on; for a `mail`, without `agy`, which isn't given one."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     where = "in Settings → Integrations → AI"
+    if provider == "none":
+        return f"No AI is chosen: choose one {where}"
     if provider == "local":
         model = getattr(settings, "model", "")
         if not model:
@@ -234,7 +247,7 @@ def missing(settings: Any = None, mail: bool = False) -> str:
 
 def describe(settings: Any = None) -> dict[str, Any]:
     """What the app shows of the AI: which, what it's called, and whether it can be asked."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     has_key = (api_key() if provider == "claude" else api_key(provider)) is not None
     path = command_for(provider)
     asked = None if by_key(settings) else path  # the command as you'll be asked through it; installed is `command`
@@ -248,12 +261,12 @@ def describe(settings: Any = None) -> dict[str, Any]:
 def models_of(settings: Any, transport: Any = None) -> list[str]:
     """The models the provider offers, for choosing one: the service's list (its /models), or what Ollama has here.
     Raises what the service said when it won't list them (a bad key)."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     if provider == "local":
         ollama = local_models.Ollama() if transport is None else local_models.Ollama(transport=transport)
         return sorted(ollama.models() or {})
-    if provider == "claude":
-        return list(PROVIDERS["claude"].models or ())
+    if provider in ("none", "claude"):
+        return list(PROVIDERS[provider].models or ())
     address = address_of(settings)
     if not address:
         return []

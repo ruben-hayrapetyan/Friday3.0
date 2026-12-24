@@ -84,6 +84,15 @@ const lateOptions = async () => {
   }
 }
 const SETTINGS = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "phone", "tokens", "shortcuts", "updates", "advanced"]
+/** The sample with None chosen as its AI (its own is a stand-in for Claude). */
+async function noAi(base) {
+  const [settings, inbox] = await Promise.all(["settings", "inbox"].map(async (q) => (await fetch(`${base}/api/q/${q}`)).json()))
+  const why = "No AI is chosen: choose one in Settings → Integrations → AI"
+  return {
+    settings: { ...settings, llm: { ...settings.llm, provider: "none", model: "", small_model: "" } },
+    inbox: { ...inbox, llm: { ...inbox.llm, provider: "none", name: "AI", ready: false, key: false, cli: false, why } },
+  }
+}
 const STATES = [
   { name: "plan day", path: "/", keys: ["d"] },
   { name: "plan 3 days", path: "/", keys: ["3"] },
@@ -164,6 +173,9 @@ const STATES = [
   { name: "shove", path: "/", click: ["Plan…", "Shove"] },
   { name: "pace", path: "/", click: ["Plan…", "Pace"] },
   { name: "ask", path: "/", click: ["Plan…", "Ask "] },
+  // 24 Dec: None as the AI: its box, and what the menu and Ask say instead of asking
+  { name: "ask, no AI", path: "/", answer: noAi, click: ["Plan…", "Ask "] },
+  { name: "the AI's box, None", path: "/settings/integrations?open=ai", answer: noAi },
   { name: "triage", path: "/?triage" },
   { name: "triage, late work", path: "/?triage", answer: lateOptions, click: ["Pick an event to work through…"] },
   { name: "update popup", path: "/settings/updates", answer: () => ({ update_status: UPDATE }), click: ["See what's new"] },
@@ -175,9 +187,16 @@ const STATES = [
   { name: "update popup test users", path: "/settings/updates", answer: () => ({ update_status: TESTER({ name: "Ana", known: true }) }), click: ["See what's new"] },
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
+  { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
+  // 24 Dec: Restore under "Back up": its list, what goes, and the way back to today
+  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore…"] },
+  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore…", "Wed, Dec 31, 2025, 3:30am"] },
+  { name: "restored", path: "/settings/integrations", answer: () => ({ backups: BACKUPS({ restored: "Wed, Dec 31, 2025, 3:30am", come_back: "a" }) }) },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
 ]
+
+const BACKUPS = (went = {}) => ({ backups: [["a", "today, 12:45pm", true], ["c", "last night, 3:30am", false], ["b", "Wed, Dec 31, 2025, 3:30am", false]].map(([file, name, before]) => ({ file, name, at: "2025-12-31T03:30", before })), restored: null, come_back: null, ...went })
 
 // A newer Friday to update to, as Settings → Updates would show one (a Friday run from its code never looks).
 const NOTES = (v) => ({ version: v, released: "2026-11-10", summary: `Friday ${v} plans around your shifts and reads your school's calendar feeds.`, new: ["Shifts from When I Work, Deputy and Homebase, planned around like classes"], changed: ["Settings open where you left them"], fixed: ["Sync now after the Mac wakes from sleep"] })

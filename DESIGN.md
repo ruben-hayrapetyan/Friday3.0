@@ -1891,8 +1891,10 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 - **Model and cost:** `llm.model` (default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper for mail),
   `llm.daily_calls` (default 50) and `llm.daily_tokens` (default 500k); past the budget, inputs wait for
   tomorrow and a banner says so. Results are cached by content hash, so a message is never sent twice.
-- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): Claude by default, through the
-  `claude` command signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
+- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): none until you
+  choose one (24 Dec: `none` is the default, and with it `llm.client` gives no client at all, whatever commands and keys
+  are there; migration 059 keeps Claude for a Friday set up before that). Claude is asked through the `claude` command
+  signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
   Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac. Mail
   never goes to Google's `agy` command, which has what it's asked on its command line: the key behind it reads it, or it
   waits and its mailbox says why.
@@ -1941,6 +1943,7 @@ plus the M10 tables below.
 
 ```toml
 [llm]
+provider = "claude"                # none (the default), claude, openai, gemini, grok, muse, compatible or local
 model = "claude-sonnet-5-5"        # or claude-haiku-5-5 for mail
 daily_calls = 50
 daily_tokens = 500_000
@@ -2141,6 +2144,7 @@ Always-on targets on a Pi 5 or VM: about 3× those.
 - **A phone's browser:** Settings → Phone opens a second listener on the Mac's Tailscale address, and a phone pairs by scanning a QR code (`server/phone.py`).
 - **Data** lives in `server.data_dir` (`~/.local/share/friday/`): `friday.db`, `backups/`, `logs/`, `snapshots/` (failed solves) and `secrets.json` (Google tokens). Keys and passwords live in `secrets.toml` beside `friday.toml` (`~/.config/friday/`).
 - **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14).
+- **Restore** (24 Dec, Settings → Integrations): one of those, or a file you downloaded (`POST /api/backup`, checked before anything else). `commands/restoring.py` brings a copy of it up to this version, backs up how things are now (`backups/before-*.db`, kept as many days as the nights), then swaps the rows in one SQLite transaction on the live database, so cut off anywhere it is the old one or the new. `server/gate.py` keeps commands, jobs, the planner and the placer out meanwhile, and a plan being made from before is let go. `commands/as_now.py` keeps what is true of now: tokens and paired phones, the AI, the phone and webhook settings, what was sent to your calendars (nothing is sent again; they are read again), and every number already given (none is given twice). Only you can do it: no assistant, token or phone.
 - **Always-on later:** a Pi 5 or a small Linux VM on the tailnet.
 - **Dev note:** keep the repo out of iCloud-synced `~/Documents`, or set `UV_PROJECT_ENVIRONMENT`.
 

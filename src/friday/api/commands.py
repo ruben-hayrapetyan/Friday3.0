@@ -333,6 +333,15 @@ class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
 
 
+class BackupInput(Model):
+    file: str  # one that `backups` lists, or the file you chose
+
+
+class Restored(Changed):
+    name: str  # what Friday is as of: "last night, 3:30am"
+    come_back: str | None  # the backup of how things were, for today
+
+
 class WhatIfKept(Changed):
     made: list[list[int]]  # the items each change made, in order: what one tried meanwhile names them by
 
