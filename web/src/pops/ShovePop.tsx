@@ -127,7 +127,7 @@ export function ShovePop() {
   ]
   const working = (key: string, idle: ReactNode) => (busy === key ? <Working /> : idle)
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label="Shove" className="fr-float" style={{ outline: "none", position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
+    <div ref={box} tabIndex={-1} role="group" aria-label="Shove" className="fr-float fr-scroll-column" style={{ outline: "none", position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
       {done ? (
         done.created.length ? <Shoved done={done} onClose={close} /> : <NothingCleared message={done.message} onBack={() => setDone(null)} />
       ) : (

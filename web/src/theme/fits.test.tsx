@@ -2,7 +2,7 @@
 // line sat on its edge; the calendars table's "Edit here" column stood past its panel; its "Per event" menus were too
 // big for what they hold). Where a cause can be said without laying the page out, it's held here; the layout itself is
 // checked by web/scripts/overflow-check.mjs in a real browser.
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
@@ -46,6 +46,33 @@ describe("a dialog taller than the window (glass box)", () => {
   it("scrolls, and never squeezes its parts shorter than what's in them", () => {
     expect(rule(".fr-dialog")["overflow-y"]).toBe("auto")
     expect(rule(".fr-dialog > *")["flex-shrink"]).toBe("0")
+  })
+})
+
+/** Every page's source, tests left out. */
+const sources = () =>
+  readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.includes(".test."))
+
+describe("a column that scrolls (glass box)", () => {
+  it("never squeezes its rows, wherever it is", () => {
+    // 24 Dec: an event's card on a phone, taller than the screen: its rows were free to shrink, as the Google card's were
+    expect(rule(".fr-scroll-column > *")["flex-shrink"]).toBe("0")
+    const squeezing: string[] = []
+    let seen = 0
+    for (const file of sources()) {
+      const text = read(file)
+      for (const { index } of text.matchAll(/overflow(Y)?: "(auto|scroll)"/g)) {
+        const tag = [...text.slice(0, index).matchAll(/<[a-zA-Z]+\s/g)].at(-1)?.index ?? 0
+        const end = text.indexOf("\n", index)
+        const own = text.slice(tag, text.indexOf("<", index) < 0 ? end : text.indexOf("<", index))
+        const style = text.slice(text.lastIndexOf("{", index), end)
+        if (!/flexDirection: "column"/.test(style)) continue
+        seen++
+        if (!/fr-scroll-column|fr-dialog/.test(own)) squeezing.push(`${file}:${text.slice(0, index).split("\n").length}`)
+      }
+    }
+    expect(seen).toBeGreaterThan(10) // it still finds them
+    expect(squeezing).toEqual([])
   })
 })
 
