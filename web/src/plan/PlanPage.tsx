@@ -26,6 +26,7 @@ import { shiftMonth, shownView, switchView } from "@/shell/host"
 import { useShell, type View } from "@/shell/ShellContext"
 import { DayAside } from "./DayAside"
 import { Grid } from "./Grid"
+import { useBlankDays } from "./Loading"
 import { pending } from "./pending"
 import { PickBar } from "./PickBar"
 import { picks, usePicks } from "./picks"
@@ -132,30 +133,31 @@ function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; 
   const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
   const w = useWhatIf()
   const trying = w.on
-  if (!calendar || !plan) {
+  const blank = useBlankDays()
+  const loading = !calendar || !plan
+  if (loading && (days.isError || planned.isError)) {
     return (
       <div className="fr-panel">
-        {(days.isError || planned.isError) && (
-          <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
-            <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
-            <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
-              Try again
-            </button>
-          </div>
-        )}
+        <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
+          <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
+          <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
+            Try again
+          </button>
+        </div>
       </div>
     )
   }
   // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
-  const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
+  const away = view === 1 ? calendar?.days.find((d) => d.date === first)?.vacation : undefined
   const lane = !!away && away.mode !== "off" && !drawer && !trying
   const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
-      <Grid dates={dayRange(first, view)} calendar={calendar} plan={plan} marginRight={margin} />
-      <PickBar plan={plan} />
-      {lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {/* the same calendar while its days are on their way, so nothing jumps when they come (24 Dec, the user's answer) */}
+      <Grid dates={dayRange(first, view)} calendar={loading ? blank.calendar : calendar} plan={loading ? blank.plan : plan} marginRight={margin} loading={loading} />
+      {!loading && <PickBar plan={plan} />}
+      {loading ? null : lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }
