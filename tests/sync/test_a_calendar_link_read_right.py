@@ -389,3 +389,33 @@ def test_the_list_of_time_zones_is_made_once(app: App, monkeypatch: pytest.Monke
     calls = [weekly(f"tk{n}", f"Tokyo call {n}", "Asia/Tokyo", "20261021T090000", "WE") for n in range(5)]
     read(app, feed(*calls, TALK))
     assert len(made) <= 1 and times(app, "Tokyo call 3")[:1] == ["2026-10-20T20:00"]
+
+
+# What's due, named (24 Dec, the audit: Moodle's "Lab report 3 is due" came in as "Lab report 3 is")
+
+
+@pytest.mark.parametrize(("summary", "title"), [
+    ("Lab report 3 is due", "Lab report 3"),
+    ("Essay is due today", "Essay"),
+    ("Essay is due today!", "Essay"),
+    ("HW13 due", "HW13"),
+    ("Math 1920 HW13 Due", "Math 1920 HW13"),
+    ("Due: Problem set 2", "Problem set 2"),
+    ("DUE - Problem set 2", "Problem set 2"),
+    ("Deadline: housing form", "housing form"),
+    ("Housing form deadline", "Housing form"),
+    ("Reading due by Friday", "Reading"),
+    ("Reading due on Oct 23 at 5pm", "Reading"),
+    ("Lab reports are due tomorrow", "Lab reports"),
+    ("Essay (due)", "Essay"),
+    ("Essay - due 11:59pm", "Essay"),
+    ("Books due back at Olin Library", "Books due back at Olin Library"),
+    ("Pay what is due to the landlord", "Pay what is due to the landlord"),
+    ("Residue due", "Residue"),
+    ("Due", "Due"),
+    ("Due date for the lease", "Due date for the lease"),
+])  # fmt: skip
+def test_what_is_due_keeps_its_name(app: App, summary: str, title: str) -> None:
+    app.do("source_add", name="School", url="https://example.edu/feed.ics")
+    read(app, feed(component("d", summary, f"DTSTART;{NY}:20261023T170000", f"DTEND;{NY}:20261023T170000")))
+    assert [s["input"]["title"] for s in app.do("inbox")["suggestions"]] == [title]

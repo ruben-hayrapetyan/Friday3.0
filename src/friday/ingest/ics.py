@@ -262,7 +262,7 @@ def classify(
     """One event as proposals, timed (`start`, `end` local) or all-day (`day` to `day_end`, exclusive): something
     due, an exam with its prep, a class, or an event. `title` is the small model's tidier one."""
     quotes = {"title": summary}  # the summary is the only words worth showing
-    due_at, plain = end if start else f"{day}T23:59", title or read.due.sub("", summary).strip(" :-") or summary
+    due_at, plain = end if start else f"{day}T23:59", title or without_due(summary, read.due)
     named = title or summary
     again = {"every": every} if every else {}
     if read.kind is not None and read.kind not in read.fixed_kinds:
@@ -295,6 +295,28 @@ def classify(
         # take the full day"): a whole-day event, at the top of its day and not busy, kept as it came in before.
         fields |= {"start": f"{days[0]}T00:00", "end": f"{days[1]}T00:00", "blocks_time": False}
     return [Proposed("add", fields | again, quotes, fixed=True), *(prep if exam else [])]
+
+
+# When something is due, as a name's last words say it: "today", "by Friday", "on Oct 23 at 5pm", "11:59pm"
+DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?"
+MONTH = r"(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*"
+AT = rf"(?:today|tonight|tomorrow|noon|midnight|(?:this|next)\s+(?:week|{DAY})|{DAY}|{MONTH}\s+\d|\d|class\b)"
+WHEN_DUE = re.compile(rf"(?:(?:by|on|at|before|in)\s+(?:the\s+(?:start|end|beginning)\s+of\s+)?)?{AT}.*", re.IGNORECASE)
+BEFORE_DUE = re.compile(r"(?:\s+(?:is|are|was|were))?[\s:([–—-]*$", re.IGNORECASE)
+
+
+def without_due(summary: str, due: re.Pattern) -> str:
+    """What's due, named without saying so: "Lab report 3 is due", "Essay is due today", "Due: Problem set 2" (24 Dec,
+    the audit: only the word went, and every Moodle assignment came in as "Lab report 3 is"). Said in the middle, with
+    more after it, it's part of the name."""
+    for said in due.finditer(summary):
+        its = said[0].rstrip(" :–—-)]")  # the words alone: a pattern of yours may take the colon too
+        before, after = summary[: said.start()], summary[said.start() + len(its) :]
+        if not before.strip(" ([") and re.match(r"\s*[:–—-]", after):
+            return after.strip(" :–—-)]") or summary
+        if not (rest := after.strip(" .!:)]–—-")) or WHEN_DUE.fullmatch(rest):
+            return BEFORE_DUE.sub("", before).strip() or summary
+    return summary
 
 
 def whole_days(start: str, end: str | None) -> tuple[str, str] | None:
