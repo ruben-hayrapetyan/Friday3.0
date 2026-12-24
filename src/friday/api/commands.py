@@ -1151,6 +1151,12 @@ class MacEvent(Model):
     alert_min: int | None = Field(None, gt=-24 * 60)
 
 
+class MacWriteStartInput(Model):
+    """A change to one of the Mac's events (`mac_writes`) the Mac app is about to make."""
+
+    id: int
+
+
 class MacWrittenInput(Model):
     """What the Mac app made of a change to one of the Mac's events (`mac_writes`)."""
 

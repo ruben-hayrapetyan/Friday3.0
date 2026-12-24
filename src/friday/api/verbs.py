@@ -707,6 +707,14 @@ VERBS = {
         False,
         "The Mac's calendars and their events between `since` and `until`, from the Mac app.",
     ),
+    "mac_write_start": Verb(
+        "POST",
+        "/api/c/mac_write_start",
+        commands.MacWriteStartInput,
+        True,
+        False,
+        "The Mac app is about to make a change it was given (`mac_writes`): from now on it counts as sent.",
+    ),
     "mac_writes": Verb(
         "GET",
         "/api/q/mac_writes",

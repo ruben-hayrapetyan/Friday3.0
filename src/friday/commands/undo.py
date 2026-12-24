@@ -7,11 +7,13 @@ from typing import Any
 
 from friday.api.commands import Changed, UndoInput
 from friday.commands.calendars import read_as_undone
-from friday.commands.eventwrites import put_back, queue_event_write
+from friday.commands.eventwrites import queue_event_write
 from friday.commands.items import back_to_its_app
 from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
 from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
+from friday.commands.taken_off import put_back
+from friday.commands.underway import being_made
 from friday.commands.writer import CantUndo, LaterCommands, StaleUndo
 from friday.core.db import one
 from friday.core.items import FieldError
@@ -99,11 +101,11 @@ def in_words(ctx: Ctx, stale: StaleUndo) -> str:
 
 
 def was_sent(ctx: Ctx, change: dict[str, Any]) -> bool:
-    """A change that queued a calendar write the write job, or the Mac app, has since sent."""
+    """A change that queued a calendar write the write job, or the Mac app, has since sent, or is just sending."""
     if change["table"] != "event_writes" or change["op"] != "insert":
         return False
     now = ctx.db.fetch("event_writes", change["key"])
-    return now is not None and now["done_utc"] is not None
+    return now is not None and (now["done_utc"] or now["taken_utc"]) is not None
 
 
 def waiting_before(change: dict[str, Any]) -> bool:
@@ -114,10 +116,10 @@ def waiting_before(change: dict[str, Any]) -> bool:
 
 
 def on_a_calendar(ctx: Ctx, changes: list[dict[str, Any]]) -> set[int]:
-    """The events a calendar has too, those tied to it by this change aside: accepting one the calendar suggested made
-    only Friday's, so undoing that takes only Friday's away and asks about it again."""
+    """The events a calendar has too, or is just being given, those tied to it by this change aside: accepting one the
+    calendar suggested made only Friday's, so undoing that takes only Friday's away and asks about it again."""
     tied = {c["after"]["item_id"] for c in changes if c["table"] == "suggestions" and c.get("after")}
-    return set(event_links(ctx.conn, ctx.user_id)) - tied
+    return (set(event_links(ctx.conn, ctx.user_id)) | being_made(ctx.conn, ctx.user_id)) - tied
 
 
 def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str, Any]]) -> None:
@@ -132,9 +134,11 @@ def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str,
         if item is not None and (item_id in asked or written_before_linked(ctx, item_id)):
             queue_event_write(ctx, item, "delete")
     deleted = {w["item_id"] for w in sent if w["op"] in ("delete", "delete_from")}
-    if deleted:  # every time the undone command dropped goes back ("this and later" dropped several with one write)
-        deleted |= {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"
-                    and (c.get("after") or {}).get("status") == "dropped"}  # fmt: skip
+    # Whatever is back here goes back there, whichever delete took it: one for several ("this and later"), or its own,
+    # queued only once Google had made the event (24 Dec, the audit: deleted before Friday heard it was made, and
+    # wanted again after that delete went, it stayed off the calendar).
+    deleted |= {c["key"]["id"] for c in ctx.db.changes if c["table"] == "items" and c["op"] == "update"
+                and c["before"]["status"] in ("dropped", "skipped") and c["after"]["status"] == "todo"}  # fmt: skip
     for item_id in sorted(deleted):
         put_back(ctx, item_id)
     for write in sent:

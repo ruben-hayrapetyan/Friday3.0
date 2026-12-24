@@ -23,7 +23,7 @@ from friday.api.commands import (
     OccurrenceChange,
 )
 from friday.commands.estimates import LENGTHS, as_guessed, fitted_chunk, friday_guess, item_guess, read_as
-from friday.commands.eventwrites import put_back, queue_event_write
+from friday.commands.eventwrites import queue_event_write
 from friday.commands.fields import (
     all_day_is_free,
     check_parent,
@@ -54,6 +54,7 @@ from friday.commands.series import (
 )
 from friday.commands.series_days import move_from, moves_day
 from friday.commands.settings import write_setting
+from friday.commands.taken_off import put_back
 from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there

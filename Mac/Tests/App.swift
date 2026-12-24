@@ -144,6 +144,28 @@ func serverTests() {
         let nobody = URL(string: "http://127.0.0.1:\(sparePort())/")!
         check(!waited { await Server.took("mac_sync", [:], base: nobody) }, "no answer")
     }
+
+    test("a change to your calendar is asked about again just before it's made (24 Dec)") {
+        // Undo just after the changes were fetched: the event was deleted from the Mac's calendar all the same
+        for (status, made, said) in [(200, [7, 8], ["mac_write_start", "mac_written", "mac_write_start", "mac_written"]),
+                                     (422, [], ["mac_write_start", "mac_write_start"])] {
+            let port = sparePort(), log = scratch().appendingPathComponent("log")
+            let server = answering(port, status, "{}", log: log)
+            defer { server.terminate(); server.waitUntilExit() }
+            var done: [Int] = []
+            onMain {
+                await CalendarBridge.make([["id": 7, "op": "delete"], ["id": 8, "op": "save"]],
+                                          base: URL(string: "http://127.0.0.1:\(port)/")!) { job in
+                    done.append(job["id"] as? Int ?? 0)
+                    return ["id": job["id"] ?? 0, "ok": true]
+                }
+            }
+            let asked = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n")
+                .map { $0.split(separator: " ")[0].replacingOccurrences(of: "/api/c/", with: "") }
+            check(done == made, "made when it's still wanted, left alone when not: \(done)")
+            check(asked == said, "asked, made and answered for, one at a time: \(asked)")
+        }
+    }
 }
 
 func linkTests() {

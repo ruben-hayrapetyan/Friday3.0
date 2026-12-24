@@ -25,7 +25,7 @@ from friday.api.commands import (
 )
 from friday.api.views import SeriesRow
 from friday.commands.estimates import decided, whose_length
-from friday.commands.eventwrites import put_back, queue_event_write, writes_to
+from friday.commands.eventwrites import queue_event_write, writes_to
 from friday.commands.fields import (
     all_day_is_free,
     check_parent,
@@ -39,7 +39,9 @@ from friday.commands.fields import (
     with_alert,
 )
 from friday.commands.registry import Ctx, command, query
+from friday.commands.taken_off import put_back
 from friday.commands.timer import stop_timer
+from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import FieldError, validate, with_defaults
@@ -386,7 +388,7 @@ def remove_future_occurrences(
     there too, those Friday hasn't made yet included (the repeat itself is going)."""
     kept = []
     timed = {r["item_id"] for r in rows(ctx.conn, "SELECT item_id FROM timer WHERE user_id = ?", [ctx.user_id])}
-    links = event_links(ctx.conn, ctx.user_id)
+    there = set(event_links(ctx.conn, ctx.user_id)) | being_made(ctx.conn, ctx.user_id)
     for row in rows(
         ctx.conn,
         "SELECT id, detached FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
@@ -395,7 +397,7 @@ def remove_future_occurrences(
         if (keep_changed and row["detached"]) or row["id"] in timed:
             kept.append(row["id"])
         else:
-            remove_occurrence(ctx, row["id"], row["id"] in links, and_later, from_calendar)
+            remove_occurrence(ctx, row["id"], row["id"] in there, and_later, from_calendar)
     return kept
 
 
@@ -817,7 +819,7 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
     if time is None or not writes_to(ctx.conn, ctx.user_id, links[time].source_id):
         return False  # kept in Friday only: the calendar still repeats it
     for r in rows(ctx.conn, "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE i.series_id = ? "
-                  "AND w.op = 'end_repeat' AND w.done_utc IS NULL", [series_id]):  # fmt: skip
+                  "AND w.op = 'end_repeat' AND w.done_utc IS NULL AND w.taken_utc IS NULL", [series_id]):  # fmt: skip
         ctx.db.delete("event_writes", {"id": r["id"]})  # an earlier end not sent yet: this one replaces it
     rule = f"UNTIL={last:%Y%m%d}" if last else ""
     ctx.db.insert("event_writes", {"item_id": time, "op": "end_repeat", "rule": rule, "queued_utc": ctx.now_text})
@@ -827,10 +829,13 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
 def delete_on_calendar(ctx: Ctx, series_id: int, from_day: date) -> bool:
     """A calendar's own repeat deleted on its calendar from `from_day` on (6 Dec, the user: classes deleted here on
     2 Dec were still on their Google calendar; their choice "Ask each time"): one "this and every later time" delete,
-    sent from its first time on or after that day that's tied to the calendar, whether still to do or already taken
-    off here. Says whether it was queued: not where the calendar takes no changes from Friday."""
+    sent from its first time on or after that day that's tied to the calendar and gone here (one you're on now stays
+    in both). Says whether it was queued: not where the calendar takes no changes from Friday."""
     links = event_links(ctx.conn, ctx.user_id)
-    later = "SELECT id FROM items WHERE series_id = ? AND occurrence_date >= ? ORDER BY occurrence_date, id"
+    later = (
+        "SELECT id FROM items WHERE series_id = ? AND occurrence_date >= ? AND status != 'todo' "
+        "ORDER BY occurrence_date, id"
+    )
     for r in rows(ctx.conn, later, [series_id, from_day.isoformat()]):
         if r["id"] in links:
             return queue_event_write(ctx, require_item(ctx, r["id"]), "delete_from")
@@ -1063,17 +1068,10 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
         + only,
         [series_id, ctx.today.isoformat(), ctx.now_text, *(taken or [])],
     ):
-        pending = rows(
-            ctx.conn,
-            "SELECT id FROM event_writes WHERE item_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL",
-            [row["id"]],
-        )
-        if pending or worked_on(ctx, row["id"]):
-            for write in pending:
-                ctx.db.delete("event_writes", {"id": write["id"]})
+        unsent = "SELECT 1 FROM event_writes WHERE item_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL"
+        if one(ctx.conn, unsent, [row["id"]]) or worked_on(ctx, row["id"]):
             ctx.db.update("items", {"id": row["id"]}, {"status": "todo", "updated_utc": ctx.now_text})
-            if not pending:
-                put_back(ctx, row["id"])  # one gone from its calendar meanwhile: there again too
+            put_back(ctx, row["id"])  # its delete not sent, or it's there again
         else:
             delete_item(ctx, row["id"])
 

@@ -93,7 +93,7 @@ def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
 
 
 # What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
-WAITING = "SELECT id, op, calendar_id, tries FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
+WAITING = "SELECT id, op, calendar_id, tries, taken_utc FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
 
 
 def queue(ctx: Ctx, item_id: int, op: str, calendar: str, was: str) -> None:
@@ -106,12 +106,16 @@ def queue(ctx: Ctx, item_id: int, op: str, calendar: str, was: str) -> None:
 def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     """One event to `calendar` ("" only Friday): whether anything changed. One on a calendar goes through the write
     queue; one only in Friday (or on its way to a calendar) is simply aimed elsewhere; one moved back where it is
-    before it went stays there. A move the calendar refused didn't happen: it can be asked for again (23 Dec)."""
+    before it went stays there. A move the calendar refused didn't happen: it can be asked for again (23 Dec). From
+    where one being sent just now puts it, it's moved behind that (24 Dec, the audit: undone just then, the event stayed
+    on the calendar it was going to)."""
     assert item.id is not None
     link = event_links(ctx.conn, ctx.user_id).get(item.id)
     waiting = rows(ctx.conn, WAITING, [ctx.user_id, item.id])
     on_the_way = [w for w in waiting if w["tries"] < MAX_TRIES and (w["op"] == "move" or link is None)]
     now = on_the_way[-1]["calendar_id"] if on_the_way else link.calendar_id if link is not None else ""
+    going = [w for w in waiting if w["taken_utc"]]
+    waiting = [w for w in waiting if not w["taken_utc"]]
     if (now or "") == calendar:
         for w in waiting:
             if w["op"] == "move" and w not in on_the_way:
@@ -123,7 +127,9 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     if link is None:  # only in Friday, or still to be made somewhere: made where it's going now, if anywhere
         for w in waiting:
             ctx.db.delete("event_writes", {"id": w["id"]})
-        if calendar:
+        if going:
+            queue(ctx, item.id, "move", calendar, now or "")
+        elif calendar:
             queue(ctx, item.id, "save", calendar, now or "")
         else:
             only.append(item.id)
@@ -134,7 +140,7 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
         for w in waiting:
             if w["op"] == "move":
                 ctx.db.delete("event_writes", {"id": w["id"]})  # moved again: only the last
-        if calendar != link.calendar_id:  # back where it is: it stays (no move of a calendar's event onto itself)
+        if calendar != link.calendar_id or any(w["op"] == "move" for w in going):  # else it stays where it is
             queue(ctx, item.id, "move", calendar, now or "")
     kept = json.dumps(only)
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "friday_only_events"}, {"value": kept})  # pragma: no mutate

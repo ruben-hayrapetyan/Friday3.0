@@ -735,6 +735,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "ask_ai",
         "ask_claude",
         "mac_sync",
+        "mac_write_start",
         "mac_written",
         "token_add",
         "phone_pair",  # its result holds a pairing code

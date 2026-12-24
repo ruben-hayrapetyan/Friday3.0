@@ -19,6 +19,7 @@ from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import read_mail
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
+from friday.commands.underway import ids_on_the_way
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
@@ -219,6 +220,8 @@ def read_calendars(
                 raise LookupError(f"{owners[calendar_id]} isn't connected any more")
             google = services[account]
             events = gcal.events(google, calendar_id, gcal.rfc3339(since), gcal.rfc3339(until))
+            just_made = ids_on_the_way(conn, user_id)
+            events = [e for e in events if e["id"] not in just_made]
             series = {e.get("recurringEventId", "") for e in events} - {""}
             rules = gcal.repeat_rules(google, calendar_id, series)
             keep_calendar_rules(conn, user_id, {k: str(v) for k, v in rules.items() if v}, format_utc(now_utc))

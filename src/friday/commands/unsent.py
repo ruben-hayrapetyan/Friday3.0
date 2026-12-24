@@ -36,7 +36,8 @@ def for_google(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
     """The changes not on Google yet, oldest first, those given up too, each with its event's `title`. The Mac app
     makes the rest (`mac.mac_writes`): changes to the Mac's events, and new ones for its calendars. One to an event
     deleted before it was ever made there isn't Google's yet: it waits, and is made if you bring the event back (23
-    Dec, the audit: added, deleted within the minute and brought back, it was nowhere but in Friday)."""
+    Dec, the audit: added, deleted within the minute and brought back, it was nowhere but in Friday). One that may have
+    been made, its answer lost, is asked again: found, it's deleted there."""
     links, mac = event_links(conn, user_id), mac_calendar_ids(conn, user_id)
     out = []
     for job in rows(
@@ -48,7 +49,8 @@ def for_google(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
         link = links.get(job["item_id"])
         if link.kind == "mac" if link is not None else job["calendar_id"] in mac:
             continue
-        if link is None and job["op"] == "save" and job["status"] not in ("todo", None):
+        gone = job["status"] not in ("todo", None) and not job["taken_utc"]
+        if link is None and job["op"] in ("save", "move") and gone:
             continue
         out.append(job)
     return out

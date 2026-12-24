@@ -91,14 +91,21 @@ final class CalendarBridge {
     }
 
     /// Friday's waiting changes, one at a time; each answer goes back before the next (and before the change's own
-    /// EKEventStoreChanged sends the calendars again), so the server knows the event's new id when it reads them.
+    /// EKEventStoreChanged sends the calendars again), so the server knows the event's new id when it reads them. Each
+    /// is asked about once more as it's made: one you've taken back since isn't, and undone from then on the calendar is
+    /// told how it is instead (24 Dec, the audit: undone just then, the event stayed gone).
     private func write() async {
         await turns.run {
             guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
-            for job in jobs {
-                let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: self.store)
-                if let id = answer["id"] as? Int, await Server.took("mac_written", answer) { Made.shared.forget(id) }
-            }
+            await Self.make(jobs) { TestUser.isTest ? TestCalendars.refuse($0) : MacWriter.apply($0, in: self.store) }
+        }
+    }
+
+    static func make(_ jobs: [[String: Any]], base: URL = Server.base,
+                     with apply: @MainActor ([String: Any]) -> [String: Any]) async {
+        for job in jobs {
+            guard let id = job["id"] as? Int, await Server.took("mac_write_start", ["id": id], base: base) else { continue }
+            if await Server.took("mac_written", apply(job), base: base) { Made.shared.forget(id) }
         }
     }
 

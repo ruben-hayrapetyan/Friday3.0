@@ -28,10 +28,14 @@ from googleapiclient.errors import HttpError
 from friday.api.commands import Changed
 from friday.api.types import Empty
 from friday.commands.calendars import editable
+from friday.commands.copies import tie
 from friday.commands.lastread import last_read, now_has, read_times, times_in
 from friday.commands.registry import Ctx, command
-from friday.commands.unsent import NEEDS_OK, for_google, mac_calendar_ids, passed_by_itself, went_through_since
-from friday.core.db import one, rows
+from friday.commands.taken_off import back_here, let_go, made_again, went_through, without
+from friday.commands.underway import as_made, finish, new_event_id, take, touched, unheard, wait
+from friday.commands.unsent import DELETES, NEEDS_OK, for_google, mac_calendar_ids, passed_by_itself, went_through_since
+from friday.commands.writer import Writer
+from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text
 from friday.core.items import Item
 from friday.core.plain import kept, passing, status_of
@@ -72,52 +76,6 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
     elif not writes_to(ctx.conn, ctx.user_id, link.source_id):
         return False
     ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "rule": was,
-                                   "queued_utc": ctx.now_text})  # fmt: skip
-    return True
-
-
-def sent_delete(conn: sqlite3.Connection, item_id: int, user_id: int) -> bool:
-    """The calendar no longer has the event: its last write was a delete ("this and later" too) and it went, or an
-    earlier time of its repeat was deleted with "this and later" since anything was written for this one (10 Nov:
-    that undo was refused once it had reached the calendar)."""
-    last = one(
-        conn,
-        "SELECT id, op, done_utc FROM event_writes WHERE user_id = ? AND item_id = ? AND op != 'repeat' "
-        "ORDER BY id DESC LIMIT 1",
-        [user_id, item_id],
-    )
-    if last is not None and last["op"] in ("delete", "delete_from"):
-        return last["done_utc"] is not None
-    item = one(conn, "SELECT series_id, occurrence_date FROM items WHERE id = ?", [item_id])
-    if item is None or item["series_id"] is None or item["occurrence_date"] is None:
-        return False
-    later = one(
-        conn,
-        "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE w.user_id = ? AND w.op = 'delete_from' "
-        "AND w.done_utc IS NOT NULL AND i.series_id = ? AND i.occurrence_date <= ? ORDER BY w.id DESC LIMIT 1",
-        [user_id, item["series_id"], item["occurrence_date"]],
-    )
-    return later is not None and (last is None or last["id"] < later["id"])
-
-
-def put_back(ctx: Ctx, item_id: int) -> bool:
-    """An event whose delete reached its calendar, back on that calendar (C68's open list, 9 Nov: undone or opened
-    again, it stayed only in Friday). Made there as a new event, as Friday has it: Google may take a change to an
-    event it deleted without bringing it back, so the deleted one isn't patched. Its guests and anything Friday
-    doesn't read (a video link, attachments) aren't on the new one; times of a repeat deleted with "this and later"
-    come back each as an event of its own, not one repeat. Says whether it queued it."""
-    item = load_item(ctx.conn, item_id, ctx.user_id)
-    link = event_links(ctx.conn, ctx.user_id).get(item_id)
-    if item is None or item.status != "todo" or link is None or not link.calendar_id:
-        return False
-    if not sent_delete(ctx.conn, item_id, ctx.user_id):
-        # deleted while Google couldn't be reached, say: the delete still waiting isn't wanted any more
-        for w in rows(ctx.conn, "SELECT id FROM event_writes WHERE item_id = ? AND op = 'delete' AND done_utc IS NULL",
-                      [item_id]):  # fmt: skip
-            ctx.db.delete("event_writes", {"id": w["id"]})
-        return False
-    let_go(ctx.conn, item_id, link)
-    ctx.db.insert("event_writes", {"item_id": item_id, "op": "save", "calendar_id": link.calendar_id,
                                    "queued_utc": ctx.now_text})  # fmt: skip
     return True
 
@@ -194,6 +152,9 @@ def event_body(item: Item, tz: str) -> dict[str, Any]:
     else:
         body |= {"start": {"dateTime": gcal.rfc3339(start)}, "end": {"dateTime": gcal.rfc3339(end)}}
     return body
+
+
+SENDS = ("summary", "location", "reminders", "start", "end")  # what a change may send, kept as its `rule`
 
 
 def change_body(conn: sqlite3.Connection, item: Item, tz: str) -> dict[str, Any]:
@@ -285,24 +246,32 @@ def write_events(
 
     settings = load_settings(conn, user_id)
     written = 0
-    for job in pending:
+    unsettled: set[int] = set()  # events one of whose changes failed, on which where they are depends
+    for waiting in pending:
+        if waiting["item_id"] in unsettled:
+            continue  # what follows a delete or a move goes to where that leaves the event
+        job = take(conn, waiting["id"], format_utc(now_utc))
+        if job is None:
+            continue  # taken back while the ones before it were sent
+        job["maybe_made"] = waiting["taken_utc"] is not None  # sent before, and how it went never heard
         try:
             send(conn, google_for, job, settings, now_utc, user_id)
-            conn.execute(
-                "UPDATE event_writes SET done_utc = ?, error = NULL WHERE id = ?", [format_utc(now_utc), job["id"]]
-            )
+            finish(conn, job["id"], format_utc(now_utc))
             written += 1
+            continue
         except NeedsSignIn:  # the status line asks you to connect that account again
-            conn.execute("UPDATE event_writes SET error = ? WHERE id = ?", [NEEDS_OK, job["id"]])
+            wait(conn, job, NEEDS_OK, job["tries"], job["maybe_made"])
         except NotNow as said:
-            conn.execute("UPDATE event_writes SET error = ? WHERE id = ?", [str(said), job["id"]])
+            wait(conn, job, str(said), job["tries"], job["maybe_made"])
         except Exception as error:
             waits = passing(error)
             words = kept(error, "The calendar", again=waits)
             if waits and (status_of(error) or 0) < 500:  # down for one event, Google may still take another
                 silent[asked] = words
             tries = min(job["tries"], MAX_TRIES - 1) if waits else job["tries"] + 1
-            conn.execute("UPDATE event_writes SET tries = ?, error = ? WHERE id = ?", [tries, words, job["id"]])
+            wait(conn, job, words, tries, unheard(error) or (waits and job["maybe_made"]))
+        if job["op"] != "save" or job["calendar_id"]:
+            unsettled.add(job["item_id"])
     return written
 
 
@@ -350,17 +319,21 @@ def on_mac(link: Any) -> bool:
     return link is not None and link.kind == "mac"
 
 
-def let_go(conn: sqlite3.Connection, item_id: int, link: Any) -> None:
-    """The event's copy on its calendar is gone (deleted there, or never made): the item lets go of it, so a save
-    makes it again as a new event, and a later reading of the calendar doesn't take the copy's absence for the event
-    being cancelled."""
-    raw = "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?"
-    conn.execute(
-        f"UPDATE suggestions SET status = 'superseded' WHERE item_id = ? AND status = 'accepted' "
-        f"AND raw_input_id IN ({raw})",
-        [item_id, link.source_id, link.event_id],
-    )
-    conn.execute(f"UPDATE raw_inputs SET status = 'ignored' WHERE id IN ({raw})", [link.source_id, link.event_id])
+def take_off(conn: sqlite3.Connection, google: Any, job: dict[str, Any], link: Any, now_text: str) -> None:
+    """An event deleted from its calendar, with every later time of its repeat when you said so. Tried before and back
+    here since, it isn't: whatever of it did go then is made there again, and only the rest is deleted (24 Dec, the
+    audit). What's brought back just as it goes is made there again too."""
+    if back := back_here(conn, job):
+        without(Writer(conn, job["user_id"]), job, now_text)
+        for time in back:
+            if gcal.read_event(google, time["link"].calendar_id, time["link"].event_id) is None:
+                made_again(conn, time, job["user_id"], now_text)
+        return
+    delete = gcal.delete_from if job["op"] == "delete_from" else gcal.delete_event
+    delete(google, link.calendar_id, link.event_id)
+    with joined(conn):  # brought back after this, it finds the delete gone, not going
+        went_through(conn, job, now_text)
+        finish(conn, job["id"], now_text)
 
 
 def send(
@@ -376,8 +349,8 @@ def send(
     tz = settings["time"].timezone
     if link is not None and link.kind != "gcal":
         return  # queued before its calendar turned out to be the Mac's: nothing to send to Google
-    if job["op"] == "move":  # to another calendar, or only Friday (commands/moving.py)
-        if item is not None and link is not None and link.calendar_id:
+    if job["op"] == "move" and link is not None:  # to another calendar, or only Friday (commands/moving.py)
+        if item is not None and link.calendar_id and link.calendar_id != job["calendar_id"]:  # else it's there already
             move_there(conn, google_for, job, item, link, settings, now_utc, user_id)
         return
     if job["op"] == "repeat":
@@ -388,20 +361,20 @@ def send(
         if link is not None and link.calendar_id:
             gcal.end_repeat(google_for(link.calendar_id), link.calendar_id, link.event_id, job["rule"] or "", tz)
         return
-    if job["op"] == "delete_from":
+    if job["op"] in DELETES:
         if link is not None and link.calendar_id:
-            gcal.delete_from(google_for(link.calendar_id), link.calendar_id, link.event_id)
+            take_off(conn, google_for(link.calendar_id), job, link, format_utc(now_utc))
         return
-    if job["op"] == "delete" or item is None:
-        if link is not None and link.calendar_id:
-            gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
-        return
-    if item.status != "todo":
+    if item is None or (item.status != "todo" and not (link is None and job["maybe_made"])):
         return  # a change saved before it was ticked done (or skipped): nothing to send, and nothing to delete
     if link is not None and link.calendar_id:
         body = change_body(conn, item, tz)
+        if job["maybe_made"]:  # what the last try sent may be there, though it's undone here since
+            whole = {"location": ""} | event_body(item, tz)
+            body |= {part: whole[part] for part in (job["rule"] or "").split(",") if part in SENDS}
         if not body:  # its length of prep, its notes, its category: Friday's own
             return
+        conn.execute("UPDATE event_writes SET rule = ? WHERE id = ?", [",".join(body), job["id"]])
         try:
             made = gcal.save_event(google_for(link.calendar_id), link.calendar_id, link.event_id, body)
         except HttpError as error:
@@ -417,7 +390,7 @@ def send(
                 conn, link.source_id, link.event_id, made, now_utc, item.id or 0, sent_in(body, item), "start" in body
             )
             return
-    calendar = job["calendar_id"]
+    calendar = job["calendar_id"]  # a move's too, of an event that's on no calendar any more
     if not calendar:  # it was moved off its calendar since: where it's going, it's made as it is now
         return
     source = one(
@@ -425,13 +398,27 @@ def send(
         "SELECT id FROM sources WHERE user_id = ? AND kind = 'gcal' AND json_extract(config, '$.calendar') = ?",
         [user_id, calendar],
     )
-    made = gcal.insert_once(google_for(calendar), calendar, new_event_id(job, user_id), event_body(item, tz))
+    google, its_id = google_for(calendar), new_event_id(job, user_id)
+    if item.status == "todo":
+        made = gcal.insert_once(google, calendar, its_id, event_body(item, tz))
+    elif (found := gcal.read_event(google, calendar, its_id)) is not None:
+        made = found  # undone or deleted here since that try, which did make it: it goes from there too
+    else:
+        return
+    if load_item(conn, item.id or 0, user_id) is None:  # taken out of Friday for good while Google made it
+        gcal.delete_event(google, calendar, made["id"])
+        return
+    sent = item
+    if job["maybe_made"]:  # by the last try, its answer lost: what you've changed here since is still to go
+        sent = as_made(item, made, tz)
+        if touched(made):  # changed there since: kept as Friday sent it, so the next reading finds that change
+            sent, made = item, made | {"location": ""} | event_body(item, tz)
     # Tied to the event either way: a calendar Friday doesn't read gets a source of its own, switched off, so the
     # next change patches this event (instead of making another) and a delete finds it.
     source_id = source["id"] if source is not None else quiet_source(conn, calendar, user_id)
-    remember(conn, source_id, made, now_utc, user_id, item)
+    remember(conn, source_id, made, now_utc, user_id, sent)
     if not deleted_meanwhile(conn, item.id or 0, user_id, now_utc):  # deleted here while Google made it: there too
-        changed_meanwhile(conn, item, tz, user_id, now_utc)
+        changed_meanwhile(conn, sent, tz, user_id, now_utc)
 
 
 def sent_in(body: dict[str, Any], item: Item) -> dict[str, Any]:
@@ -459,7 +446,7 @@ def move_there(
     if to in google and (via := reaches_both(google, link.calendar_id, to)) is not None:
         try:
             moved = gcal.move_event(google_for(via), link.calendar_id, link.event_id, to)
-            relink(conn, link, to, "gcal", moved["id"], user_id)  # the same event: nothing of it was sent
+            relink(conn, item.id or 0, link, to, "gcal", moved["id"], user_id)  # the same event: nothing of it was sent
             return
         except HttpError as error:
             across = google.get(link.calendar_id, {}).get("account") != google[to].get("account")
@@ -468,18 +455,42 @@ def move_there(
             if error.resp.status not in (403, 404, 410) or not (gone or across):
                 raise
     event = gcal.read_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
-    if event is not None and to in google:
-        changed = change_body(conn, item, settings["time"].timezone)
-        body = {k: event[k] for k in CARRIED if k in event} | changed
-        made = gcal.insert_once(google_for(to), to, new_event_id(job, user_id), body)
-        gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
-        source = relink(conn, link, to, "gcal", made["id"], user_id)
-        saved(conn, source, made["id"], made, now_utc, item.id or 0, sent_in(changed, item), "start" in changed)
+    if to in google and move_across(conn, google_for, job, item, link, event, settings["time"].timezone, now_utc):
         return
     if event is not None:
         keep_description(conn, item, event)
         gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
     land(conn, item.id or 0, link, to, now_utc, user_id)
+
+
+def move_across(
+    conn: sqlite3.Connection,
+    google_for: Callable[[str], Any],
+    job: dict[str, Any],
+    item: Item,
+    link: Any,
+    event: dict[str, Any] | None,
+    tz: str,
+    now_utc: int,
+) -> bool:
+    """An event made on another Google calendar as it is here (`event`, None once it's gone from there), then deleted
+    here. Already there it isn't made again (24 Dec, the audit: twice on the calendar): Google moved it and its answer
+    was lost, an earlier try made it, or it's an invitation both addresses got, whose guests and call stay. Whether
+    there was an event to go by."""
+    to, target, changed = job["calendar_id"], google_for(job["calendar_id"]), change_body(conn, item, tz)
+    its_id = new_event_id(job, job["user_id"])
+    made = gcal.read_event(target, to, link.event_id) or gcal.read_event(target, to, its_id)
+    if made is None and event is None:
+        return False
+    if made is None:
+        made = gcal.insert_once(target, to, its_id, {k: event[k] for k in CARRIED if event and k in event} | changed)
+    elif changed:
+        made = gcal.save_event(target, to, made["id"], changed)
+    if event is not None:
+        gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
+    source = relink(conn, item.id or 0, link, to, "gcal", made["id"], job["user_id"])
+    saved(conn, source, made["id"], made, now_utc, item.id or 0, sent_in(changed, item), "start" in changed)
+    return True
 
 
 # What of an event goes along to another account's calendar; its guests and its video call can't (they're Google's).
@@ -519,9 +530,16 @@ def land(conn: sqlite3.Connection, item_id: int, link: Any, to: str, now_utc: in
             [user_id, item_id, to, format_utc(now_utc)],
         )
         return
-    only = [i for i in kv_get(conn, "friday_only_events", [], user_id) or [] if i != item_id] + [item_id]
-    conn.execute("INSERT INTO kv (user_id, key, value) VALUES (?, 'friday_only_events', ?) ON CONFLICT (user_id, key) "
-                 "DO UPDATE SET value = excluded.value", [user_id, json.dumps(only)])  # fmt: skip
+    only_friday(conn, user_id, item_id, True)
+
+
+def only_friday(conn: sqlite3.Connection, user_id: int, item_id: int, kept: bool) -> None:
+    """Whether an event is one you keep only in Friday, on none of your calendars."""
+    known = kv_get(conn, "friday_only_events", [], user_id) or []
+    only = [i for i in known if i != item_id] + ([item_id] if kept else [])
+    if only != known:
+        conn.execute("INSERT INTO kv (user_id, key, value) VALUES (?, 'friday_only_events', ?) ON CONFLICT (user_id, "
+                     "key) DO UPDATE SET value = excluded.value", [user_id, json.dumps(only)])  # fmt: skip
 
 
 def link_source(conn: sqlite3.Connection, calendar: str, kind: str, user_id: int) -> int:
@@ -541,19 +559,34 @@ def link_source(conn: sqlite3.Connection, calendar: str, kind: str, user_id: int
     ).lastrowid or 0)  # fmt: skip
 
 
-def relink(conn: sqlite3.Connection, link: Any, calendar: str, kind: str, event_id: str, user_id: int) -> int:
+def relink(
+    conn: sqlite3.Connection, item_id: int, link: Any, calendar: str, kind: str, event_id: str, user_id: int
+) -> int:
     """The event's record moved with it to the calendar it's on now (and its id there): the next reading of either
-    calendar finds it where it is, not deleted from one and new on the other. Gives that calendar's source."""
+    calendar finds it where it is, not deleted from one and new on the other. Gives that calendar's source. Known there
+    from before (moved off it on the calendar itself, or on both), that record is the event's again, with what was last
+    read of it: there's one a calendar (24 Dec, the audit: the move failed on it, and was made a second time)."""
     source = link_source(conn, calendar, kind, user_id)
+    known = "SELECT id, content, content_hash, title FROM raw_inputs WHERE source_id = ? AND external_id = ?"
+    its, before = one(conn, known, [link.source_id, link.event_id]), one(conn, known, [source, event_id])
+    if its is not None and before is not None and before["id"] != its["id"]:
+        conn.execute(
+            "UPDATE raw_inputs SET content = ?, content_hash = ?, title = ?, status = 'extracted' WHERE id = ?",
+            [its["content"], its["content_hash"], its["title"], before["id"]],
+        )
+        tie(conn, item_id, before["id"], lambda n, fields: update_suggestion(conn, n, fields))
+        conn.execute("UPDATE suggestions SET raw_input_id = ? WHERE raw_input_id = ? AND status = 'pending'",
+                     [before["id"], its["id"]])  # fmt: skip
+        conn.execute("UPDATE raw_inputs SET status = 'ignored' WHERE id = ?", [its["id"]])
+        return source
     conn.execute("UPDATE raw_inputs SET source_id = ?, external_id = ? WHERE source_id = ? AND external_id = ?",
                  [source, event_id, link.source_id, link.event_id])  # fmt: skip
     return source
 
 
-def new_event_id(job: dict[str, Any], user_id: int) -> str:
-    """The id a job's new event has in Google, the same each time the job is tried: Google's letters (0-9, a-v)."""
-    seed = f"{user_id}:{job['id']}:{job['item_id']}:{job['queued_utc']}"
-    return "fr" + hashlib.sha256(seed.encode()).hexdigest()[:30]
+def update_suggestion(conn: sqlite3.Connection, suggestion_id: int, fields: dict[str, Any]) -> None:
+    changes = ", ".join(f"{column} = ?" for column in fields)
+    conn.execute(f"UPDATE suggestions SET {changes} WHERE id = ?", [*fields.values(), suggestion_id])
 
 
 def repeat_there(conn: sqlite3.Connection, service: Any, link: Any, item: Item, rule: str, tz: str) -> None:
@@ -638,21 +671,46 @@ def remember(
 ) -> None:
     """A new event just made on its calendar becomes one of that calendar's: a raw input as the sync would have read
     it, and the accepted suggestion that ties it to the item, the way a calendar's events are tied to theirs."""
-    if one(conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, event["id"]]):
-        saved(conn, source_id, event["id"], event, now_utc, item.id or 0, own(item))  # made before, tried again
+    only_friday(conn, user_id, item.id or 0, False)
+    raw = one(conn, "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ?", [source_id, event["id"]])
+    if raw is not None:  # made before and tried again, and maybe read there in between
+        if item.id not in made_by(conn, raw["id"]):
+            tie_new(conn, raw["id"], item, event, now_utc, user_id)
+        saved(conn, source_id, event["id"], event, now_utc, item.id or 0, own(item))
         return
     text, digest = event_digest(event)
-    raw = conn.execute(
+    made = conn.execute(
         "INSERT INTO raw_inputs (user_id, source_id, external_id, received_utc, content_hash, title, content, status) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'extracted')",
         [user_id, source_id, event["id"], format_utc(now_utc), digest, (event.get("summary") or "").strip(), text],
     ).lastrowid
-    fields = own(item) | {"when": "fixed", "times": times_in(text)}
+    tie_new(conn, made or 0, item, event, now_utc, user_id)
+
+
+def made_by(conn: sqlite3.Connection, raw_id: int) -> set[int]:
+    """The items an input's accepted suggestions are of."""
+    of = "SELECT item_id FROM suggestions WHERE raw_input_id = ? AND status = 'accepted' AND item_id IS NOT NULL"
+    return {r["item_id"] for r in rows(conn, of, [raw_id])}
+
+
+def tie_new(
+    conn: sqlite3.Connection, raw_id: int, item: Item, event: dict[str, Any], now_utc: int, user_id: int
+) -> None:
+    """The accepted suggestion that ties a new event's input to its item. What a reading in between made of it, a copy
+    of what you had, no longer is one (24 Dec, the audit: the event was tied to nothing, so its next change made a
+    second one, and a delete never reached it)."""
+    if made_by(conn, raw_id):
+        return  # that reading made another event of it here: which is whose can't be told
+    copy = "status IN ('pending', 'superseded') AND command = 'add'"
+    conn.execute(f"UPDATE suggestions SET status = 'superseded', duplicate_of = NULL WHERE raw_input_id = ? AND {copy}",
+                 [raw_id])  # fmt: skip
+    fields = own(item) | {"when": "fixed", "times": times_in(event_digest(event)[0])}
     fields |= {"blocks_time": False} if "date" in (event.get("start") or {}) else {}  # a whole day takes no time
+    now = format_utc(now_utc)
     conn.execute(
         "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
         "item_id) VALUES (?, ?, 'add', ?, 'accepted', ?, ?, ?)",
-        [user_id, raw, json.dumps(fields), format_utc(now_utc), format_utc(now_utc), item.id],
+        [user_id, raw_id, json.dumps(fields), now, now, item.id],
     )
 
 
