@@ -86,19 +86,20 @@ interface Shown {
 /** A month's weeks with what's on them, read for the six weeks its page holds. */
 const Filled = memo(function Filled({ month, offset, ...rest }: Shown & { month: string; offset: number }) {
   const from = weekStart(month, offset)
-  const calendar = useCalendar(from, 42).data
+  const calendar = useCalendar(from, 42).data // the most it answers at once (api/commands.py CalendarInput)
+  const eve = useCalendar(addDays(from, -1), 1).data // the day before too: its night is on the first (plan/drawn.ts)
   const plan = useShownPlan(`${from}T00:00`, `${addDays(from, 42)}T00:00`).data
-  return <Weeks {...rest} calendar={calendar} plan={plan} />
+  return <Weeks {...rest} calendar={calendar} eve={eve} plan={plan} />
 })
 
-const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, plan }: Shown & { calendar?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
+const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: Shown & { calendar?: Schemas["CalendarOut"]; eve?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
   const { select } = useShell()
   const today = useDate() // the calendar's date, turning at midnight (15 Nov)
   const { skinOf, light } = useLook()
   const { drag } = useDragging()
   const span = useSpan() // days dragged across, to make a break (breaks/daySpan)
   const caps = new Map(calendar?.days.map((d) => [d.date, d.cap_hours]))
-  const breaks = new Map((calendar?.days ?? []).filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
+  const breaks = new Map([...(eve?.days ?? []), ...(calendar?.days ?? [])].filter((d) => d.vacation).map((d) => [d.date, d.vacation as NonNullable<(typeof d)["vacation"]>]))
   const month = shown.slice(0, 7)
   const drawn = useDrawn(plan, breaks)
   const workLook = (b: Block) => {

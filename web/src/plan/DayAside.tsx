@@ -38,7 +38,7 @@ export function DayAside({ date, calendar, plan }: { date: string; calendar: Sch
   const hours = plan.day_hours[date] ?? 0
   // What the calendar beside it draws (plan/drawn.ts), by what became of it (23 Dec, the audit: a deleted to-do's block
   // and a missed one were both "Planned" here, and what you timed was left out).
-  const drawn = useDrawn(plan, { has: (d) => d === date && !!day?.vacation })
+  const drawn = useDrawn(plan, { has: (d) => calendar.days.some((x) => x.date === d && !!x.vacation) })
   const work = (b: Block, note: string, open = () => select(b)): Row => ({ key: b.key, time: clock(b.start), start: b.start, end: b.end, title: b.title, area: b.area, note, fixed: false, allDay: false, length: toMin(b.end) - toMin(b.start), open })
   // Not one you said you're not going to, or a break paused: it isn't on your day (as the sidebar's list, 20 Nov).
   const { going, proposed } = layers(plan.fixed.filter((f): f is Item & { start: string; end: string } => !!f.end && isOnDay(f, date)))

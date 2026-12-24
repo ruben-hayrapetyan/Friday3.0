@@ -3540,6 +3540,38 @@ await test("a break day's work is never named with a time as next (23 Dec, the a
     check(snapshotOf(fixture).nextAfter("2026-10-19T09:39", besides: [1])?.title == "Call the bank", "no break: its work, as before")
 }
 
+await test("the night before a break is drawn and said, the night after its last day isn't (24 Dec, the audit)") {
+    // bed at 2:30am: work planned at 12:15am on a break's first date was on no day, though Friday planned it there: the
+    // phone went by the date, Friday by the planning day, which runs to your day start
+    let on = { (away: [String], times: [(String, String)]) -> Snapshot in
+        snapshotOf(changed { json in
+            json["timer"] = NSNull()
+            json["days"] = ["2026-10-19", "2026-10-20", "2026-10-21"].map { date -> [String: Any] in
+                let v: [String: Any] = ["id": 1, "name": "Long weekend", "mode": "off", "day_n": 1, "days": 1, "work_min": 0, "keep_sleep": false, "things": 0, "ticked": 0]
+                return ["date": date, "cap_hours": 10.0, "bedtime": "\(date)T22:00", "core": "\(date)T23:00", "wake": "\(Words.adding(1, to: date)!)T07:30",
+                        "vacation": away.contains(date) ? v : NSNull()]
+            }
+            var plan = json["plan"] as! [String: Any]
+            let one = (plan["blocks"] as! [[String: Any]])[0]
+            plan["blocks"] = times.map { start, end -> [String: Any] in
+                var b = one
+                (b["key"], b["start"], b["end"]) = ("T1@\(start)", start, end)
+                return b
+            }
+            plan["fixed"] = [[String: Any]]()
+            json["plan"] = plan
+        })
+    }
+    let night = [("2026-10-20T00:15", "2026-10-20T02:15"), ("2026-10-20T14:00", "2026-10-20T15:00")]
+    let eve = on(["2026-10-20"], night)
+    check(eve.day("2026-10-20").map(\.start) == ["2026-10-20T00:15"], "the eve's night is drawn, the break's afternoon isn't: \(eve.day("2026-10-20").map(\.start))")
+    check(eve.nextAfter("2026-10-19T23:00", besides: [])?.start == "2026-10-20T00:15", "and it's what's next: \(eve.nextAfter("2026-10-19T23:00", besides: [])?.start ?? "-")")
+    if case .on(let block) = Day.now(eve, at: "2026-10-20T00:30") { check(block.start == "2026-10-20T00:15", block.start) } else { check(false, "at 12:30am you're on it") }
+    let last = on(["2026-10-19"], night)
+    check(last.day("2026-10-20").map(\.start) == ["2026-10-20T14:00"], "the night after the break's last day is still the break's: \(last.day("2026-10-20").map(\.start))")
+    check(last.nextAfter("2026-10-19T23:00", besides: [])?.start == "2026-10-20T14:00", "nor said as next")
+}
+
 await test("a new event's day changed after its repeat: it repeats on the new day (23 Dec, the audit)") {
     // "Every week on Wednesday", then Starts to Thursday: on Thursday once and on Wednesdays after, the row left blank
     func moved(_ row: Int, _ to: String) -> EventDraft {
