@@ -4275,5 +4275,14 @@ await test("a due said by its day alone is the day it's due (24 Dec, the audit)"
     check(words.dueDay("2026-11-06", today: today) == "Fri, Nov 6", "a bare date")
 }
 
+await test("an event over days says the day it ends (24 Dec, the audit)") {
+    // Friday 5pm to Sunday 2pm read "Friday, Oct 23 · 5–2pm"
+    let card = { (start: String, end: String) in
+        Words().cardTime(Snapshot.Block(key: "F1@\(start)", itemId: 1, title: "Retreat", start: start, end: end, fixed: true)) }
+    check(card("2026-10-23T17:00", "2026-10-25T14:00") == "Friday, Oct 23, 5pm to Sunday, Oct 25, 2pm", card("2026-10-23T17:00", "2026-10-25T14:00"))
+    check(card("2026-10-23T17:00", "2026-10-24T17:00") == "Friday, Oct 23, 5pm to Saturday, Oct 24, 5pm", "a whole day long")
+    check(card("2026-10-23T23:00", "2026-10-24T01:00") == "Friday, Oct 23 · 11pm–1am", "over one midnight: as before: \(card("2026-10-23T23:00", "2026-10-24T01:00"))")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
