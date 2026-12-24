@@ -180,6 +180,11 @@ def span_of(values: dict[str, Any]) -> tuple[int, int]:
 
 
 def length_of(values: dict[str, Any], zone: str) -> int:
+    """How long each time lasts. One that doesn't end after it starts is refused, as an event that happens once is (24
+    Dec, the audit: changed on its Inbox card, a repeat was taken with every time ending a week before it began)."""
+    begins, ends = span_of(values)
+    if ends <= begins:
+        raise FieldError("end_utc", "must be after the start")
     return lasts(*span_of(values), zone)
 
 

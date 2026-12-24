@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { answer, answersNow, forgetTaken, settled, unanswer } from "./answers"
+import { answer, answersNow, forgetTaken, settled, unanswer, withEdit } from "./answers"
 import type { Schemas } from "@/api/client"
 
 const s = (id: number) => ({ id }) as Schemas["SuggestionOut"]
@@ -45,5 +45,23 @@ describe("an answer against the server's list", () => {
   })
   it("holds when the list no longer has it", () => {
     expect(settled([r(1, 7, 4_000)], new Set([2]), 5_000)).toHaveLength(1)
+  })
+})
+
+// 24 Dec, the audit: the end alone was sent, so a weekly event whose card had moved on to its next time got its old
+// start and a new end a week later
+describe("an edited field of a suggestion", () => {
+  const shown = { title: "Chess club", start: "2026-10-27T18:00", end: "2026-10-27T19:00" }
+  it("takes the other half of an event's time with it, as the card shows it", () => {
+    expect(withEdit({}, shown, "end", "2026-10-27T20:00")).toEqual({ start: "2026-10-27T18:00", end: "2026-10-27T20:00" })
+    expect(withEdit({}, shown, "start", "2026-10-27T17:30")).toEqual({ start: "2026-10-27T17:30", end: "2026-10-27T19:00" })
+  })
+  it("keeps what you changed before", () => {
+    const first = withEdit({ title: "Chess" }, shown, "end", "2026-10-27T20:00")
+    expect(withEdit(first, shown, "start", "2026-10-27T17:30")).toEqual({ title: "Chess", start: "2026-10-27T17:30", end: "2026-10-27T20:00" })
+  })
+  it("adds nothing that isn't there", () => {
+    expect(withEdit({}, { title: "Essay", due: "2026-10-27T23:59" }, "due", null)).toEqual({ due: null })
+    expect(withEdit({}, { end: "2026-10-27T19:00" }, "end", "2026-10-27T20:00")).toEqual({ end: "2026-10-27T20:00" })
   })
 })

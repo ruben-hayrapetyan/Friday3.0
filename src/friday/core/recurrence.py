@@ -178,6 +178,17 @@ def skips_at(rule: str, clock: time) -> str:
     )
 
 
+def skips_moved(rule: str, by: timedelta) -> str:
+    """The rule with the times it skips moved as its times are."""
+
+    def moved(at: re.Match[str]) -> str:
+        return (datetime.strptime(at[0], "%Y%m%dT%H%M%S") + by).strftime("%Y%m%dT%H%M%S")
+
+    return ";".join(
+        re.sub(r"\d{8}T\d{6}", moved, part) if part.upper().startswith("EXDATE=") else part for part in rule.split(";")
+    )
+
+
 def local_until(part: str) -> str:
     """An end written in UTC (`UNTIL=20261210T150000Z`, as Google, Canvas and Outlook write it) as the end of that day,
     in the local times the rule's start is in: dateutil refuses UTC against a local start, and the repeat never came

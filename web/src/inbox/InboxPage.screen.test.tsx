@@ -142,6 +142,25 @@ describe("the Inbox", () => {
     expect((await friday.q<{ title: string }[]>("items")).some((i) => i.title === "Practice prelim 2")).toBe(false)
   })
 
+  // 24 Dec, the audit: the end alone was sent, onto a start read last week
+  it("sends an event's start with the end you changed, marking only the end as edited", async () => {
+    const { user } = await openInbox()
+    const { input } = (await friday.q<Inbox>("inbox")).suggestions.find((s) => s.input.title === "Advising appointment")!
+    await user.click(await findRow("Advising appointment"))
+    await user.click(await screen.findByRole("button", { name: /^Edit/ }))
+    const time = screen.getByRole("textbox", { name: "end time" })
+    await user.clear(time)
+    await user.type(time, "1pm{Enter}")
+    expect(screen.getAllByText("edited")).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: /Update it/ }))
+    const sent = await waitForSent("suggestion_accept")
+    expect(sent.body).toEqual({ id: 150, edits: { start: input.start, end: `${String(input.start).slice(0, 10)}T13:00` } })
+    await waitFor(async () => expect((await friday.q<Inbox>("inbox")).suggestions.some((s) => s.id === 150)).toBe(false))
+    const accepted = (await friday.q<{ id: number; command: string }[]>("log_list")).find((c) => c.command === "suggestion_accept")!
+    await friday.c("undo", { command_id: accepted.id })
+    expect((await friday.q<Inbox>("inbox")).suggestions.some((s) => s.id === 150)).toBe(true)
+  })
+
   it("weighs what accepting a changed event would do, and rejecting it asks why", async () => {
     const { user } = await openInbox()
     await user.click(await findRow("Advising appointment"))

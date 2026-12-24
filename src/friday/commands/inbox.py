@@ -298,7 +298,8 @@ def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
     found = one(ctx.conn, "SELECT * FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
-    item_id = apply(ctx, found, json.loads(found["input"]) | inp.edits, inp.edits)
+    said = as_shown(ctx, found)
+    item_id = apply(ctx, found | {"input": json.dumps(said)}, said | inp.edits, inp.edits)
     ctx.db.update(
         "suggestions", {"id": inp.id}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
     )
@@ -307,6 +308,14 @@ def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
         ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, lambda i, f: ctx.db.update("suggestions", {"id": i}, f)
     )
     return Changed(message=f"Accepted; set aside {gone} you now have" if gone else "Accepted")
+
+
+def as_shown(ctx: Ctx, suggestion: dict[str, Any]) -> dict[str, Any]:
+    """What a suggestion says as its card shows it: a repeat's next time moves on while it waits, and an end changed
+    there is that time's (24 Dec, the audit: held against the time it was read with, a chess club's evening lasted a
+    week)."""
+    said = json.loads(suggestion["input"])
+    return coming(said, ctx.tz, ctx.now_utc) or said
 
 
 @command("suggestion_restore")
@@ -359,7 +368,7 @@ def apply(
     back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
     if back is not None:  # on a calendar again: the same event, as that calendar has it now
         suggestion, fields = suggestion | {"command": "edit"}, fields | {"id": back}
-    began = as_it_began(fields, json.loads(suggestion["input"]))  # a repeat's times, from its first (commands/feeds.py)
+    began = as_it_began(fields, json.loads(suggestion["input"]), ctx.tz)  # a repeat's, from its first (feeds.py)
     if suggestion["command"] == "edit" or suggestion["duplicate_of"]:
         target = fields.pop("id", None) or suggestion["duplicate_of"]
         # What a reading says again; an event's place too (27 Oct), when it's an event that changed.
@@ -404,7 +413,7 @@ def apply(
     fields = with_end(fields, ctx.settings["presets"])  # one suggested before events read without an end got one
     if calendar in CALENDARS:  # a feed's or a calendar's own: it stays theirs, never copied to another
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
-    fields |= {k: began[k] for k in ("start", "end", "due") if "first" in fields and began.get(k)}
+    fields |= {k: began[k] for k in ("start", "end", "due", "every") if "first" in fields and began.get(k)}
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
     made = add(ctx, given, zone=fields.get("zone"))
     if made.item and repeating:
@@ -512,14 +521,15 @@ def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
     found.sort(key=lambda s: (json.loads(s["input"]) | inp.edits).get("preset") not in FIXED_FIRST)
     refused: dict[int, str] = {}
     for s in found:
-        fields = json.loads(s["input"]) | inp.edits
+        said = as_shown(ctx, s)
+        fields = said | inp.edits
         name = str(fields.get("title") or "One")
         if (doubt := json.loads(s["quotes"] or "{}").get("doubt")) and not set(extract.DATE_FIELDS) & set(inp.edits):
             refused[s["id"]] = f"{name} waits for you: {doubt}"
             continue
         try:
             with ctx.db.together():
-                item_id = apply(ctx, s, fields, inp.edits)
+                item_id = apply(ctx, s | {"input": json.dumps(said)}, fields, inp.edits)
         except ValueError as error:  # one the AI wrote wrong waits, the rest go in (23 Dec, the audit: it refused all)
             refused[s["id"]] = f"{name} couldn't be added: {why_not(error)}"
             continue
@@ -528,8 +538,8 @@ def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
         )
     if len(refused) == len(found):
         raise FieldError("batch", "; ".join(refused.values()))
-    said = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
-    return BatchOut(message=said, waiting=sorted(refused))
+    words = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
+    return BatchOut(message=words, waiting=sorted(refused))
 
 
 def why_not(error: ValueError) -> str:
@@ -728,7 +738,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             source=s["source"] or "",
             origin=s["origin"] or "",
             command=s["command"],
-            input=coming(json.loads(s["input"]), ctx.tz, ctx.now_utc) or json.loads(s["input"]),
+            input={k: v for k, v in as_shown(ctx, s).items() if k != "times"},  # (Friday's own note: lastread.py)
             quotes=json.loads(s["quotes"]),
             confidence=s["confidence"],
             duplicate_of=s["duplicate_of"],
