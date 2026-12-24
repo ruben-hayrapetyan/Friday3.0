@@ -34,6 +34,7 @@ from friday.commands.fitting import (
     late_hours,
     late_words,
     later_by,
+    nothing_later,
     shorter,
     soft_past,
 )
@@ -452,7 +453,7 @@ def summed(
         named = " and ".join(date.fromisoformat(d.date).strftime("%A") for d in later_days[:2])
         verdict, words = "tight", f"Fits, with work ending later on {named}"
     else:
-        verdict, words = "fits", "Fits: nothing gets later"
+        verdict, words = "fits", nothing_later(was.report, plan.report, NOISE_H)
     if sooner and verdict != "late":
         words += f"; {sooner[0].title} {'and more ' if len(sooner) > 1 else ''}less late"
     return WhatIfOut(

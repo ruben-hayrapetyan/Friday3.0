@@ -35,6 +35,7 @@ from friday.planner.snapshot import Snapshot, read_snapshot, take_snapshot
 TIGHT_MIN = 120  # a new task with less free time than this before it must start fits only just
 STEP_MIN = 30  # other times for an event are tried this far apart, up to half a day either way
 SHOWN = 3
+LATER_H = 0.05  # hours a finish moves past its due before it counts as later
 
 
 @query("fit")
@@ -222,6 +223,15 @@ def late_words(later: list[FitLate], slipped: list[str]) -> str:
     return listed(later) + (f"; and {said_past(slipped)}" if slipped else "")
 
 
+def nothing_later(was: dict[str, Any], now: dict[str, Any], over: float = LATER_H) -> str:
+    """A change that makes no due ahead later, by the two plans' reports; work already overdue that ends later still is
+    said (24 Dec), or the calendar beside the words would show it."""
+    old = late_hours(was)
+    if any(h > old.get(i, 0.0) + over for i, h in late_hours(now).items()):
+        return "Fits: no deadline ahead gets later, but overdue work does"
+    return "Fits: nothing gets later"
+
+
 def moving(moved: int) -> str:
     return f", {moved} block{' moves' if moved == 1 else 's move'}" if moved else ""
 
@@ -258,7 +268,9 @@ def quickly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
 def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut:
     with ThreadPoolExecutor(2) as pool:
         without, plan = pool.map(lambda snapshot: plan_snapshot(snapshot, warm=True), (before, after))
-    later = later_by(without.report, plan.report, titles, 0.05)
+    # dues ahead, as What if's answer (24 Dec, the audit: of work already overdue it said "would make Old essay finish
+    # 14 h 30 min later past its due", late wherever it goes, while What if said the same dinner fits)
+    later = later_by(without.report, plan.report, titles, LATER_H, only=dues_ahead(after, "hard"))
     slipped = sorted(titles.get(i, f"T{i}") for i in soft_past(after, plan) - soft_past(before, without))
     blocks = lambda assembled: {(b.item_id, b.start_utc, b.end_utc) for b in assembled.blocks}  # noqa: E731
     known = {i.id for i in before.items}
@@ -269,7 +281,8 @@ def exactly(before: Snapshot, after: Snapshot, titles: dict[int, str]) -> FitOut
     if later_nights:
         return FitOut(verdict="tight", said="Fits, but only with later nights than you have now", exact=True,
                       later_nights=True, moved=moved)  # fmt: skip
-    return FitOut(verdict="fits", said="Fits: nothing gets later" + moving(moved), exact=True, moved=moved)
+    said = nothing_later(without.report, plan.report) + moving(moved)
+    return FitOut(verdict="fits", said=said, exact=True, moved=moved)
 
 
 def worst_first(found) -> list[FitLate]:  # noqa: ANN001

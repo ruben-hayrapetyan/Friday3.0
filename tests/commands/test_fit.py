@@ -224,3 +224,37 @@ def week_behind(tmp_path: Path) -> App:
     for n in range(4):
         app.do("add", title=f"PS {n}", preset="Assignment", due=f"2026-10-{20 + n}T23:00", duration_min=240)
     return app.at("2026-10-19T09:00")
+
+
+def test_check_exactly_leaves_overdue_work_out_as_what_if_does(tmp_path: Path) -> None:
+    """24 Dec, the audit: one dinner "would make Old essay 2 finish 14 h 30 min later past its due", of work already
+    overdue, while What if said it fits. Late wherever it goes, it's no deadline made later; that it moves is said."""
+    _, exact, tried = said_by_all(week_behind(tmp_path), DINNER | {"end": "2026-10-19T20:00"})
+    assert exact["later"] == [] and exact["verdict"] != "late"
+    assert exact["said"] == "Fits, but only with later nights than you have now"
+    assert tried["said"].startswith("Fits, with work ending later on ") and tried["later"] == []
+
+
+def test_overdue_work_that_ends_later_is_said_beside_fits(tmp_path: Path) -> None:
+    app = new_app(tmp_path, now="2026-10-16T09:00")
+    app.do("add", title="Old essay", preset="Assignment", due="2026-10-18T18:00", duration_min=180)
+    call = app.do("add", title="Call home", duration_min=30)["item"]["id"]
+    app.do("pin", id=call, start="2026-10-19T20:00", end="2026-10-19T20:30", kind="locked")  # the day's work ends here
+    app.at("2026-10-19T09:00")
+    talk = {"title": "Talk", "when": "fixed", "start": "2026-10-19T09:00", "end": "2026-10-19T12:00"}
+    quick, exact, tried = said_by_all(app, talk)
+    said = "Fits: no deadline ahead gets later, but overdue work does"
+    assert quick["said"] == "Fits: no deadline gets later"
+    assert exact["said"].startswith(f"{said}, ") and tried["said"] == said
+    assert (exact["verdict"], tried["verdict"]) == ("fits", "fits")
+
+
+def test_nothing_gets_later_is_said_only_when_nothing_does() -> None:
+    report = lambda **late: {"late_hours": late}  # noqa: E731
+    said = fitting.nothing_later
+    assert said(report(), report()) == "Fits: nothing gets later"
+    assert said(report(**{"4": 20.0}), report(**{"4": 20.0})) == "Fits: nothing gets later"
+    assert said(report(**{"4": 20.0}), report(**{"4": 12.0})) == "Fits: nothing gets later"
+    assert said(report(**{"4": 20.0}), report(**{"4": 26.0})) == (
+        "Fits: no deadline ahead gets later, but overdue work does"
+    )
