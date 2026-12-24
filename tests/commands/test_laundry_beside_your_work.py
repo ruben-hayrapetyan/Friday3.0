@@ -92,6 +92,7 @@ def test_it_runs_from_when_it_really_began(tmp_path: Path) -> None:
     fold, laundry = folding(app)
     replan(app.conn, app.now_utc)
     app.at("2026-10-19T13:30").do("review_task", item_id=laundry, status="not_done")
+    app.do("review_task", item_id=fold, status="not_done")
     app.at("2026-10-19T14:00").do("start", id=laundry)
     app.at("2026-10-19T14:20")
     began, length = build_input(take_snapshot(app.conn, app.now_utc)).running[laundry]
