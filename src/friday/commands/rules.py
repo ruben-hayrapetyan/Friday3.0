@@ -176,7 +176,7 @@ def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
     except json.JSONDecodeError as error:
         raise FieldError("overrides", "not JSON") from error
     chain, said = read_all(inp.text) if inp.text.strip() and not overrides else ([], "Prefer")
-    if len(chain) > 1:  # "no work 7:10–7:20 and 7:30–7:40": a rule for each, the first with the rest beside it
+    if len(chain) > 1:  # "no work 7:10–7:20 and 7:30–7:40", "keep evenings and weekends free": the first, the rest
         first, *rest = (read_out(ctx, r, said, inp.editing) for r in chain)
         return first.model_copy(update={"also": rest})
     reading, strength = described(ctx, inp.text, {k: v for k, v in overrides.items() if v is not None or k == "days"})
@@ -298,8 +298,9 @@ def events_ahead(ctx: Ctx) -> list[tuple[str, str | None]]:
 
 @command("rule_add", affects_plan=True)
 def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
-    """Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day
-    adds a rule for each (8 Nov), in one command, so one Undo takes them all back."""
+    """Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day, or
+    keeps two whens free ("keep evenings and weekends free"), adds a rule for each, in one command, so one Undo takes
+    them all back."""
     chain = chained(inp.text) if not inp.overrides else []
     if len(chain) > 1:
         owned_by_file(ctx)
@@ -311,7 +312,7 @@ def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
 
 
 def chained(text: str) -> list[Reading]:
-    """The rules a sentence says when it says more than one stretch of the day; one or none otherwise."""
+    """The rules a sentence says when it says more than one (`read_all`); one or none otherwise."""
     return read_all(text)[0] if text.strip() else []
 
 

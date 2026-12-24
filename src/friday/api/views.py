@@ -744,7 +744,7 @@ class RuleReadOut(Model):
     sentence: str
     effect: str
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
-    also: list["RuleReadOut"] = []  # the sentence's other rules, when it says several stretches of the day (8 Nov)
+    also: list["RuleReadOut"] = []  # the sentence's other rules, when it says more than one (`read_all`)
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
     # whose kept history starts over, and that rule's sentence.
     starts_over: bool = False
