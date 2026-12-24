@@ -8,7 +8,7 @@ import { H, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { dur, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
-import { againstPlan, type Finished as FinishedProject } from "./model"
+import { againstPlan, type Finished as FinishedProject, FINISHED_SHOWN } from "./model"
 
 export const FINISHED_KEY = ["projects_finished"] as const
 export const useFinished = () => useQuery({ queryKey: FINISHED_KEY, queryFn: () => query("projects_finished") })
@@ -40,7 +40,7 @@ export function Finished({ today, asked = null }: { today: string; asked?: numbe
         <Icon name={open ? "caret-down" : "caret-right"} size={12} style={{ color: "var(--color-neutral-400)" }} />
         <H size={20}>Finished</H>
         <span className="fr-kicker">
-          {found.length} {found.length === 1 ? "project" : "projects"} · what each took against its plan
+          {found.length < FINISHED_SHOWN ? found.length : `the last ${found.length}`} {found.length === 1 ? "project" : "projects"} · what each took against its plan
         </span>
       </button>
       {open &&

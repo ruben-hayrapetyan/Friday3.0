@@ -272,3 +272,22 @@ describe("hours a week over the most Friday takes", () => {
   })
 })
 
+describe("the Finished shelf", () => {
+  const shelf = async (n: number) => {
+    page({ projects_finished: Array.from({ length: n }, (_, i) => done(i + 100)) })
+    return (await screen.findByRole("button", { name: /^Finished/ })).textContent
+  }
+  // Friday sends the last 30: "30 projects" was said however many there were
+  it("says the last 30 when it's all Friday sends", async () => {
+    expect(await shelf(30)).toContain("the last 30 projects")
+    cleanup()
+    expect(await shelf(29)).toContain("29 projects")
+    cleanup()
+    expect(await shelf(1)).toContain("1 project ·")
+  })
+  it("and 30 is what Friday sends", () => {
+    const server = readFileSync(join(__dirname, "../../../src/friday/commands/archive.py"), "utf8")
+    expect(/^FINISHED_SHOWN = (\d+)/m.exec(server)?.[1]).toBe("30")
+  })
+})
+
