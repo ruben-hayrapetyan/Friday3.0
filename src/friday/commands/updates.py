@@ -13,7 +13,9 @@ the code) never looks, and Settings says so.
 Test users (H224–H227): a code the hub made, typed in Settings → Updates, is kept with your data and sent with
 every look and download from then on; the site answers with the test users' feed (their version on top) and whose code
 it is, or that it doesn't know it. Leaving forgets the code, and you're offered everyone's newest version, which can
-have a lower number (16 Dec: the two lines' numbers don't line up), unless it couldn't open your data."""
+have a lower number (16 Dec: the two lines' numbers don't line up), unless it couldn't open your data. Someone removed
+in the hub is offered the same from the next look that reaches the site; a test version that waited to go in doesn't,
+either way (24 Dec), and one of everyone's waits on."""
 
 import json
 import logging
@@ -256,7 +258,8 @@ def check_due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
 
 def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
     """After a look that worked: what went wrong before it is over. A version waiting to go in waits on, and one
-    downloading goes on, unless it isn't offered to you any more; one waiting gives way to a newer one too."""
+    downloading goes on, unless it isn't offered to you any more; one waiting gives way to a newer one too. What isn't
+    offered to you leaves the disk, whoever unpacked it: this server may have started since."""
     found = [e["version"] for e in offered(conn, user_id)]
     with LOCK:
         run.look_failed = None
@@ -265,6 +268,7 @@ def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
         still = found[:1] if run.state == "ready" else found
     if run.version is not None and run.version not in still:
         dont_put_in(run, {run.version})
+    throw_away(lambda version: version not in found)
 
 
 # What the page shows
@@ -535,7 +539,9 @@ def update_test_leave(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     kv_set(ctx.conn, "update_test_user", None, ctx.user_id)
     kv_set(ctx.conn, "update_newer", newer, ctx.user_id)  # the test users' version isn't offered now, even before
     ctx.conn.commit()  # the look below answers
-    dont_put_in(run_for(ctx.conn), {v for v, entry in notes.items() if entry.get("test")})
+    theirs = {v for v, entry in notes.items() if entry.get("test")}
+    dont_put_in(run_for(ctx.conn), theirs)
+    throw_away(theirs.__contains__)
     return look_now(ctx) if feed_url() and have() else status(ctx)
 
 
@@ -549,6 +555,39 @@ def dont_put_in(run: Run, versions: set[str]) -> None:
             run.state, run.staged = "idle", None
     if linux_app.waiting_version() in versions:
         linux_app.forget_waiting()
+
+
+UNUSED = ".unused-"  # beside the versions unpacked: those on their way out
+UNPACKED = re.compile(rf"(?:{re.escape(UNUSED)})?\d+(?:\.\d+){{2,3}}")  # a version's folder here, and nothing else's
+
+
+def throw_away(unwanted: Callable[[str], bool]) -> None:
+    """The versions unpacked here that aren't to go in leave the disk, so nobody who was given one can put it in: the
+    Mac app, told "when you quit", hears of a change only from the page that told it (24 Dec, the user's answer: someone
+    removed as a test user still got the test version that waited). Each moved aside in an instant, so what's found in
+    its place is all of it or nothing, then dropped beside your work: it's a gigabyte."""
+    folder = staging_folder()
+    try:
+        there = [found for found in folder.iterdir() if UNPACKED.fullmatch(found.name) and unwanted(found.name)]
+    except OSError:
+        return
+    aside = []
+    for found in there:
+        gone = found if found.name.startswith(UNUSED) else found.with_name(f"{UNUSED}{found.name}")
+        try:
+            if gone != found:
+                shutil.rmtree(gone, ignore_errors=True)  # one a Friday that stopped here had left
+                found.rename(gone)
+        except OSError as wrong:
+            log.info("%s, which isn't to go in, stays: %s", found, wrong)
+            continue
+        aside.append(gone)
+    if aside:
+        threading.Thread(
+            target=lambda: [shutil.rmtree(gone, ignore_errors=True) for gone in aside],
+            name="update-unused",
+            daemon=True,
+        ).start()
 
 
 @command("update_later", logged=False)
