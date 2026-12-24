@@ -62,6 +62,8 @@ REPEAT_WORDS = {
     "annually": "FREQ=YEARLY",
 }
 DINNER = re.compile(r"\b(dinner|supper)s?\b", re.IGNORECASE)
+BREAKFAST = re.compile(r"\bbreakfasts?\b", re.IGNORECASE)
+SIX_IN_THE_EVENING = re.compile(r"^([56]):([0-5]\d)(?:-\d{1,2}(?::\d{2})?)?$")  # 6:30, 5:45-7:00: no am or pm, no 06:30
 MORNING_OR_NOT = re.compile(r"^([7-9]|1[01]):(\d{2})(?![\dap])")  # 7:30, 7:30-9:00: no am or pm, and no 07:30
 # Meals are routines, and their time range is when they may happen, not a fixed sitting.
 MEAL = re.compile(r"\b(breakfast|brunch|lunch|dinner|supper|meal)s?\b", re.IGNORECASE)
@@ -849,6 +851,8 @@ class Parser:
             self.leave_times_without_a_day()
         self.settle_lone_words()
         self.dinner_in_the_evening()
+        self.breakfast_in_the_morning()
+        self.midnight_ends_its_day()
         self.next_time_it_comes()
         self.result.spans.sort(key=lambda s: s.start)
         self.fields["title"] = " ".join(self.tokens[i].text for i in self.title_at)
@@ -914,9 +918,32 @@ class Parser:
         for i, word in enumerate(self.words):
             typed = MORNING_OR_NOT.match(word)
             if typed and f"{int(typed[1]):02d}:{typed[2]}" == start[11:] and self.typed_bare(i, word):
-                for side in ("start_local", "end_local"):
-                    self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + timedelta(hours=12))
+                self.later_by(timedelta(hours=12))
                 return
+
+    def breakfast_in_the_morning(self) -> None:
+        """Breakfast at 6:30, with no am or pm, is the morning's, where 6:30 is else the evening's (24 Dec, the audit:
+        "breakfast tomorrow 6:30" was at 6:30pm)."""
+        start = self.fields.get("start_local")
+        if start is None or not BREAKFAST.search(" ".join(self.tokens[i].text for i in self.title_at)):
+            return
+        for i, word in enumerate(self.words):
+            typed = SIX_IN_THE_EVENING.match(word.rpartition("@")[2])
+            if typed and f"{int(typed[1]) + 12}:{typed[2]}" == start[11:] and i not in self.title_at:
+                self.later_by(-timedelta(hours=12))
+                return
+
+    def midnight_ends_its_day(self) -> None:
+        """An event at midnight starts as its day ends, at 12am, not a minute before (24 Dec, the audit: "party at
+        midnight" was 11:59pm to 12:59am); a due at midnight is still that day's last minute."""
+        if "rrule" in self.fields or self.fields.get("start_local", "")[11:] != "23:59":
+            return
+        if any(self.typed_bare(i, "midnight") and i not in self.title_at for i in range(len(self.words))):
+            self.later_by(timedelta(minutes=1))
+
+    def later_by(self, by: timedelta) -> None:
+        for side in ("start_local", "end_local"):
+            self.fields[side] = format_local(datetime.fromisoformat(self.fields[side]) + by)
 
     def next_time_it_comes(self) -> None:
         """A weekday whose time is over today is next week's ("call mom wed 2pm", said that Wednesday at 3), and a

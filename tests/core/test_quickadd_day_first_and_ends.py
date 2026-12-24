@@ -131,3 +131,51 @@ def test_two_bare_numbers_or_a_count_are_no_range(text: str) -> None:
 def test_the_range_reader_itself() -> None:
     assert parse_time_range("9am-5") == (9 * 60, 17 * 60)
     assert parse_time_range("9-5") is None and parse_time_range("9am-13") is None and parse_time_range("9am-0") is None
+
+
+# "party at midnight" was 11:59pm to 12:59am.
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        ("party at midnight", "2026-12-25T00:00", "2026-12-25T01:00"),
+        ("party fri at midnight", "2026-12-26T00:00", "2026-12-26T01:00"),  # the end of Friday
+        ("party fri@midnight", "2026-12-26T00:00", "2026-12-26T01:00"),
+        ("party dec 31 at midnight 2h", "2027-01-01T00:00", "2027-01-01T02:00"),
+        ("party midnight fri", "2026-12-26T00:00", "2026-12-26T01:00"),
+        ("fri party at midnight", "2026-12-26T00:00", "2026-12-26T01:00"),
+        ("party fri 11:59pm", "2026-12-25T23:59", "2026-12-26T00:59"),  # that minute, as typed
+        ("party fri from midnight to 2am", "2026-12-25T00:00", "2026-12-25T02:00"),
+    ],
+)
+def test_an_event_at_midnight_starts_as_the_day_ends(text: str, start: str, end: str) -> None:
+    assert event(text) == ("party", start, end)
+    assert event(format_line(fields(text)))[1:] == (start, end)
+
+
+def test_a_due_at_midnight_is_still_the_end_of_its_day() -> None:
+    assert fields("essay due fri midnight")["due_local"] == "2026-12-25T23:59"
+    assert parse_time("midnight") == 23 * 60 + 59
+
+
+# "breakfast tomorrow 6:30" was in the evening.
+
+
+@pytest.mark.parametrize(
+    ("text", "start", "end"),
+    [
+        ("breakfast tomorrow 6:30", "release_local 2026-12-25T06:30", "due_local 2026-12-25T07:30"),
+        ("breakfast with Sam tomorrow 6:30", "start_local 2026-12-25T06:30", "end_local 2026-12-25T07:30"),
+        ("breakfast 5:45-7:00 fri", "release_local 2026-12-25T05:45", "due_local 2026-12-25T07:00"),
+        ("breakfast with Sam fri 6:30pm", "start_local 2026-12-25T18:30", "end_local 2026-12-25T19:30"),  # as typed
+        ("breakfast with Sam fri 18:30", "start_local 2026-12-25T18:30", "end_local 2026-12-25T19:30"),
+        ("gym with Sam fri 6:30", "start_local 2026-12-25T18:30", "end_local 2026-12-25T19:30"),
+        ("dinner with Sam fri 6:30", "start_local 2026-12-25T18:30", "end_local 2026-12-25T19:30"),
+    ],
+)
+def test_breakfast_is_in_the_morning(text: str, start: str, end: str) -> None:
+    said = fields(text)
+    for name, value in (s.split() for s in (start, end)):
+        assert said[name] == value
+    assert parse(format_line(said), THURSDAY, presets=DEFAULT_PRESETS).fields == said
