@@ -793,9 +793,14 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
     dates = {r["id"]: r["occurrence_date"] for r in rows(ctx.conn, "SELECT id, occurrence_date FROM items WHERE "
                                                           "series_id = ?", [inp.id])}  # fmt: skip
     back = sorted(i for i in taken if i in dates and (last is None or dates[i] <= last.isoformat()))
-    if back:
-        bring_back_stopped(ctx, inp.id, back)
-    ctx.db.update("series", {"id": inp.id}, {"ended_items": json.dumps(sorted(taken - set(back)))})
+    ended: dict[str, Any] = {"ended_items": json.dumps(sorted(taken - set(back)))}
+    if found["active"]:
+        if back:
+            bring_back_stopped(ctx, inp.id, back)
+    elif found["stopped_items"] is not None:
+        # switched off, they wait for it to start again (24 Dec, the audit: they came back at once)
+        ended["stopped_items"] = json.dumps(sorted({*json.loads(found["stopped_items"]), *back}))
+    ctx.db.update("series", {"id": inp.id}, ended)
     if external:
         if last is None or back or (found["ends_on"] and last.isoformat() > found["ends_on"]):
             reread_repeat(ctx, found["external_id"])
@@ -1060,9 +1065,24 @@ def series_resume(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
         reread_repeat(ctx, found["external_id"])
     else:
         taken = found["stopped_items"]
-        bring_back_stopped(ctx, inp.id, None if taken is None else json.loads(taken))
+        bring_back_stopped(ctx, inp.id, None if taken is None else up_to_its_end(ctx, found, json.loads(taken)))
         materialize_series(ctx, inp.id)
     return series_out(ctx, inp.id)
+
+
+def up_to_its_end(ctx: Ctx, row: dict[str, Any], stopped: list[int]) -> list[int]:
+    """Which of the times Stop took a repeat still has: one ended while it was off keeps the later ones put away with
+    the rest its end took (24 Dec, the audit: every week to March came back, "until Nov 24" beside them)."""
+    ends = ends_of(ctx, row)
+    if ends is None:
+        return stopped
+    dates = {r["id"]: r["occurrence_date"] for r in rows(ctx.conn, "SELECT id, occurrence_date FROM items WHERE "
+                                                          "series_id = ?", [row["id"]])}  # fmt: skip
+    late = {i for i in stopped if dates.get(i, "") > ends.isoformat()}
+    if late:
+        put_by = sorted({*json.loads(row["ended_items"] or "[]"), *late})
+        ctx.db.update("series", {"id": row["id"]}, {"ended_items": json.dumps(put_by)})
+    return [i for i in stopped if i not in late]
 
 
 def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> None:
