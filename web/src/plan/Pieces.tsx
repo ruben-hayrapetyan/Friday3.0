@@ -458,13 +458,11 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
       style={{
         ...box(p),
         pointerEvents: "none",
-        padding: "4px 7px 4px 9px",
         borderRadius: 6,
         background: s.bg,
         border: s.bd,
         color: s.fg,
         opacity: s.op,
-        fontSize: 12,
         fontWeight: 500,
         overflow: "hidden",
         textOverflow: "ellipsis",
@@ -476,7 +474,8 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
   )
 }
 
-/** A new or moved event, drafted in the drawer: dashed until it is saved. */
+/** A new or moved event, drafted in the drawer: dashed until it is saved. Its words as box() sizes them for its height,
+ * as a ghost's are (24 Dec, the audit: a quarter hour's title was cut to a sliver), a short one's on their one line. */
 export function DraftBox({ p, title }: { p: Placed<unknown>; title: string }) {
   return (
     <div
@@ -484,14 +483,13 @@ export function DraftBox({ p, title }: { p: Placed<unknown>; title: string }) {
         ...box(p),
         pointerEvents: "none",
         zIndex: 3,
-        padding: "4px 8px",
         borderRadius: 6,
-        fontSize: 12,
         fontWeight: 500,
         color: "var(--color-text)",
         background: "color-mix(in srgb, var(--color-accent) 8%, var(--color-surface))",
         border: "1.5px dashed var(--color-accent)",
         overflow: "hidden",
+        ...(p.height < 30 ? { textOverflow: "ellipsis", whiteSpace: "nowrap" } : {}),
       }}
     >
       {title || "New event"}

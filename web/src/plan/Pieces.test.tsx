@@ -101,3 +101,30 @@ describe("the \"Skip?\" on an optional event", () => {
     expect(faint).toEqual([])
   })
 })
+
+describe("a quarter hour drawn dashed", () => {
+  const boxes = (minutes: number) => {
+    const b = block({ title: "A long title for a very short time", end: `${DAY}T14:${minutes}` })
+    onePage(
+      DAY,
+      <>
+        <GhostBox p={placed(b, minutes)} />
+        <DraftBox p={placed(b, minutes)} title={b.title} />
+        <BlockBox p={placed({ ...b, title: "Drawn" }, minutes)} isCur={false} selected={false} done={false} today={DAY} onOpen={() => {}} onGrab={() => {}} onResize={() => {}} />
+      </>,
+    )
+    const type = (el: HTMLElement) => ({ padding: el.style.padding, size: el.style.fontSize, line: el.style.lineHeight })
+    const out = { dashed: screen.getAllByText(b.title).map((el) => ({ ...type(el), wrap: el.style.whiteSpace, cut: el.style.textOverflow })), block: type(document.querySelector("[data-block-key]") as HTMLElement) }
+    cleanup()
+    return out
+  }
+  it("has its words in one line, sized and placed as a block's of that length", () => {
+    const { dashed, block } = boxes(15)
+    for (const box of dashed) expect(box).toEqual({ ...block, wrap: "nowrap", cut: "ellipsis" })
+  })
+  it("an hour's as a block's of an hour, a draft's long title wrapping as before", () => {
+    const { dashed, block } = boxes(59)
+    for (const { padding, size, line } of dashed) expect({ padding, size, line }).toEqual(block)
+    expect(dashed[1].wrap).toBe("")
+  })
+})
