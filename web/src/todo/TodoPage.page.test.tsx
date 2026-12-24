@@ -54,6 +54,60 @@ const picked = () => screen.queryByRole("toolbar")?.getAttribute("aria-label") ?
 const panel = () => document.querySelector('[data-panel="todo-detail"]')
 const seven = [1, 2, 3, 4, 5, 6, 7].map((id) => todo(id, `Task ${id}`))
 
+describe("Shift takes the run from the row you clicked last", () => {
+  // ⌘-click 2, Escape, open 5, Shift-click 7 picked 2 to 7: Delete then took four you never meant
+  it("the one open, not one picked before it", async () => {
+    page(seven)
+    await rows(7)
+    fireEvent.click(row(2), { metaKey: true })
+    expect(picked()).toBe("1 task picked")
+    fireEvent.click(row(5))
+    fireEvent.click(row(7), { shiftKey: true })
+    expect(picked()).toBe("3 tasks picked")
+  })
+
+  it("none once what was picked is let go, by Escape or the bar's ✕", async () => {
+    page(seven)
+    await rows(7)
+    fireEvent.click(row(2), { metaKey: true })
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(picked()).toBe("none")
+    fireEvent.click(row(6), { shiftKey: true })
+    expect(picked()).toBe("1 task picked")
+    fireEvent.click(screen.getByRole("button", { name: "Clear the picked tasks" }))
+    fireEvent.click(row(3), { shiftKey: true })
+    expect(picked()).toBe("1 task picked")
+  })
+
+  it("nor from one you clicked again to close it", async () => {
+    page(seven)
+    await rows(7)
+    fireEvent.click(row(2))
+    fireEvent.click(row(2)) // closed
+    fireEvent.click(row(5), { shiftKey: true })
+    expect(picked()).toBe("1 task picked")
+  })
+})
+
+// Two dragged to another section are one change: ⌘Z while the second was on its way took back only that one
+it("⌘Z in the middle of a drag of several takes back all of them", async () => {
+  const waiting: (() => void)[] = []
+  let made = 0
+  const shown = page([todo(1, "One"), todo(2, "Two")], {
+    edit: () => new Promise((go) => waiting.push(() => go({ ...said({ item: todo(1, "One") }), command_id: ++made }))),
+    undo: said(),
+  })
+  await rows(2)
+  const readings = screen.getByPlaceholderText("Add a reading…").closest("section") as HTMLElement
+  fireEvent.drop(readings, { dataTransfer: { types: ["text/x-friday-item"], getData: () => "1,2" } })
+  await waitFor(() => expect(waiting).toHaveLength(1))
+  await act(async () => waiting[0]())
+  await waitFor(() => expect(waiting).toHaveLength(2))
+  undoLast(shown.client, () => undefined)
+  await act(async () => waiting[1]())
+  await waitFor(() => expect(shown.asked.filter((a) => a.name === "undo").map((a) => a.body.command_id)).toEqual([2, 1]))
+})
+
 describe("a line sent", () => {
   let leave = () => {}
   /** The add box alone, on a page you can leave; each reading of a line waits to be answered. */

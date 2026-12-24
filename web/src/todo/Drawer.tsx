@@ -92,9 +92,11 @@ export function Drawer() {
     setPicked(pickWith(order, picked, anchor, id, toggle, e.shiftKey))
     setAnchor(id)
   }
+  // let go, what was picked starts no run either (24 Dec, the audit: the next Shift-click picked from there)
+  const letGo = () => (setPicked([]), setAnchor(null))
   useEffect(() => {
     if (!picked.length) return
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !menuOpen() && setPicked([])
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !menuOpen() && letGo()
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   }, [picked.length])
@@ -155,7 +157,7 @@ export function Drawer() {
           </div>
         ))}
       </div>
-      {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={() => setPicked([])} hint="Drag them onto the calendar or a day" place="drawer" />}
+      {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} hint="Drag them onto the calendar or a day" place="drawer" />}
     </DrawerFrame>
   )
 }

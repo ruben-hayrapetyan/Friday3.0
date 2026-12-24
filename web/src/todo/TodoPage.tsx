@@ -14,7 +14,7 @@ import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
-import { rememberTogether, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
+import { asOne, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useHorizon, useNow, useStatus } from "@/hooks/queries"
 import { DueLabel } from "@/components/DueLabel"
@@ -89,12 +89,15 @@ export function TodoPage() {
   // Several dropped together: each moved, said once, undone together, as the bar's changes are (todo/Bulk.tsx).
   const moveAll = async (ids: number[], fields: Record<string, unknown>, where: string) => {
     if (ids.length === 1) return void move({ id: ids[0], ...fields })
-    const done: number[] = []
-    for (const id of ids) {
-      const out = await runCommand(client, toast, "edit", { id, ...fields }, { quiet: true })
-      if (out?.command_id != null) done.push(out.command_id)
-    }
-    rememberTogether(done)
+    // one change to ⌘Z from the first of them on (24 Dec, the audit: pressed on the way, it took back only one)
+    const done = await asOne(async () => {
+      const made: number[] = []
+      for (const id of ids) {
+        const out = await runCommand(client, toast, "edit", { id, ...fields }, { part: true })
+        if (out?.command_id != null) made.push(out.command_id)
+      }
+      return made
+    })
     if (done.length) toast({ message: `Moved ${tasks(done.length)} to ${where}. ${undoes(client)}`, action: { label: "Undo", run: () => undoAll(client, toast, done) } })
   }
   const [over, setOver] = useState<string | null>(null) // the section a task is being dragged over
@@ -125,17 +128,22 @@ export function TodoPage() {
   const added = (id: number) => setFresh((was) => [...was, id])
   const select = (id: number | null) => setParams({ ...(id ? { item: String(id) } : {}), ...(list !== "Short term" ? { list } : {}) }, { replace: true })
   // another list: what was picked on this one is let go (23 Dec, the audit: a drag there took them along, unseen)
-  const pickList = (next: List) => (setPicked([]), setAnchor(null), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
+  const pickList = (next: List) => (letGo(), setParams(next === "Short term" ? {} : { list: next }, { replace: true }))
   // Several at once: ⌘ (or Ctrl) adds one, Shift a run, ⌘A all shown; a plain click goes back to one task's detail.
   const [picked, setPicked] = useState<number[]>([])
-  const [anchor, setAnchor] = useState<number | null>(null)
+  const [anchor, setAnchor] = useState<number | null>(null) // the row clicked last: where Shift's run starts
+  const letGo = () => (setPicked([]), setAnchor(null))
   // what ⌘A and Shift pick from: not a to-do still being added (its id below 0)
   const order = (list === "Due" ? [...items].sort((a, b) => (a.due as string).localeCompare(b.due as string)).map((i) => i.id) : groups.flatMap((g) => g.items.map((i) => i.id))).filter((id) => id > 0)
   const pickedItems = items.filter((i) => picked.includes(i.id)) // those still here: what the bar changes and a drag carries
   const pickedIds = pickedItems.map((i) => i.id)
   const choose = (id: number, e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }) => {
     const toggle = e.metaKey || e.ctrlKey
-    if (!toggle && !e.shiftKey) return (setPicked([]), select(id === selected ? null : id))
+    if (!toggle && !e.shiftKey) {
+      // Shift's run starts from here now (24 Dec, the audit: it went on from a row picked before, far up the list)
+      const next = id === selected ? null : id
+      return (setPicked([]), setAnchor(next), select(next))
+    }
     setPicked(pickWith(order, pickedIds.length ? pickedIds : selected ? [selected] : [], anchor ?? selected, id, toggle, e.shiftKey))
     setAnchor(id)
     if (selected) select(null)
@@ -156,7 +164,7 @@ export function TodoPage() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select, [contenteditable]")) return
-      if (e.key === "Escape" && picked.length && !menuOpen()) setPicked([])
+      if (e.key === "Escape" && picked.length && !menuOpen()) letGo()
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a" && order.length) {
         e.preventDefault()
         setPicked(order)
@@ -216,7 +224,7 @@ export function TodoPage() {
         </Dropdown>
       </div>
       <div className="fr-panel fr-todo-split" data-open={selected ? "" : undefined} style={{ display: "grid", gridTemplateColumns: selected ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
-        {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={() => setPicked([])} />}
+        {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} />}
         <div className="fr-gutter" style={{ overflowY: "auto", minHeight: 0, padding: `16px 22px ${dockRoom(140)}` }}>
           <div data-tour="todo-list" style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             {(by === "When" || list === "Due") && <AddBox compact onAdded={added} longTerm={list === "Long term"} placeholder="Add a to-do…" />}

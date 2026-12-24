@@ -107,3 +107,15 @@ describe("a line still being added", () => {
     expect(line().value).toBe("")
   })
 })
+
+it("Shift picks no run from before Escape or the bar's ✕", async () => {
+  drawer([1, 2, 3, 4, 5].map((id) => todo(id, `Task ${id}`)))
+  await screen.findByText("Task 1")
+  fireEvent.click(row("Task 1"), { metaKey: true })
+  fireEvent.keyDown(window, { key: "Escape" })
+  fireEvent.click(row("Task 4"), { shiftKey: true })
+  expect(picked()).toBe("1 task picked")
+  fireEvent.click(screen.getByRole("button", { name: "Clear the picked tasks" }))
+  fireEvent.click(row("Task 2"), { shiftKey: true })
+  expect(picked()).toBe("1 task picked")
+})
