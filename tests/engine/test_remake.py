@@ -1,6 +1,8 @@
 """The big move (remake.py, change 6): clear a stretch of the week and put it back together. Work that fits only once
 several others have all made way was left out or late, however long the small moves searched."""
 
+import time
+
 import numpy as np
 import pytest
 
@@ -8,6 +10,7 @@ from friday.core.settings import DEFAULT_MOVE_WEIGHTS, DEFAULTS, validate_value
 from friday.engine.checker import check
 from friday.engine.compile import compile_problem
 from friday.engine.kernel import REMAKE, init_state, new_state, protected_items, seed_rng, undo
+from friday.engine.least import least_lateness
 from friday.engine.moves import touched_items
 from friday.engine.remake import OUT, propose
 from friday.engine.repair import deadline_value, repair
@@ -116,6 +119,18 @@ def test_weights_saved_before_the_big_move_go_on_standing() -> None:
     old = {k: 2.0 for k in DEFAULT_MOVE_WEIGHTS if k != "remake"}
     engine = validate_value("engine", DEFAULTS["engine"].model_dump(mode="json") | {"move_weights": old})
     assert engine.move_weights == old | {"remake": DEFAULT_MOVE_WEIGHTS["remake"]}
+
+
+def test_a_search_for_less_lateness_ends_at_the_least_there_could_be() -> None:
+    c, owner = grading_week()
+    least = least_lateness(c)
+    assert least == 0 < deadline_value(c, owner)
+    repair(c, owner, 10, 1, DEFAULT_MOVE_WEIGHTS)  # compiled, before it's timed
+    began = time.perf_counter()
+    found = repair(c, owner, 200_000_000, 1, DEFAULT_MOVE_WEIGHTS)  # minutes of tries, were they all used
+    assert deadline_value(c, found) == least and time.perf_counter() - began < 20
+    # a plan already at it is handed back as it is, even with work late that no plan could have on time
+    assert repair(c, owner, 200_000_000, 1, DEFAULT_MOVE_WEIGHTS, least=deadline_value(c, owner)) is owner
 
 
 # Black box

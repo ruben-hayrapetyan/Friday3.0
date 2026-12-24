@@ -8,7 +8,7 @@ day; a day's most work leaves out what isn't `capped`, a meal or a break's repea
 be shorter than the shortest piece, to `held_least` (24 Dec). The same holds for the moves it builds in from moves.py;
 moves as of: an insert that doesn't fit whole opens as much as fits, a half hour less at a time down to its least, and
 a one-sitting item is inserted a unit over when only a coarse slot fits it (17 Nov); the big move, remake.py, as of
-small stretches oftener than big ones (24 Dec).
+small stretches oftener than big ones, and a chain that ends once it has `enough` (24 Dec).
 """
 
 import numpy as np
@@ -24,6 +24,8 @@ from friday.engine.kernel import (
 )
 from friday.engine.moves import add_dependents
 from friday.engine.remake import propose
+
+TO_THE_END = -1e300
 
 
 @kernel
@@ -92,6 +94,7 @@ def run_chain(
     stats,
     best_info,
     cancel,
+    enough,
 ):
     """A Metropolis chain with a geometric schedule from T0 to T1.
 
@@ -100,7 +103,8 @@ def run_chain(
     cap[k] ≥ 0 rejects any move raising stage k above it, cap[3] what isn't lateness in the deadlines stage (the
     lexpolish polish phase).
     stats[move] = (proposed, accepted, rejected by a wall); best_info = (best energy, its step, violations).
-    cancel[0] ≠ 0, checked every 50k steps, stops the chain early.
+    cancel[0] ≠ 0, checked every 50k steps, stops the chain early; so does a best of `enough` or less, which nothing
+    could better (engine/least.py; TO_THE_END: use every try).
     """
     np.random.seed(seed)
     e_current = weighted(st.stage_value, weights) + penalty * total_violations(M, st)
@@ -112,7 +116,7 @@ def run_chain(
         best_info[1] = 0
     ratio = (T1 / T0) if T0 > 0 else 1.0
     for step in range(n_steps):
-        if step % CANCEL_EVERY == 0 and cancel[0] != 0:
+        if best_e <= enough or (step % CANCEL_EVERY == 0 and cancel[0] != 0):
             break
         T = T0 * ratio ** (step / n_steps) if T0 > 0 else 0.0
         move = pick_move(cumulative)

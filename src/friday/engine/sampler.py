@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from friday.engine.chain import run_chain, sample_deltas, tabu
+from friday.engine.chain import TO_THE_END, run_chain, sample_deltas, tabu
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items
 from friday.engine.moves import touched_items
@@ -166,6 +166,7 @@ def run_one_chain(
             stats,
             best_info,
             cancel,
+            TO_THE_END,
         )
         if tabu_steps and not cancel[0]:
             tabu(
@@ -274,6 +275,23 @@ def sample(
     best, stats, info = start.copy(), np.zeros((N_MOVES, 3), dtype=np.int64), np.full(3, np.inf)
     cap, cancel = np.full(3, -1, dtype=np.int64), np.zeros(1, dtype=np.int64)
     run_chain(
-        c.m, st, protected, SAMPLE_WEIGHTS, cap, cumulative, *work, steps, t, t, 1, 0.0, seed, best, stats, info, cancel
+        c.m,
+        st,
+        protected,
+        SAMPLE_WEIGHTS,
+        cap,
+        cumulative,
+        *work,
+        steps,
+        t,
+        t,
+        1,
+        0.0,
+        seed,
+        best,
+        stats,
+        info,
+        cancel,
+        TO_THE_END,
     )
     return st.owner.copy()

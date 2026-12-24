@@ -17,9 +17,10 @@ from pathlib import Path
 import numpy as np
 
 from friday.core.settings import DEFAULT_MOVE_WEIGHTS
-from friday.engine.chain import run_chain, sample_deltas
+from friday.engine.chain import TO_THE_END, run_chain, sample_deltas
 from friday.engine.compile import compile_problem
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items
+from friday.engine.moves import touched_items
 from tests.engine.golden import plan_of, problem, read
 
 RESULTS = Path(__file__).with_name("results.csv")
@@ -41,7 +42,7 @@ def temperatures(c, start: np.ndarray, protected: np.ndarray) -> tuple[float, fl
     st = new_state(c.m)
     init_state(c.m, st, start)
     out = np.zeros((1500, 3), dtype=np.int64)
-    work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+    work = (touched_items(c.m), touched_items(c.m))
     k = sample_deltas(c.m, st, protected, WEIGHTS, move_cumulative(DEFAULT_MOVE_WEIGHTS), *work, 1500, 7, out)
     deltas = np.abs(out[:k][out[:k, 0] == 0][:, 1:] @ WEIGHTS[1:])
     median = float(np.median(deltas[deltas > 0])) if (deltas > 0).any() else 1.0
@@ -60,8 +61,8 @@ def chain_rate(name: str) -> tuple[int, float]:
     stats = np.zeros((N_MOVES, 3), dtype=np.int64)
     began = time.perf_counter()
     run_chain(c.m, st, protected, WEIGHTS, np.full(3, -1, dtype=np.int64), move_cumulative(DEFAULT_MOVE_WEIGHTS),
-              np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64), STEPS, t0, t1, 1, 0.0, 0,
-              st.owner.copy(), stats, np.zeros(3), np.zeros(1, dtype=np.int64))  # fmt: skip
+              touched_items(c.m), touched_items(c.m), STEPS, t0, t1, 1, 0.0, 0,
+              st.owner.copy(), stats, np.zeros(3), np.zeros(1, dtype=np.int64), TO_THE_END)  # fmt: skip
     return len(p.items), STEPS / (time.perf_counter() - began)
 
 
@@ -82,9 +83,9 @@ def chain_rate_tiny() -> None:
     st = new_state(c.m)
     init_state(c.m, st, c.owner_from_plan(plan_of(fixture["plans"][0], p)))
     run_chain(c.m, st, np.zeros(c.m.I, dtype=bool), WEIGHTS, np.full(3, -1, dtype=np.int64),
-              move_cumulative(DEFAULT_MOVE_WEIGHTS), np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64), 10,
+              move_cumulative(DEFAULT_MOVE_WEIGHTS), touched_items(c.m), touched_items(c.m), 10,
               1.0, 1.0, 1, 0.0, 0, st.owner.copy(), np.zeros((N_MOVES, 3), dtype=np.int64), np.zeros(3),
-              np.zeros(1, dtype=np.int64))  # fmt: skip
+              np.zeros(1, dtype=np.int64), TO_THE_END)  # fmt: skip
 
 
 def main() -> None:

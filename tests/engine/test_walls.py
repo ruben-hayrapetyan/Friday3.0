@@ -4,10 +4,11 @@ import numpy as np
 import pytest
 
 from friday.core.settings import DEFAULT_MOVE_WEIGHTS
-from friday.engine.chain import run_chain
+from friday.engine.chain import TO_THE_END, run_chain
 from friday.engine.checker import check
 from friday.engine.compile import compile_problem
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items, total_violations
+from friday.engine.moves import touched_items
 from tests.engine.golden import plan_of, problem, read
 
 HOT = 1e12  # every valid move is accepted, so the walls are the only thing that rejects
@@ -36,12 +37,12 @@ def hot_batches(name: str, seed: int, batches: int = 30, steps: int = 400):  # n
     init_state(c.m, st, start)
     assert total_violations(c.m, st) == 0
     stats = np.zeros((N_MOVES, 3), dtype=np.int64)
-    work = (np.zeros(64, dtype=np.int64), np.zeros(64, dtype=np.int64))
+    work = (touched_items(c.m), touched_items(c.m))
     protected_keys = [c.keys[i] for i in range(c.m.I) if protected[i]]
     for batch in range(batches):
         run_chain(c.m, st, protected, WEIGHTS, np.full(3, -1, dtype=np.int64), move_cumulative(DEFAULT_MOVE_WEIGHTS),
                   *work, steps, HOT, HOT, 1, 0.0, seed * 1000 + batch, st.owner.copy(), stats, np.zeros(3),
-                  np.zeros(1, dtype=np.int64))  # fmt: skip
+                  np.zeros(1, dtype=np.int64), TO_THE_END)  # fmt: skip
         yield p, c.plan_from_owner(st.owner), protected_keys, stats
 
 
@@ -79,8 +80,8 @@ def test_a_protected_item_is_never_made_late_even_when_lateness_is_cheap() -> No
         np.array([0.0, 1.0, 1.0]),
         np.full(3, -1, dtype=np.int64),
         move_cumulative(DEFAULT_MOVE_WEIGHTS),
-        np.zeros(64, dtype=np.int64),
-        np.zeros(64, dtype=np.int64),
+        touched_items(c.m),
+        touched_items(c.m),
         20_000,
         HOT,
         HOT,
@@ -91,6 +92,7 @@ def test_a_protected_item_is_never_made_late_even_when_lateness_is_cheap() -> No
         stats,
         np.zeros(3),
         np.zeros(1, dtype=np.int64),
+        TO_THE_END,
     )
     keys = [c.keys[i] for i in range(c.m.I) if protected[i]]
     assert check(p, c.plan_from_owner(st.owner), keys) == []
@@ -110,8 +112,8 @@ def test_a_set_cancel_flag_stops_the_chain_before_its_next_block_of_steps() -> N
         WEIGHTS,
         np.full(3, -1, dtype=np.int64),
         move_cumulative(DEFAULT_MOVE_WEIGHTS),
-        np.zeros(64, dtype=np.int64),
-        np.zeros(64, dtype=np.int64),
+        touched_items(c.m),
+        touched_items(c.m),
         200_000,
         1.0,
         1.0,
@@ -122,5 +124,6 @@ def test_a_set_cancel_flag_stops_the_chain_before_its_next_block_of_steps() -> N
         stats,
         np.zeros(3),
         np.ones(1, dtype=np.int64),
+        TO_THE_END,
     )
     assert stats[:, 0].sum() == 0
