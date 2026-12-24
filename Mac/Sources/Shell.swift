@@ -197,7 +197,8 @@ struct MacSettings: View {
     @AppStorage("macCalendars") private var macCalendars = CalendarBridge.sends(stored: nil)
     @AppStorage("fridaydPath") private var fridaydPath = ""
     @State private var opensAtLogin = LoginItem.isEnabled
-    @State private var whyNot: String?  // what kept Open at login as it was
+    @State private var switchedOff = LoginItem.isSwitchedOff
+    @State private var whyNot: String?  // what kept it as it was
 
     var body: some View {
         Form {
@@ -216,8 +217,16 @@ struct MacSettings: View {
             Text("Choose which ones Friday reads in Settings → Calendars. Takes effect the next time Friday opens.")
                 .font(.caption).foregroundStyle(.secondary)
             if !TestUser.isTest {
-                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { whyNot = LoginItem.set($0); opensAtLogin = LoginItem.isEnabled }))
-                if let whyNot { Text(whyNot).font(.caption).foregroundStyle(.secondary) }
+                Toggle("Open Friday when you log in", isOn: Binding(get: { opensAtLogin }, set: { whyNot = LoginItem.set($0); look() }))
+                if switchedOff {
+                    HStack {
+                        Text(LoginItem.switchedOff).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…", action: LoginItem.openSystemSettings)
+                    }
+                } else if let whyNot {
+                    Text(whyNot).font(.caption).foregroundStyle(.secondary)
+                }
             }
             HStack {
                 TextField("fridayd", text: $fridaydPath, prompt: Text(Server.shared.executable?.path ?? "~/.local/bin/fridayd"))
@@ -236,10 +245,11 @@ struct MacSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
     }
 
-    /// Open at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit: back
-    /// from there, it still said macOS had it off).
+    /// Opening at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit:
+    /// back from there, it still said macOS had it off).
     private func look() {
         opensAtLogin = LoginItem.isEnabled
+        switchedOff = LoginItem.isSwitchedOff
         if opensAtLogin { whyNot = nil }
     }
 }
