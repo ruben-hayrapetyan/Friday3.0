@@ -28,7 +28,9 @@ def system(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Friday, O
 
 def test_a_model_on_this_mac_is_called_the_ai_everywhere(system: tuple[Friday, Ollama], tmp_path: Path) -> None:
     friday, ollama = system
-    assert friday.q("inbox")["llm"]["name"] == "Claude"  # a new user starts on Claude
+    assert friday.q("inbox")["llm"]["name"] == "AI"  # a new user has none: no name they didn't choose (24 Dec)
+    friday.c("settings_set", key="llm", value={"provider": "claude"})
+    assert friday.q("inbox")["llm"]["name"] == "Claude"
     friday.c("local_model_use", name="llama3.2:3b")
     assert friday.q("inbox")["llm"]["name"] == "AI"  # what the app turns into "Ask AI" and "the AI"
     ollama.tell("answer " + json.dumps(REFUSED))

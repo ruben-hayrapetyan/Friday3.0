@@ -21,7 +21,7 @@ from friday.commands.rating import rate_upcoming
 from friday.core.items import FieldError
 from friday.ingest import llm
 from friday.planner.store import load_settings
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 from tests.commands.test_inbox import syllabus_answer
 
 
@@ -54,7 +54,7 @@ class Service:
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 def serve(monkeypatch: pytest.MonkeyPatch, answer: Callable[[dict[str, Any]], Any]) -> Service:

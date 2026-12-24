@@ -68,4 +68,10 @@ def new_app(tmp_path: Path, now: str = MONDAY_9, horizon_days: int = 7) -> App:
     return app
 
 
-__all__ = ["REGISTRY", "App", "new_app"]
+def with_claude(app: App) -> App:
+    """Claude chosen, as Setup or Settings does it: a new Friday asks no AI anything (24 Dec)."""
+    app.do("settings_set", key="llm", value={"provider": "claude"})
+    return app
+
+
+__all__ = ["REGISTRY", "App", "new_app", "with_claude"]

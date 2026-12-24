@@ -28,7 +28,7 @@ from friday.core.time import format_local, format_utc, parse_utc, planning_date,
 from friday.ingest import extract, ics, llm
 from friday.ingest.ics import Found
 from friday.integrations import canvas, outlook
-from friday.planner.store import area_names, kv_get, kv_set, load_settings, settings_version
+from friday.planner.store import another_ai, area_names, kv_get, kv_set, load_settings, settings_version
 from friday.sync import gcal, google_auth, imap_any, imap_mail
 
 Fetch = Callable[[str], str]
@@ -520,7 +520,8 @@ def extract_pending(
     settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
     client = client or llm.client(settings["llm"])
     if client is None:
-        waiting = {r["source_id"] for r in pending}
+        # None is your choice, not the mailbox's trouble: its box says what waits, and where to choose one (24 Dec)
+        waiting = {r["source_id"] for r in pending} if settings["llm"].provider != "none" else ()
         for source_id in waiting:
             why = f"{llm.missing(settings['llm'])}, so this waits unread"
             conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, source_id])
@@ -532,6 +533,8 @@ def extract_pending(
     for r in command.in_line(pending):
         if not command.waits(r["id"]):  # its mailbox was removed, or it was, while others were read
             continue
+        if another_ai(conn, budget, user_id):  # None chosen since, or another: the rest aren't this one's to read
+            break
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget

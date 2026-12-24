@@ -1887,8 +1887,10 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 - **Model and cost:** `llm.model` (default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper for mail),
   `llm.daily_calls` (default 50) and `llm.daily_tokens` (default 500k); past the budget, inputs wait for
   tomorrow and a banner says so. Results are cached by content hash, so a message is never sent twice.
-- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): Claude by default, through the
-  `claude` command signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
+- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): none until you
+  choose one (24 Dec: `none` is the default, and with it `llm.client` gives no client at all, whatever commands and keys
+  are there; migration 059 keeps Claude for a Friday set up before that). Claude is asked through the `claude` command
+  signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
   Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac.
 - **The key**, when one is needed: from its section of `secrets.toml` beside `friday.toml` (mode 0600), else its
   environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `FRIDAY_AI_KEY`); never in settings, exports or logs.
@@ -1933,6 +1935,7 @@ plus the M10 tables below.
 
 ```toml
 [llm]
+provider = "claude"                # none (the default), claude, openai, gemini, grok, muse, compatible or local
 model = "claude-sonnet-5-5"        # or claude-haiku-5-5 for mail
 daily_calls = 50
 daily_tokens = 500_000

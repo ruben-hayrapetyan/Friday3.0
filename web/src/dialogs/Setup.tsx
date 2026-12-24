@@ -20,6 +20,7 @@ import "@fontsource/pixelify-sans/700.css"
 import "./walkDigits"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -27,7 +28,7 @@ import { useInbox } from "@/inbox/InboxPage"
 import { SLEEP_HOURS } from "@/lib/ampm"
 import { inAnotherDialog, keepTabInside } from "@/lib/focusTrap"
 import { clockTime, dur, parseLength } from "@/lib/format"
-import { AiConnect, useAi, useLocal } from "@/settings/AiConnect"
+import { AiConnect, CHOOSE_AI, NoAi, useAi, useLocal } from "@/settings/AiConnect"
 import { CHOICES, choiceOf, fromChoice, saying } from "@/settings/calendarChoice"
 import { ConnectedAccounts } from "@/settings/GoogleAccounts"
 import { APP_PASSWORDS, GmailAppForm } from "@/settings/GmailAppForm"
@@ -145,6 +146,7 @@ interface Own {
 interface Ctx {
   events: Record<string, number>
   go: (id: string) => void
+  chooseAi: () => void // where an AI is chosen: Setup's own step, or Settings for one question alone
   own: Own
   setOwn: (change: Partial<Own>) => void
 }
@@ -342,7 +344,7 @@ const STEPS: Record<string, Step> = {
   bring: {
     title: () => "Where are your classes and deadlines now?",
     note: () => "Each happens right away and is optional; they're all in Settings → Integrations too.",
-    control: () => <BringIn />,
+    control: (_a, _set, ctx) => <BringIn chooseAi={ctx.chooseAi} />,
     wide: true,
   },
   calendars: {
@@ -496,6 +498,7 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     world?.setExtra({ ai: llmKnown ? now : null, reading, brought })
   }, [world, llmKnown, ai.provider, ai.name, ai.ready, ai.model, local, reading, brought])
   const client = useQueryClient()
+  const navigate = useNavigate()
   const settled = (a: Answers) => step.leave?.(a) ?? a
   // What the step's own boxes hold that isn't saved (dialogs/unsaved.ts), and that said, once it kept you here
   const held = useRef(new Map<string, string>())
@@ -555,7 +558,11 @@ export function SetupDialog({ onClose, only = null }: { onClose: () => void; onl
     return () => window.removeEventListener("keydown", key)
   })
   const set = (change: Partial<Answers>) => draft && setDraft({ ...draft, ...change })
-  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)), own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
+  const chooseAi = () => {
+    if (!only) return to(ids.indexOf("ai"))
+    if (!stays()) (onClose(), navigate(CHOOSE_AI))
+  }
+  const ctx: Ctx = { events: setup?.events ?? {}, go: (s) => to(ids.indexOf(s)), chooseAi, own, setOwn: (change) => setOwn((o) => ({ ...o, ...change })) }
   const title = leaving ? "Save what you changed?" : id === "hello" && done ? "Fit Friday to your week again." : step.title(draft ?? ({} as Answers))
   const note = leaving ? undefined : id === "hello" && done ? "Your answers are filled in: change what's different." : draft ? step.note?.(draft) : undefined
   return (
@@ -782,7 +789,7 @@ function BriefExample({ on }: { on: boolean }) {
  * comes in, so Google is added to the Mac, as your own Friday reads your Gmail calendar; elsewhere a calendar's
  * private link does it. Google's own connection, a key file from Google Cloud, is only for Gmail, under More. Each is
  * done the moment you do it, not with the answers. */
-function BringIn() {
+function BringIn({ chooseAi }: { chooseAi: () => void }) {
   const mac = useQuery({ queryKey: ["mac_calendars"], queryFn: () => query("mac_calendars"), refetchInterval: 3000 }).data ?? []
   const feeds = (useInbox().data?.sources ?? []).filter((s) => s.kind === "ics")
   const access = useGoogleAccess()
@@ -826,6 +833,7 @@ function BringIn() {
         <span>
           <Upload />
         </span>
+        <NoAi onChoose={chooseAi}>No AI is chosen, so it waits unread.</NoAi>
         <Documents compact />
       </Source>
       {!direct && (
@@ -838,6 +846,7 @@ function BringIn() {
           </span>
           <span className="st-source-note">Name it Friday (Google asks for 2-Step Verification first, if it isn't on), then paste it here with your address.</span>
           <GmailAppForm />
+          <NoAi onChoose={chooseAi}>No AI is chosen, so mail waits unread.</NoAi>
         </Source>
       )}
       {direct && (

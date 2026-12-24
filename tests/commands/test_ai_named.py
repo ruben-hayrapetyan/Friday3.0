@@ -12,7 +12,7 @@ import pytest
 
 from friday.commands.claude import proposals
 from friday.ingest import llm
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 
 REPO = Path(__file__).resolve().parents[2]
 REFUSED = [
@@ -35,8 +35,9 @@ class TestGlassBox:
     def test_each_provider_is_said_by_its_name_and_an_unnamed_one_as_the_ai(self, provider: str, said: str) -> None:
         assert llm.spoken(SimpleNamespace(provider=provider)) == said
 
-    def test_no_settings_is_the_default_claude(self) -> None:
-        assert llm.spoken() == llm.spoken(None) == "Claude"
+    def test_with_none_chosen_nothing_says_claude(self) -> None:
+        """24 Dec: no settings used to mean Claude; a new Friday has no AI, and never says it has."""
+        assert llm.spoken() == llm.spoken(None) == llm.spoken(SimpleNamespace(provider="none")) == "the AI"
 
     def test_every_provider_has_a_way_to_be_said(self) -> None:
         for provider in llm.NAMES:
@@ -79,6 +80,7 @@ class TestBlackBox:
         assert not any("Claude" in e for e in errors)
 
     def test_with_claude_it_still_says_claude(self, app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+        with_claude(app)
         monkeypatch.setattr(llm, "client", lambda *_: Model({"reply": "", "actions": REFUSED}))
         assert app.do("ask_claude", text="x")["actions"][0]["error"] == "Friday doesn't let Claude run 'undo' here"
 

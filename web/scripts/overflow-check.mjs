@@ -84,6 +84,15 @@ const lateOptions = async () => {
   }
 }
 const SETTINGS = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "phone", "tokens", "shortcuts", "updates", "advanced"]
+/** The sample with None chosen as its AI (its own is a stand-in for Claude). */
+async function noAi(base) {
+  const [settings, inbox] = await Promise.all(["settings", "inbox"].map(async (q) => (await fetch(`${base}/api/q/${q}`)).json()))
+  const why = "No AI is chosen: choose one in Settings → Integrations → AI"
+  return {
+    settings: { ...settings, llm: { ...settings.llm, provider: "none", model: "", small_model: "" } },
+    inbox: { ...inbox, llm: { ...inbox.llm, provider: "none", name: "AI", ready: false, key: false, cli: false, why } },
+  }
+}
 const STATES = [
   { name: "plan day", path: "/", keys: ["d"] },
   { name: "plan 3 days", path: "/", keys: ["3"] },
@@ -164,6 +173,9 @@ const STATES = [
   { name: "shove", path: "/", click: ["Plan…", "Shove"] },
   { name: "pace", path: "/", click: ["Plan…", "Pace"] },
   { name: "ask", path: "/", click: ["Plan…", "Ask "] },
+  // 24 Dec: None as the AI: its box, and what the menu and Ask say instead of asking
+  { name: "ask, no AI", path: "/", answer: noAi, click: ["Plan…", "Ask "] },
+  { name: "the AI's box, None", path: "/settings/integrations?open=ai", answer: noAi },
   { name: "triage", path: "/?triage" },
   { name: "triage, late work", path: "/?triage", answer: lateOptions, click: ["Pick an event to work through…"] },
   { name: "update popup", path: "/settings/updates", answer: () => ({ update_status: UPDATE }), click: ["See what's new"] },

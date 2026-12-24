@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 
 from friday.ingest import llm
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 from tests.ingest.fakes import FakeClient
 
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 def test_each_model_is_asked_the_way_friday_asks(app: App, monkeypatch: pytest.MonkeyPatch) -> None:

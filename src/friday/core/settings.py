@@ -30,7 +30,7 @@ from friday.core.calendars import (
     CategorySettings,
     check_colors,
 )
-from friday.core.integrations import INTEGRATION_DEFAULTS, INTEGRATION_TYPES
+from friday.core.integrations import DEFAULT_MODELS, INTEGRATION_DEFAULTS, INTEGRATION_TYPES
 from friday.core.pace import DEFAULT_PACES, Dials
 from friday.core.presets import DEFAULT_PRESETS, Preset
 from friday.core.textnorm import TextRules, same_rules
@@ -802,6 +802,11 @@ def changed_in_part(key: str, now: Any, given: Any) -> Any:
         # isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
         kept = {k: v for k, v in fields_of(now).items() if k not in ("model", "small_model", "base_url")}
         return kept | given
+    if key == "llm" and isinstance(given, dict) and now.provider == "none" and "provider" not in given:
+        # A model of a provider's own, named while none is chosen, chooses it: friday.toml's [llm] with only
+        # `model = "claude-…"` meant Claude before there was a None (24 Dec)
+        named = next((p for p, own in DEFAULT_MODELS.items() if given.get("model") in own), None)
+        return laid_over(now, given) | ({"provider": named} if named else {})
     return laid_over(now, given) if isinstance(now, BaseModel | dict) else given
 
 

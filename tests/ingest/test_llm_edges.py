@@ -55,7 +55,7 @@ def test_another_service_needs_its_address_and_then_its_model() -> None:
 
 
 def test_claudes_models_are_its_own_list_and_a_service_without_an_address_has_none() -> None:
-    assert llm.models_of(LlmSettings()) == list(llm.PROVIDERS["claude"].models or ())
+    assert llm.models_of(LlmSettings(provider="claude")) == list(llm.PROVIDERS["claude"].models or ())
     assert llm.models_of(LlmSettings(provider="compatible")) == []
 
 

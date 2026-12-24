@@ -297,7 +297,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
     setDraft(null) // nothing in it is unsaved, and it still holds the merged one, to be saved again (24 Dec, the audit)
     void merge({ name, into })
   }
-  const ai = useAi().name
+  const ai = useAi()
   const changed = JSON.stringify(draft) !== JSON.stringify(value)
   const set = (i: number, change: Partial<Category>) => setDraft({ ...draft, categories: draft.categories.map((c, j) => (j === i ? { ...c, ...change } : c)) })
   const move = (i: number, by: number) => {
@@ -321,7 +321,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
   return (
     <Field
       name="Categories"
-      note={`Each event goes in the category you pick on its card, else the first whose words are in its title, else ${whose(ai)} best guess. Words are optional patterns, like “office hours|drop.?in”.`}
+      note={`Each event goes in the category you pick on its card, else the first whose words are in its title, else ${ai.none ? "the one events like it are in" : `${whose(ai.name)} best guess`}. Words are optional patterns, like “office hours|drop.?in”.`}
     >
       {draft.categories.map((c, i) => (
         <div key={i} className="fr-row fr-cat" style={{ padding: "8px 0" }}>

@@ -4,7 +4,7 @@
 // A rule the plan bends can ask what it's up against, and you say which should win; the answer shows
 // on both rules, and clicking it changes it. Rules that contradict each other say so, before you add one and after.
 
-import { useAi } from "@/settings/AiConnect"
+import { CHOOSE_AI, useAi } from "@/settings/AiConnect"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router"
@@ -169,7 +169,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const [claude, setClaude] = useState<ClaudeReading | null>(null)
   const llm = useInbox().data?.llm as { ready?: boolean } | undefined
   const demo = !!useStatus().data?.demo // the demo's stand-in AI
-  const aiName = useAi().name
+  const { name: aiName, none } = useAi()
   const rules = useRules().data ?? []
   const strengths = new Map(rules.map((r) => [r.name, r.strength]))
   const [text, setText] = useState(start)
@@ -186,7 +186,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const box = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const yours = editing?.rule.words != null ? editing.rule : null
-  const ai = (!!llm?.ready || demo) && !yours // an AI that can be asked (whichever is chosen); it adds, so not in an edit
+  const ai = (!!llm?.ready || demo) && !none && !yours // an AI that can be asked (whichever is chosen); it adds, so not in an edit
   // the AI's answer waited on: typing, clearing or opening an edit stops it, so one for other words never shows under
   // these (23 Dec, the audit: ↩ then added the old sentence's rules)
   const wait = useRef<AbortController | null>(null)
@@ -388,7 +388,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
               ) : (
                 <span>
                   Friday can’t read that as a rule yet, and no AI is set up to read it instead.{" "}
-                  <button className="fr-link" onClick={() => navigate("/settings/integrations")} style={{ fontSize: 12 }}>
+                  <button className="fr-link" onClick={() => navigate(CHOOSE_AI)} style={{ fontSize: 12 }}>
                     Set up an AI
                   </button>{" "}
                   or say it another way, like the example in the box.

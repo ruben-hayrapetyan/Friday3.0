@@ -30,7 +30,7 @@ from friday.ingest import llm
 from friday.ingest.rating import guessed, rate
 from friday.planner.hidden import Hidden, hidden_of
 from friday.planner.snapshot import EVENTS_GOING, EVENTS_YOU_GO_TO, going_ids, gone_to_titles
-from friday.planner.store import kv_get, kv_set, load_settings
+from friday.planner.store import another_ai, kv_get, kv_set, load_settings
 
 AHEAD_DAYS = 14
 
@@ -83,6 +83,7 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
         categories,
         told_,
         examples,
+        lambda: another_ai(conn, settings["llm"], user_id),
     )
     keep_ratings(conn, rated, user_id)
     if retry:

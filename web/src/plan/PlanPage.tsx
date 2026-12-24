@@ -285,7 +285,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
             </div>
           )}
           <MenuRow icon="flask" label="What if" note="Try changes and see what they cost, kept only if you say" onClick={() => (close(), whatIf.start())} />
-          <MenuRow icon="sparkle" label={`Ask ${ai.name}`} note="Say what you want changed" onClick={() => (close(), askClaude())} />
+          <MenuRow icon="sparkle" label={`Ask ${ai.name}`} note={ai.none ? "Choose an AI first, in Settings" : "Say what you want changed"} onClick={() => (close(), askClaude())} />
           <MenuRow icon="shuffle" label="Other ways" note="Two more ways to plan the same work" onClick={() => (close(), setDialog("ways"))} />
           <MenuRow icon="hand-palm" label="Shove" note="Take back a stretch of time" onClick={() => (close(), setPop(pop === "shove" ? null : "shove"))} />
           <MenuRow icon="gauge" label="Pace" note={paces ? `${paceLabel(paces)} · or take a break` : "Push harder, ease off, or take a break"} onClick={() => (close(), setPop(pop === "pace" ? null : "pace"))} />

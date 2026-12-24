@@ -10,7 +10,7 @@ import pytest
 from friday.core.items import FieldError
 from friday.ingest import llm
 from friday.sim.fakes import refused
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 
 
 class Claude:
@@ -29,7 +29,7 @@ class Claude:
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 def asking(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> Claude:

@@ -5,7 +5,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
-import { useNavigate } from "react-router"
+import { useNavigate, useSearchParams } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { H, Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
@@ -21,7 +21,7 @@ import { AskRemove } from "./AskRemove"
 import { APP_PASSWORDS, GmailAppForm, useGmailAppAccounts } from "./GmailAppForm"
 import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offline, readable, useGoogleAccess, useMailAsked, wantsSignIn } from "./GoogleConnect"
 import { MailLog } from "./MailLog"
-import { AiConnect, useAi } from "./AiConnect"
+import { AiConnect, NoAi, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
 import { CATALOG, type Entry, grouped, search } from "./gallery"
 import { freeName, LinkIntegration, useLinkSources, ViaMac } from "./LinkIntegration"
@@ -65,6 +65,14 @@ function Gallery() {
   const [text, setText] = useState("")
   const [open, setOpen] = useState<Entry | null>(null)
   const [from, setFrom] = useState("") // the box that opened the popup, given the focus back when it closes
+  const [asked, setAsked] = useSearchParams() // ?open=ai: come from what needs that box (24 Dec, `NoAi`)
+  const wanted = asked.get("open")
+  useEffect(() => {
+    if (!wanted) return
+    setOpen(CATALOG.find((e) => e.id === wanted) ?? null)
+    setFrom(wanted)
+    setAsked({}, { replace: true })
+  }, [wanted, setAsked])
   const status = useStatuses()
   const found = search(CATALOG, text)
   const { connected, sections } = grouped(found, new Set(CATALOG.filter((e) => status(e)?.[2]).map((e) => e.id)))
@@ -132,7 +140,7 @@ function useStatuses(): (e: Entry) => Status {
     if (e.mail) return mailboxesSay(mailboxes.filter((a) => a.provider === e.mail!.provider))
     if (e.id === "google") return of("gcal")
     if (e.id === "gmail") return gmail()
-    if (e.id === "ai") return ai.ready ? ["Ready", ok, true] : ["Not set up", warn, false]
+    if (e.id === "ai") return ai.none ? ["None", "var(--color-neutral-500)", false] : ai.ready ? ["Ready", ok, true] : ["Not set up", warn, false]
     if (e.id === "outlook_mail") return mailboxesSay(mailboxes.filter((a) => a.provider === "outlook"))
     if (e.token || e.onMac || e.signIn || e.script) return integrationStatus(integrations.filter((c) => c.kind === e.id))
     return null
@@ -212,10 +220,20 @@ function Panel({ entry, from, status, onClose, onOpen }: { entry: Entry; from: s
           </button>
         </div>
         <span style={{ fontSize: 13, textWrap: "pretty" }}>{entry.line}.</span>
+        {waitsForAi(entry) && <NoAi>{waitsForAi(entry)}</NoAi>}
         <PanelBody entry={entry} onOpen={onOpen} />
       </div>
     </div>
   )
+}
+
+/** What a box brings in that only an AI can read, and so waits while you've chosen none. */
+function waitsForAi(entry: Entry): string | null {
+  if (entry.id === "gmail" || entry.id === "outlook_mail" || entry.mail) return "No AI is chosen, so new mail waits unread."
+  if (entry.id === "slack") return "No AI is chosen, so your mentions wait unread."
+  if (entry.id === "syllabus") return "No AI is chosen, so documents wait unread."
+  if (entry.id === "ask-ai") return "No AI is chosen, so there's none to ask yet."
+  return null
 }
 
 /** What each box opens: the card it has always had, or, for one connected by token, its connect form and settings. */
@@ -512,6 +530,7 @@ function Google() {
 }
 
 function Gmail() {
+  const ai = useAi()
   const gmail = usePart<{ enabled: boolean }>("gmail")
   const access = useGoogleAccess()
   const granted = !!access?.gmail
@@ -522,11 +541,12 @@ function Gmail() {
   const away = allowed.some((a) => offline(a.mail_error))
   const asked = useMailAsked(access?.accounts ?? [])
   const notAllowed: [string, string] | undefined = asked === undefined ? undefined : asked ? ["Needs Google's OK", "var(--fr-warn)"] : ["Not used", "var(--color-neutral-500)"]
-  const state: [string, string] | undefined = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? notAllowed : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ["Reading", "var(--color-accent-300)"]
+  const state: [string, string] | undefined = !gmail?.enabled ? ["Off", "var(--color-neutral-500)"] : !granted ? notAllowed : expired ? ["Connect again", "var(--fr-warn)"] : trouble ? ["Trouble reading", "var(--fr-due)"] : away ? ["Offline", "var(--fr-warn)"] : ai.none ? ["Waits for an AI", "var(--color-neutral-500)"] : ["Reading", "var(--color-accent-300)"]
   return (
     <Card icon="envelope-simple" title="Gmail through Google's connection" status={state} note="Friday suggests due dates and events from new mail; it never sends or deletes. Works only for accounts Google allows; an app password works for any Gmail.">
       <GmailSwitch />
-      {gmail?.enabled && <GmailConnect done="Friday reads its new mail within the minute." />}
+      {gmail?.enabled && <NoAi>No AI is chosen, so new mail waits unread.</NoAi>}
+      {gmail?.enabled && <GmailConnect done={ai.none ? undefined : "Friday reads its new mail within the minute."} />}
       {gmail?.enabled && granted && <MailFilters last={gmailRead} />}
     </Card>
   )
@@ -648,7 +668,7 @@ function GmailApp({ onOpen }: { onOpen: (id: string) => void }) {
         (name it Friday; it needs 2-Step Verification), then paste its 16 letters here. Your usual password won't work; you can revoke this one there any time.
       </span>
       <GmailAppForm />
-      {!ai.ready && (
+      {!ai.ready && !ai.none && (
         // Mail is read by the AI: without one it waits, unread (9 Nov: what a new user lacks that you have)
         <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>
           Friday reads mail with an AI, and none is set up yet: until then, mail waits unread.{" "}
@@ -688,9 +708,9 @@ function Ai() {
   const owned = (useStatus().data?.config_keys ?? []) as string[]
   const save = useCommand("settings_set", { label: () => "Saved" })
   return (
-    <Card icon="sparkle" title="AI" status={ai.ready ? ["Ready", "var(--color-accent-300)"] : ["Not set up", "var(--fr-warn)"]} note="Reads your syllabi, mail and requests into Friday. Choose which AI.">
+    <Card icon="sparkle" title="AI" status={ai.none ? ["None", "var(--color-neutral-500)"] : ai.ready ? ["Ready", "var(--color-accent-300)"] : ["Not set up", "var(--fr-warn)"]} note="Reads your syllabi, mail and requests into Friday. Choose which AI.">
       {owned.includes("llm") ? <span className="fr-kicker">Set in friday.toml: change it there.</span> : <AiConnect />}
-      {llm && llmSettings && (
+      {llm && llmSettings && !ai.none && (
         <>
           <span className="fr-kicker" style={{ paddingTop: 6 }}>
             Daily limit
