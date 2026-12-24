@@ -42768,6 +42768,11 @@
       "title": "Progress",
       "default": 0.0
      },
+     "trying": {
+      "type": "boolean",
+      "title": "Trying",
+      "default": false
+     },
      "message": {
       "anyOf": [
        {
@@ -42778,6 +42783,17 @@
        }
       ],
       "title": "Message"
+     },
+     "held": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Held"
      },
      "versions": {
       "items": {

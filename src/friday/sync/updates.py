@@ -18,6 +18,8 @@ import http.client
 import json
 import logging
 import os
+import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -208,6 +210,24 @@ def newer(feed: dict, have: str, test_user: bool | None = None, newer_data: bool
 
 
 FULL = "this computer's disk is full; free some space and press Update again"
+
+
+def this_macos() -> str:
+    """This Mac's macOS ("14.6.1"); nothing on another computer."""
+    return platform.mac_ver()[0]
+
+
+def numbers(macos: object) -> tuple[int, ...] | None:
+    """A macOS version to compare, "26" the same as "26.0"; None for one that says nothing."""
+    found = re.fullmatch(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(macos or ""))
+    return tuple(int(part or 0) for part in found.groups()) if found else None
+
+
+def runs_here(entry: dict) -> bool:
+    """Whether this Mac's macOS is late enough for a version, as its feed says (25 Dec: the feed said so all along, and
+    nothing read it). Friday for Linux goes by its Linux download (`newer`)."""
+    needs, has = numbers(entry.get("minimum_macos")), numbers(this_macos())
+    return on_linux() or needs is None or has is None or has >= needs
 
 
 def full(wrong: BaseException) -> bool:

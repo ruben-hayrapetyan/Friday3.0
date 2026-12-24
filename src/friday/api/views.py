@@ -643,7 +643,9 @@ class UpdateStatusOut(Model):
     last_checked: str | None = None  # Friday's clock with its zone: 2026-11-19T13:40+09:00
     state: Literal["idle", "checking", "downloading", "ready", "failed"]
     progress: float = 0.0  # while downloading, 0 to 1
+    trying: bool = False  # downloaded, and tried on a copy of your data before it's ready (sync/trying.py)
     message: str | None = None  # why it failed, or that it stopped, in a sentence
+    held: str | None = None  # a version that's out but not for this computer: "Friday 0.9.5 needs a newer macOS"
     versions: list[UpdateVersionOut] = []  # newer than yours, newest first: each one's notes
     popup: bool = False  # ask about it now: newer, not put off with Later this launch (H124, H145)
     whats_new: list[UpdateVersionOut] = []  # what changed in the version you now have, until you've read it (H118)

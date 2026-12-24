@@ -29,6 +29,15 @@ describe("what Settings → Updates and the popup say", () => {
     expect(headline(status({ message: "Stopped" }))).toBe("Friday is up to date") // a download stopped isn't a look
   })
 
+  // 25 Dec: a version that needs a later macOS, or didn't start here, is out; "up to date" isn't so
+  it("says why the newest isn't for this computer, unless another is out for it", () => {
+    const held = "Friday 0.4.0 needs a newer macOS"
+    expect(headline(status({ held, message: "Friday 0.4.0 needs macOS 15 or later" }))).toBe(held)
+    expect(headline(status({ held, versions: [version("0.3.0")] }))).toBe("Friday 0.3.0 is out")
+    expect(headline(status({ held, state: "checking" }))).toBe("Looking for a new version…")
+    expect(headline(status({ held: null }))).toBe("Friday is up to date")
+  })
+
   // 19 Nov, a user: "checked just now" every time; the time came without its zone and read as hours ahead
   it("reads a time with its zone as that moment, and never calls a later one just now", () => {
     const now = new Date("2026-11-19T04:45:00Z")
@@ -60,6 +69,8 @@ describe("what Settings → Updates and the popup say", () => {
 
   it("shows a download's progress with its seconds counting up", () => {
     expect(progressLine(0.426, 12.7)).toBe("43% · 12 s")
+    expect(progressLine(1, 40.2, true)).toBe("Making sure it starts here, on a copy of your data · 40 s")
+    expect(headline(status({ state: "downloading", trying: true, versions: [version("0.3.0")] }))).toBe("Trying Friday 0.3.0")
   })
 })
 

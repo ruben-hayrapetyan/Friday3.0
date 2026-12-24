@@ -29,8 +29,8 @@ import uvicorn
 
 from friday.core import data_copy
 from friday.server.app import create_app
+from friday.sync.trying import DOESNT_START, NOT_TRIED
 
-DOESNT_START, NOT_TRIED = 1, 3  # not 2: that's a command it doesn't know
 SECONDS = 90.0  # as long as the slowest first start; the app itself waits a minute at a time
 ERRORS = 3  # answers in a row that are errors: it won't come right by itself
 

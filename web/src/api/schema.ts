@@ -13677,8 +13677,15 @@ export interface components {
              * @default 0
              */
             progress?: number;
+            /**
+             * Trying
+             * @default false
+             */
+            trying?: boolean;
             /** Message */
             message?: string | null;
+            /** Held */
+            held?: string | null;
             /**
              * Versions
              * @default []
