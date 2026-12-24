@@ -207,6 +207,24 @@ def test_a_message_that_wasnt_sent_yet_is_in_the_form_again(tmp_path: Path) -> N
     assert run(tmp_path, "contact.html", ["site.js"], [{"see": form}])[0] == ["", "", "problem", "", ""]
 
 
+def test_coming_back_to_the_form_counts_the_time_before(tmp_path: Path) -> None:
+    """24 Dec, the audit: "Not sent yet" leads back to the form with the message in it, and pressing Send at once was a
+    message sent within seconds: taken for a bot's and dropped, with "Thanks, it's sent"."""
+    spent = "$('[name=\"spent\"]').value"
+    again = [{"wait": 900}, {"submit": "form.contact"}, {"see": spent}, {"see": "stored"}]
+    first = run(tmp_path, "contact.html", ["site.js"], [*write(), {"wait": 40_000}, *again[1:]])
+    assert 40_000 <= int(first[-2]) < 40_100
+    second = run(tmp_path, "contact.html", ["site.js"], again, stored=first[-1])
+    assert 40_900 <= int(second[-2]) < 41_100
+    third = run(tmp_path, "contact.html", ["site.js"], again, stored=second[-1])
+    assert 41_800 <= int(third[-2]) < 42_100  # and again: all of it
+    # written as before, and what was kept before this has no time in it
+    old = {"contact": json.dumps(WRITTEN | {"kind": "idea"})}
+    assert 900 <= int(run(tmp_path, "contact.html", ["site.js"], again, stored=old)[-2]) < 1000
+    # a first visit's quick message is still a bot's, and so is one after a message that was sent
+    assert int(run(tmp_path, "contact.html", ["site.js"], again)[-2]) < 1000
+
+
 def test_a_browser_that_keeps_nothing_still_sends(tmp_path: Path) -> None:
     """Private windows and strict settings refuse the storage: the form works as without it."""
     for page in ("contact.html", "contact-sent.html", "index.html"):
