@@ -38,10 +38,8 @@
 <p>When you connect a service, Friday sends it what that feature needs, and what the service does with it is under its
   own privacy policy:</p>
 <ul>
-  <li><b>The AI you connect.</b> If you connect an AI (Claude, OpenAI, Gemini, Grok, Meta's Muse or another service),
-    it gets what you ask it and the parts of your plan it needs to answer, and, when it reads them for you, each new
-    email's text, the documents you upload and the Slack messages that mention you. A model running on your own Mac
-    keeps all of it on your Mac. Without an AI, none of this is sent.</li>
+  <li><b>Your AI.</b> It gets what you ask it, and some of it without you asking: your events' names, times and places,
+    and the mail and Slack messages it reads for you. <a href="#ai">What it gets, and when</a> is below.</li>
   <li><b>To-do and work apps you connect.</b> Todoist, TickTick, Notion, Trello, Microsoft To Do, Google Tasks, Apple
     Reminders, Things, Asana, Linear, Jira, GitHub and Canvas: Friday reads your to-dos from them, and when you finish
     one in Friday, or open it again, Friday tells that app. GitHub is only read.</li>
@@ -71,6 +69,40 @@
     in a form that can't be turned back into it.</li>
 </ul>
 
+<h2 id="ai">What your AI gets, and when</h2>
+<p>Friday has no AI of its own. It asks the one chosen in Settings → Integrations → AI: Claude, OpenAI, Gemini, Grok,
+  Meta's Muse or another service. If Claude Code is on your Mac, Friday uses it, signed in as you, from the first day,
+  even if you skip the AI in Setup, until you choose another. A model running on your own Mac keeps all of it on your
+  Mac. With no AI set up and no Claude Code on your Mac, none of this is sent. To send nothing while Claude Code is
+  there, choose "An API key" under AI and leave the key empty.</p>
+<p>It gets these on its own, without you asking:</p>
+<ul>
+  <li><b>To sort your events:</b> for each new or changed event in the calendars and calendar links Friday reads, its
+    title, its calendar's name, its day and times, and whether it repeats. Calendars
+    you've told Friday the kind of aren't sent for this.</li>
+  <li><b>To know which events you could skip</b> and which category each is in: for each event in the next two weeks,
+    those you typed in Friday included, its title, its calendar, its place, the event of yours it's most like and, for
+    one from your mail, the part of the sender's address after the @. With them go the names of your categories, each
+    with up to three of your event titles.</li>
+  <li><b>To read your mail,</b> if you connect a mailbox: each new email's text, with who it's from and to, its date and
+    subject, its attachments' names, its PDFs, and what Friday already found in that conversation. Only email from a
+    sender you listed, with a word such as "due" or "exam", or asking for something by a day is sent; the rest isn't.</li>
+  <li><b>To read Slack,</b> if you connect it: the Slack messages that mention you, with who wrote them and where.</li>
+</ul>
+<p>And these when you ask:</p>
+<ul>
+  <li><b>What you ask it,</b> in words or in a rule you hand it, with what it needs to answer: the date and time, your
+    tags, your kinds of work, 80 of your open to-dos (title, due date and kind), your events from yesterday to two weeks
+    ahead (title, times and place), and the names and times of everything that repeats. Calendars you hid are left out
+    of this.</li>
+  <li><b>What it reads for you:</b> the documents you upload, and a line you type when you press Ask AI to read this.</li>
+</ul>
+<p>Your notes about you, if you've written any, go with all of these but the one about skipping, and your time zone,
+  tags and kinds of work with everything it reads. An event's description and guests, and a to-do's notes, aren't sent
+  with any of them.</p>
+<p>Another assistant gets into Friday only with a token you make for it in Settings: with it, it can read what's in
+  Friday, and change it if you allow that.</p>
+
 <h2>This site</h2>
 <p>This site has no cookies, no trackers and no analytics. It counts each download of Friday: which version, when,
   and whether it came from the download button, Friday's own updater or the older Terminal install. So that someone who
@@ -87,8 +119,8 @@
 
 <h2>Questions</h2>
 <p><a href="/contact.html">Contact us</a> or email <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>. Friday's code is open to read, so anyone can check
-  what the app does; this site's own server isn't part of it. What this page says about Friday itself is the same as
-  the privacy section of <a href="/terms.html">Friday's terms</a>.</p>
+  what the app does; this site's own server isn't part of it. This page is the full account of what leaves your Mac; the
+  privacy section of <a href="/terms.html">Friday's terms</a> is a shorter one.</p>
 <p class="version"><span class="when">Last changed December 23, 2026</span></p>
 </div></main>
 
