@@ -15,6 +15,11 @@ export function oneLine(px: number): { fontSize: number; lineHeight: string } {
   return { fontSize: Math.min(11.5, px - 1), lineHeight: `${px < 13 ? px : px - 2}px` }
 }
 
+/** Whether a box `px` tall has room for two lines under its title: an hour's hasn't. */
+export function twoUnder(px: number): boolean {
+  return px >= PAD / 2 + TITLE_LINE + 2 * DETAIL_LINE
+}
+
 /** The most lines the title may take in a box `px` tall with `rows` other one-line rows under it (moved from, in an
  * event): what leaves a line for its time. At least one. */
 export function titleLines(px: number, rows = 0): number {
