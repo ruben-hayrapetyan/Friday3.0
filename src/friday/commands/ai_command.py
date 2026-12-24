@@ -24,16 +24,21 @@ class AiCommand:
         self.in_a_row: int = kept.get("in_a_row", 0)  # failures since it last answered
         self.well: bool = kept.get("well", False)  # it has read something since its last failure
         self.failed: dict[str, int] = kept.get("failed", {})  # an input → its failures while the command was well
+        self.why: str | None = kept.get("why")  # why it isn't asked, said on what waits for it
+        self.asked: int = kept.get("asked", 0)  # how many times you've asked (`ask_now`)
 
     def keep(self) -> None:
-        kept = {"next": self.next, "in_a_row": self.in_a_row, "well": self.well, "failed": self.failed}
+        kept = {"next": self.next, "in_a_row": self.in_a_row, "well": self.well, "failed": self.failed,
+                "why": self.why, "asked": self.asked}  # fmt: skip
         kv_set(self.conn, KEY, kept, self.user_id)
 
-    def ask_now(self) -> None:
-        """You asked for something to be read, or changed the AI: it's asked at the next pass."""
-        if self.next:
-            self.next = 0
-            self.keep()
+    def ask_now(self, another: bool = False) -> None:
+        """You asked for something to be read, or chose `another` AI: it's asked at the next pass."""
+        self.asked += 1
+        self.next, self.why = 0, None
+        if another:
+            self.in_a_row = 0
+        self.keep()
 
     def failed_before(self, raw_id: int) -> bool:
         return str(raw_id) in self.failed
@@ -44,11 +49,13 @@ class AiCommand:
 
     def answered(self) -> None:
         if self.in_a_row or (self.failed and not self.well):
-            self.next, self.in_a_row, self.well = 0, 0, True
+            self.next, self.in_a_row, self.well, self.why = 0, 0, True, None
             self.keep()
 
-    def failed_on(self, raw_id: int, now_utc: int) -> bool:
-        """It gave no answer to this input; True when that's the input's own trouble."""
+    def failed_on(self, raw_id: int, now_utc: int, why: str) -> bool:
+        """It gave no answer to this input; True when that's the input's own trouble. A command that hangs takes three
+        minutes to say so: what you asked for meanwhile still has it asked at the next pass (24 Dec, the audit: another
+        AI chosen then waited out this one's hour)."""
         times = self.failed.pop(str(raw_id), 0) + int(self.well)
         given_up = times >= TRIES
         self.failed = {k: n for k, n in self.failed.items() if self.waits(int(k))}
@@ -57,6 +64,11 @@ class AiCommand:
         self.well = False
         self.next = now_utc + min(FIRST_MIN * 2**self.in_a_row, MOST_MIN)
         self.in_a_row = min(self.in_a_row + 1, 10)
+        self.why = why
+        now: dict[str, Any] = kv_get(self.conn, KEY, {}, self.user_id)
+        if now.get("asked", 0) != self.asked:
+            self.asked, self.next, self.why = now["asked"], now_utc + 1, None  # not again in the pass it hung in
+            self.in_a_row = min(self.in_a_row, now.get("in_a_row", 0))
         self.keep()
         return given_up
 

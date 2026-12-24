@@ -77,7 +77,7 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
         if value.get("provider", now["provider"]) != now["provider"]:
             del now["model"], now["small_model"], now["base_url"]
         value = now | value
-        AiCommand(ctx.conn, ctx.user_id).ask_now()  # what waits is read with the AI as it is now
+        AiCommand(ctx.conn, ctx.user_id).ask_now(another=True)  # what waits is read with the AI as it is now
     if inp.key == "sleep" and isinstance(value, dict) and ctx.settings["sleep"] is not None:
         # "bed by 11 on weeknights": the nights and times named change, the rest stay (27 Oct).
         now = to_json("sleep", ctx.settings["sleep"])

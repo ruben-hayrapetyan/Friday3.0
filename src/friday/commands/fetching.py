@@ -508,6 +508,7 @@ def extract_pending(
         pending = [r for r in pending if not command.failed_before(r["id"])]
     if not pending or now_utc < command.next:
         return 0
+    settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
     client = client or llm.client(settings["llm"])
     if client is None:
         waiting = {r["source_id"] for r in pending}
@@ -538,16 +539,16 @@ def extract_pending(
                 settings["notes"],
             )
         except Exception as error:
-            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc)
+            why = kept(error, "The AI")
+            own = isinstance(error, llm.CommandFailed) and command.failed_on(r["id"], now_utc, why)
             if provider_down(error) and not own:  # every input would fail the same way; they wait, the source shows why
-                why = kept(error, "The AI")
                 if status_of(error) in (401, 403):  # where the key came from is what to check
                     where = llm.key_source(settings["llm"].provider)[1]
                     fix = "Check or replace it in Settings → Integrations → AI."
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
                 break
-            failed = once(kept(error, "The AI"))  # nothing tries it again by itself: "Read again" does
+            failed = once(why)  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
             if own:
                 break  # the command isn't asked again for a while
