@@ -2,8 +2,8 @@
 // carries over (keep, next week or drop), what's coming up, how the week felt, the pace for next week and a note for
 // next Sunday. Choices apply when you finish.
 
-import { useQuery } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { type QueryClient, useQuery } from "@tanstack/react-query"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { H, Icon, Seg } from "@/components/fr/controls"
@@ -28,13 +28,17 @@ export function WeeklyReview() {
   return <Week key={week.start} week={full} />
 }
 
+/** The pace a week's feel asks for next; null, your usual one. */
+const paceFor = (feel: string | null) => (feel === "Rough" || feel === "Heavy" ? "Easy" : feel === "Great" ? "Push" : null)
+
 /** Which pace is picked for next week and why, in place of a "suggested" mark beside one (22 Nov, as on the tab:
  * "suggested is super vague"). */
 export function paceWords(picked: string | null, suggested: string, feel: string | null, usual: string): string {
   if (picked) return `${picked} for the seven days after you finish. Deadlines hold whatever you pick.`
-  if (feel === "Rough" || feel === "Heavy")
-    return `${suggested} is picked because the week felt ${feel.toLowerCase()}: a lighter week to recover. Pick another to change it. Deadlines still hold.`
-  if (feel === "Great") return `${suggested} is picked because the week felt great. Pick another to change it. Deadlines hold whatever you pick.`
+  const felt = suggested === paceFor(feel) ? feel : null // a pace you deleted wasn't picked (24 Dec, the audit)
+  if (felt === "Rough" || felt === "Heavy")
+    return `${suggested} is picked because the week felt ${felt.toLowerCase()}: a lighter week to recover. Pick another to change it. Deadlines still hold.`
+  if (felt === "Great") return `${suggested} is picked because the week felt great. Pick another to change it. Deadlines hold whatever you pick.`
   return `${usual}, your usual pace, is picked. Pick another to change it. It applies for seven days when you finish; deadlines hold whatever you pick.`
 }
 
@@ -70,25 +74,62 @@ function Steps({ end, carried }: { end: string; carried: number }) {
 
 type Full = Schemas["WeekOut"] & Required<Pick<Schemas["WeekOut"], "finished" | "carried" | "coming" | "note" | "last_note">>
 
+/** The week's note, shown as it will be saved before the server answers. */
+const noted = (client: QueryClient, input: Schemas["WeekNoteInput"]) =>
+  client.setQueriesData<Schemas["WeekOut"]>({ queryKey: ["week_review"] }, (was) => {
+    if (!was || was.start !== input.week) return was
+    const { week: _, ...said } = input
+    return { ...was, note: { ...was.note, ...said } }
+  })
+
+/** The note in its box: what's saved, until you type (24 Dec, the audit: undone, it stayed in the box and was saved
+ * again). Saved on leaving the box, and as the page closes with it still being typed; one refused stays as you typed
+ * it. Enter is a new line. */
+function useNote(saved: string, save: (notes: string) => Promise<boolean>) {
+  const [typed, show] = useState<string | null>(null)
+  const now = useRef<string | null>(null) // the same, for the page's closing
+  const type = (notes: string | null) => ((now.current = notes), show(notes))
+  const sending = useRef<string | null>(null) // left the box, then the page: sent once
+  const leave = useRef(async () => {})
+  leave.current = async () => {
+    const notes = now.current
+    if (notes === null || notes === sending.current) return
+    if (notes === saved) return type(null)
+    sending.current = notes
+    const kept = await save(notes)
+    if (sending.current === notes) sending.current = null
+    if (kept && now.current === notes) type(null)
+  }
+  useEffect(() => () => void leave.current(), [])
+  return { value: typed ?? saved, type, leave: () => void leave.current() }
+}
+
 function Week({ week }: { week: Full }) {
   const { today } = useShell()
   const { color } = useLook()
   const navigate = useNavigate()
   const paces = usePaces().data
   const [carry, setCarry] = useState<Record<number, Carry>>({})
-  const [feel, setFeel] = useState(week.note?.feel ?? null)
-  const [notes, setNotes] = useState(week.note?.notes ?? "")
-  const [pace, setPace] = useState<string | null>(null)
-  const [finished, setFinished] = useState(false)
-  const note = useCommand("week_note", { label: () => "Saved" })
+  const [sent, setSent] = useState<Record<number, Carry>>({}) // what Finish has done with each: only a change is sent again
+  const feel = week.note.feel ?? null // as it's saved, so Undo shows here too
+  const [picked, setPicked] = useState<string | null>(null)
+  const [finished, setFinished] = useState(false) // a choice changed after it can be finished again (24 Dec, the audit)
+  const note = useCommand("week_note", { label: () => "Saved", optimistic: noted })
+  const notes = useNote(week.note.notes ?? "", async (text) => !!(await note({ week: week.start, notes: text })))
   const edit = useCommand("edit", { label: () => "Moved to next week" })
+  const back = useCommand("edit", { label: () => "Back to this week" })
   const drop = useCommand("drop", { label: () => "Dropped" })
+  const reopen = useCommand("reopen", { label: () => "Back on your list" })
   const setPaceCmd = useCommand("pace", { label: (o) => o.result.message })
   const groups = week.groups ?? []
   const planned = week.areas.reduce((s, a) => s + a.planned_h, 0)
   const actual = week.areas.reduce((s, a) => s + a.actual_h, 0)
   const top = Math.max(1, ...groups.map((g) => Math.max(g.planned_h, g.actual_h)))
-  const suggested = feel === "Rough" || feel === "Heavy" ? "Easy" : feel === "Great" ? "Push" : (paces?.default ?? "Normal")
+  // only a pace you have (24 Dec, the audit: with Easy deleted, Finish did half its work and was refused)
+  const have = (name: string | null) => (name !== null && (!paces || name in paces.paces) ? name : null)
+  const usual = paces?.default ?? "Normal"
+  const suggested = have(paceFor(feel)) ?? usual
+  const pace = have(picked)
   const nextMonday = addDays(week.end, 1)
   // "Next week" starts it next Monday: only for work due after then (12 Nov: one due sooner was refused, and the
   // review still said it was done)
@@ -109,9 +150,12 @@ function Week({ week }: { week: Full }) {
   }
   const finishWeek = async () => {
     let failed = false
-    for (const c of week.carried) {
-      if (carry[c.item_id] === "Drop") failed = !(await drop({ id: c.item_id })) || failed
-      if (carry[c.item_id] === "Next week" && canWait(c)) failed = !(await edit({ id: c.item_id, release: `${nextMonday}T00:00` })) || failed
+    for (const c of changes) {
+      const id = c.item_id
+      const to = chosenFor(c)
+      const done = to === "Drop" ? await drop({ id }) : to === "Next week" ? await edit({ id, release: `${nextMonday}T00:00` }) : sent[id] === "Drop" ? await reopen({ id }) : await back({ id, release: null })
+      if (done) setSent((was) => ({ ...was, [id]: to }))
+      else failed = true
     }
     const chosen = pace ?? suggested
     // next week's pace from next week (23 Nov: it started today, so the rest of the week reviewed ran at it), and
@@ -120,7 +164,9 @@ function Week({ week }: { week: Full }) {
     if (paces) failed = !(await setPaceCmd({ name: chosen, for_days: 7, start: from })) || failed
     if (!failed) setFinished(true) // a refusal is said in its toast; the review stays open to try again
   }
-  const changes = Object.values(carry).filter((c) => c !== "Keep").length
+  // what Finish has still to do: carried work you chose something else for than was done with it
+  const chosenFor = (c: { item_id: number; when: string }): Carry => (carry[c.item_id] === "Next week" && !canWait(c) ? "Keep" : (carry[c.item_id] ?? "Keep"))
+  const changes = week.carried.filter((c) => chosenFor(c) !== (sent[c.item_id] ?? "Keep"))
   // "October 26 – November 1" across two months, "October 19–25" within one
   const range = week.start.slice(0, 7) === week.end.slice(0, 7) ? `${monthDay(week.start, { long: true })}–${Number(week.end.slice(8, 10))}` : `${monthDay(week.start, { long: true })} – ${monthDay(week.end, { long: true })}`
   return (
@@ -213,7 +259,7 @@ function Week({ week }: { week: Full }) {
                     {c.when ? `, due ${when(c.when, today)}` : ""}
                   </span>
                 </span>
-                <Seg options={canWait(c) ? (["Keep", "Next week", "Drop"] as const) : (["Keep", "Drop"] as const)} value={carry[c.item_id] ?? "Keep"} onPick={(v) => setCarry({ ...carry, [c.item_id]: v })} size="small" onBg />
+                <Seg options={canWait(c) ? (["Keep", "Next week", "Drop"] as const) : (["Keep", "Drop"] as const)} value={chosenFor(c)} onPick={(v) => (setCarry({ ...carry, [c.item_id]: v }), setFinished(false))} size="small" onBg />
               </div>
             ))}
             {!week.carried.length && <span className="fr-kicker">Nothing.</span>}
@@ -244,7 +290,7 @@ function Week({ week }: { week: Full }) {
               {FEELS.map((f) => (
                 <button
                   key={f}
-                  onClick={() => (setFeel(f), note({ week: week.start, feel: f }))}
+                  onClick={() => (setFinished(false), note({ week: week.start, feel: f }))}
                   aria-pressed={feel === f}
                   className="fr-plain"
                   style={{
@@ -268,20 +314,20 @@ function Week({ week }: { week: Full }) {
               <Seg
                 options={Object.keys(paces.paces).map((p) => ({ value: p, label: p }))}
                 value={pace ?? suggested}
-                onPick={setPace}
+                onPick={(name) => (setPicked(name), setFinished(false))}
               />
             )}
             <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-              {paceWords(pace, suggested, feel, paces?.default ?? "Normal")}
+              {paceWords(pace, suggested, feel, usual)}
             </span>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 22 }}>
             <H size={18}>Anything to remember?</H>
             <textarea
               className="input"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={() => notes !== (week.note?.notes ?? "") && note({ week: week.start, notes })}
+              value={notes.value}
+              onChange={(e) => notes.type(e.target.value)}
+              onBlur={notes.leave}
               placeholder="A note for next Sunday, like what worked or what to drop"
               style={{ minHeight: 112, resize: "vertical", font: "inherit" }}
             />
@@ -303,7 +349,7 @@ function Week({ week }: { week: Full }) {
               Finish review and plan the week
             </button>
             <span className="fr-kicker">
-              {changes} {changes === 1 ? "change" : "changes"} to carried work; pace {pace ?? suggested}
+              {changes.length} {changes.length === 1 ? "change" : "changes"} to carried work; pace {pace ?? suggested}
             </span>
           </div>
         )}
