@@ -18,7 +18,7 @@ from friday.api.commands import (
     EventKeepInput,
 )
 from friday.commands.categories import CHOICES, clues_for, told
-from friday.commands.fields import planned_itself, require_item
+from friday.commands.fields import is_whole_day, planned_itself, require_item
 from friday.commands.items import edit
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
@@ -233,6 +233,9 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     event = require_item(ctx, inp.id)
     if event.when != "fixed":
         raise FieldError("id", f"{event.title} isn't an event")
+    # an all-day event that takes no time from work goes on taking none: its whole day isn't what you said (24 Dec, the
+    # audit: a birthday skipped, then gone to, kept the day's work off it)
+    keeps = event.blocks_time or not is_whole_day(ctx, event)
     through = [e for e in kv_get(ctx.conn, "events_through", [], ctx.user_id) or [] if e != event.id]
     if inp.choice == "through":
         through.append(event.id)
@@ -246,17 +249,17 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     if titles != set(kv_get(ctx.conn, EVENTS_YOU_GO_TO, [], ctx.user_id) or []):
         ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_YOU_GO_TO}, {"value": json.dumps(sorted(titles))})
     going = [e for e in going_ids(ctx.conn, ctx.user_id) if e != event.id]
-    if inp.choice == "going" and event.free:
+    if inp.choice == "going" and event.free and keeps:
         going.append(event.id)  # marked free in its calendar: going makes it take your time, in Friday only
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_GOING}, {"value": json.dumps(sorted(going))})
     # Going keeps an optional event (gym), the others let it go: in this change, so one undo takes it all back (23 Dec,
     # the audit: the card sent `event_keep` beside it, and ⌘Z undid only the last)
     keep(ctx, event.id, inp.choice == "going")
-    blocks = inp.choice == "going"
+    blocks = inp.choice == "going" and keeps
     if event.blocks_time != blocks:
         edit(ctx, EditInput(id=event.id, blocks_time=blocks))  # as Edit would: its calendar told, one time alone
     said = {
-        "going": f"Going to {event.title}: work keeps off it",
+        "going": f"Going to {event.title}: work keeps off it" if keeps else f"Going to {event.title}",
         "through": f"Working through {event.title}: Friday can plan work in its time",
         "skip": f"Skipping {event.title}: its time is free",
     }

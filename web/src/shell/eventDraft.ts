@@ -124,14 +124,15 @@ export function withEnd(draft: EventDraft, time: string): { end: string } {
 }
 
 /** All day switched on, or off again: back to the time it had, on the day it's on now (23 Dec, the audit: a look at
- * All day made a 2pm event one at nine). One that never had a time gets nine to ten. One of a day or more keeps its days
- * (24 Dec, the audit: a trip from Friday to Sunday was Friday alone). */
+ * All day made a 2pm event one at nine). On, one of a day or more covers every day it's on (24 Dec, the audit: a weekend
+ * away became its Friday); one that ends at midnight, not the day after. One that never had a time gets nine, on its
+ * first day, to ten on its last. */
 export function withAllDay(draft: EventDraft, on: boolean): Partial<EventDraft> {
   const day = draft.start.slice(0, 10)
   const long = toMin(draft.end) - toMin(draft.start) >= 24 * 60
-  const after = long ? fromMin(toMin(draft.end) + 24 * 60 - 1).slice(0, 10) : addDays(day, 1) // to midnight is to the day before's end
-  if (on) return { allDay: true, start: `${day}T00:00`, end: `${after}T00:00`, timed: { start: draft.start, end: draft.end } }
-  const had = draft.timed ?? { start: `${day}T09:00`, end: `${day}T10:00` }
+  const last = long ? fromMin(toMin(draft.end) - 1).slice(0, 10) : day
+  if (on) return { allDay: true, start: `${day}T00:00`, end: `${addDays(last, 1)}T00:00`, timed: { start: draft.start, end: draft.end } }
+  const had = draft.timed ?? { start: `${day}T09:00`, end: `${last}T10:00` }
   const start = `${day}T${had.start.slice(11, 16)}`
   return { allDay: false, start, end: fromMin(toMin(start) + toMin(had.end) - toMin(had.start)) }
 }

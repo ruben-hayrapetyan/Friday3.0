@@ -109,6 +109,28 @@ describe("all day, switched on and off again", () => {
   })
 })
 
+// 24 Dec, the audit: a weekend away, Friday 5pm to Sunday 2pm, became its Friday alone; and an all-day one of several
+// days, looked at with times, too. The phone's says the same (iPhone/Tests/main.swift).
+describe("all day, for an event of several days", () => {
+  const trip = { ...open(), start: "2026-11-06T17:00", end: "2026-11-08T14:00" }
+  const both = (d: { start?: string; end?: string }) => [d.start, d.end]
+  it("covers every day it's on, and comes back to its times", () => {
+    const on = { ...trip, ...withAllDay(trip, true) }
+    expect(both(on)).toEqual(["2026-11-06T00:00", "2026-11-09T00:00"])
+    expect(both(withAllDay(on, false))).toEqual([trip.start, trip.end])
+  })
+
+  it("isn't the day after one that ends at midnight, nor two days for an evening's", () => {
+    expect(both(withAllDay({ ...trip, end: "2026-11-08T00:00" }, true))).toEqual(["2026-11-06T00:00", "2026-11-08T00:00"])
+    expect(both(withAllDay({ ...trip, end: "2026-11-07T01:30" }, true))).toEqual(["2026-11-06T00:00", "2026-11-07T00:00"])
+  })
+
+  it("that never had a time runs from nine on its first day to ten on its last", () => {
+    const holiday = { ...open(), allDay: true, start: "2026-11-06T00:00", end: "2026-11-09T00:00" }
+    expect(both(withAllDay(holiday, false))).toEqual(["2026-11-06T09:00", "2026-11-08T10:00"])
+  })
+})
+
 describe("its times in words", () => {
   it("name the day it ends when that's a day or more on", () => {
     expect(saidTimes({ start: "2026-11-06T17:00", end: "2026-11-08T14:00", allDay: false })).toBe("Fri 6, 5pm–Sun 8, 2pm · 45 h")

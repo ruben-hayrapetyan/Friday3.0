@@ -235,6 +235,38 @@ describe("an event's color, from its card", () => {
   })
 })
 
+// 24 Dec, the audit: a birthday's card said "Work keeps off its time", though it takes none: skipping it changed nothing
+describe("a whole-day event's choices", () => {
+  const BIRTHDAY = { ...EVENT, id: 22, title: "Sam's birthday", start: FROM, end: TO, blocks_time: false } as unknown as Item
+  const choices = () => screen.queryByRole("radiogroup", { name: "What you'll do in its time" })
+  it("aren't offered, as it takes no time from work", async () => {
+    await openEvent(BIRTHDAY)
+    expect(screen.getByText("Sam's birthday")).toBeTruthy()
+    expect(choices()).toBeNull()
+    cleanup()
+    await openEvent({ ...BIRTHDAY, left_out: "free" } as unknown as Item) // marked free in its calendar
+    expect(choices()).toBeNull()
+  })
+  it("are, on one that keeps its day from work, till it doesn't", async () => {
+    const { sent, readAgain } = await openEvent({ ...BIRTHDAY, title: "Away", blocks_time: true } as unknown as Item)
+    expect(chosen()).toEqual(["I'm going"])
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    expect(sent("event_choice")).toEqual([{ id: 22, choice: "skip" }])
+    expect(calendar(), "an all-day one isn't crossed out: Friday says no more of it").toBe("Away: automatic, on")
+    await readAgain({ blocks_time: false } as unknown as Partial<Item>)
+    expect(choices(), "they go from the open card too").toBeNull()
+  })
+  it("go from any event's open card once it's hidden, and come back once, with one of each part", async () => {
+    const { readAgain } = await openEvent()
+    for (const left_out of ["calendar", null, "skipped", "calendar", null] as unknown as Item["left_out"][]) {
+      await readAgain({ left_out })
+      expect(screen.queryAllByRole("radiogroup", { name: "What you'll do in its time" }), `left out: ${left_out}`).toHaveLength(left_out === ("calendar" as unknown) ? 0 : 1)
+      expect(screen.getAllByRole("button", { name: /^Color: / })).toHaveLength(1)
+    }
+  })
+})
+
 describe("an optional event's choices", () => {
   const GYM = { ...EVENT, id: 21, title: "Gym", optional: true, going: false, gives_way_to: "Essay" } as unknown as Item
   it("going, or not after all, is one change, so one undo takes it back", async () => {
@@ -261,6 +293,30 @@ describe("an optional event's choices", () => {
     expect(chosen()).toEqual([])
     await undone({ going: true } as unknown as Partial<Item>)
     expect(chosen()).toEqual(["I'm going"])
+  })
+})
+
+// 24 Dec, the audit: marked done, a planned block's card still said "Planned · Friday decides" and offered Pin here and
+// Might not happen, which Friday then refused
+describe("a finished to-do's card", () => {
+  const openDone = async (status_: string, pinned?: string) => {
+    const page = onePage(DAY, <BlockPopover />, { status, settings: {}, item: { item: { ...ESSAY, status: status_ }, progress: [] } })
+    act(() => page.shell().select({ ...BLOCK, pinned } as Block))
+    await settle()
+  }
+  const buttons = () => ["Open again", "Delete", "Pin here", "Unpin", "Unlock", "Might not happen"].filter((name) => screen.queryByRole("button", { name }))
+  it("offers to open it again, or delete it, and nothing to plan", async () => {
+    for (const pinned of [undefined, "preferred", "locked"]) {
+      await openDone("done", pinned)
+      expect(buttons(), String(pinned)).toEqual(["Open again", "Delete"])
+      expect(screen.queryByText(/^Planned · |^Pinned here|^Locked · /)).toBeNull()
+      cleanup()
+    }
+  })
+  it("one still to do has them", async () => {
+    await openDone("todo")
+    expect(buttons()).toEqual(["Delete", "Pin here", "Might not happen"])
+    expect(screen.getByText(/^Planned · /)).toBeTruthy()
   })
 })
 

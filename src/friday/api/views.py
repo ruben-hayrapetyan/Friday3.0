@@ -233,6 +233,7 @@ class VacationDay(Model):
     days: int
     work_min: int  # Light: about this much work a day
     keep_sleep: bool = False  # the night is drawn as usual only when the break keeps your sleep schedule
+    plan_meals: bool = False  # whether it plans meals: the phone asks at mealtimes only then (24 Dec)
     things: int = 0  # on the day's list
     ticked: int = 0  # ticked off it
 

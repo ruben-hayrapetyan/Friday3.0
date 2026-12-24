@@ -112,6 +112,12 @@ enum Lists {
         return (now.split(whereSeparator: \.isNewline).joined(separator: " "), false)
     }
 
+    /// Whether a to-do's row says it's overdue, in red, and how much is left: neither once it's done, as the Mac's (24 Dec,
+    /// the audit: a ticked one read "due 2pm" in red, with "2h" left).
+    static func row(_ t: Snapshot.Todo, done: Bool, now: String) -> (overdue: Bool, left: Int?) {
+        done ? (false, nil) : (t.due.map { $0 < now } ?? false, t.remainingMin)
+    }
+
     /// Whether a due is a deadline: a soft repeat's window (lunch by 2:30, laundry's week) isn't one.
     static func isDeadline(_ t: Snapshot.Todo) -> Bool { t.seriesId == nil || t.firmness == "hard" }
 
@@ -146,9 +152,10 @@ enum Lists {
 
 extension Snapshot {
     /// Why the days shown have nothing on them, by the phone's own day (the Mac may not have been heard for days); nil when
-    /// they have something, an all-day event too (23 Dec, the audit).
+    /// they have something, an all-day event too (23 Dec, the audit), or are on a break, whose band says what there is
+    /// (24 Dec, the audit: "Nothing planned." under "2 things to do").
     func nothingOn(_ days: [String], showing: Showing, now: String) -> String? {
-        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty }) else { return nil }
+        guard days.allSatisfy({ listed($0, showing: showing, now: now).isEmpty && breakOn($0) == nil }) else { return nil }
         let today = Words.calendarDay(now)
         return Lists.empty(days.last ?? today, today: today, pastFrom: pastFrom)
     }
@@ -189,7 +196,13 @@ extension Snapshot {
         let inBed = beds.max().flatMap { bed in ups.contains { $0 > bed } ? nil : bed }
         if let inBed, since(inBed) < 60 { return nil }
         if let inBed, since(inBed) < 20 * 60 { return "up" }
-        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }) { return "bed" }
+        // done with work: to bed next, till you're up, or it's time to be and four hours since (24 Dec, the audit: "Heading
+        // to sleep?" all morning, to someone who had fallen asleep, or had said "I'm up")
+        if let done = sleep.done, since(done) < 8 * 60, !beds.contains(where: { $0 >= done }), !ups.contains(where: { $0 > done }) {
+            let night = done < "\(done.prefix(10))T12:00" ? Words.adding(-1, to: String(done.prefix(10))) : String(done.prefix(10))
+            let wake = days?.first { $0.date == night }?.wake
+            if since(done) < 4 * 60 || wake.map({ now < $0 }) ?? true { return "bed" }
+        }
         let up = ups.filter { $0.hasPrefix(today) }.max()
         if up == nil, inBed == nil, now < "\(today)T15:00" {  // no bed tapped: an hour past your bedtime, or as the day starts
             let late = bedtime(Words.adding(-1, to: today)).map { Words.shifted($0, by: 60) } ?? ""
@@ -206,9 +219,48 @@ extension Snapshot {
         sleep?.nights?.contains { $0.date == evening && $0.bed != nil } ?? false
     }
 
+    /// The meal it's time for: the Mac's own while its plan is new. Once that's old it's worked out here, by the Mac's rules
+    /// (src/friday/commands/eating.py offer): the meal whose time it is, unless you've had or skipped it, are eating, or are
+    /// on a break that doesn't plan meals (24 Dec, the audit: the last one it offered, dinner at 7pm, was still asked at 8am,
+    /// and Skip then skipped that evening's).
+    func mealTap(at now: String) -> String? {
+        guard let meals, meals.on, meals.eating == nil else { return nil }
+        guard isOld(at: now) else { return meals.next }
+        let day = words.planningDay(now)
+        if let away = breakOn(day), away.planMeals != true { return nil }
+        let had = Set(mealsToday(at: now).map(\.kind))
+        return ["breakfast", "lunch", "dinner"].first { !had.contains($0) && isMealtime($0, on: day, at: now) }
+    }
+
+    /// Whether it's a meal's time: its routine's that day, while that's still to do; with none, the usual hours (eating.py
+    /// in_window, WINDOWS).
+    private func isMealtime(_ kind: String, on day: String, at now: String) -> Bool {
+        let all = todos + (doneToday ?? []), id = meals?.routines?[kind]
+        let series = all.first { $0.id == id }?.seriesId
+        let todays = all.first { t in  // that day's own, of a routine that repeats
+            (t.id == id || (series != nil && t.seriesId == series)) && t.release.map(words.planningDay) == day
+        }
+        if let todays {
+            guard todays.isOpen, let from = todays.release, let to = todays.due else { return false }
+            return from <= now && now <= to
+        }
+        let hours = ["breakfast": ("06:00", "10:30"), "lunch": ("11:00", "14:30"), "dinner": ("17:00", "21:00")]
+        guard let (from, to) = hours[kind] else { return false }
+        return from <= now.suffix(5) && now.suffix(5) < to
+    }
+
+    /// When planned work is, on a break day: on that day's list, no time, as the Mac says it (web/src/breaks/words.ts
+    /// plannedWords): "today's list", "Thu's list", "Fri, Nov 6's list"; none on any other day.
+    func listWords(on start: String, today: String) -> String? {
+        let day = Words.calendarDay(start)
+        guard breakOn(day) != nil else { return nil }
+        return day == today ? "today's list" : "\(words.startWhen(day, today: today))'s list"
+    }
+
     /// What the card says with no tap to offer: when Friday asks next.
     func sleepQuiet(at now: String) -> String {
-        "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
+        if breakOn(words.planningDay(now))?.keepSleep == false { return "Sleep isn't tracked on this break." }
+        return "Nothing to mark now. Friday asks \(inBedTonight(words.planningDay(now)) ? "in the morning" : "again this evening")."
     }
 
     /// What the Inbox says under your questions: the suggestions waiting on the Mac, where they're answered (23 Dec, the
@@ -232,7 +284,7 @@ extension Snapshot {
             return Lists.Empty(title: others ? "Nothing due in the next week, and what's overdue is hidden"
                                              : "Only overdue to-dos, and they're hidden", showsOverdue: true)
         }
-        if view.group == "Due", !todoList.isEmpty {
+        if view.group == "Due", openTodos.contains(where: { $0.preset != "Routine" && $0.preset != "Habit" }) {
             return Lists.Empty(title: "Nothing due in the next week, and nothing overdue that still matters.")
         }
         return Lists.Empty(title: "Nothing to do", words: "Add a to-do with +, as you would on your Mac.")
@@ -257,13 +309,16 @@ extension Snapshot {
         // what To-do lists (todoList: Short term, meals and habits left to the calendar); a project made of steps is
         // its steps, never a to-do itself (web/src/lib/todo.ts withoutStepProjects)
         let keep = { (t: Todo) in !parents.contains(t.id) && Day.matches(t, query) && !(view.hideOverdue && overdue(t)) }
-        let found = todoList.filter(keep)
+        // what's hidden is left out first: a repeat is then listed at its next time that shows (24 Dec, the audit: last
+        // week's problem set, overdue and hidden, hid this week's)
+        let found = listing(openTodos.filter(keep))
         let sending = found.filter { $0.id < 0 }
         let listed = found.filter { $0.id >= 0 }  // a repeat once, at its next time (web/src/lib/todo.ts nextOccurrences)
         var out: [(name: String, todos: [Todo], red: Bool)] = sending.isEmpty ? [] : [("", sending, false)]
         if view.group == "Due" {
-            // the drawer's Due view: every deadline of the week, a repeat's each time (web/src/lib/dueSoon.ts)
-            let every = openTodos.filter { $0.id >= 0 && $0.longTerm != true && $0.preset != "Routine" && $0.preset != "Habit" && keep($0) }
+            // the drawer's Due view: every deadline of the week, a repeat's each time (web/src/lib/dueSoon.ts), a long-term
+            // one's too (24 Dec, the audit: one due tomorrow was nowhere on the phone)
+            let every = openTodos.filter { $0.id >= 0 && $0.preset != "Routine" && $0.preset != "Habit" && keep($0) }
             let open = every.filter { $0.due != nil && Lists.isDeadline($0) }
                 .sorted { ($0.due!, $0.id) < ($1.due!, $1.id) }
             let late = open.filter { overdue($0) && $0.stillMatters }

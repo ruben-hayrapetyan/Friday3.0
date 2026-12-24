@@ -104,6 +104,10 @@ class TestAddingOne:
         assert days["2026-10-20"]["vacation"] is None
         assert days[WED]["vacation"]["name"] == "Fall break" and days[WED]["vacation"]["mode"] == "light"
         assert days[FRI]["vacation"]["day_n"] == 3 and days[FRI]["vacation"]["days"] == 3
+        # whether it plans meals, for the phone to ask at mealtimes or not once it's on its own (24 Dec, the audit)
+        assert days[WED]["vacation"]["plan_meals"] is False
+        app.do("vacation_edit", id=app.do("vacations")["vacations"][0]["id"], plan_meals=True)
+        assert app.do("calendar", start=WED, days=1)["days"][0]["vacation"]["plan_meals"] is True
 
 
 class TestEvents:

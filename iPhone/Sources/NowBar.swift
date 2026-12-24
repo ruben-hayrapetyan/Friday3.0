@@ -21,7 +21,7 @@ struct NowBar: View {
             } else if Day.breakRow(s, state, today: today), let day = s.breakDays?.first(where: { $0.date == today }) {
                 onBreak(day, today: today)  // a break day, nothing timed: its list, as the Mac's Now bar (17 Dec)
             } else {
-                one(state, now: now, today: today)
+                one(state, now: now, today: today, ran: timed.first?.ranMin)
             }
         }
     }
@@ -82,18 +82,18 @@ struct NowBar: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func one(_ state: Day.Now, now: String, today: String) -> some View {
+    private func one(_ state: Day.Now, now: String, today: String, ran: Int?) -> some View {
         HStack(spacing: 12) {
             Button {
                 place.nowOpen = true
             } label: {
                 HStack(spacing: 12) {
-                    ring(state, now: now)
+                    ring(state, now: now, ran: ran)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title(state, today: today))
                             .font(.subheadline.weight(.semibold)).lineLimit(1)
                             .accessibilityIdentifier("now.title")
-                        Text(detail(state, now: now, today: today))
+                        Text(detail(state, now: now, today: today, ran: ran))
                             .font(Look.printed(.caption)).foregroundStyle(.secondary).lineLimit(1)
                             .accessibilityIdentifier("now.detail")
                     }
@@ -103,11 +103,11 @@ struct NowBar: View {
             }
             .buttonStyle(Pressable())
             .accessibilityLabel("Now: \(title(state, today: today))")  // what's on, said (it was "What's on now")
-            .accessibilityValue(detail(state, now: now, today: today))
+            .accessibilityValue(detail(state, now: now, today: today, ran: ran))
             .accessibilityHint("Opens it: the timer, and how much is done")
-            controls(state)
+            HStack(spacing: 0) { controls(state) }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14).padding(.trailing, 4)  // less at this end: a button's room reaches past its icon
         .frame(maxHeight: .infinity)
     }
 
@@ -123,8 +123,8 @@ struct NowBar: View {
     }
 
     @ViewBuilder
-    private func ring(_ state: Day.Now, now: String) -> some View {
-        let line = Day.line(s, state, at: now)
+    private func ring(_ state: Day.Now, now: String, ran: Int?) -> some View {
+        let line = Day.line(s, state, at: now, ran: ran)
         let (paint, filled) = Self.ringStyle(state, line: line)
         ZStack {
             Circle().stroke(paint.opacity(0.22), lineWidth: 3.5)
@@ -143,32 +143,37 @@ struct NowBar: View {
     private func controls(_ state: Day.Now) -> some View {
         switch state {
         case .timing(let itemId, _, _, _):  // the one shown, by its id (23 Dec, the audit: the Mac's may be another by now)
-            Button { Task { await phone.stop(itemId, done: false) } } label: { Image(systemName: "pause.fill") }
+            Button { Task { await phone.stop(itemId, done: false) } } label: { icon("pause.fill") }
                 .accessibilityLabel("Pause the timer")
-            Button { Task { await phone.stop(itemId, done: true) } } label: { Image(systemName: "checkmark") }
+            Button { Task { await phone.stop(itemId, done: true) } } label: { icon("checkmark") }
                 .accessibilityLabel("Stop the timer and mark it done")
         case .on(let block) where block.isWork:
-            Button { Task { await phone.start(block.itemId, block.title) } } label: { Image(systemName: "play.fill") }
+            Button { Task { await phone.start(block.itemId, block.title) } } label: { icon("play.fill") }
                 .accessibilityLabel("Start the timer")
-            Button { Task { await phone.done(block.itemId) } } label: { Image(systemName: "checkmark") }
+            Button { Task { await phone.done(block.itemId) } } label: { icon("checkmark") }
                 .accessibilityLabel("Mark it done")
         default:
             EmptyView()
         }
     }
 
+    /// A button's icon, with a thumb's room (24 Dec, the audit: only the icon answered, 12 points from the next).
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     private func title(_ state: Day.Now, today: String) -> String {
         switch state {
         case .timing(_, let title, _, _): return title
         case .on(let block): return block.title
-        case .free(let next): return next.map { "Free until \(s.words.when($0.start, today: today))" } ?? "Free for the rest of today"
+        case .free(let next): return next.map { "Free until \(s.words.startWhen($0.start, today: today))" } ?? "Free for the rest of today"
         }
     }
 
-    private func detail(_ state: Day.Now, now: String, today: String) -> String {
+    private func detail(_ state: Day.Now, now: String, today: String, ran: Int?) -> String {
         switch state {
         case .timing(_, _, let since, _):
-            let minutes = since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
+            let minutes = ran ?? since.flatMap { Words.minutes(from: $0, to: now) } ?? 0
             return "Timing · \(Words.dur(max(0, minutes)))"
         case .on(let block): return "Now · until \(s.words.when(block.end, today: today))"
         case .free(let next): return next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours."

@@ -58,15 +58,29 @@ struct Words {
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {
+        dayEnded(by: local).map { "\(startWhen($0, today: today)), end of day" } ?? startWhen(local, today: today)
+    }
+
+    /// The day that ends at a time at your day start; none for any other time.
+    private func dayEnded(by local: String) -> String? {
+        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart else { return nil }
+        return Words.adding(-1, to: String(local.prefix(10)))
+    }
+
+    /// When something starts, in the same words, as the Mac's (web/src/lib/format.ts startWhen): at your day start too, a
+    /// flight on Wednesday at 4am is "Wed 4am" (24 Dec, the audit: "Tue, end of day").
+    func startWhen(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
-        let due = dueDay(local)
-        if due != date { return "\(when(due, today: today)), end of day" }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
         if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }
         return time.isEmpty ? Words.dayLabel(date) : "\(Words.dayLabel(date)), \(time)"
     }
+
+    /// The day something's due, alone, where there's no room for its time: at your day start the day before, as `when` says
+    /// it (24 Dec, the audit: "due Tue" for one due as Monday ends).
+    func dueBy(_ due: String, today: String) -> String { startWhen(dayEnded(by: due) ?? String(due.prefix(10)), today: today) }
 
     /// "2:30–3pm", "2pm–3:30pm"'s short form "2–3:30pm" when both are pm, or "14:30–15:00".
     func span(_ start: String, _ end: String) -> String {
@@ -161,9 +175,7 @@ struct Words {
     /// The day a due is on: one as a planning day starts, where a repeat's window ends, is the end of the day before
     /// (web/src/lib/format.ts dueDay; 24 Dec, the audit: a problem set due "Mon, end of day" was listed under Tuesday).
     func dueDay(_ local: String) -> String {
-        let date = String(local.prefix(10))
-        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart else { return date }
-        return Words.adding(-1, to: date) ?? date
+        dayEnded(by: local) ?? String(local.prefix(10))
     }
 
     /// The planning day a local time belongs to: before your day start it's still the day before.
@@ -180,14 +192,34 @@ struct Words {
         return "\(time <= now.dropFirst(11).prefix(5) ? today : adding(-1, to: today) ?? today)T\(time)"
     }
 
-    /// What a timer's time sheet says of the time picked (`lately`): its day when that's not today; or, for a stop, why it
-    /// can't be, as it's no later than the start.
+    /// The time picked for when you stopped, as a moment: the first such time after you started, as the Mac takes it
+    /// (Dock.tsx ForgotToStop, spanOn; 24 Dec, the audit: 11am picked on Tuesday for a timer left on since Monday at 10
+    /// was Tuesday's, a day's work never done).
+    static func stopped(_ picked: String, started: String) -> String {
+        let day = calendarDay(started), at = "\(day)T\(picked.dropFirst(11).prefix(5))"
+        return at > started ? at : "\(adding(1, to: day) ?? day)T\(picked.dropFirst(11).prefix(5))"
+    }
+
+    /// What a timer's time sheet says of the time picked (`lately`, `stopped`): its day when that's not today; or, for a stop,
+    /// why it can't be: no later than the start, or still to come.
     func pickedWords(_ at: String, started: String, stopping: Bool, now: String) -> (words: String?, ok: Bool) {
-        let today = now.prefix(10)
-        if stopping, at <= started {
-            return ("You started at \(clockTime(started))\(started.hasPrefix(today) ? "" : " yesterday"). Pick a time after that.", false)
+        let today = Words.calendarDay(now)
+        if stopping, at > now, at > started, Words.calendarDay(at) == Words.calendarDay(started) {
+            return ("It's only \(clockTime(now)). Pick a time before that.", false)
         }
-        return (at.hasPrefix(today) ? nil : "Yesterday, \(clockTime(at))", true)
+        if stopping, at <= started || at > now {
+            let day = Words.dayGone(started, today: today).map { $0 == "Yesterday" ? " yesterday" : " on \($0)" } ?? ""
+            return ("You started at \(clockTime(started))\(day). Pick a time after that.", false)
+        }
+        return (Words.dayGone(at, today: today).map { "\($0), \(clockTime(at))" }, true)
+    }
+
+    /// A day gone by, in words: "Yesterday", "Monday" within the week, "Monday, Oct 19" further back; today, none.
+    private static func dayGone(_ local: String, today: String) -> String? {
+        let date = calendarDay(local), ago = days(from: date, to: today) ?? 0
+        if ago == 0 { return nil }
+        if ago == 1 { return "Yesterday" }
+        return ago < 7 ? String(longDay(date).prefix { $0 != "," }) : longDay(date)
     }
 
     /// Now, as a local time in the Mac's zone: "2026-10-19T14:30".

@@ -97,6 +97,7 @@ struct Snapshot: Decodable, Equatable {
         var days: Int
         var workMin: Int
         var keepSleep: Bool? = nil
+        var planMeals: Bool? = nil  // none from an older Mac
         var things: Int? = nil
         var ticked: Int? = nil
     }
@@ -191,8 +192,9 @@ struct Snapshot: Decodable, Equatable {
             nights = all
         }
 
-        /// The tap after one, as a night goes: done with work, to bed, up, ready to work.
-        static let after = ["done": "bed", "bed": "up", "up": "ready"]
+        /// The tap after one, as a night goes: done with work, to bed; up, ready to work. After going to bed nothing, for the
+        /// hour the Mac asks nothing too (24 Dec, the audit: "I'm up" came under the finger that had just tapped to bed).
+        static let after = ["done": "bed", "up": "ready"]
     }
     var suggestions: Int? = nil  // how many suggestions wait in the Mac's Inbox: they're answered there
     var newEventsTo: String? = nil  // where a new event goes: a calendar's id, "" only Friday, none: only Friday
@@ -277,6 +279,7 @@ struct Snapshot: Decodable, Equatable {
         var hiddenCalendar: String? = nil  // on a calendar you hid on the Mac
         var filtered: Bool? = nil  // what the categories' filter hides
         var leftOut: String? = nil  // why it doesn't hold its time: skipped, through, free, paused, calendar, filtered
+        var blocksTime: Bool? = nil  // whether it keeps work off its time (24 Dec); none from an older Mac
         var givesWayTo: String? = nil  // the work Friday would skip it for
         var optional: Bool? = nil  // an optional event (gym): Friday's to give to work until you choose
         var going: Bool? = nil  // you said you're going this time
@@ -474,12 +477,15 @@ struct Snapshot: Decodable, Equatable {
     /// To-do as the Mac's To-do page lists it (web/src/lib/todo.ts), its Short term list: a repeat once, its next time,
     /// in the order work happens, by next block, then due; what you just added here, still on its way to the Mac,
     /// first. Meals and habits are left to Today and the week, where they happen (as the Mac's Due list leaves them).
-    var todoList: [Todo] {
+    var todoList: [Todo] { listing(openTodos) }
+
+    /// The same, of these open to-dos.
+    func listing(_ open: [Todo]) -> [Todo] {
         let next = nextStarts  // the Mac's, past the week too
         let key = { (t: Todo) in next[t.id] ?? t.release ?? t.due ?? "" }
         var rows: [Todo] = []
         var bySeries: [Int: Todo] = [:]
-        for todo in openTodos where todo.longTerm != true && todo.preset != "Routine" && todo.preset != "Habit" {
+        for todo in open where todo.longTerm != true && todo.preset != "Routine" && todo.preset != "Habit" {
             guard let series = todo.seriesId else { rows.append(todo); continue }
             if let kept = bySeries[series], key(kept) <= key(todo) { continue }
             bySeries[series] = todo
@@ -667,6 +673,14 @@ struct Snapshot: Decodable, Equatable {
 
     /// The planning days the phone shows: today and the six after it.
     var week: [String] { (0..<7).compactMap { Words.adding($0, to: today) } }
+}
+
+extension Telling.Event {
+    /// An event's alert, from the event as the phone shows it; none without one.
+    init?(_ e: Snapshot.Event, in zone: String) {
+        guard let start = e.start, let before = e.alertMin, let at = Telling.at(start, before: before, zone: zone) else { return nil }
+        self.init(id: e.id, title: e.title, start: start, at: at, allDay: e.isAllDay, location: e.location)
+    }
 }
 
 /// What the calendar draws: the phone's own switches, as the Mac's Plan page has its Show (web/src/plan/shown.ts). Each

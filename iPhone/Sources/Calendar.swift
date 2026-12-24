@@ -10,7 +10,6 @@ struct CalendarView: View {
     @EnvironmentObject var store: ShowStore
     let s: Snapshot
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
-    @State private var choosing = false
     @State private var forward = true  // the way the last day change went: the next day slides in from the right
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -89,6 +88,7 @@ struct CalendarView: View {
                     }
                 }
                 .background(Look.desk)
+                .onChange(of: today) { place.turned(to: today) }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {  // the month, beside Friday's ring (the month view heads its own)
@@ -103,7 +103,7 @@ struct CalendarView: View {
                         .accessibilityIdentifier("calendar.month")
                     }
                     ToolbarItemGroup(placement: .topBarLeading) {
-                        Button { choosing = true } label: { Image(systemName: "eye") }
+                        Button { place.choosing = true } label: { Image(systemName: "eye") }
                             .accessibilityLabel("Show")
                         if chosen != today || listed {
                             Button("Today") {
@@ -131,7 +131,7 @@ struct CalendarView: View {
                             .accessibilityLabel("New event")
                     }
                 }
-                .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
+                .sheet(isPresented: $place.choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
@@ -443,8 +443,16 @@ struct DayTimeline: View {
                 opened = b
             }
             .accessibilityHint(canMove ? "Hold and drag to move it" : "")
-            .accessibilityAction(named: "Later by 15 minutes") { if canMove { commit(b, start: 15, end: 15) } }
-            .accessibilityAction(named: "Earlier by 15 minutes") { if canMove { commit(b, start: -15, end: -15) } }
+            .accessibilityActions {  // where it can move, and no further than a drag takes it (24 Dec, the audit)
+                if canMove {
+                    ForEach([15, -15], id: \.self) { minutes in
+                        Button("\(minutes > 0 ? "Later" : "Earlier") by 15 minutes") {
+                            let by = Self.kept(minutes, .move, b, on: day, axis: axis)
+                            if by != 0 { commit(b, start: by, end: by) }
+                        }
+                    }
+                }
+            }
     }
 
     /// An edge of a selected block, as Calendar's dots: dragged, its start or end moves, a quarter hour at a time.
@@ -716,7 +724,9 @@ struct BlockTile: View {
     /// always: where the whole doesn't fit, its shorter form ("1:05:32" for "Timing · 1:05:32", the start for 1–4pm).
     private func second(_ size: Double) -> some View {
         Group {
-            if block.look == "running", let since = Words.date(block.start, in: s.timezone) {
+            // from its timer's second, as the Now sheet counts it (24 Dec, the audit: up to a minute more)
+            if block.look == "running",
+               let since = s.timed(at: Clock.now()).first(where: { $0.itemId == block.itemId })?.since ?? Words.date(block.start, in: s.timezone) {
                 TimelineView(.periodic(from: .now, by: 1)) { context in  // by the app's clock (a test's is shifted)
                     let clock = Words.hms(Clock.now(context.date).timeIntervalSince(since))
                     fitted(["Timing · " + clock, clock])
@@ -765,6 +775,7 @@ struct BlockTile: View {
 /// A block opened, as Calendar's event details: what, when, its kind; for work, its due and what you can do with it.
 struct BlockDetail: View {
     @EnvironmentObject var phone: Phone
+    @EnvironmentObject var place: Place
     @Environment(\.dismiss) var dismiss
     let block: Snapshot.Block
     let s: Snapshot
@@ -778,10 +789,10 @@ struct BlockDetail: View {
         let today = Words.calendarDay(now)
         let todo = s.todos.first { $0.id == block.itemId } ?? s.doneToday?.first { $0.id == block.itemId }
         let event = s.event(of: block)
-        let kind = Day.cardKind(of: block)
+        let timedNow = s.timer?.itemId == block.itemId || (s.alongside ?? []).contains { $0.itemId == block.itemId }
+        let kind = Day.cardKind(of: block, timed: timedNow)
         let past = ["timed", "missed", "counted", "meal"].contains(kind)  // what happened: nothing to move or pin
         let flexible = !block.isFixed && kind != "meal"
-        let timedNow = s.timer?.itemId == block.itemId || (s.alongside ?? []).contains { $0.itemId == block.itemId }
         let other = s.timer != nil && !timedNow ? (s.timer?.title ?? "what you're timing") : nil
         let worked = todo?.doneMin ?? 0
         let finished = todo?.status == "done"
@@ -789,7 +800,7 @@ struct BlockDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     // an event's paint as it is now (moved to another calendar: that one's), not as the card opened
-                    Circle().fill(block.look == "running" ? Look.accent : event.map { Paint.color($0.paint ?? "graphite") } ?? Paint.of(block, in: s))
+                    Circle().fill(kind == "running" ? Look.accent : event.map { Paint.color($0.paint ?? "graphite") } ?? Paint.of(block, in: s))
                         .frame(width: 8, height: 8)
                     Text(event.map { [$0.calendar ?? "Event"].joined() } ?? ([block.area ?? todo?.area, block.preset]
                         .compactMap { $0 }.joined(separator: ", ").nonEmpty ?? "No tag"))
@@ -813,7 +824,7 @@ struct BlockDetail: View {
                     Label(place, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary)
                 }
                 if block.end > now && block.look == nil && block.state == nil && block.itemId > 0 && !block.isAllDay
-                    && block.itemId < Snapshot.aheadIDs {  // the way to move it, where it's done: on the calendar
+                    && block.itemId < Snapshot.aheadIDs && !finished {  // the way to move it, where it's done: on the calendar
                     Text("Hold it on the calendar to move it, or to change its length.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -822,7 +833,7 @@ struct BlockDetail: View {
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
                     aheadFacts(event)
                 } else {
-                    if let event, event.eventKind != "shove", Self.choosable(event) { EventChoice(event: event) }
+                    if let event, event.eventKind != "shove", Day.choosable(event) { EventChoice(event: event) }
                     if let event, event.eventKind != "shove" { calendarRow(event) }
                     if flexible && finished {
                         HStack {  // finished: nothing to start; it says so, and can be opened again
@@ -877,11 +888,13 @@ struct BlockDetail: View {
                         }
                     }
                     // what it is ("Planned · Friday decides"): said in gray, as a fact, not in the ink of what you tap
-                    Text(Day.cardKinds[kind] ?? "").font(.footnote).foregroundStyle(.secondary)
+                    if let words = Day.cardWords(kind, done: finished) {
+                        Text(words).font(.footnote).foregroundStyle(.secondary)
+                    }
                     if let todo, !block.isFixed, kind != "meal" { TodoFacts(todo: todo, s: s, today: today) }
                     // the cheapest other place, as the Mac's card finds it (17 Dec)
                     if Elsewhere.offered(block) && block.end > now && !finished { TryElsewhere(block: block, s: s, now: now) }
-                    actions(kind: kind, flexible: flexible, past: past, todo: todo, event: event)
+                    actions(kind: kind, flexible: flexible, past: past, finished: finished, todo: todo, event: event)
                     if let series = event?.seriesId {
                         Button("Make this the last one") {
                             dismiss(); Task { await phone.seriesFrom(block, seriesId: series, endHere: true) }
@@ -893,6 +906,8 @@ struct BlockDetail: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onChange(of: editingEvent) { place.writing = editingEvent }  // a glance tapped meanwhile leaves it open
+        .onDisappear { place.writing = false }
     }
 
     /// An event on your calendar past Friday's weeks: where it is, and that Friday hasn't made it its own yet.
@@ -940,17 +955,13 @@ struct BlockDetail: View {
         }
     }
 
-    /// An event whose time you choose what to do with: not one you hid, filtered, or that holds a to-do's time alone.
-    static func choosable(_ e: Snapshot.Event) -> Bool {
-        e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
-    }
-
     /// The card's last row, as the Mac's: might not happen, pin or unlock, skip this one, delete (a repeat asks which).
-    @ViewBuilder private func actions(kind: String, flexible: Bool, past: Bool, todo: Snapshot.Todo?, event: Snapshot.Event?) -> some View {
+    @ViewBuilder private func actions(kind: String, flexible: Bool, past: Bool, finished: Bool, todo: Snapshot.Todo?,
+                                      event: Snapshot.Event?) -> some View {
         let series = event?.seriesId ?? todo?.seriesId
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                if Day.pinnable(kind) {
+                if Day.pinnable(kind) && !finished {  // done, the Mac refuses all three (24 Dec, the audit)
                     let loose = block.tentative == true || todo?.certainty == "tentative"
                     let looseButton = Button(loose ? "It will happen" : "Might not happen", systemImage: "cloud") {
                         Task { await phone.loosely(block.itemId, !loose) }
@@ -1090,23 +1101,31 @@ struct Agenda: View {
     let now: String
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 112  // the time's column, as wide as its text grows
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        // at the largest sizes the time is over the title: beside it, neither has room (24 Dec, the audit: "11:30am–12:4…")
+        let row = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                                           : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         List {
             ForEach((0..<7).compactMap { Words.adding($0, to: today) }, id: \.self) { day in
                 Section {
                     let rows = s.listed(day, showing: showing, now: now)
-                    if rows.isEmpty { Text("Nothing planned.").foregroundStyle(.secondary) }
+                    BreakRow(s: s, day: day, now: now)
+                    if rows.isEmpty && s.breakOn(day) == nil { Text("Nothing planned.").foregroundStyle(.secondary) }
                     ForEach(rows) { block in
                         Button { opened = block } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(Paint.of(block, in: s)).frame(width: 4, height: 16)
-                                Text(s.words.listTime(block))
-                                    .font(Look.printed(.footnote)).foregroundStyle(.secondary)
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                                    .frame(width: 112, alignment: .leading)
-                                Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Color.primary)
-                                    .strikethrough(block.held == "off").lineLimit(2)  // not going: struck, as the Mac's
+                                row {
+                                    Text(s.words.listTime(block))
+                                        .font(Look.printed(.footnote)).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.6)
+                                        .frame(width: size.isAccessibilitySize ? nil : timeWidth, alignment: .leading)
+                                    Text(block.title).foregroundStyle(block.held == "off" ? Color.secondary : Color.primary)
+                                        .strikethrough(block.held == "off").lineLimit(2)  // not going: struck, as the Mac's
+                                }
                                 Spacer(minLength: 0)
                             }
                             .opacity(block.end <= now ? 0.5 : 1)
@@ -1137,8 +1156,6 @@ struct DueMarks: View {
     let now: String
     let lanes: Bool
     let open: (Int) -> Void
-
-    struct Opened: Identifiable { let id: Int }
 
     var body: some View {
         let marked = days.map { Day.dayDues(s.dues ?? [], on: $0, now: now) }
@@ -1232,43 +1249,65 @@ struct DueMarks: View {
 }
 
 /// All-day events over the day's hours, each opened by a tap (23 Dec, the audit: they were words alone, so one couldn't
-/// be changed or deleted on the phone); with two days shown, one on only one of them says which.
+/// be changed or deleted on the phone); with two days shown, one on only one of them says which. Past three, the rest are a
+/// tap away (Day.allDayRow).
 struct AllDayRow: View {
     let s: Snapshot
     let days: [String]
     let showing: Showing
     @Binding var opened: Snapshot.Block?
+    @State private var open = false
 
     var body: some View {
         let events = s.allDay(days, showing: showing).compactMap(Snapshot.block(of:))
+        let (shown, more) = Day.allDayRow(events.count, open: open)
         if !events.isEmpty {
             HStack(alignment: .top, spacing: 6) {
                 Text("all-day").font(Look.printed(.caption2)).foregroundStyle(.secondary)
                     .inGutter()
-                VStack(spacing: 3) {
-                    ForEach(events) { event in
-                        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
-                        Button { opened = event } label: {
-                            HStack(spacing: 0) {
-                                Rectangle().fill(paint).frame(width: 3)
-                                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(minHeight: 22)  // more with a larger text size
-                            .fixedSize(horizontal: false, vertical: true)
-                            .background(paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(Pressable())
-                        .opacity(event.isSending ? 0.7 : 1)
-                        .accessibilityLabel("all-day, \(title)")
-                        .accessibilityIdentifier("allday")
+                VStack(alignment: .leading, spacing: 3) {
+                    if open {  // as tall as they are, to a point: past it they scroll, and the day's hours keep their room
+                        ScrollView { rows(events[...]) }.scrollBounceBehavior(.basedOnSize)
+                            .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        rows(events.prefix(shown))
+                    }
+                    if Day.allDayRow(events.count, open: false).more > 0 {
+                        Button(open ? "Show less" : "+\(more) more") { open.toggle() }
+                            .font(.caption.weight(.semibold)).tint(Look.accent)
+                            .accessibilityIdentifier("allday.more")
                     }
                 }
             }
             .padding(.horizontal, 8).padding(.bottom, 8)
+            .onChange(of: days) { open = false }
         }
+    }
+
+    private func rows(_ events: ArraySlice<Snapshot.Block>) -> some View {
+        VStack(spacing: 3) { ForEach(events) { row($0) } }
+    }
+
+    private func row(_ event: Snapshot.Block) -> some View {
+        let paint = Paint.of(event, in: s), title = s.allDayTitle(event, among: days)
+        let off = event.held == "off"  // not going, or a break pauses it: struck through, as the Mac's (24 Dec, the audit)
+        return Button { opened = event } label: {
+            HStack(spacing: 0) {
+                Rectangle().fill(off ? Color.secondary : paint).frame(width: 3)
+                Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 6)
+                    .strikethrough(off).foregroundStyle(off ? Color.secondary : Look.ink)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 22)  // more with a larger text size
+            .fixedSize(horizontal: false, vertical: true)
+            .background(off ? .clear : paint.opacity(0.18), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Pressable())
+        .opacity(event.isSending ? 0.7 : 1)
+        .accessibilityLabel("all-day, \(off ? "Not going: " : "")\(title)")
+        .accessibilityIdentifier("allday")
     }
 }
 

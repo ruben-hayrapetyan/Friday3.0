@@ -157,7 +157,7 @@ def vacation_day_of(v: breaks.Vacation, day: date, ctx: Ctx | None = None) -> Va
         counted = {"things": len(things), "ticked": sum(t.ticked for t in things)}
     return VacationDay(
         id=v.id, name=v.name, mode=v.mode, day_n=v.day_n(day), days=v.days, work_min=v.work_min,  # type: ignore[arg-type]
-        keep_sleep=v.keep_sleep, **counted,
+        keep_sleep=v.keep_sleep, plan_meals=v.plan_meals, **counted,
     )  # fmt: skip  # type: ignore[arg-type]
 
 

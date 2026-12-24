@@ -11,11 +11,13 @@ final class CloudStore: RecordStore {
     static let zoneName = "FridayLink"  // tests use a zone of their own (FRIDAY_ZONE), deleted after
 
     let database: CKDatabase
+    private let home: CKContainer
     let zone: CKRecordZone.ID
     private var made = false
 
     init(container: CKContainer = CKContainer(identifier: CloudStore.container), zoneName: String = CloudStore.zoneName) {
         database = container.privateCloudDatabase
+        home = container
         zone = CKRecordZone.ID(zoneName: zoneName, ownerName: CKCurrentUserDefaultName)
     }
 
@@ -53,6 +55,15 @@ final class CloudStore: RecordStore {
     func passing(_ error: Error) -> Bool { CloudStore.passing(error) }
 
     func gone(_ error: Error) -> Bool { CloudStore.gone(error) }
+
+    func refuses(_ error: Error) -> Bool { CloudStore.refuses(error) }
+
+    /// Whether iCloud won't take this record, however often it's asked: what's wrong is in it. Anything else may go yet.
+    static func refuses(_ error: Error) -> Bool {
+        guard let code = (error as? CKError)?.code else { return false }
+        return [.invalidArguments, .limitExceeded, .serverRejectedRequest, .permissionFailure, .constraintViolation,
+                .incompatibleVersion].contains(code)
+    }
 
     /// Whether iCloud says the zone isn't there: Friday's data deleted in iCloud's settings.
     static func gone(_ error: Error) -> Bool {
@@ -130,6 +141,10 @@ final class CloudStore: RecordStore {
         let ordered = found.sorted { ($0.modificationDate ?? .distantPast) < ($1.modificationDate ?? .distantPast) }
         return (ordered.map(CloudStore.link), deleted, since.flatMap(CloudStore.pack))
     }
+
+    /// Whose iCloud this is, by CloudKit's name for them in Friday's container (not their Apple ID); none when it can't be
+    /// said (offline, signed out).
+    func account() async -> String? { try? await home.userRecordID().recordName }
 
     /// Asks iCloud to wake this device (a silent push) when anything in the zone changes; once per device.
     func subscribe() async throws {

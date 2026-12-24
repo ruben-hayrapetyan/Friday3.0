@@ -104,7 +104,7 @@ struct TodoDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Planned sessions").font(Look.head(.subheadline))
             if planned.isEmpty {
-                Text(s.nextStarts[todo.id].map { "Next: \(s.words.when($0, today: today))" } ?? "Nothing planned this week.")
+                Text(s.nextStarts[todo.id].map { "Next: \(s.listWords(on: $0, today: today) ?? s.words.startWhen($0, today: today))" } ?? "Nothing planned this week.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(planned, id: \.key) { block in
@@ -116,7 +116,8 @@ struct TodoDetail: View {
                 } label: {
                     HStack(spacing: 12) {
                         Text(Lists.dueDay(day, today: today)).lineLimit(1).frame(minWidth: 74, alignment: .leading)
-                        Text(s.words.span(block.start, block.end))
+                        // a break day has its list and no times, as the day it opens (24 Dec, the audit)
+                        Text(s.listWords(on: block.start, today: today) ?? s.words.span(block.start, block.end))
                         Spacer(minLength: 8)
                         Text(Words.dur(Words.minutes(from: block.start, to: block.end) ?? 0)).foregroundStyle(.secondary)
                     }

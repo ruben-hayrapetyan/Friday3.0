@@ -67,9 +67,10 @@ struct OtherWaysSheet: View {
                             let said = OtherWays.heading(f, now: context.date)
                             Text(said.0).foregroundStyle(f.state == .planning ? Color.secondary : Look.ink)
                             if let note = said.1 { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                            let from = OtherWays.stripFrom(f.ways, today: Words.calendarDay(Words.localNow(s.timezone, at: Clock.now())))
                             ForEach(Array(OtherWays.slots(f, now: context.date).enumerated()), id: \.offset) { n, slot in
                                 if let way = slot.way {
-                                    card(way, n: n + 1)
+                                    card(way, n: n + 1, from: from)
                                 } else {
                                     HStack(spacing: 8) {
                                         if f.state == .planning && slot.line != "Next" { ProgressView() }
@@ -100,7 +101,7 @@ struct OtherWaysSheet: View {
         .onAppear { if OtherWays.stale(ways.finding, now: Date()) { ways.plan(with: phone) } }
     }
 
-    private func card(_ way: OtherWays.Way, n: Int) -> some View {
+    private func card(_ way: OtherWays.Way, n: Int, from: Int) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Way \(n)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(way.summary).font(.body)
@@ -112,7 +113,7 @@ struct OtherWaysSheet: View {
                         .background(Look.ink.opacity(0.06), in: Capsule())
                 }
             }
-            WaySevenDays(way: way, s: s)
+            WaySevenDays(way: way, s: s, start: from)
             Button("Pick this") {
                 Task { await phone.pick(way) }
                 ways.clear()
@@ -127,13 +128,15 @@ struct OtherWaysSheet: View {
     }
 }
 
-/// The next seven days of a way, 8am to midnight, as the Mac's card draws them: each block a bar in its paint.
+/// The next seven days of a way, from `start` (OtherWays.stripFrom: 8am, or earlier) to midnight, as the Mac's card draws them: each block a bar in its paint.
 struct WaySevenDays: View {
     let way: OtherWays.Way
     let s: Snapshot
+    let start: Int
 
     var body: some View {
         let today = Words.calendarDay(Words.localNow(s.timezone, at: Clock.now()))
+        let span = Double(1440 - start)
         let days = (0..<7).compactMap { Words.adding($0, to: today) }
         HStack(alignment: .top, spacing: 3) {
             ForEach(days, id: \.self) { day in
@@ -143,8 +146,8 @@ struct WaySevenDays: View {
                         ZStack(alignment: .top) {
                             RoundedRectangle(cornerRadius: 3).fill(Look.ink.opacity(0.05))
                             ForEach(way.blocks.filter { Words.calendarDay($0.start) == day }, id: \.key) { b in
-                                let from = Double(max(480, Day.minutes(b.start, on: day) ?? 480) - 480) / 960
-                                let to = Double(min(1440, Day.minutes(b.end, on: day) ?? 1440) - 480) / 960
+                                let from = Double(max(start, Day.minutes(b.start, on: day) ?? start) - start) / span
+                                let to = Double(min(1440, Day.minutes(b.end, on: day) ?? 1440) - start) / span
                                 RoundedRectangle(cornerRadius: 1.5).fill(Paint.of(b, in: s))
                                     .frame(height: max(2, box.size.height * (to - from)))
                                     .offset(y: box.size.height * from)
