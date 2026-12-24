@@ -116,9 +116,13 @@ def both(a: Callable[[Ctx, str], str], b: Callable[[Ctx, str], str]) -> Callable
 
 @command("conflict_resolve", affects_plan=True)
 def conflict_resolve(ctx: Ctx, inp: ConflictInput) -> Changed:
-    """Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked
-    again until what it's about changes."""
-    found = next((c for c in clashes(ctx) if c.key == inp.key), None)
+    """Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the
+    answer names, and it isn't asked again until what it's about changes."""
+    from friday.commands.decisions import report_of  # noqa: PLC0415 (decisions asks these)
+    from friday.commands.length_question import length_question  # noqa: PLC0415 (it builds on this module's Clash)
+
+    asked = [*length_question(ctx, report_of(ctx)), *clashes(ctx)]
+    found = next((c for c in asked if c.key == inp.key), None)
     if found is None:
         raise FieldError("key", "that's settled already")
     if inp.option not in {o.id for o in found.options}:

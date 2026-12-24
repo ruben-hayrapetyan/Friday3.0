@@ -116,7 +116,7 @@ class Decision(Model):
     symbol"): a lock that makes work late (`resolve`), or work that will be late (the options, or `late_accept`)."""
 
     key: str  # "lock:-1509", "late", "learned:sleep:mon,tue"
-    kind: Literal["lock", "late", "learned", "break"]
+    kind: Literal["lock", "late", "learned", "break", "length"]  # length: how long a to-do is, when it matters
     title: str
     detail: str
     pin_id: int | None = None  # a lock: the pin (an event's hold is the event's id, negative)
@@ -126,8 +126,8 @@ class Decision(Model):
     name: str | None = None  # a break: what it would be called
     hours: float = 0  # how much later the work it's about is
     items: list[LateItem] = []  # late work: what will be late
-    # learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers, and which side
-    # Friday would change: the rule, or what it learned
+    # length: its answers. learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers,
+    # and which side Friday would change: the rule, or what it learned
     options: list["DecisionOption"] = []
     update: Literal["rule", "learned"] | None = None
     # where it comes from, as an email shows what it answers (23 Nov): "Your rule", "What Friday saw"

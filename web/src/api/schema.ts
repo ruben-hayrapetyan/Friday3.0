@@ -285,7 +285,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes. */
+        /** Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the answer names, and it isn't asked again until what it's about changes. */
         post: operations["conflict_resolve"];
         delete?: never;
         options?: never;
@@ -5647,7 +5647,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "lock" | "late" | "learned" | "break";
+            kind: "lock" | "late" | "learned" | "break" | "length";
             /** Title */
             title: string;
             /** Detail */

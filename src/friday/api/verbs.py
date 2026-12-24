@@ -201,7 +201,7 @@ VERBS = {
         commands.ConflictInput,
         True,
         True,
-        "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes.",
+        "Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the answer names, and it isn't asked again until what it's about changes.",
     ),
     "day_override": Verb(
         "POST",

@@ -27,6 +27,7 @@ from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
 from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of, readable
+from friday.planner.range_matters import range_matters
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.solve import Solved
 from friday.planner.spacing import Closer, LastDone, closer, closer_words
@@ -222,6 +223,8 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "goal_done_min": goal_done(snapshot, problem),
         "wait_loops": [[id_of(k) for k in loop] for loop in held.loops],
         "slack_minutes": {id_of(k): s.minutes for k, s in slack(solved.executor).items()},
+        # the to-dos whose length the Inbox asks for (24 Dec)
+        "range_matters": [r.saved() for r in range_matters(problem, solved.executor)],
         "pace": pace_days(snapshot, problem),
         "pace_notices": pace_notices(snapshot, problem, blocks),
         "last_command_id": snapshot.last_command_id,

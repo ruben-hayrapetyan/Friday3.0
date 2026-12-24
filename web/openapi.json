@@ -1157,7 +1157,7 @@
   },
   "/api/c/conflict_resolve": {
    "post": {
-    "summary": "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes.",
+    "summary": "Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the answer names, and it isn't asked again until what it's about changes.",
     "operationId": "conflict_resolve",
     "parameters": [
      {
@@ -19015,7 +19015,8 @@
        "lock",
        "late",
        "learned",
-       "break"
+       "break",
+       "length"
       ],
       "title": "Kind"
      },
