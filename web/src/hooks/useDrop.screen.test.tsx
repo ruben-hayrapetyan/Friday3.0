@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { type ReactNode, useState } from "react"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import type { Drag } from "@/components/calendar/useDrag"
 import { SelectionMenu } from "@/components/calendar/SelectionMenu"
 import { type Toast, Toasts } from "@/components/Toasts"
@@ -206,8 +206,14 @@ describe("the menu for selected empty time", () => {
       </>
     )
   }
-  const day = dayOn(2)
-  const selection = { start: `${day}T14:00`, end: `${day}T16:00`, x: 40, y: 40 }
+  // worked out as each test runs: as the file loads, the page's clock isn't the sample's yet, and the day was 44 past
+  // it, where nothing is planned (24 Dec)
+  let day = ""
+  let selection: Selection
+  beforeEach(() => {
+    day = dayOn(2)
+    selection = { start: `${day}T14:00`, end: `${day}T16:00`, x: 40, y: 40 }
+  })
 
   it("says the time, and shoves it", async () => {
     const shoved: string[] = []
@@ -233,7 +239,7 @@ describe("the menu for selected empty time", () => {
     render(<Shown selection={selection} onShove={() => {}} onClose={() => closed.push(1)} />, { wrapper })
     await user.click(screen.getByRole("button", { name: "Show what fits" }))
     await waitFor(() => expect(screen.queryByText("Looking…")).toBeNull(), { timeout: 10_000 })
-    // at the time selected, as the menu asks: at night nothing fits now and that afternoon much does (24 Dec)
+    // at the time selected, as the menu asks
     const fits = await friday.q<{ item_id: number; title: string; minutes: number }[]>("fits", { minutes: "120", start: selection.start })
     if (!fits.length) return expect(screen.getByText("Nothing fits without something going late.")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: new RegExp(fits[0].title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }))
