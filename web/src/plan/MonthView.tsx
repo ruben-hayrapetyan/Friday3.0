@@ -103,7 +103,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: 
   const month = shown.slice(0, 7)
   const drawn = useDrawn(plan, breaks)
   const workLook = (b: Block) => {
-    const s = skinOf(b.state === "done" ? "done" : b.pinned === "locked" ? "locked" : "planned", b.area, undefined, b.preset)
+    const s = skinOf(b.state === "done" ? "done" : b.pinned === "locked" ? "locked" : "planned", b.area, { bare: b.state === "missed" }, b.preset)
     // not done, and planned again: an outline, as in the week
     return b.state !== "missed" ? s : { ...s, bg: "transparent", bd: `1px dashed color-mix(in srgb, ${s.stripe} 55%, transparent)`, fg: "var(--color-neutral-500)", sub: "var(--color-neutral-500)", stripe: "transparent" }
   }

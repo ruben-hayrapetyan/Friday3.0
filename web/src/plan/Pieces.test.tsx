@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+// How the calendar's boxes are painted and said (24 Dec, the audit): with Solid blocks, a task that runs by itself was
+// the page's own color on the bare page and a missed one lost its outline; "Skip?" was near-white on yellow; a quarter
+// hour in a previewed way, or being drafted, had its title cut to a sliver; and a screen reader heard a locked, a
+// pinned and a finished block alike.
+import { cleanup, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Block, Item } from "@/api/client"
+import { PIGMENTS, UNMARKED } from "@/lib/pigments"
+import type { Placed } from "@/lib/time"
+import { given } from "@/test/given"
+import { onePage } from "@/test/onePage"
+import { contrast, mixSrgb } from "@/theme/contrast"
+import { DEFAULT_LOOK, type Look, PAPER } from "@/theme/look"
+import { BlockBox, DraftBox, FixedBox, GhostBox } from "./Pieces"
+
+const DAY = "2026-12-22"
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+  vi.restoreAllMocks()
+})
+const wear = (look: Partial<Look>) => localStorage.setItem("friday-look-v8", JSON.stringify({ ...DEFAULT_LOOK, ...look }))
+const placed = <T,>(item: T, minutes: number) => ({ item, top: 0, height: minutes, column: 0, columns: 1 }) as unknown as Placed<T>
+const block = (extra: Partial<Block> = {}) => ({ key: `T5@${DAY}T14:00`, item_id: 5, title: "Laundry", start: `${DAY}T14:00`, end: `${DAY}T15:00`, area: "Home", cost: {}, ...extra }) as Block
+const draw = (b: Block, props: Partial<Parameters<typeof BlockBox>[0]> = {}) => {
+  onePage(DAY, <BlockBox p={placed(b, 60)} isCur={false} selected={false} done={false} today={DAY} onOpen={() => {}} onGrab={() => {}} onResize={() => {}} {...props} />)
+  return document.querySelector("[data-block-key]") as HTMLElement
+}
+
+describe("blocks drawn without a fill, whatever the block style", () => {
+  const styleOf = (look: Partial<Look>, b: Block, missed = false) => {
+    wear(look)
+    const el = draw(b, missed ? { look: "missed" } : {})
+    const [box, title, time] = [el, el.querySelector("[data-title-lines]"), el.querySelector(".tnum")].map(given)
+    const spine = [...el.children].map(given).find((s) => s.width === 3)?.background
+    cleanup()
+    return { fill: String(box.background), edge: String(box.border), title: title.color ?? box.color, time: time.color, spine: String(spine) }
+  }
+  const looks = (["Light", "Dark"] as const).map((theme) => (["Soft", "Solid"] as const).map((blocks) => ({ theme, blocks }) as Partial<Look>))
+  it("one that runs by itself has its stripes, edge and spine in its paint, and words that read on the page", () => {
+    for (const [soft, solid] of looks.map((two) => two.map((look) => styleOf(look, block({ background: true } as Partial<Block>))))) {
+      expect(solid).toEqual(soft)
+      expect(solid.fill).toMatch(/^repeating-linear-gradient/)
+      expect(solid.edge).toMatch(/^1px dashed/)
+      for (const painted of [solid.fill, solid.edge, solid.spine]) expect(painted).not.toMatch(/in srgb, transparent|^transparent/)
+      expect(solid.title).toBe("var(--color-text)")
+      expect(solid.time).toMatch(/^var\(--color-neutral-[1-5]00\)$/) // a gray for words (theme/readable.test.ts)
+    }
+  })
+  it("a missed one keeps its dashed outline", () => {
+    for (const [soft, solid] of looks.map((two) => two.map((look) => styleOf(look, block(), true)))) {
+      expect(solid).toEqual(soft)
+      expect(solid.fill).toBe("transparent")
+      expect(solid.edge).toMatch(/^1px dashed/)
+      expect(solid.edge).not.toMatch(/in srgb, transparent/)
+      expect(solid.title).toBe("var(--color-neutral-500)")
+    }
+  })
+})

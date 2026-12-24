@@ -16,13 +16,23 @@ export interface Skin {
   shadow: string
 }
 
+/** A block on the calendar as it is now: going on, selected, or drawn on the bare page rather than on a fill (a missed
+ * one's outline, the stripes of one that runs by itself). */
+export interface Marks {
+  isCur?: boolean
+  sel?: boolean
+  bare?: boolean
+}
+
 const FLAT_KINDS: Kind[] = ["fixed", "routine", "shove", "ghost", "tentative", "done"]
 
-export function skin(kind: Kind, col: string, look: Look, light: boolean, x: { isCur?: boolean; sel?: boolean } = {}): Skin {
+export function skin(kind: Kind, col: string, look: Look, light: boolean, x: Marks = {}): Skin {
   const mix = (p: number) => `color-mix(in srgb, ${col} ${p}%, var(--color-bg))`
   const s = base(kind, col, mix)
   if (kind === "locked") s.bd = `1px solid ${col}`
-  if (!FLAT_KINDS.includes(kind) && look.blocks === "Solid") {
+  // Solid's words are for its fill, and it has no stripe: without the fill they were the page's own color on the page
+  // (24 Dec, the audit), so a bare block is painted as with soft ones.
+  if (!FLAT_KINDS.includes(kind) && look.blocks === "Solid" && !x.bare) {
     Object.assign(s, solid(col, light), { stripe: "transparent" })
   }
   if (light) {

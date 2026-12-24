@@ -84,14 +84,14 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
 
   const { skinOf } = useLook()
   const kind = done ? "done" : look ? "planned" : kindOf(b)
-  const s = skinOf(kind, b.area, { isCur, sel: selected }, b.preset)
-  const tall = minutes(b) >= 45
-  const lines = useLines(p.height, (movedFrom ? 1 : 0) + (inside && tall && !movedFrom ? 1 : 0), tall)
+  const missed = look === "missed"
   // A task that runs by itself (laundry): its first quarter hour needs you; the rest is it running, with other work on
   // top of it, so it's drawn faint and striped and isn't dragged (move it from the to-do instead).
   const running = !!b.background && !look && !done
+  const s = skinOf(kind, b.area, { isCur, sel: selected, bare: missed || running }, b.preset)
+  const tall = minutes(b) >= 45
+  const lines = useLines(p.height, (movedFrom ? 1 : 0) + (inside && tall && !movedFrom ? 1 : 0), tall)
   const fixedInPlace = done || !!look || running
-  const missed = look === "missed"
   const [typing, setTyping] = useState(false)
   const time = retime && { typing, span: b, start: () => (setTyping(true), retime.begin()), save: retime.save, stop: () => setTyping(false) }
   return (
