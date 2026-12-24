@@ -67,7 +67,7 @@ def test_a_school_systems_due_dates_wait_in_the_inbox(app: App, service: str) ->
     add(app, service, SCHOOL)
     assert app.table("items") == []
     waiting = [s["input"].get("title") for s in app.do("inbox")["suggestions"]]
-    assert any("Lab report 3" in (t or "") for t in waiting), waiting
+    assert waiting == ["Lab report 3"]  # not "Lab report 3 is" (24 Dec, the audit)
 
 
 def test_a_link_remembers_its_service_and_a_plain_one_has_none(app: App) -> None:

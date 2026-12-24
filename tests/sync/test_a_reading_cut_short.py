@@ -118,6 +118,53 @@ def test_an_event_kept_and_not_yet_read_keeps_when_it_came(app: App) -> None:
     assert suggesting.store(app.conn, source, found, app.now_utc + 60, 1) is None
 
 
+# Cancelled there (24 Dec, the audit: the ones not reached stayed in the plan for good)
+
+
+@pytest.mark.parametrize("trusted", [True, False])
+def test_quit_while_the_cancelled_are_taken_out_the_rest_go_at_the_next_reading(
+    app: App, monkeypatch: Any, trusted: bool
+) -> None:
+    google, ordinary, left = FakeGoogle({"Work@group": meetings()}), suggesting.suggest, [2]
+    read(app, google)
+    if not trusted:
+        app.do("calendar_set", id="Work@group", trusted=False)
+    google.calendars_by_id["Work@group"] = []
+
+    def quits(*args: Any, **kwargs: Any) -> int:
+        if not left[0]:
+            raise Quit
+        left[0] -= 1
+        return ordinary(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(suggesting, "suggest", quits)
+        with pytest.raises(Quit):
+            sync(app.conn, app.now_utc + 60, google=google)
+    for minutes in (120, 180):
+        sync(app.conn, app.now_utc + minutes, google=google)
+        asked = [s["input"]["title"] for s in app.do("inbox")["suggestions"]]
+        assert (todo(app), sorted(asked)) == (([], []) if trusted else (todo(app), [f"Meeting {i}" for i in range(5)]))
+
+
+def test_one_cancelled_that_fails_leaves_the_others_to_go(app: App, monkeypatch: Any) -> None:
+    google, ordinary, broken = FakeGoogle({"Work@group": meetings()}), suggesting.suggest, [True]
+    read(app, google)
+    google.calendars_by_id["Work@group"] = []
+
+    def fails(*args: Any, **kwargs: Any) -> int:
+        if broken[0] and "Meeting 2" in str(args[5]):
+            raise RuntimeError("database is locked")
+        return ordinary(*args, **kwargs)
+
+    monkeypatch.setattr(suggesting, "suggest", fails)
+    read(app, google, 60)
+    assert todo(app) == ["Meeting 2"]
+    broken[0] = False
+    read(app, google, 120)
+    assert todo(app) == []
+
+
 # Switched off meanwhile
 
 

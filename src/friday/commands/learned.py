@@ -21,6 +21,7 @@ from friday.core.vacations import break_dates
 from friday.learn.energy import Seen, prices
 from friday.planner.snapshot import pace_periods
 from friday.planner.store import kv_get, load_settings
+from friday.planner.timed import is_sitting
 
 
 def default_pace_days(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) -> Any:
@@ -76,7 +77,7 @@ def fit_energy(conn: sqlite3.Connection, settings: dict[str, Any], now_utc: int,
         "AND start_utc >= ?",
         [user_id, format_utc(began)],
     ):
-        if r["source"] == "timer" and r["start_utc"]:
+        if is_sitting(r):  # logged too: the Review doesn't ask about what you logged (24 Dec)
             sessions.setdefault(r["item_id"], []).append(
                 (parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["minutes"])
             )
@@ -161,5 +162,10 @@ def learn_module(ctx: Ctx, inp: LearnModuleInput) -> Changed:
         ctx.plan_unchanged = True  # a choice kept for later: nothing planned moves
         on = "On: Friday uses your good and bad hours once it has learned them"
         return Changed(message=on if inp.use else "Off")
+    if not inp.use and not in_use(
+        ctx.settings, kept, "energy"
+    ):  # asked in the Inbox, and answered No (24 Dec, the audit)
+        ctx.plan_unchanged = True  # they were never used
+        return Changed(message="Friday won't ask about your good and bad hours again")
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": name}, {"value": json.dumps(kept | {"approved": inp.use})})
     return Changed(message=f"{'Using' if inp.use else 'Stopped using'} learned good and bad hours")

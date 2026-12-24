@@ -15,6 +15,7 @@ from friday.core.db import connect
 from friday.planner.service import plan_snapshot
 from friday.planner.snapshot import take_snapshot
 from friday.planner.store import current_plan, kv_get
+from friday.server import worker
 from friday.server.worker import Job, Supervisor, Waiter, child, set_problem
 from tests.commands.helpers import App, new_app
 
@@ -112,7 +113,7 @@ def test_a_failing_step_answers_the_waiters_and_raises_a_banner(app: App, tmp_pa
     made.step = step  # type: ignore[method-assign]
     made.loop()
     assert waiting.done.is_set() and waiting.plan_id is None
-    assert problems(app)["worker"] == "the planner failed; see the server log"
+    assert problems(app)["worker"] == worker.NOT_PLANNED  # 24 Dec, the audit: "see the server log", in the red pill
     assert ("status.changed", None) in made.hub.events  # type: ignore[attr-defined]
 
 
@@ -136,7 +137,7 @@ def test_a_plan_made_stale_while_it_solved_answers_with_the_newer_one(app: App, 
 
 def test_a_plan_clears_the_workers_banner(app: App, tmp_path: Path) -> None:
     made = supervisor(app, tmp_path)
-    set_problem(app.conn, 1, "worker", "the planner failed; see the server log")
+    set_problem(app.conn, 1, "worker", worker.NOT_PLANNED)
     snapshot = take_snapshot(app.conn, app.now_utc, 1)
     stop = never_cancelled()
     made.job = Job(snapshot, True, "commands")

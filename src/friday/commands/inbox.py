@@ -32,6 +32,7 @@ from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
 from friday.commands import copies
 from friday.commands.ai_command import AiCommand
+from friday.commands.changed_there import marks_changed
 from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
 from friday.commands.feeds import as_it_began, coming, follow
 from friday.commands.fields import require_item
@@ -61,8 +62,13 @@ def source_row(ctx: Ctx, source_id: int) -> dict[str, Any]:
 
 
 def feed_address(link: str) -> str:
-    """A calendar link as it's fetched: webcal:// (Canvas's and Outlook's own form) is the same address over https."""
-    return re.sub(r"^webcal://", "https://", link.strip(), flags=re.IGNORECASE)
+    """A calendar link as it's fetched: webcal:// (Canvas's and Outlook's own form) is the same address over https. One
+    copied without its beginning can't be read, and isn't known for the key it is where links are left out (the log,
+    Diagnose), so it's refused, in words without it (24 Dec, the audit)."""
+    address = re.sub(r"^webcals?://", "https://", link.strip(), flags=re.IGNORECASE)
+    if not re.match(r"https?://[^/\s]", address, re.IGNORECASE):
+        raise FieldError("url", "a calendar link starts with https:// or webcal://: copy the whole link")
+    return address
 
 
 @command("source_add")
@@ -205,6 +211,16 @@ def waits_for(ctx: Ctx) -> str | None:
     return said["last_error"] if said else None
 
 
+def forget_refusals(conn: sqlite3.Connection, user_id: int) -> None:
+    """Another key or another AI: what the last one said of a reading isn't why anything waits now (24 Dec, the audit:
+    the new key was said to be refused too, until the next reading). A source that can't be read keeps its own."""
+    conn.execute(
+        "UPDATE sources SET last_error = NULL WHERE user_id = ? AND failures = 0 "
+        "AND kind IN ('upload', 'gmail', 'mail', 'slack')",
+        [user_id],
+    )
+
+
 def became(ctx: Ctx, raw: dict) -> str:
     """What an uploaded document came to, in a few words: still being read, or what it found and where that went."""
     if raw["status"] == "new":
@@ -292,7 +308,8 @@ def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
     found = one(ctx.conn, "SELECT * FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
-    item_id = apply(ctx, found, json.loads(found["input"]) | inp.edits, inp.edits)
+    said = as_shown(ctx, found)
+    item_id = apply(ctx, found | {"input": json.dumps(said)}, said | inp.edits, inp.edits)
     ctx.db.update(
         "suggestions", {"id": inp.id}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
     )
@@ -301,6 +318,14 @@ def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
         ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, lambda i, f: ctx.db.update("suggestions", {"id": i}, f)
     )
     return Changed(message=f"Accepted; set aside {gone} you now have" if gone else "Accepted")
+
+
+def as_shown(ctx: Ctx, suggestion: dict[str, Any]) -> dict[str, Any]:
+    """What a suggestion says as its card shows it: a repeat's next time moves on while it waits, and an end changed
+    there is that time's (24 Dec, the audit: held against the time it was read with, a chess club's evening lasted a
+    week)."""
+    said = json.loads(suggestion["input"])
+    return coming(said, ctx.tz, ctx.now_utc) or said
 
 
 @command("suggestion_restore")
@@ -353,7 +378,7 @@ def apply(
     back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
     if back is not None:  # on a calendar again: the same event, as that calendar has it now
         suggestion, fields = suggestion | {"command": "edit"}, fields | {"id": back}
-    began = as_it_began(fields, json.loads(suggestion["input"]))  # a repeat's times, from its first (commands/feeds.py)
+    began = as_it_began(fields, json.loads(suggestion["input"]), ctx.tz)  # a repeat's, from its first (feeds.py)
     if suggestion["command"] == "edit" or suggestion["duplicate_of"]:
         target = fields.pop("id", None) or suggestion["duplicate_of"]
         # What a reading says again; an event's place too (27 Oct), when it's an event that changed.
@@ -361,11 +386,10 @@ def apply(
             ("location",) if suggestion["command"] == "edit" else ()
         )
         keep = {k: v for k, v in fields.items() if k in kept}
-        if calendar in CALENDARS and suggestion["command"] == "edit" and "start" in fields:
-            # timed or all day, free or busy, as the calendar says now (audit, 8 Nov: made all day there, it stayed
-            # 9–5 here; made busy there, it stayed free)
-            keep["blocks_time"] = fields.get("blocks_time", True)
-            keep["free"] = bool(fields.get("free", False))
+        if calendar in CALENDARS and suggestion["command"] == "edit":
+            # timed or all day, free or busy, when the calendar changed that (audit, 8 Nov: made all day there, it
+            # stayed 9–5 here; made busy there, it stayed free)
+            keep |= marks_changed(ctx.conn, suggestion["raw_input_id"], target, fields, suggestion["id"])
         # what you set on the card, whatever it is (23 Dec, the audit: a kind, tag or place set there was thrown away)
         keep |= {k: v for k, v in (yours or {}).items() if k in ItemFields.model_fields and k != "every"}
         item = require_item(ctx, target)
@@ -389,6 +413,7 @@ def apply(
     if before:
         exam = find_item(ctx, before)
         fields["before"] = [exam] if exam else []
+    no_tag = fields.get("area") == ""
     if fields.get("area") is None:  # "CS 2110 A5" goes under the CS 2110 tag, once there is one; "" is No tag, picked
         tags = list(area_names(ctx.conn, ctx.user_id).values())
         found = course_tag(str(fields.get("title", "")), tags)
@@ -399,11 +424,11 @@ def apply(
     fields = with_end(fields, ctx.settings["presets"])  # one suggested before events read without an end got one
     if calendar in CALENDARS:  # a feed's or a calendar's own: it stays theirs, never copied to another
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
-    fields |= {k: began[k] for k in ("start", "end", "due") if "first" in fields and began.get(k)}
+    fields |= {k: began[k] for k in ("start", "end", "due", "every") if "first" in fields and began.get(k)}
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
     made = add(ctx, given, zone=fields.get("zone"))
     if made.item and repeating:
-        attach_to_series(ctx, made.item.id, suggestion["batch"])
+        attach_to_series(ctx, made.item.id, suggestion["batch"], no_tag=no_tag)
     if made.item is None and made.series_id is not None:  # a repeat: tied to its first time, so a later reading finds
         first = one(  # what it made (audit: a moved or removed repeat in the feed was made again beside it)
             ctx.conn, "SELECT id FROM items WHERE series_id = ? ORDER BY start_utc, id LIMIT 1", [made.series_id]
@@ -507,14 +532,15 @@ def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
     found.sort(key=lambda s: (json.loads(s["input"]) | inp.edits).get("preset") not in FIXED_FIRST)
     refused: dict[int, str] = {}
     for s in found:
-        fields = json.loads(s["input"]) | inp.edits
+        said = as_shown(ctx, s)
+        fields = said | inp.edits
         name = str(fields.get("title") or "One")
         if (doubt := json.loads(s["quotes"] or "{}").get("doubt")) and not set(extract.DATE_FIELDS) & set(inp.edits):
             refused[s["id"]] = f"{name} waits for you: {doubt}"
             continue
         try:
             with ctx.db.together():
-                item_id = apply(ctx, s, fields, inp.edits)
+                item_id = apply(ctx, s | {"input": json.dumps(said)}, fields, inp.edits)
         except ValueError as error:  # one the AI wrote wrong waits, the rest go in (23 Dec, the audit: it refused all)
             refused[s["id"]] = f"{name} couldn't be added: {why_not(error)}"
             continue
@@ -523,8 +549,8 @@ def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
         )
     if len(refused) == len(found):
         raise FieldError("batch", "; ".join(refused.values()))
-    said = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
-    return BatchOut(message=said, waiting=sorted(refused))
+    words = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
+    return BatchOut(message=words, waiting=sorted(refused))
 
 
 def why_not(error: ValueError) -> str:
@@ -702,7 +728,9 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
     sources and today's AI spend."""
     found = rows(
         ctx.conn,
-        "SELECT s.*, r.title AS origin, r.content, r.media_type, src.name AS source, src.kind FROM suggestions s "
+        # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
+        "SELECT s.*, r.title AS origin, CASE WHEN r.media_type LIKE 'text/%' OR src.kind IN ('ics', 'gcal', 'mac') "
+        "THEN r.content END AS content, r.media_type, src.name AS source, src.kind FROM suggestions s "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         "WHERE s.user_id = ? AND s.status = 'pending' AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%') "
         "ORDER BY substr(s.created_utc, 1, 16) DESC, "
@@ -723,7 +751,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             source=s["source"] or "",
             origin=s["origin"] or "",
             command=s["command"],
-            input=coming(json.loads(s["input"]), ctx.tz, ctx.now_utc) or json.loads(s["input"]),
+            input={k: v for k, v in as_shown(ctx, s).items() if k != "times"},  # (Friday's own note: lastread.py)
             quotes=json.loads(s["quotes"]),
             confidence=s["confidence"],
             duplicate_of=s["duplicate_of"],

@@ -264,7 +264,7 @@ def test_a_normal_day_past_the_heaviest_raises_it(app: App) -> None:
     ("name", "number", "answer", "shown"),
     [("deep_run", 10, "focus_hours", 10), ("finish_early", 14, "finish_early_days", 14),
      ("weekday_evenings", 7, "evening_free", 7), ("weekends", 12, "weekend_free", 12),
-     ("daily_load", 16, "normal_hours", 16)],
+     ("daily_load", 16, "normal_hours", 10)],  # no more than the heaviest day's (24 Dec)
 )  # fmt: skip
 def test_a_rule_set_further_than_setups_own_choices_stops_no_other_answer(
     app: App, name: str, number: float, answer: str, shown: float
@@ -294,3 +294,39 @@ def test_a_short_stretch_typed_as_a_rule_stops_no_other_answer(app: App) -> None
     app.do("settings_set", key="rules", value=rules)
     app.do("setup_save", **answers(app, brief=False))
     assert rule(app, "deep_run").params["threshold"] == "25m"
+
+
+# 24 Dec, the second audit
+
+
+def test_a_normal_day_is_never_shown_longer_than_your_heaviest(app: App) -> None:
+    """With days of at most 6 hours, Setup opened on "8 h, up to 6 h", and passing its Work step made every day 8."""
+    app.do("settings_set", key="daily_cap", value=dict.fromkeys(OWN, 6))
+    shown = answers(app)
+    assert (shown["normal_hours"], shown["most_hours"]) == (6, 6)
+    app.do("setup_save", **answers(app, wake="08:00", most_hours=max(shown["most_hours"], shown["normal_hours"])))
+    assert set(caps(app).values()) == {6} and rule(app, "daily_load").params["threshold"] == "8h"
+    app.do("setup_save", **answers(app, most_hours=9))
+    assert answers(app)["normal_hours"] == 8, "the rule's own 8 hours, again within the limit"
+
+
+def test_new_nights_move_the_rules_that_run_up_to_them(app: App) -> None:
+    """As the same change in Settings: a rule kept until you wake stayed at the old hour, so mornings had no work."""
+    nights = dict.fromkeys(OWN, {"bedtime": "05:00", "wake": "13:00", "margin_min": 60})
+    app.do("settings_set", key="sleep", value=nights)
+    before = {r.name for r in settings(app)["rules"]}
+    app.do("rule_add", text="never work after 4:30am")
+    [name] = {r.name for r in settings(app)["rules"]} - before
+    assert rule(app, name).params["end"] == "13:00"
+    new = {"bedtime": "23:30", "wake": "07:30", "weekend_bedtime": "23:30", "weekend_wake": "07:30"}
+    app.do("setup_save", **answers(app, **new, focus_hours=2))
+    assert rule(app, name).params["end"] == "07:30" and rule(app, "deep_run").params["threshold"] == "2h"
+
+
+@pytest.mark.parametrize("days", [1.5, 2])
+def test_finishing_early_by_part_of_a_day_stops_no_other_answer(app: App, days: float) -> None:
+    """Rules' pencil takes 1.5 days, and after it no answer of Setup's could be saved."""
+    app.do("rule_edit", name="finish_early", number=days)
+    assert answers(app)["finish_early_days"] == days
+    app.do("setup_save", **answers(app, wake="08:00"))
+    assert settings(app)["sleep"]["mon"].wake == "08:00" and rule(app, "finish_early").params["days"] == days

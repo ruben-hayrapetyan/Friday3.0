@@ -13,10 +13,11 @@ from typing import Any
 import numpy as np
 import pytest
 
+from friday.core.time import parse_local, to_utc
 from friday.sim import world as world_module
 from friday.sim.generate import Term, TermConfig
 from friday.sim.users import MISSING, MOOD_EFFECT, SimUser, Taste
-from friday.sim.world import Metrics, Working, World, recovery, run_term
+from friday.sim.world import TZ, Metrics, Working, World, recovery, run_term
 
 MONDAY = date(2026, 8, 31)
 
@@ -128,11 +129,27 @@ def test_work_still_going_at_bedtime_is_stopped_and_counted(tmp_path: Path, monk
     monkeypatch.setattr(world, "do", script)
     monkeypatch.setattr(world, "replan", lambda: None)
     world.true_left[item] = 120
-    world.working = Working(item, until=10**12, minutes=45)
+    # begun at 10:45pm for an hour and a half: 45 minutes of it by 11:30 (24 Dec, the audit: all of it was counted)
+    midnight = to_utc(parse_local("2026-09-02T00:00"), TZ)
+    world.working = Working(item, until=midnight + 15, minutes=90)
     world.live_day(MONDAY + timedelta(days=1))
     assert script.said("close_day") == [{"date": "2026-08-31"}] and script.said("materialize") == [{}]
     assert script.said("stop") == [{}] and world.working is None
     assert world.metrics.lived_minutes == 45 and world.true_left[item] == 75
+
+
+def test_bedtime_doesnt_finish_work_only_begun(tmp_path: Path) -> None:
+    """24 Dec, the second audit: two hours begun at 11:15pm were done at 11:30."""
+    world = make_world(tmp_path)
+    item = add(world, minutes=120)
+    world.at("2026-08-31T23:15")
+    world.true_left[item] = 120
+    world.begin(item, 120)
+    world.at("2026-08-31T23:30")
+    assert world.working is not None
+    world.finish(world.working)
+    assert world.do("item", id=item)["item"]["status"] == "todo"
+    assert world.true_left[item] == 105 and world.metrics.lived_minutes == 15
 
 
 def test_with_a_taste_the_student_answers_questions_before_the_review(
@@ -155,7 +172,7 @@ def test_work_past_its_estimate_goes_on_for_up_to_an_hour(tmp_path: Path) -> Non
     world = make_world(tmp_path)
     item = add(world, minutes=60)
     world.true_left[item] = 150  # really two and a half hours
-    world.begin(item, 60, None)
+    world.begin(item, 60)
     assert world.working is not None and world.working.minutes == 120
 
 
@@ -163,15 +180,29 @@ def test_work_that_is_really_shorter_ends_when_it_is_done(tmp_path: Path) -> Non
     world = make_world(tmp_path)
     item = add(world, minutes=60)
     world.true_left[item] = 30
-    world.begin(item, 60, None)
+    world.begin(item, 60)
     assert world.working is not None and world.working.minutes == 30
+
+
+def test_work_takes_its_courses_true_time_however_its_begun(tmp_path: Path) -> None:
+    """24 Dec, the second audit: taken as a swap, a course that takes twice the time took just the planned one."""
+    world = make_world(tmp_path, SimUser(Dice(), area_mult={"Physics": 2.0}))
+    item = world.do("add", title="PS1", preset="Assignment", duration_min=120, area="Physics", due="2026-09-02T20:00")
+    other = add(world, "Essay", due="2026-09-02T20:00")
+    start, end = "2026-08-31T09:00", "2026-08-31T11:00"
+    world.at(start)
+    swap = {"item_id": item["item"]["id"], "minutes": 120}
+    block = {"item_id": other, "start": start, "end": end}
+    world.user.swap_p, world.user.skip_p = 1.0, 0.0
+    world.react({"swaps": [swap]}, block)
+    assert world.true_left == {item["item"]["id"]: 240}
 
 
 def test_work_already_done_is_not_started(tmp_path: Path) -> None:
     world = make_world(tmp_path)
     item = add(world)
     world.do("done", id=item)
-    world.begin(item, 60, None)
+    world.begin(item, 60)
     assert world.working is None and item not in world.true_left
 
 
@@ -180,7 +211,7 @@ def test_when_friday_thinks_work_is_finished_but_it_isnt_the_student_adds_the_re
     item = add(world, minutes=60)
     world.at("2026-08-31T09:00")
     world.true_left[item] = 100
-    world.begin(item, 60, None)
+    world.begin(item, 60)
     world.now += 60
     world.finish(Working(item, world.now, 60))  # an hour worked, as Friday planned
     detail = world.do("item", id=item)["item"]
@@ -192,7 +223,7 @@ def test_work_really_finished_is_marked_done(tmp_path: Path) -> None:
     item = add(world, minutes=60)
     world.at("2026-08-31T09:00")
     world.true_left[item] = 45
-    world.begin(item, 60, None)
+    world.begin(item, 60)
     world.now += 45
     assert world.working is not None
     world.finish(world.working)

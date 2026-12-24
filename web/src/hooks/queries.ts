@@ -6,7 +6,15 @@ import { GHOSTS } from "@/api/events"
 import { followServer } from "@/hooks/useClock"
 import { usePending } from "@/plan/pending"
 
-export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: () => query("status") })
+/** Friday's status, each timer with when it was read: its seconds are as of then (hooks/useClock.ts useElapsed). Every
+ * reader of ["status"] asks through this, as they share one answer. */
+export async function readStatus() {
+  const status = await query("status")
+  const at = Date.now()
+  return { ...status, timer: status.timer && { ...status.timer, at }, alongside: status.alongside?.map((t) => ({ ...t, at })) }
+}
+
+export const useStatus = () => useQuery({ queryKey: ["status"], queryFn: readStatus })
 
 // The clock moves what "now" means, so it is refetched every minute as well as on plan.changed.
 export const useNow = () => useQuery({ queryKey: ["now"], queryFn: () => query("now"), refetchInterval: 60_000 })

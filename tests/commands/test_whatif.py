@@ -270,3 +270,31 @@ def test_a_step_late_for_its_projects_due_is_said_late_as_check_exactly_says_it(
     exact = app.do("fit", command="add", input=coffee()[1], exact=True)
     assert out["verdict"] == exact["verdict"] == "late" and "Write chapter" in out["said"]
     assert out["said"] == exact["said"]
+
+
+def wednesdays(out: dict, title: str) -> list[tuple[str, str]]:
+    return sorted((f["start"], f["end"]) for f in out["plan"]["fixed"] if f["title"] == title)
+
+
+def test_a_repeat_tried_in_words_says_its_first_time_and_its_rule(app: App) -> None:
+    # 24 Dec, the audit: the event drawer knew neither, so "yoga every wed" renamed in it became one event
+    (made,) = tried(app, ("add", {"text": "yoga every wed 10am"}))["changes"]
+    assert (made["start"], made["every"]) == ("2026-10-21T10:00", "rrule:FREQ=WEEKLY;BYDAY=WE")
+    assert made["end"] == "2026-10-21T11:00" and len(made["created"]) > 1
+    # nothing of the kind for one that doesn't repeat, a to-do, or one refused
+    others = tried(app, coffee(), ("add", {"text": "laundry every sun ~1h"}), ("skip", {"id": 999}))["changes"]
+    assert [(c["start"], c["end"], c["every"]) for c in others] == [(None, None, None)] * 3
+
+
+def test_what_you_change_beside_the_words_keeps_the_repeat(app: App) -> None:
+    # as the page sends it (web/src/shell/eventDraft.ts `restaged`): the words, and what you changed, which wins
+    words = {"text": "yoga every wed 10am", "when": "fixed"}
+    renamed = tried(app, ("add", {**words, "title": "Hot yoga"}))
+    assert wednesdays(renamed, "Hot yoga") == [("2026-10-21T10:00", "2026-10-21T11:00")]
+    assert renamed["changes"][0]["every"] == "rrule:FREQ=WEEKLY;BYDAY=WE" and len(renamed["changes"][0]["created"]) > 1
+    later = {"start": "2026-10-21T11:00", "end": "2026-10-21T12:30"}
+    (made,) = tried(app, ("add", {**words, **later}))["changes"]
+    assert (made["start"], made["end"], made["every"]) == (*later.values(), "rrule:FREQ=WEEKLY;BYDAY=WE")
+    thursday = {"start": "2026-10-22T10:00", "end": "2026-10-22T11:00", "every": "rrule:FREQ=WEEKLY;BYDAY=TH"}
+    (made,) = tried(app, ("add", {**words, **thursday}))["changes"]
+    assert {k: made[k] for k in thursday} == thursday

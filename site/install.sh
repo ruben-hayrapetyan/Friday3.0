@@ -30,6 +30,10 @@ install_friday() {
   if pgrep -f "$app/Contents/MacOS/Friday" >/dev/null 2>&1; then
     fail "Friday is open. Quit it (Friday → Quit Friday), then run this again. Your data stays as it is."
   fi
+  # before the download: this one couldn't be replaced (24 Dec, the audit: a list of "Permission denied", after it)
+  if [ -d "$app/Contents" ] && [ ! -w "$app/Contents" ]; then
+    fail "the Friday in $target belongs to another account on this Mac. Remove it there, or set FRIDAY_INSTALL_DIR."
+  fi
 
   work="$(mktemp -d)"
   mount="$work/disk"
@@ -49,7 +53,10 @@ install_friday() {
   # a copy left from a run cut short is cleared first: copied into, it became a mix of two versions
   rm -rf "$app.new"
   ditto "$mount/Friday.app" "$app.new" || fail "couldn't copy Friday into $target."
-  if [ -d "$app" ]; then rm -r "$app"; fi
+  if [ -d "$app" ] && ! rm -r "$app" 2>/dev/null; then
+    rm -rf "$app.new"
+    fail "couldn't take away the old Friday in $target. Move it to the Trash, then run this again."
+  fi
   mv "$app.new" "$app"
 
   printf 'Friday %s is installed. Opening it...\n' "$VERSION"

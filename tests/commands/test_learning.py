@@ -259,3 +259,73 @@ def test_starting_another_learner_over_leaves_the_weights_their_answers(app: App
     app.do("learn_reset", module=module)
     app.at("2026-10-19T21:00").do("review_submit")
     assert read_from(app) == 45
+
+
+# 24 Dec, the audit: with "Read my state" on, the first review with an answer after "Reset weights" failed on every
+# evening after it: the state counted every answer ever given, the weights only those since.
+
+
+@pytest.mark.parametrize("module", ["weights", "all"])
+def test_a_review_saves_after_a_reset_with_the_state_read(app: App, module: str) -> None:
+    app.do("settings_set", key="learn", value={"state_inference": "on"})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    app.do("learn_reset", module=module)
+    one_more(app, "2026-10-27T19:00")
+    app.at("2026-10-27T21:00").do("review_submit")
+    assert read_from(app) == 1 and len(app.do("learning")["state"]["h"]) == 4
+    assert [r["date"] for r in app.table("reviews")] == ["2026-10-19", "2026-10-27"]
+
+
+def test_the_last_answer_of_a_task_by_task_review_saves_after_a_reset_too(app: App) -> None:
+    app.do("settings_set", key="learn", value={"state_inference": "on"})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    app.do("learn_reset", module="weights")
+    app.at("2026-10-20T08:00")
+    tidy = app.do("add", title="tidy up", duration_min=60, due="2026-10-30T17:00")["item"]["id"]
+    app.do("pin", id=tidy, start="2026-10-20T10:00", end="2026-10-20T11:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    one_more(app, "2026-10-20T21:00")
+    for gap in app.do("review")["gaps"]:
+        app.do("review_task", item_id=gap["item_id"], status="done")
+    assert "2026-10-20" in [r["date"] for r in app.table("reviews")]
+    kept = json.loads(app.table("learned_profile")[-1]["evidence"])
+    assert (kept["comparisons"], kept["drags"]) == (1, 1)  # that answer and the lock above; none from before the reset
+
+
+# 24 Dec, the audit: resetting your energy hours made a suggestion for your weights vanish from the Inbox, neither taken
+# nor turned down, until another answer.
+
+
+@pytest.mark.parametrize("module", ["energy", "durations", "state", "proposals"])
+def test_resetting_another_part_leaves_a_waiting_suggestion_waiting(app: App, module: str) -> None:
+    app.do("settings_set", key="learn", value={"state_inference": "on"})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    waiting = app.do("learning")["suggested"]
+    app.do("learn_reset", module=module)
+    after = app.do("learning")
+    assert after["suggested"] == waiting and waiting is not None
+    assert (after["state"] is None) == (module == "state")
+    assert app.do("learn_apply", version=waiting["version"])["message"] == "Applied what Friday learned"
+
+
+def test_resetting_the_weights_lets_the_suggestion_they_led_to_go(app: App) -> None:
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    app.do("learn_reset", module="weights")
+    assert app.do("learning")["suggested"] is None
+
+
+def test_resetting_what_was_proposed_forgets_it_with_the_weights_in_use_kept(app: App) -> None:
+    app.do("settings_set", key="learn", value={"weights": "auto"})
+    many_answers(app)
+    app.at("2026-10-19T21:00").do("review_submit")
+    version = app.do("learning")["version"]
+    empty = {"pending": None, "accepted": [], "refused": []}
+    app.conn.execute("UPDATE learned_profile SET proposals = ?", [json.dumps(empty | {"refused": ["weekdays:x:any"]})])
+    theta = app.do("learning")["multipliers"]
+    app.do("learn_reset", module="proposals")
+    after = app.do("learning")
+    assert after["proposals"] == empty and (after["version"], after["multipliers"]) == (version, theta)

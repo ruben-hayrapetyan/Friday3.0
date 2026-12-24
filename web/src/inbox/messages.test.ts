@@ -57,6 +57,13 @@ describe("the Inbox as one list of messages", () => {
     expect(nextAfter(twice, "s:101", new Set())).not.toBe("s:100")
   })
 
+  // 24 Dec, the audit: an event that starts as the day does, Friday at 4am, was "Thu, end of day"
+  it("says when an event starts, and when work is due, at the day's start", () => {
+    const line = (input: object) => rowOf({ kind: "suggestion", key: "s:1", s: { ...suggestion(1, "Flight"), input: input as never } }, TODAY).line
+    expect(line({ title: "Flight", start: "2026-10-30T04:00", end: "2026-10-30T06:00" })).toBe("Fri 4am")
+    expect(line({ title: "Essay", due: "2026-10-30T04:00" })).toBe("due Thu, end of day")
+  })
+
   it("says each in a row: the decision in warm, a gap's day and question, a suggestion's source", () => {
     expect(rowOf(list[0], TODAY)).toMatchObject({ title: "3 things will be late", warn: true, meta: "Decide" })
     expect(rowOf(list[1], TODAY)).toMatchObject({ title: "Psych WA8", meta: "Yesterday", line: "1h 30m planned, 10:15–11:45am: did you do it?" })
@@ -100,6 +107,11 @@ describe("a suggestion's fields", () => {
   it("lists a due date a change takes away (23 Dec: one removed in Todoist leaves it here too)", () => {
     expect(keys(shownFields({ id: 4, due: null }, "edit", false, {}))).toEqual(["due"])
     expect(keys(shownFields({ id: 4, end: "2026-10-30T12:10" }, "edit", false, {}))).toEqual(["end"])
+  })
+
+  it("lists a place a change takes away (24 Dec, the audit: its card said nothing had changed)", () => {
+    expect(keys(shownFields({ id: 4, title: "Advising", location: null }, "edit", false, {}))).toEqual(["title", "location"])
+    expect(keys(shownFields({ title: "Advising", start: "2026-10-30T11:40", location: null }, "add", false, {}))).toEqual(["title", "start"])
   })
 
   it("keeps a field you emptied while you edit it, to type another", () => {

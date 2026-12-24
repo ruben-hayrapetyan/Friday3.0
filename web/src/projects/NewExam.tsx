@@ -12,6 +12,7 @@ import { DayBox } from "@/components/fr/DayBox"
 import { useDialogKeys } from "@/dialogs/Dialogs"
 import { undoAll } from "@/hooks/useCommand"
 import { useAreas, useSettings } from "@/hooks/queries"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { Choices, DropField, menuOpenIn } from "@/projects-v2/Rows"
 import { useRules } from "@/rules/RulesPage"
 import { type FocusPick, focusChoices, focusOf, focusValue } from "./examFocus"
@@ -53,6 +54,7 @@ export function NewExam({ onClose }: { onClose: (made?: boolean) => void }) {
   const start = `${day}T${time}`
   // Once: a second click while the first is on its way made a second exam and prep (audit, 12 Nov).
   const sending = useRef(false)
+  const stillOpen = useStillOpen()
   const [busy, setBusy] = useState(false)
   // The exam and its prep are one action: one toast, and Undo takes back both.
   const create = async () => {
@@ -73,10 +75,10 @@ export function NewExam({ onClose }: { onClose: (made?: boolean) => void }) {
         if (set.command_id !== null) ids.push(set.command_id)
       }
       toast({ message: prep ? "Exam and its prep added" : "Exam added", action: { label: "Undo", run: () => undoAll(client, toast, ids) } })
-      onClose(true)
+      if (stillOpen()) onClose(true)
     } catch (error) {
       toast({ message: errorWords(error), tone: "error" })
-      if (ids.length) onClose(true) // the exam was made; only its prep wasn't
+      if (ids.length && stillOpen()) onClose(true) // the exam was made; only its prep wasn't
     } finally {
       sending.current = false
       setBusy(false)

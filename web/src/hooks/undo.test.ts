@@ -74,6 +74,29 @@ describe("⌘Z pressed before Friday has answered the change on screen", () => {
     await vi.waitFor(() => expect(undone(s.sent).sort()).toEqual([111, 112]))
   })
 
+  // 24 Dec, the audit: twenty to-dos being marked done, one after another, and another ticked meanwhile and answered at
+  // once: ⌘Z took back all twenty and left the tick, the last thing done
+  it("a slower, older change still on its way isn't the last thing you did; pressed again, it is", async () => {
+    const { client, toast } = page()
+    const s = server(114)
+    const slow = runCommand(client, toast, "done", { id: 1 })
+    const older = await s.next(1)
+    const quick = runCommand(client, toast, "done", { id: 2 })
+    ;(await s.next(2)).answer()
+    await quick
+    void undoLast(client, toast)
+    ;(await s.next(3)).answer()
+    await pause()
+    expect(undone(s.sent)).toEqual([116]) // the tick, answered already
+    void undoLast(client, toast)
+    await pause()
+    expect(undone(s.sent)).toEqual([116]) // the older one waits for its answer
+    older.answer()
+    await slow
+    ;(await s.next(4)).answer()
+    expect(undone(s.sent)).toEqual([116, 115])
+  })
+
   it("undoes nothing older when that change was refused: it said why, and is off the screen", async () => {
     const { client, toasts, toast } = page()
     const s = server(120)
@@ -223,6 +246,12 @@ describe("two quick changes to one thing known by another name than its id", () 
     ["vacation_tick", { date: "2026-12-26", item_id: 4, ticked: true }, { date: "2026-12-26", item_id: 4, ticked: false }],
     ["pace", { name: "sprint" }, { name: "easy" }],
     ["event_optional", { title: "Gym", mode: "optional" }, { title: "Gym", mode: "kept" }],
+    // 24 Dec, the audit: a calendar's switch (its id is text), a pace's sliders, how the week felt, which rule wins, and a
+    // meal or nap begun and ended had no lane of their own either
+    ["calendar_set", { id: "work@example.com", on: false }, { id: "work@example.com", on: true }],
+    ["pace_save", { name: "sprint", capacity: 0.9 }, { name: "sprint", capacity: 0.8 }],
+    ["week_note", { week: "2026-11-09", feel: "good" }, { week: "2026-11-09", feel: "heavy" }],
+    ["rule_win", { winner: "R1", loser: "R2" }, { winner: "R2", loser: "R1" }],
   ] as const)("%s: the second waits for the first's answer", async (name, one, two) => {
     const { client, toast } = page()
     const s = server(300)
@@ -248,6 +277,29 @@ describe("two quick changes to one thing known by another name than its id", () 
     s.sent[0].answer()
     ;(await s.next(2)).answer()
     expect(s.sent.map((x) => x.name)).toEqual(["start", "stop"])
+  })
+
+  it.each([
+    ["meal_start", "meal_end"],
+    ["nap_start", "nap_end"],
+    ["pace_save", "pace_delete"],
+  ] as const)("%s, then %s at once: in that order", async (one, two) => {
+    const { client, toast } = page()
+    const s = server(320)
+    void runCommand(client, toast, one, { name: "sprint" } as never)
+    void runCommand(client, toast, two, { name: "sprint" } as never)
+    await s.next(1)
+    await pause()
+    expect(s.sent.map((x) => x.name)).toEqual([one])
+    s.sent[0].answer()
+    ;(await s.next(2)).answer()
+    expect(s.sent.map((x) => x.name)).toEqual([one, two])
+  })
+
+  it("two calendars', or two paces', changes go at once", () => {
+    expect(lanesOf("calendar_set", { id: "a", on: true })).not.toEqual(lanesOf("calendar_set", { id: "b", on: true }))
+    expect(lanesOf("pace_save", { name: "a" })).not.toEqual(lanesOf("pace_save", { name: "b" }))
+    expect(lanesOf("rule_win", { winner: "R1", loser: "R2" }).sort()).toEqual(["rule R1", "rule R2"]) // and after a change to either
   })
 
   it("a start still waits for an earlier change to its task, and Done for the start", () => {

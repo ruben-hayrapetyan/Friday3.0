@@ -4,7 +4,7 @@
 // moves onto it. Going over again keeps each task planned until you've decided: keep it, change its kind, or take it
 // off your list (its calendar keeps the event either way).
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import type { Item, Schemas } from "@/api/client"
 import { DueLabel } from "@/components/DueLabel"
 import { Menu } from "@/components/fr/controls"
@@ -89,27 +89,34 @@ export function AgainPane({ item, from, all, onDone, onAllDone }: { item: Item; 
 /** A task on one line: its title and tag, then kind, due, length, time done and where it came from. */
 function TaskLine({ item, from, dim }: { item: Item; from?: string; dim?: boolean }) {
   const { color } = useLook()
-  const meta = { fontSize: 11, color: "var(--color-neutral-500)", whiteSpace: "nowrap" } as const
+  const meta = { fontSize: 11, color: "var(--color-neutral-500)" } as const
+  const parts = [
+    item.preset ?? "No kind",
+    item.due && <DueLabel due={item.due} prefix="due " />,
+    item.duration_min && dur(item.duration_min),
+    item.done_min && `${dur(item.done_min)} done`,
+    `from ${from ?? "you"}`,
+  ].filter(Boolean)
   return (
     <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", alignItems: "baseline", minWidth: 0, opacity: dim ? 0.6 : 1 }}>
       <span style={{ fontSize: 13, fontWeight: 500 }}>{item.title}</span>
       {item.area && (
-        <span style={{ ...meta, display: "inline-flex", gap: 4, alignItems: "center" }}>
+        <span style={{ ...meta, whiteSpace: "nowrap", display: "inline-flex", gap: 4, alignItems: "center" }}>
           <span style={{ width: 6, height: 6, borderRadius: 2, background: color(item.area, item.preset) }} />
           {item.area}
         </span>
       )}
       <span className="tnum fr-mono" style={meta}>
-        {item.preset ?? "No kind"}
-        {item.due && (
-          <>
-            {" · "}
-            <DueLabel due={item.due} prefix="due " />
-          </>
-        )}
-        {item.duration_min ? ` · ${dur(item.duration_min)}` : ""}
-        {item.done_min ? ` · ${dur(item.done_min)} done` : ""}
-        {` · from ${from ?? "you"}`}
+        {/* it breaks between its parts, not off a narrow message (24 Dec, the audit) */}
+        {parts.map((part, i) => (
+          <Fragment key={i}>
+            {i ? " " : ""}
+            <span style={{ whiteSpace: "nowrap" }}>
+              {i ? "· " : ""}
+              {part}
+            </span>
+          </Fragment>
+        ))}
       </span>
     </span>
   )

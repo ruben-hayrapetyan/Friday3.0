@@ -515,9 +515,9 @@ struct Snapshot: Decodable, Equatable {
         let todays = blocks.indices.filter { covers(blocks[$0].start, blocks[$0].end) }.map { blocks[$0] }
         let dated = fixed.indices.filter { covers(fixed[$0].start ?? "", fixed[$0].end ?? "") }.map { fixed[$0] }
         let on = { (b: Block) in covers(b.start, b.end) }
-        let away = breakDates
+        let away = breakDates, words = words
         let work = showing.plan
-            ? todays.filter { (pastPlan || $0.state == nil) && !away.contains(Words.calendarDay($0.start))
+            ? todays.filter { (pastPlan || $0.state == nil) && !away.contains(words.planningDay($0.start))
                 && $0.state != "timed" && $0.state != "gone" && !ate.contains($0.itemId) } : []
         let sittings = (plan.sessions ?? []).filter { on($0) && !ate.contains($0.itemId) }.map { sitting -> Block in
             var b = sitting
@@ -630,7 +630,8 @@ struct Snapshot: Decodable, Equatable {
     }
 
     /// The days on a break: each has a list, not times (17 Dec, as the Mac's Grid.tsx), so its planned blocks aren't drawn,
-    /// nor named as next.
+    /// nor named as next. Which of them are a break's goes by your planning day, as Friday plans: the small hours are the
+    /// day before's (24 Dec, the audit: work at 12:15am on the eve of a break was on no day).
     var breakDates: Set<String> { Set((days ?? []).filter { $0.vacation != nil }.map(\.date)) }
 
     /// The paint a block wears, as the Mac's pages paint it (web/src/theme/LookProvider.tsx `paint`): an event its own;

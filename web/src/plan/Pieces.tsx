@@ -11,14 +11,14 @@ import { type Placed, type Span, toMin } from "@/lib/time"
 import { rangeText, readTimeRange } from "@/lib/timeRange"
 import { useJustShoved } from "@/pops/shoved"
 import { useLook } from "@/theme/LookProvider"
-import type { Kind } from "@/theme/skin"
+import { type Kind, solid } from "@/theme/skin"
 import { isOff } from "./layers"
 import { clamped, detailLines, TITLE_LINE, titleLines, oneLine } from "./lines"
 
 /** What if, as calendar apps draw tentative changes: an item a tried change makes is dashed, one it changes is
  * outlined, and one it deletes stays where it was, faded and struck through. */
 export type TriedLook = "made" | "changed" | "gone"
-const TRIED: Record<TriedLook, React.CSSProperties> = {
+export const TRIED: Record<TriedLook, React.CSSProperties> = {
   made: { outline: "2px dashed var(--color-accent-300)", outlineOffset: -1 },
   changed: { outline: "2px solid color-mix(in srgb, var(--color-accent-300) 75%, transparent)", outlineOffset: -1 },
   gone: { opacity: 0.4, textDecoration: "line-through", background: "transparent", border: "1px dashed var(--color-neutral-500)" },
@@ -84,14 +84,14 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
 
   const { skinOf } = useLook()
   const kind = done ? "done" : look ? "planned" : kindOf(b)
-  const s = skinOf(kind, b.area, { isCur, sel: selected }, b.preset)
-  const tall = minutes(b) >= 45
-  const lines = useLines(p.height, (movedFrom ? 1 : 0) + (inside && tall && !movedFrom ? 1 : 0), tall)
+  const missed = look === "missed"
   // A task that runs by itself (laundry): its first quarter hour needs you; the rest is it running, with other work on
   // top of it, so it's drawn faint and striped and isn't dragged (move it from the to-do instead).
   const running = !!b.background && !look && !done
+  const s = skinOf(kind, b.area, { isCur, sel: selected, bare: missed || running }, b.preset)
+  const tall = minutes(b) >= 45
+  const lines = useLines(p.height, (movedFrom ? 1 : 0) + (inside && tall && !movedFrom ? 1 : 0), tall)
   const fixedInPlace = done || !!look || running
-  const missed = look === "missed"
   const [typing, setTyping] = useState(false)
   const time = retime && { typing, span: b, start: () => (setTyping(true), retime.begin()), save: retime.save, stop: () => setTyping(false) }
   return (
@@ -124,10 +124,10 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
             ? `repeating-linear-gradient(135deg, color-mix(in srgb, ${s.stripe} 14%, transparent) 0 6px, transparent 6px 12px)`
             : s.bg,
         border: missed || running ? `1px dashed color-mix(in srgb, ${s.stripe} 55%, transparent)` : s.bd,
-        ...(tried ? TRIED[tried] : {}),
         color: missed ? "var(--color-neutral-500)" : s.fg,
         opacity: missed ? 0.75 : running ? 0.85 : s.op,
         boxShadow: missed ? "none" : s.shadow,
+        ...(tried ? TRIED[tried] : {}), // after its own fill and fading (24 Dec: a deleted to-do's block wasn't faded)
         overflow: typing ? "visible" : "hidden",
         cursor: "pointer",
         zIndex: typing ? 5 : 1,
@@ -142,6 +142,8 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
         <span ref={lines.title} data-title-lines={tall ? lines.titleMost : undefined} style={tall ? { ...clamped(lines.titleMost), minWidth: 0 } : ONE_LINE_TITLE}>
           {b.title}
         </span>
+        {/* what the icons before it say, for a screen reader (24 Dec, the audit: a locked block read as any other) */}
+        {(done || (!look && !!b.pinned)) && <span className="sr-only">{done ? "Done" : b.pinned === "locked" ? "Locked" : "Pinned"}</span>}
         {!tall && <Inline at={b.start} color={missed ? "var(--color-neutral-500)" : s.sub} time={look ? undefined : time} />}
       </div>
       {tall && (
@@ -199,6 +201,8 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
   const skipped = proposed || cancelled
   // An event whose time is for a task holds the task's block: drawn as a frame round it, dashed (planner/holds.py).
   const holds = !!it.holds
+  // "Skip?" in words that read on its paint (24 Dec, the audit: near-white, it was 2.3:1 on yellow in the light theme)
+  const badge = light ? solid(paint, light) : { bg: paint, fg: "var(--color-bg)" }
   const s = proposed
     ? { ...painted, bd: `1.5px dotted ${paint}` }
     : cancelled
@@ -261,7 +265,7 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
     >
       <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 3, background: cancelled ? "transparent" : s.stripe }} />
       {proposed && (
-        <span aria-hidden style={{ position: "absolute", bottom: 3, right: 3, padding: "0 5px", borderRadius: 4, fontSize: 11, fontWeight: 600, lineHeight: "15px", color: "var(--color-bg)", background: paint }}>
+        <span aria-hidden style={{ position: "absolute", bottom: 3, right: 3, padding: "0 5px", borderRadius: 4, fontSize: 11, fontWeight: 600, lineHeight: "15px", color: badge.fg, background: badge.bg }}>
           Skip?
         </span>
       )}
@@ -454,13 +458,11 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
       style={{
         ...box(p),
         pointerEvents: "none",
-        padding: "4px 7px 4px 9px",
         borderRadius: 6,
         background: s.bg,
         border: s.bd,
         color: s.fg,
         opacity: s.op,
-        fontSize: 12,
         fontWeight: 500,
         overflow: "hidden",
         textOverflow: "ellipsis",
@@ -472,7 +474,8 @@ export function GhostBox({ p }: { p: Placed<Block> }) {
   )
 }
 
-/** A new or moved event, drafted in the drawer: dashed until it is saved. */
+/** A new or moved event, drafted in the drawer: dashed until it is saved. Its words as box() sizes them for its height,
+ * as a ghost's are (24 Dec, the audit: a quarter hour's title was cut to a sliver), a short one's on their one line. */
 export function DraftBox({ p, title }: { p: Placed<unknown>; title: string }) {
   return (
     <div
@@ -480,14 +483,13 @@ export function DraftBox({ p, title }: { p: Placed<unknown>; title: string }) {
         ...box(p),
         pointerEvents: "none",
         zIndex: 3,
-        padding: "4px 8px",
         borderRadius: 6,
-        fontSize: 12,
         fontWeight: 500,
         color: "var(--color-text)",
         background: "color-mix(in srgb, var(--color-accent) 8%, var(--color-surface))",
         border: "1.5px dashed var(--color-accent)",
         overflow: "hidden",
+        ...(p.height < 30 ? { textOverflow: "ellipsis", whiteSpace: "nowrap" } : {}),
       }}
     >
       {title || "New event"}

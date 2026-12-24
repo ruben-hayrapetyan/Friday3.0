@@ -7,6 +7,7 @@ import { useSettings } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import type { Selection } from "@/hooks/useDrop"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { clock, dur, startWhen as when } from "@/lib/format"
 import { addDays, fromMin, ROW_MIN, toMin } from "@/lib/time"
 import { draftAt } from "@/shell/EventPane"
@@ -48,8 +49,9 @@ export function SelectionMenu({ selection, today, onShove, onClose }: Props) {
       window.removeEventListener("keydown", escape)
     }
   }, [onClose])
+  const stillOpen = useStillOpen()
   const run = async (promise: Promise<unknown>) => {
-    if (await promise) onClose()
+    if ((await promise) && stillOpen()) onClose()
   }
   const showFits = async () => {
     setMode("fits")

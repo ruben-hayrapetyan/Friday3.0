@@ -25,11 +25,19 @@ def pin(ctx: Ctx, inp: PinInput) -> Changed:
         end = start + (left if left else 60)
     if end <= start:
         raise FieldError("end", "must be after the start")
+    # 24 Dec, the audit: a block dragged on the phone to an hour that was over by the time it reached the Mac was pinned
+    # there, its real place let go, and it left the day it was planned on
+    if end <= ctx.now_utc:
+        raise FieldError("start", "That time has passed, so it stays where it was")
     replaced = [(start, end)]
     if inp.from_start and inp.from_end:
         moved_from = parse_utc(ctx.utc(inp.from_start, "from_start")), parse_utc(ctx.utc(inp.from_end, "from_end"))
         replaced.append(moved_from)
-        if ctx.actor == PHONE and inp.end is not None:
+        # one edge dragged is a new length; both, the block moved, and its length is the item's own (24 Dec, the audit:
+        # "Move there" on a block under way, given only what was left of it, took the time already behind it off the
+        # to-do's length)
+        one_edge = (start == moved_from[0]) != (end == moved_from[1])
+        if ctx.actor == PHONE and inp.end is not None and one_edge:
             lengthen(ctx, item, (end - start) - (moved_from[1] - moved_from[0]))
     for old in rows(ctx.conn, "SELECT * FROM pins WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id]):
         lo, hi = parse_utc(old["start_utc"]), parse_utc(old["end_utc"])
@@ -61,10 +69,13 @@ def lengthen(ctx: Ctx, item: Item, by: int) -> None:
 @command("unpin", affects_plan=True)
 def unpin(ctx: Ctx, inp: UnpinInput) -> Changed:
     """Remove an item's pins (or one of them), so Friday decides again."""
+    require_item(ctx, inp.id)
     found = rows(ctx.conn, "SELECT id FROM pins WHERE user_id = ? AND item_id = ?", [ctx.user_id, inp.id])
     chosen = [r for r in found if inp.pin_id is None or r["id"] == inp.pin_id]
-    if not chosen:
-        raise FieldError("pin_id", "That pin isn't there any more: reload the page")
+    if not chosen and inp.pin_id is not None:
+        raise FieldError("pin_id", "That pin isn't there any more")
+    if not chosen:  # let go on the Mac first, say: it's as you asked (24 Dec, the audit: an error on the phone)
+        return Changed(message="Friday decides when already")
     for row in chosen:
         ctx.db.delete("pins", {"id": row["id"]})
     return Changed(message=f"Unpinned T{inp.id}")

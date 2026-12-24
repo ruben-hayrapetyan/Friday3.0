@@ -52,7 +52,7 @@ interface Shell {
   shoveAsk: ShoveAsk | null // the question Shove opens on, when it was closed before Friday asked it
   setShoveAsk: (ask: ShoveAsk | null) => void
   selected: Block | null
-  select: (block: Block | null) => void
+  select: Dispatch<SetStateAction<Block | null>>
   drawer: boolean // the to-do list is showing: an event open takes its place
   setDrawer: (open: boolean) => void
   dialog: Dialog
@@ -63,6 +63,7 @@ interface Shell {
   setAgendaDay: (date: string | null) => void
   event: EventDraft | null
   setEvent: Dispatch<SetStateAction<EventDraft | null>>
+  closeEvent: (opened: number) => void // that one alone, open or set aside: what comes back late isn't about another
   drawerWidth: number
   setDrawerWidth: (width: number) => void
   way: Schemas["OtherWay"] | null // another way being previewed on the calendar
@@ -103,7 +104,6 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   const [pop, setPop] = useState<Pop>(null)
   const [shoveAsk, setShoveAsk] = useState<ShoveAsk | null>(null)
   const [selected, select] = useState<Block | null>(null)
-  const [list, setList] = useState(false)
   const [dialog, showDialog] = useState<Dialog>(null)
   const [place, showPlace] = useState<CalendarPlace>({ view: 7, first: null })
   const [agendaDay, setAgendaDay] = useState<string | null>(null)
@@ -112,18 +112,29 @@ export function ShellProvider({ today, children }: { today: string; children: Re
     if (next.first === null) setAgendaDay(null)
     showPlace(next)
   }, [])
-  const [event, setEvent] = useState<EventDraft | null>(null)
-  const [aside, setAside] = useState<EventDraft | null>(null) // one you were writing when you asked for the list
+  // aside: those you were writing when you asked for the list, the last one last
+  const [{ list, event }, setPane] = useState<{ list: boolean; event: EventDraft | null; aside: EventDraft[] }>({ list: false, event: null, aside: [] })
+  const setEvent = useCallback<Shell["setEvent"]>((next) => setPane((p) => ({ ...p, event: typeof next === "function" ? next(p.event) : next })), [])
   // The drawer holds one thing: an event opened covers the list, and the list asked for takes the event's place (23
-  // Dec, the audit: N, T and the button did nothing you could see). What you were writing is back when it closes.
+  // Dec, the audit: N, T and the button did nothing you could see). What you were writing is back when it closes, two of
+  // them in turn (24 Dec, the audit: with a look at another event meanwhile, it was gone).
   const drawer = list && !event
   const setDrawer = useCallback(
-    (open: boolean) => {
-      setList(open)
-      if (open && event) (setAside(unsaved(event) ? event : null), setEvent(null))
-      if (!open && aside) (setEvent(aside), setAside(null))
-    },
-    [event, aside],
+    (open: boolean) =>
+      setPane((p) => {
+        if (!open) return p.event ? { ...p, list: false } : { list: false, event: p.aside.at(-1) ?? null, aside: p.aside.slice(0, -1) }
+        return { list: true, event: null, aside: p.event && unsaved(p.event) ? [...p.aside, p.event] : p.aside }
+      }),
+    [],
+  )
+  const closeEvent = useCallback(
+    (opened: number) =>
+      setPane((p) => {
+        const aside = p.aside.filter((e) => e.opened !== opened)
+        if (p.event?.opened !== opened) return { ...p, aside }
+        return p.list ? { ...p, event: null, aside } : { ...p, event: aside.at(-1) ?? null, aside: aside.slice(0, -1) }
+      }),
+    [],
   )
   const [way, setWay] = useState<Schemas["OtherWay"] | null>(null)
   const [ask, setAsk] = useState<{ text: string; purpose: "anything" | "rule" } | null>(null)
@@ -159,8 +170,8 @@ export function ShellProvider({ today, children }: { today: string; children: Re
   }, [])
   const over = drawerOver(layout, drawerWidth)
   const value = useMemo(
-    () => ({ today, pop, setPop, shoveAsk, setShoveAsk, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
-    [today, pop, shoveAsk, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setDrawer, setPlace],
+    () => ({ today, pop, setPop, shoveAsk, setShoveAsk, selected, select, drawer, setDrawer, dialog, setDialog, place, setPlace, agendaDay, setAgendaDay, event, setEvent, closeEvent, drawerWidth, setDrawerWidth, way, setWay, ask, askClaude, layout, drawerOver: over, navOpen, setNavOpen, tour, setTour, help, setHelp, setupStep, openSetup, breakEdit, setBreakEdit }),
+    [today, pop, shoveAsk, selected, drawer, dialog, place, agendaDay, event, drawerWidth, setDrawerWidth, way, ask, askClaude, layout, over, navOpen, tour, help, setupStep, openSetup, breakEdit, setPlace],
   )
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

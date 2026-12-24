@@ -23,8 +23,17 @@ from friday.api.types import Empty
 from friday.api.views import OngoingOut, OngoingWeek
 from friday.commands.fields import area_id, kind_to_make
 from friday.commands.registry import Ctx, command, query
-from friday.commands.series import load_series, series_add, series_delete, series_out, series_resume, series_stop
-from friday.core.db import rows
+from friday.commands.series import (
+    ends_of,
+    load_series,
+    series_add,
+    series_delete,
+    series_out,
+    series_resume,
+    series_stop,
+)
+from friday.commands.timer import stop_timer
+from friday.core.db import one, rows
 from friday.core.items import FieldError, most_of
 from friday.core.pace import budget_factor, priority_weight
 from friday.core.recurrence import rule_parts
@@ -131,10 +140,13 @@ def ongoing_set(ctx: Ctx, inp: OngoingSetInput) -> SeriesOut:
     options[str(inp.id)] = mine
     save_options(ctx, options)
     ctx.db.update("series", {"id": inp.id}, {"template": json.dumps(template | change), "updated_utc": ctx.now_text})
-    # its open weeks, and the one a pause set aside, which may come back before it's over
-    for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND (status = 'todo' OR (status = 'dropped' AND "
-                            "due_utc > ?))", [inp.id, ctx.now_text]):  # fmt: skip
-        ctx.db.update("items", {"id": r["id"]}, change | {"updated_utc": ctx.now_text})
+    # its open weeks, and the one a pause set aside, which may come back before it's over. A week that is over keeps the
+    # hours it was for (24 Dec, the audit: raised to 8, last week's 4 of 4 read 4 of 8, and this one owed the rest)
+    named = {k: v for k, v in change.items() if k in ("title", "area_id")}
+    for r in rows(ctx.conn, "SELECT id, due_utc FROM items WHERE series_id = ? AND (status = 'todo' OR (status = "
+                            "'dropped' AND due_utc > ?))", [inp.id, ctx.now_text]):  # fmt: skip
+        over = r["due_utc"] is not None and r["due_utc"] <= ctx.now_text
+        ctx.db.update("items", {"id": r["id"]}, (named if over else change) | {"updated_utc": ctx.now_text})
     return series_out(ctx, inp.id)
 
 
@@ -189,6 +201,21 @@ def resume_paused(ctx: Ctx) -> None:
         save_options(ctx, options)
 
 
+def no_day_to_resume(ctx: Ctx, series_id: int) -> None:
+    """Started or stopped by hand, a repeat has no day left to come back by itself. 24 Dec, the audit: one paused until
+    the 20th and started on the 10th in Settings, Repeating kept the 20th, which started it again after a later stop."""
+    options = ongoing_options(ctx.conn, ctx.user_id)
+    if options.get(str(series_id), {}).get("paused_until"):
+        options[str(series_id)] = {**options[str(series_id)], "paused_until": None}
+        save_options(ctx, options)
+
+
+def has_weeks_left(ctx: Ctx, series_id: int) -> bool:
+    """Whether a week of it, begun or to come, isn't over yet."""
+    found = "SELECT 1 FROM items WHERE series_id = ? AND status != 'dropped' AND due_utc > ?"
+    return one(ctx.conn, found, [series_id, ctx.now_text]) is not None
+
+
 def forget(ctx: Ctx, series_ids: set[int]) -> None:
     """Repeats that are gone, or going, are no longer ongoing projects, paused or not."""
     options = ongoing_options(ctx.conn, ctx.user_id)
@@ -199,8 +226,14 @@ def forget(ctx: Ctx, series_ids: set[int]) -> None:
 
 @command("ongoing_delete", affects_plan=True)
 def ongoing_delete(ctx: Ctx, inp: SeriesRef) -> Changed:
-    """Delete an ongoing project: its weeks to come go; the hours you put in stay in your history."""
+    """Delete an ongoing project: its weeks to come go; the hours you put in stay in your history.
+
+    What's being timed of it stops, and stays in your history too."""
     _, template, _ = require_ongoing(ctx, inp.id)
+    # 24 Dec, the audit: deleted while its timer ran, its week had no time in it yet, so it stayed, a to-do of its own
+    for r in rows(ctx.conn, "SELECT t.item_id FROM timer t JOIN items i ON i.id = t.item_id WHERE i.series_id = ?",
+                  [inp.id]):  # fmt: skip
+        stop_timer(ctx, item_id=r["item_id"])
     # A week with time in it is closed first: deleting a repeat removes every week not done, its time with it.
     done = minutes_by_item(ctx.conn, ctx.user_id)
     for r in rows(ctx.conn, "SELECT id FROM items WHERE series_id = ? AND status = 'todo'", [inp.id]):
@@ -237,6 +270,10 @@ def ongoing_projects(ctx: Ctx, inp: Empty) -> list[OngoingOut]:
         mine = options.get(str(s["id"])) or (dict(NEW_OPTIONS) if s["id"] in made_elsewhere else None)
         template = json.loads(s["template"])
         if mine is None or template.get("amount") != "target":
+            continue
+        # ended, by its rule or deleted "From this one on": off the shelf once its last week is over (24 Dec, the audit:
+        # it stayed for good, at 4 hours a week)
+        if (last := ends_of(ctx, s)) is not None and last < ctx.today and not has_weeks_left(ctx, s["id"]):
             continue
         weeks = rows(
             ctx.conn,

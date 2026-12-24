@@ -10,14 +10,14 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
-import { query, type Schemas } from "@/api/client"
+import { errorWords, query, type Schemas } from "@/api/client"
 import { Chip, H, Icon, Menu } from "@/components/fr/controls"
 import { DateTimeInput } from "@/components/fr/TimeInput"
 import { useToast } from "@/components/Toasts"
 import { useAreas } from "@/hooks/queries"
 import { undoAll, useCommand } from "@/hooks/useCommand"
 import { useKeymap } from "@/hooks/useKeys"
-import { clock, dur, lateBy, when } from "@/lib/format"
+import { clock, dur, lateBy, startWhen, when } from "@/lib/format"
 import { pressed, said } from "@/lib/shortcuts"
 import { useNotes } from "@/settings/AboutYou"
 import { useShell } from "@/shell/ShellContext"
@@ -30,8 +30,8 @@ import { GapPane, SleepPane } from "./DayPanes"
 import { DecisionPane } from "./Decisions"
 import { leftWaiting, type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
-import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
-import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
+import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer, withEdit } from "./answers"
+import { useDuplicates, useInbox, useInboxMessages, useInboxRead, useLiveAnswers, useToReview } from "./queries"
 import { SourceText } from "./SourceText"
 import { AgainPane, CopiesPane } from "./TaskPanes"
 import { updateSays } from "./updateSays"
@@ -44,9 +44,10 @@ type Resolved = Answer
 type Done = (sent?: Promise<unknown>) => void
 
 // Not while you type, nor while a dialog is open over the Inbox (audit, 8 Nov: "r" behind the update dialog rejected
-// the suggestion under it).
+// the suggestion under it) or a list is open in the message (24 Dec, the audit: the arrows meant for it moved to the next
+// message, and what you'd picked went).
 const typing = (e: KeyboardEvent) =>
-  (e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]")) || !!document.querySelector('[aria-modal="true"]')
+  (e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]")) || !!document.querySelector('[aria-modal="true"], [data-list-open]')
 
 export function InboxPage() {
   // kept outside the page: answered stays answered while Friday saves it, and until the server lists it waiting again
@@ -73,10 +74,11 @@ export function InboxPage() {
   // mail or a "will be late" took its place while it was edited, the edits went, and the next letters typed answered
   // the new one). Set as it's drawn, not after: a click made in between was lost to it.
   const hold = () => current && setSelected(current.key)
-  const loaded = useInboxLoaded()
+  const { loaded, reading: unread, error, again } = useInboxRead()
   if (loaded && current && current.key !== selected) setSelected(current.key)
   const archived = inbox?.archived?.length ?? 0 // waits for your OK, so it counts, as the sidebar's badge does
   const count = waitingCount(list) + archived
+  const clear = !unread && !error // all of it read: with nothing in it, it's clear
   const tight = useShell().layout.tight // a narrow window: the list, then one message with a way back
   const [reading, setReading] = useState(false)
   const showList = !tight || !reading
@@ -164,7 +166,7 @@ export function InboxPage() {
       <div className="fr-page-head">
         <span className="fr-h fr-title">Inbox</span>
         <span className="tnum" style={{ color: "var(--color-neutral-500)" }}>
-          {count ? `${count} to deal with` : "All clear"}
+          {count ? `${count} to deal with` : clear ? "All clear" : ""}
         </span>
         <div style={{ flex: 1 }} />
         {!going?.items.length && (
@@ -176,11 +178,19 @@ export function InboxPage() {
       <div className="fr-panel" style={{ display: "grid", gridTemplateColumns: tight ? "minmax(0,1fr)" : "320px minmax(0,1fr)", overflow: "hidden" }}>
         {showList && (
           <div role="list" aria-label="Waiting for you" data-tour="inbox" className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, padding: `10px 8px ${dockRoom(40)}`, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 2 }}>
+            {!!error && (
+              <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: 10, fontSize: 13 }}>
+                <span style={{ color: "var(--fr-due)", textWrap: "pretty" }}>Couldn’t read your Inbox: {errorWords(error)}</span>
+                <button className="btn btn-secondary" onClick={again}>
+                  Try again
+                </button>
+              </div>
+            )}
             {!!archived && <Archived items={inbox?.archived ?? []} />}
             {list.map((m) => (
               <Row key={m.key} m={m} on={m.key === current?.key} answered={resolved.find((r) => m.kind === "suggestion" && r.s.id === m.s.id)} onClick={() => open(m.key)} />
             ))}
-            {!list.length && !archived && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>Nothing waiting.</span>}
+            {!list.length && !archived && (unread || clear) && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>{unread ? "Reading your Inbox…" : "Nothing waiting."}</span>}
             {!!inbox?.set_aside?.length && <SetAside items={inbox.set_aside} />}
           </div>
         )}
@@ -193,7 +203,7 @@ export function InboxPage() {
             )}
             {current ? (
               pane(current)
-            ) : (
+            ) : !clear ? null : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "60px 40px", maxWidth: 460 }}>
                 <Icon name="tray" size={28} style={{ color: "var(--color-neutral-400)" }} />
                 <H size={26}>{archived ? "Only archived work is left" : "Inbox is clear"}</H>
@@ -220,37 +230,39 @@ function Row({ m, on, answered, onClick }: { m: Message; on: boolean; answered?:
   useEffect(() => {
     if (on) box.current?.scrollIntoView({ block: "nearest" })
   }, [on])
+  // a button in an item of the list (24 Dec, the audit: itself the item, a screen reader didn't say that it opens)
   return (
-    <button
-      ref={box}
-      role="listitem"
-      aria-current={on || undefined}
-      className="fr-plain fr-hover"
-      onClick={onClick}
-      style={{
-        display: "grid",
-        gridTemplateColumns: "18px minmax(0,1fr) auto",
-        gap: 10,
-        alignItems: "start",
-        padding: "9px 10px",
-        borderRadius: "var(--radius-md)",
-        textAlign: "left",
-        background: on ? "color-mix(in srgb, var(--color-accent) 13%, transparent)" : undefined,
-        boxShadow: r.warn ? "inset 2px 0 0 var(--fr-warn)" : undefined,
-        opacity: answered ? 0.5 : 1,
-      }}
-    >
-      <Icon name={r.icon} size={15} style={{ color: r.warn ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
-      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: answered && !answered.accepted ? "line-through" : undefined }}>{r.title}</span>
-        <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {r.line}
+    <div role="listitem" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)" }}>
+      <button
+        ref={box}
+        aria-current={on || undefined}
+        className="fr-plain fr-hover"
+        onClick={onClick}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "18px minmax(0,1fr) auto",
+          gap: 10,
+          alignItems: "start",
+          padding: "9px 10px",
+          borderRadius: "var(--radius-md)",
+          textAlign: "left",
+          background: on ? "color-mix(in srgb, var(--color-accent) 13%, transparent)" : undefined,
+          boxShadow: r.warn ? "inset 2px 0 0 var(--fr-warn)" : undefined,
+          opacity: answered ? 0.5 : 1,
+        }}
+      >
+        <Icon name={r.icon} size={15} style={{ color: r.warn ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: answered && !answered.accepted ? "line-through" : undefined }}>{r.title}</span>
+          <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {r.line}
+          </span>
         </span>
-      </span>
-      <span style={{ fontSize: 11, color: answered ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", paddingTop: 2 }}>
-        {answered ? (answered.accepted ? taken(answered.s).word : "Rejected") : r.meta}
-      </span>
-    </button>
+        <span style={{ fontSize: 11, color: answered ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", paddingTop: 2 }}>
+          {answered ? (answered.accepted ? taken(answered.s).word : "Rejected") : r.meta}
+        </span>
+      </button>
+    </div>
   )
 }
 
@@ -270,7 +282,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
   const facts: [string, string | null | undefined][] = [
     ["When", found.pattern],
     ["Where", found.location],
-    ["Next", found.first ? when(found.first, today) : null],
+    ["Next", found.first ? (/\bdue\b/.test(found.pattern) ? when : startWhen)(found.first, today) : null], // a to-do's due, or an event's start
     ["From", found.calendar],
   ]
   return (
@@ -461,10 +473,12 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     return () => window.removeEventListener("keydown", press)
   })
   const value = (key: string, v: unknown): string => {
-    if (v == null && key === "due" && s.command === "edit") return "None any more"
+    if (v == null && ["due", "location"].includes(key) && s.command === "edit") return "None any more"
     if (v == null) return key === "duration_min" ? (s.guess_min ? `${dur(s.guess_min)}, Friday’s guess` : "Friday’s guess") : "—"
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)
+    if (key === "area" && !v) return "No tag"
+    if (key === "start" && typeof v === "string" && v.includes("T")) return startWhen(v, today) // at your day start too, not the end of the day before
     if (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v)) return when(v, today)
     return String(v)
   }
@@ -504,11 +518,11 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
                 </span>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                   <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    {k === "area" && fields.area != null && <span className="fr-swatch" style={{ background: color(String(fields.area)) }} />}
+                    {k === "area" && !!fields.area && <span className="fr-swatch" style={{ background: color(String(fields.area)) }} />}
                     <span className="tnum" style={{ fontWeight: 500 }}>
                       {value(k, fields[k])}
                     </span>
-                    {k in edits && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>edited</span>}
+                    {k in edits && edits[k] !== (s.input as Record<string, unknown>)[k] && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>edited</span>}
                   </span>
                   {s.quotes[k] && (
                     <span style={{ display: "flex", gap: 8, fontSize: 12, color: "var(--color-neutral-300)", paddingLeft: 10, boxShadow: "inset 2px 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent)" }}>
@@ -516,7 +530,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
                       <span style={{ fontStyle: "italic" }}>{s.quotes[k]}</span>
                     </span>
                   )}
-                  {editing && <EditField k={k} value={fields[k]} presets={presets} areas={areas} onChange={(v) => setEdits({ ...edits, [k]: v })} />}
+                  {editing && <EditField k={k} value={fields[k]} presets={presets} areas={areas} onChange={(v) => setEdits(withEdit(edits, s.input as Record<string, unknown>, k, v))} />}
                 </div>
               </div>
             ))}
@@ -588,7 +602,7 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
   const { today } = useShell()
   const effect = useQuery({ queryKey: ["suggestion_effect", id, start, end], queryFn: () => query("suggestion_effect", { id, start, end }), staleTime: 60_000, retry: false })
   const e = effect.data && { event: effect.data.event, clashes: effect.data.clashes ?? [], takes: effect.data.takes ?? [], later: effect.data.later ?? [] }
-  const span = (x: { start: string; end: string }) => `${when(x.start, today)}–${clock(x.end)}`
+  const span = (x: { start: string; end: string }) => `${startWhen(x.start, today)}–${clock(x.end)}`
   const line = (icon: string, color: string, text: React.ReactNode) => (
     <span style={{ display: "grid", gridTemplateColumns: "16px minmax(0,1fr)", gap: 8, alignItems: "baseline", fontSize: 13, lineHeight: 1.45 }}>
       <Icon name={icon} size={13} style={{ color, position: "relative", top: 2 }} />
@@ -658,7 +672,7 @@ function TellWhy({ title }: { title: string }) {
 
 function EditField({ k, value, presets, areas, onChange }: { k: string; value: unknown; presets: string[]; areas: string[]; onChange: (v: unknown) => void }) {
   if (k === "preset") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{presets.map((p) => <Chip key={p} on={value === p} onClick={() => onChange(p)}>{p}</Chip>)}</div>
-  if (k === "area") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{areas.map((a) => <Chip key={a} on={value === a} onClick={() => onChange(a)}>{a}</Chip>)}</div>
+  if (k === "area") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><Chip on={!value} onClick={() => onChange("")}>No tag</Chip>{areas.map((a) => <Chip key={a} on={value === a} onClick={() => onChange(a)}>{a}</Chip>)}</div>
   if (k === "duration_min") return <LengthInput value={value == null ? null : Number(value)} onPick={onChange} width={130} />
   if (k === "every") return null
   if (["due", "start", "end", "release"].includes(k)) return <DateTimeInput value={value == null ? null : String(value)} onChange={onChange} time={k === "due" ? "23:59" : "09:00"} label={k} />

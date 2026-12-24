@@ -2,6 +2,7 @@
 // today's agenda move the calendar and open what's on it, and the keys and the Mac app's menus work on every page.
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
+import { dayLabel } from "@/lib/format"
 import { addDays } from "@/lib/time"
 import { friday, openFriday, waitForSent } from "@/test/friday"
 
@@ -13,7 +14,9 @@ const host = (action: string, argument?: string) => act(() => void window.dispat
 
 const sidebar = () => within(screen.getAllByRole("complementary")[0])
 const route = () => window.location.hash.replace(/^#/, "").split("?")[0]
-const marked = () => sidebar().getAllByRole("button").find((b) => b.getAttribute("aria-current") === "date")?.getAttribute("aria-label")
+const marked = () => sidebar().getAllByRole("button").find((b) => b.getAttribute("aria-current") === "date")?.getAttribute("data-drop-day")
+/** A day in the mini month, by its name there: "Thursday, December 24". */
+const dayNamed = (date: string) => ({ name: dayLabel(date, { long: true }) })
 /** Today as the mini month marks it, once it agrees with Friday's planning day (which starts at day_start, so just
  * after midnight it is still yesterday). */
 async function todayInMonth(): Promise<string> {
@@ -142,11 +145,11 @@ describe("the sidebar's mini month", () => {
     later.setDate(later.getDate() + 2)
     const day = `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, "0")}-${String(later.getDate()).padStart(2, "0")}`
     expect(sidebar().getByText("Today")).toBeTruthy()
-    await user.click(sidebar().getByRole("button", { name: day }))
+    await user.click(sidebar().getByRole("button", dayNamed(day)))
     await waitFor(() => expect(route()).toBe("/"))
     const weekday = later.toLocaleString("en-US", { weekday: "short" })
     await waitFor(() => expect(sidebar().getByText(`${weekday} ${later.getDate()}`)).toBeTruthy())
-    await user.click(sidebar().getByRole("button", { name: today }))
+    await user.click(sidebar().getByRole("button", dayNamed(today)))
     await waitFor(() => expect(sidebar().getByText("Today")).toBeTruthy())
   })
 })
@@ -158,9 +161,9 @@ describe("the sidebar's agenda", () => {
     const { user } = await openFriday("/")
     await todayInMonth()
     const plan = await friday.q<{ fixed: Fixed[] }>("plan")
-    const event = plan.fixed.find((f) => f.start && f.end && !f.start.endsWith("T00:00") && f.event_kind !== "shove" && sidebar().queryByRole("button", { name: f.start.slice(0, 10) }))!
+    const event = plan.fixed.find((f) => f.start && f.end && !f.start.endsWith("T00:00") && f.event_kind !== "shove" && sidebar().queryByRole("button", dayNamed(f.start.slice(0, 10))))!
     expect(event).toBeTruthy()
-    await user.click(sidebar().getByRole("button", { name: event.start!.slice(0, 10) }))
+    await user.click(sidebar().getByRole("button", dayNamed(event.start!.slice(0, 10))))
     const row = await waitFor(() => sidebar().getAllByTitle(event.title)[0])
     await user.click(row)
     expect(await screen.findByText("Event")).toBeTruthy()
@@ -179,7 +182,7 @@ describe("the sidebar's agenda", () => {
     const listed = async () => {
       const { user, unmount } = await openFriday("/")
       await todayInMonth()
-      await user.click(sidebar().getByRole("button", { name: event.start!.slice(0, 10) }))
+      await user.click(sidebar().getByRole("button", dayNamed(event.start!.slice(0, 10))))
       await waitFor(() => expect(sidebar().getAllByTitle(other.title).length).toBeGreaterThan(0)) // the day's list is in
       const found = sidebar().queryAllByTitle(event.title).length
       unmount()

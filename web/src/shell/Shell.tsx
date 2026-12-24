@@ -35,6 +35,7 @@ import { Search } from "@/search/Search"
 import { Drawer, DrawerFrame } from "@/todo/Drawer"
 import { useWhatIf, whatIf } from "@/whatif/store"
 import { WhatIfPanel } from "@/whatif/WhatIfPanel"
+import { unsaved } from "./eventDraft"
 import { draftAt, EventPane } from "./EventPane"
 import { TodoPage } from "@/todo/TodoPage"
 import { nextHour, placeAfter, useHost } from "./host"
@@ -209,8 +210,8 @@ function useShellKeys() {
 }
 
 /** The Mac app's menus and hotkeys. The calendar's actions bring you to the calendar first. */
-function useHostActions() {
-  const { today, place, setPlace, setPop, setDialog, setDrawer, drawer, setEvent, askClaude, setTour, pop, dialog, event } = useShell()
+export function useHostActions() {
+  const { today, place, setPlace, setPop, setDialog, setDrawer, drawer, setEvent, askClaude, setTour, pop, dialog, event, layout } = useShell()
   // A menu's shortcut or a hotkey again closes what it opened, when Friday was already in front (shell/toggles.ts).
   const again = (opener: Opener) => closes(opener, { dialog, pop, newEvent: event?.id === null }, wasInFront())
   const navigate = useNavigate()
@@ -218,15 +219,24 @@ function useHostActions() {
   const toast = useToast()
   const location = useLocation()
   const toPlan = () => location.pathname !== "/" && navigate("/")
+  const join = (invite = "") => runUpdateAct(client, toast, "update_test_invite", { invite }) // a refused one says why
   useHost((request) => {
-    if (dialog === "setup" && request.action !== "setup") return // setup first: nothing takes its place (the audit, 31 Oct)
-    const moved = placeAfter(request, place, today)
+    // Setup first: nothing takes its place (the audit, 31 Oct). What a link brought is still answered (24 Dec, the audit:
+    // an invite's Join was dropped without a word, and a to-do Friday refused never said why).
+    if (dialog === "setup" && request.action !== "setup") {
+      if (request.action === "newTodo" && request.why) toast({ message: request.why, tone: "error" })
+      if (request.action === "join") void join(request.argument).then((joined) => joined && toast({ message: "You’re a test user: Friday gets their versions from now on" }))
+      return
+    }
+    const moved = placeAfter(request, place, today, layout.weekFits)
     if (moved) return (toPlan(), setPlace(moved))
     switch (request.action) {
       case "newEvent":
-        if (again("newEvent")) return setEvent(null)
+        // from another page it isn't on screen, so there's nothing to close; what you were writing there is kept (24
+        // Dec, the audit: it was thrown away, and nothing showed)
+        if (location.pathname === "/" && again("newEvent")) return setEvent(null)
         toPlan()
-        return setEvent(draftAt(nextHour(nowMin())))
+        return setEvent((now) => (now?.id === null && unsaved(now) ? now : draftAt(nextHour(nowMin()))))
       case "newTodo":
         if (request.why) toast({ message: request.why, tone: "error" })
         return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd(request.argument)
@@ -236,7 +246,7 @@ function useHostActions() {
         return again("ask") ? setDialog(null) : askClaude()
       case "drawer":
         toPlan()
-        return setDrawer(request.argument === "open" || !drawer)
+        return setDrawer(request.argument === "open" || location.pathname !== "/" || !drawer) // from another page, to see it
       case "go":
         return navigate(request.argument ?? "/")
       case "ways":
@@ -255,9 +265,8 @@ function useHostActions() {
       case "setup":
         return setDialog("setup")
       case "join":
-        // an invite opened from its link (H233): joined here, where a refused one says why; Settings → Updates shows it
-        navigate("/settings/updates")
-        return void runUpdateAct(client, toast, "update_test_invite", { invite: request.argument ?? "" })
+        navigate("/settings/updates") // an invite opened from its link (H233): joined here, and shown there
+        return void join(request.argument)
     }
   })
 }

@@ -26,7 +26,6 @@ describe("What if", () => {
     whatIf.here(true)
     expect(whatIf.stages("add")).toBe(true)
     expect(whatIf.stages("pin")).toBe(true)
-    expect(whatIf.stages("project_delete")).toBe(true) // "Make it fit" offers to drop a project with its steps (24 Dec)
     expect(whatIf.stages("done")).toBe(false) // what happened, not a plan: it's real
     expect(whatIf.stages("start")).toBe(false)
   })
@@ -63,6 +62,36 @@ describe("What if", () => {
   })
 
   // 23 Dec, the audit: an Undo of what was tried together had nothing to name it by
+  // 24 Dec, the audit: a block stretched is its new length and its new place, and ⌘Z took back only the place
+  it("⌘Z takes back everything one drag changed, and nothing before it", () => {
+    whatIf.start()
+    whatIf.stage("drop", { id: 4 })
+    const from = staged().length
+    whatIf.stage("edit", { id: 7, duration_min: 180 })
+    whatIf.stage("pin", { id: 7, start: "2026-10-20T09:00" })
+    whatIf.together(from)
+    whatIf.stage("skip", { id: 9 })
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["drop", "edit", "pin"])
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["drop"])
+    whatIf.undoLast()
+    expect(staged()).toEqual([])
+  })
+  it("one of them taken out in the panel, ⌘Z takes back what's left of that drag", () => {
+    whatIf.start()
+    whatIf.stage("drop", { id: 4 })
+    whatIf.stage("edit", { id: 7, duration_min: 180 })
+    whatIf.stage("pin", { id: 7, start: "2026-10-20T09:00" })
+    whatIf.together(1)
+    whatIf.remove(0)
+    expect(staged().map((c) => c.command)).toEqual(["edit", "pin"])
+    whatIf.remove(1)
+    whatIf.stage("skip", { id: 9 })
+    whatIf.undoLast()
+    expect(staged().map((c) => c.command)).toEqual(["edit"])
+  })
+
   it("takes back the changes named, wherever they are by then, and the rest still point where they did", () => {
     whatIf.start()
     whatIf.stage("add", { text: "laundry ~1h" })

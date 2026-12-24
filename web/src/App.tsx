@@ -1,11 +1,10 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { HashRouter } from "react-router"
-import { query } from "@/api/client"
 import { useServerEvents } from "@/api/events"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Toasts } from "@/components/Toasts"
-import { useCalendar, useSettings } from "@/hooks/queries"
+import { readStatus, useCalendar, useSettings } from "@/hooks/queries"
 import { nowMin } from "@/hooks/useClock"
 import { setClock } from "@/lib/clock"
 import { setDayStart } from "@/lib/dayStart"
@@ -94,7 +93,7 @@ const ASK_AGAIN_MS = 3000
 function useStatusUntilReady() {
   return useQuery({
     queryKey: ["status"],
-    queryFn: () => query("status"),
+    queryFn: readStatus,
     refetchInterval: (q) => (q.state.status === "success" && q.state.data?.ready ? false : ASK_AGAIN_MS),
   })
 }

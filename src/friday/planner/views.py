@@ -33,7 +33,7 @@ from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
 from friday.planner.prepare import build_input, day_of
 from friday.planner.service import quick_late, with_pins_preferred
-from friday.planner.snapshot import WIN, Snapshot, due_of, picked
+from friday.planner.snapshot import WIN, BlockRow, Snapshot, due_of, picked
 from friday.planner.solve import prepared_problem, solve
 
 MAX_TRIAGE_ACTIONS = 12  # each is a quick replan of its own
@@ -148,7 +148,7 @@ def other_ways(snapshot: Snapshot, n: int = 2, tries: int = WAY_TRIES) -> list[W
     """Other ways to plan the same work (personal's options): each a plan made from scratch with the
     learnable rules weighed differently (×e^N(0, 1)) and another search seed, kept when its blocks differ from the plan
     you have and from the ways already found. Picking one plans with those weights afresh, so it comes out the same."""
-    seen = {signature(snapshot.plan_blocks)}
+    seen = {signature(yours_ahead(snapshot))}
     out = []
     for seed in range(1, tries + 1):
         factors, plan = other_way(snapshot, seed)
@@ -176,9 +176,23 @@ def other_way(snapshot: Snapshot, seed: int) -> tuple[dict[str, float], Assemble
 
 
 def signature(blocks: Iterable[Any]) -> str:
-    """Which blocks a plan has, as a short text: two ways with the same one are the same way."""
-    found = sorted((b.item_id, b.start_utc, b.end_utc) for b in blocks)
+    """Which work a plan has when, as a short text: two ways with the same one are the same way, however each cuts a
+    sitting into blocks."""
+    found: list[tuple[int, int, int]] = []
+    for item_id, start, end in sorted((b.item_id, b.start_utc, b.end_utc) for b in blocks):
+        if found and found[-1][0] == item_id and found[-1][2] == start:
+            found[-1] = (item_id, found[-1][1], end)
+        else:
+            found.append((item_id, start, end))
     return hashlib.sha1(repr(found).encode()).hexdigest()[:16]
+
+
+def yours_ahead(snapshot: Snapshot) -> list[BlockRow]:
+    """Your plan from the next quarter hour on, where a way begins (24 Dec, the audit: with part of today's behind you,
+    a way that was your own plan over again was offered as another)."""
+    now = snapshot.now_utc + -snapshot.now_utc % UNIT_MIN
+    ahead = [b for b in snapshot.plan_blocks if b.end_utc > now]
+    return [dataclasses.replace(b, start_utc=max(b.start_utc, now)) for b in ahead]
 
 
 CLASH_FACTOR = 20  # how much more the rule is weighed when asking what keeping it would cost
@@ -599,8 +613,9 @@ def candidate_actions(snapshot: Snapshot, inp: BuildInput, late: dict[int, float
     # The late work's own project isn't one of them: without it the step is as late, its due gone with the project.
     above = projects_of(snapshot, item)
     for other in [c for c in competitors(snapshot, item, due) if c.id not in above][:3]:
-        steps, gone = dropped_with(snapshot, other)
-        out.append((f"Drop {other.title}", steps, without_items(gone), [f"{other.title} won't be done"]))
+        steps: list[Step] = [("drop", {"id": other.id})]
+        gone = without_items(dropped_with(snapshot, other))
+        out.append((f"Drop {other.title}", steps, gone, [f"{other.title} won't be done"]))
         # or let it wait a day, if it's due before the late work and a day later still helps it (20 Nov, your answer:
         # "making another event late")
         if other.due_utc and parse_utc(other.due_utc) <= due and not expires(other, snapshot.settings):
@@ -639,19 +654,13 @@ def projects_of(snapshot: Snapshot, item: Item) -> set[int]:
     return out
 
 
-def dropped_with(snapshot: Snapshot, item: Item) -> tuple[list[Step], set[int | None]]:
-    """How a to-do is dropped, and what goes with it: a project's open steps, all the way down, as deleting it on its
-    own page does (24 Dec, the audit: only the project itself went, and its steps stayed planned and as late)."""
+def dropped_with(snapshot: Snapshot, item: Item) -> set[int | None]:
+    """What goes when a to-do is dropped: itself, and a project's open steps, all the way down, as `drop` has it (24
+    Dec, the audit: the offer was worked out with the project's steps still planned, and as late)."""
     gone: set[int | None] = {item.id}
     while more := {i.id for i in snapshot.items if i.parent_id in gone and i.status == "todo"} - gone:
         gone |= more
-    if gone == {item.id}:
-        return [("drop", {"id": item.id})], gone
-    if item.parent_id is None:
-        return [("project_delete", {"id": item.id})], gone
-    return [("drop", {"id": i}) for i in sorted(gone - {item.id}, key=lambda i: i or 0)] + [
-        ("drop", {"id": item.id})
-    ], gone
+    return gone
 
 
 def without_items(gone: set[int | None]) -> Change:

@@ -7,7 +7,9 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Block, Item, Schemas } from "@/api/client"
 import { setDayStart } from "@/lib/dayStart"
+import { given } from "@/test/given"
 import { onePage } from "@/test/onePage"
+import { DEFAULT_LOOK } from "@/theme/look"
 import { MonthView } from "./MonthView"
 
 const DAY = "2026-12-22"
@@ -132,4 +134,18 @@ describe("what's due on a day of the month", () => {
     expect(screen.queryByRole("menu")).toBeNull()
     expect(onDay, "the day under it isn't opened").not.toHaveBeenCalled()
   })
+})
+
+it("missed work keeps its dashed outline with solid blocks, as in the week (24 Dec, the audit)", async () => {
+  const edge = async (blocks: "Soft" | "Solid") => {
+    localStorage.setItem("friday-look-v8", JSON.stringify({ ...DEFAULT_LOOK, blocks }))
+    await open({ blocks: [block(1, "Missed one", "09:00", "10:00", { state: "missed", area: "Home" })] })
+    const { border } = given(line("Missed one"))
+    cleanup()
+    localStorage.clear()
+    return border
+  }
+  const soft = await edge("Soft")
+  expect(soft).toMatch(/^1px dashed/)
+  expect(await edge("Solid")).toBe(soft)
 })

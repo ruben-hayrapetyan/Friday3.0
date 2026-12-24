@@ -30,6 +30,16 @@ describe("a block's paint", () => {
     for (const col of ["#d9b84f", "#5fb3a5", "#8381d6"]) expect(skin("planned", col, look({ blocks: "Solid" }), false)).toMatchObject({ bg: col, fg: "var(--fr-ink)" })
   })
 
+  it("drawn without a fill (a missed one, one that runs by itself), solid blocks are as soft ones", () => {
+    // 24 Dec, the audit: solid's stripe is see-through and its words the page's own color, so on the bare page both were
+    // all but invisible
+    for (const light of [true, false]) {
+      const bare = skin("planned", COL, look({ blocks: "Solid" }), light, { bare: true })
+      expect(bare).toEqual(skin("planned", COL, look(), light))
+      expect(bare).toMatchObject({ stripe: COL, fg: "var(--color-text)" })
+    }
+  })
+
   it("keeps the flat kinds flat however blocks are drawn", () => {
     for (const kind of ["fixed", "routine", "shove", "ghost", "tentative", "done"] as Kind[]) {
       expect(skin(kind, COL, look({ blocks: "Solid" }), false)).toEqual(skin(kind, COL, look(), false))

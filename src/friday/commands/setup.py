@@ -10,6 +10,7 @@ from friday.api.commands import Changed, SetupInput
 from friday.api.types import Empty
 from friday.api.views import SetupOut
 from friday.commands.registry import Ctx, command, query
+from friday.commands.rules import follow_your_day, usual_night
 from friday.commands.settings import write_setting as save_setting
 from friday.core.calendars import calendar_counts
 from friday.core.dates import parse_duration
@@ -62,6 +63,7 @@ def setup_save(ctx: Ctx, inp: SetupInput) -> Changed:
     changed = {k for k, v in inp.model_dump().items() if k != "calendars" and differs(before.get(k), v)}
     sleep = ctx.settings["sleep"] or {}
     if not sleep or changed & {"wake", "bedtime", "weekend_wake", "weekend_bedtime"}:
+        old_night = usual_night(ctx.settings)
         night = lambda d: sleep.get(d) or SleepDay(wake="07:30", bedtime="23:30", margin_min=60)  # noqa: E731
         weekend_morning, weekend_night = (lambda d: d in WEEKEND_MORNINGS), (lambda d: d in WEEKEND_NIGHTS)
         write_setting(
@@ -80,6 +82,8 @@ def setup_save(ctx: Ctx, inp: SetupInput) -> Changed:
                 for d in DAYS
             },
         )
+        # the rules that run up to your nights, moved with them as Settings does (24 Dec, the second audit)
+        follow_your_day(ctx, ctx.settings["time"].day_start, old_night)
     # A heavy day's hours are its days' limit; a day you keep lighter than those stays as it is, and a normal day's
     # change leaves every limit (23 Dec, the audit: either wrote Monday's over your Saturday and Sunday).
     was, heavy = before["most_hours"], max(inp.most_hours, inp.normal_hours)  # never less than a normal day's
@@ -140,7 +144,9 @@ def answers(ctx: Ctx, events: dict[str, int]) -> dict[str, Any]:
         "bedtime": night("mon").bedtime,
         "weekend_wake": night("sat").wake,
         "weekend_bedtime": night("fri").bedtime,
-        "normal_hours": in_hours(param("daily_load", "threshold", "8h")) or max(1.0, most),
+        # no more than your heaviest: "8 h, up to 6 h" with days of 6 at most, and passing the question made them 8
+        # (24 Dec, the second audit)
+        "normal_hours": max(1.0, min(in_hours(param("daily_load", "threshold", "8h")) or most, most)),
         "most_hours": most,
         "focus_hours": in_hours(param("deep_run", "threshold", "3h")) or 3.0,
         "evening_free": in_hours(param("weekday_evenings", "free", "2h")) or 0.0,

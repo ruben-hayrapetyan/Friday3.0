@@ -5,23 +5,26 @@
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: { url: string; revision: string | null }[] }
 
-const SHELL = "friday-shell"
+// Each build keeps its files under a name of its own, so the copy the page runs on is let go only once the next one is all
+// here and runs (24 Dec, the audit: it went first, and an update cut short left nothing to open while Friday is stopped).
+const FILES = self.__WB_MANIFEST
+const SHELLS = "friday-shell"
+const SHELL = `${SHELLS}-${named(JSON.stringify(FILES))}`
 const DATA = "friday-data"
 const OFFLINE_HEADER = "x-friday-offline" // read by api/client.ts
 
 self.addEventListener("install", (event) => {
   // The plugin lists the manifest's icons a second time, and addAll refuses duplicates.
-  const files = [...new Set(["/", ...self.__WB_MANIFEST.map((f) => (f.url.startsWith("/") ? f.url : `/${f.url}`))])]
+  const files = [...new Set(["/", ...FILES.map((f) => (f.url.startsWith("/") ? f.url : `/${f.url}`))])]
   event.waitUntil(
     caches
-      .delete(SHELL)
-      .then(() => caches.open(SHELL))
+      .open(SHELL)
       .then((cache) => cache.addAll(files))
       .then(() => self.skipWaiting()),
   )
 })
 
-self.addEventListener("activate", (event) => event.waitUntil(Promise.all([self.clients.claim(), tidyAll()])))
+self.addEventListener("activate", (event) => event.waitUntil(Promise.all([self.clients.claim(), dropOlder(), tidyAll()])))
 
 self.addEventListener("fetch", (event) => {
   const request = event.request
@@ -32,6 +35,19 @@ self.addEventListener("fetch", (event) => {
   // A file the cache doesn't have (a newer build's) comes from the network; otherwise a new build loads blank.
   else if (!url.pathname.startsWith("/api/")) event.respondWith(cached(request).then((hit) => hit ?? fetch(request)))
 })
+
+/** A short name for a text, the same for the same text. */
+function named(text: string): string {
+  let n = 0
+  for (const letter of text) n = (Math.imul(n, 31) + letter.charCodeAt(0)) | 0
+  return (n >>> 0).toString(36)
+}
+
+/** The files of the builds before this one. */
+async function dropOlder(): Promise<void> {
+  const older = (await caches.keys()).filter((name) => name.startsWith(SHELLS) && name !== SHELL)
+  await Promise.all(older.map((name) => caches.delete(name)))
+}
 
 async function cached(request: Request | string): Promise<Response | undefined> {
   return caches.match(request, { cacheName: SHELL })

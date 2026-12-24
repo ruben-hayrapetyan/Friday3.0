@@ -3,7 +3,7 @@
 // days" was only ever that day's, and said "Nothing." of a quiz due tomorrow; a deleted to-do's block and one you
 // missed were both "Planned", what you timed wasn't there, a holiday was a 24-hour block from 12am, and an event's row
 // did nothing when clicked. The panel lists what the calendar draws. No server here: the plan and the days are given.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Block, Item, Schemas } from "@/api/client"
 import { setDayStart } from "@/lib/dayStart"
@@ -143,5 +143,18 @@ describe("the day's things in order", () => {
     expect(shell().selected).toMatchObject({ key: "F20", item_id: 20, start: `${DAY}T14:00`, end: `${DAY}T15:00` })
     fireEvent.click(rows()[1])
     expect(shell().selected?.key).toBe(`T5@${DAY}T16:00`)
+  })
+})
+
+describe("what's over", () => {
+  it("dims as its time ends, without waiting for something else to change (24 Dec, the audit)", () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+    open({ blocks: [block(3, "Before", "13:00", "14:00"), block(5, "Now", "14:00", "15:01"), block(6, "Later", "16:00", "17:00")] })
+    const dimmed = () => rows().map((r) => r.style.opacity)
+    expect(dimmed()).toEqual(["0.55", "1", "1"])
+    act(() => void vi.advanceTimersByTime(2 * 60_000))
+    expect(dimmed()).toEqual(["0.55", "0.55", "1"])
   })
 })

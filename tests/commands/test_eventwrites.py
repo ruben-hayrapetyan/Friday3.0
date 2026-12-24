@@ -142,6 +142,26 @@ def test_a_repeat_made_in_google_ends_at_its_local_end_said_in_utc(app: App) -> 
     assert "UNTIL=20261201T170000Z" in rule  # noon in New York, after the clocks went back
 
 
+@pytest.mark.parametrize(("every", "until"), [
+    ("day until 2026-10-23", "UNTIL=20261023"),
+    ("rrule:FREQ=DAILY;UNTIL=20261024T035959Z", "UNTIL=20261023"),  # midnight in New York, said in UTC
+    ("rrule:FREQ=DAILY;UNTIL=20261023", "UNTIL=20261023"),
+    ("rrule:FREQ=DAILY;COUNT=4", "COUNT=4"),
+])  # fmt: skip
+def test_a_whole_days_repeat_in_google_ends_on_a_day(app: App, every: str, until: str) -> None:
+    """24 Dec, the audit: its end was sent as a time in UTC, which a whole-day repeat can't have (RFC 5545)."""
+    day = event("a1", "", "2026-10-20T10:00", "2026-10-20T11:15")
+    day |= {"summary": "CS 1110 Reading days", "start": {"date": "2026-10-20"}, "end": {"date": "2026-10-21"}}
+    google = FakeGoogle({"Classes@group": [day]})
+    app.do("settings_set", key="gcal", value={"read": ["Classes"], "trusted": ["Classes"], "include_all_day": True})
+    sync(app.conn, app.now_utc, google=google)
+    app.do("repeat", id=the_lecture(app)["id"], every=every)
+    write_events(app.conn, app.now_utc, google=google)
+    (rule,) = next(p for p in google.patches if p.get("recurrence"))["recurrence"]
+    assert rule.split(";")[-1] == until or until in rule.split(";")
+    assert "T" not in rule.partition("UNTIL=")[2]
+
+
 def test_a_new_event_on_a_calendar_friday_doesnt_read_gets_a_source_of_its_own_name(app: App) -> None:
     google = FakeGoogle(
         {"Classes@group": [event("a1", "CS 1110 Lecture", "2026-10-20T10:00", "2026-10-20T11:15")], "Other@group": []},

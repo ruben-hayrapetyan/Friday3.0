@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
 import { dayLabel, dueGroups, dueSoon, isDeadline, lateWarning, overdueBy, stillMatters } from "./dueSoon"
-import { toMin } from "./time"
+import { addDays, toMin } from "./time"
 
 const NOW = toMin("2026-11-03T22:00") // a Tuesday evening
 const item = (id: number, due: string | null, extra: Partial<Item> = {}): Item =>
@@ -28,6 +28,22 @@ describe("due this week", () => {
       ["2026-11-05", [3, 1]],
       ["2026-11-09", [4]],
     ])
+  })
+
+  // 24 Dec, the audit: a repeat's window ends as the planning day starts, which is the end of the day before
+  it("lists a window that ends at your day start under the day it ends", () => {
+    const out = dueSoon([item(1, "2026-11-04T04:00"), item(2, "2026-11-05T04:00"), item(3, "2026-11-05T09:00"), item(4, "2026-11-10T04:00")], NOW)
+    expect(out.days.map((d) => [d.day, ids(d.rows)])).toEqual([
+      ["2026-11-03", [1]],
+      ["2026-11-04", [2]],
+      ["2026-11-05", [3]],
+      ["2026-11-09", [4]],
+    ])
+    const nights = dueSoon([item(1, "2026-11-05T03:00"), item(2, "2026-11-05T04:00"), item(3, "2026-11-05T09:00")], NOW)
+    expect(nights.days.map((d) => [d.day, ids(d.rows)])).toEqual([["2026-11-04", [2]], ["2026-11-05", [1, 3]]]) // 3am's is that night's own day
+    const afterMidnight = dueSoon([item(1, "2026-11-04T04:00")], toMin("2026-11-04T01:00"))
+    expect(afterMidnight.overdue).toEqual([])
+    expect(afterMidnight.days.map((d) => d.day)).toEqual(["2026-11-04"]) // still today's, and named so
   })
 
   it("keeps overdue work that still matters on top, and leaves off what stopped mattering at its due", () => {
@@ -112,10 +128,13 @@ describe("dueSoon's edges", () => {
     const out = dueSoon(items, NOW)
     const listed = out.days.flatMap((d) => ids(d.rows))
     expect(new Set(listed).size).toBe(listed.length)
-    const expected = items.filter((i) => toMin(i.due!) >= NOW && i.due! < "2026-11-10T00:00").map((i) => i.id)
+    // 24 Dec, the audit: at 4am, your day start, it's the end of the day before
+    const dayOf = (i: Item) => (i.due!.endsWith("T04:00") ? addDays(i.due!.slice(0, 10), -1) : i.due!.slice(0, 10))
+    expect(items.some((i) => i.due!.endsWith("T04:00"))).toBe(true)
+    const expected = items.filter((i) => toMin(i.due!) >= NOW && dayOf(i) < "2026-11-10").map((i) => i.id)
     expect([...listed].sort((a, b) => a - b)).toEqual([...expected].sort((a, b) => a - b))
     expect(out.days.map((d) => d.day)).toEqual([...out.days.map((d) => d.day)].sort())
-    for (const d of out.days) expect(d.rows.every((r) => r.item.due!.startsWith(d.day))).toBe(true)
+    for (const d of out.days) expect(d.rows.every((r) => dayOf(r.item) === d.day)).toBe(true)
   })
 })
 

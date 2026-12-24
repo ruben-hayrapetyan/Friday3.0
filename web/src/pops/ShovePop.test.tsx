@@ -7,6 +7,7 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onePage } from "@/test/onePage"
 import { useShell } from "@/shell/ShellContext"
+import { whatIf } from "@/whatif/store"
 import { PacePop } from "./PacePop"
 import { ShovePop } from "./ShovePop"
 
@@ -126,6 +127,41 @@ describe("closed while Friday works", () => {
     act(() => shell().setPop(null))
     act(() => shell().setPop("shove"))
     expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+  })
+})
+
+describe("closed while Friday works, and opened again", () => {
+  // 24 Dec, the audit: with the panel open again, Choose in the toast did nothing, and the question came up the next time
+  // Shove was opened
+  it("Choose shows the question in the panel that's open, once", async () => {
+    clock("2026-11-12", "10:00")
+    let go: (value: unknown) => void = () => {}
+    const { user, shell, sent } = shove("2026-11-12", { shove: () => new Promise((r) => (go = r)) })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    await waitFor(() => expect(sent()).toHaveLength(1))
+    act(() => shell().setPop(null))
+    act(() => shell().setPop("shove"))
+    await act(async () => go(ASKS))
+    await user.click(await screen.findByRole("button", { name: "Choose" }))
+    expect(await screen.findByText("This time holds work that would then be late:")).toBeTruthy()
+    act(() => shell().setPop(null))
+    act(() => shell().setPop("shove"))
+    expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+  })
+})
+
+// 24 Dec, the audit: in What if, "Nothing cleared" / "In What if", over a shove that was being tried; pressed again, it
+// was tried twice
+describe("in What if", () => {
+  afterEach(() => (whatIf.stop(), whatIf.here(false)))
+  it("the shove is tried, and the panel closes: the calendar and What if's own panel show it", async () => {
+    clock("2026-11-12", "10:00")
+    act(() => (whatIf.start(), whatIf.here(true)))
+    const { user, shell, sent } = shove("2026-11-12")
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    await waitFor(() => expect(shell().pop).toBeNull())
+    expect(whatIf.get().changes).toEqual([{ command: "shove", input: { range: "1h", decision: "ask" } }])
+    expect([sent(), screen.queryByText("Nothing cleared"), screen.queryByText("In What if")]).toEqual([[], null, null])
   })
 })
 

@@ -37,6 +37,7 @@ from friday.planner.store import kv_set, load_settings
 
 @command("integration_connect", logged=False)  # a token is never logged
 def integration_connect(ctx: Ctx, inp: ConnectInput) -> ConnectOutput:
+    """Connect Todoist, Notion or another service, to read its work into Friday."""
     if not sync.is_integration(inp.kind):
         raise FieldError("kind", f"Friday doesn't connect to “{inp.kind}”")
     make = sync.CONNECTORS[inp.kind]
@@ -215,6 +216,7 @@ def signed_in(conn: sqlite3.Connection, state: str, code: str | None, error: str
 
 @command("integration_set")
 def integration_set(ctx: Ctx, inp: ArrivalInput) -> Connected:
+    """Choose whether a connected service's work goes straight in or waits in the Inbox."""
     source = require(ctx, inp.id)
     config = json.loads(source["config"] or "{}") | {"arrival": inp.arrival}
     ctx.db.update("sources", {"id": inp.id}, {"config": json.dumps(config)})
@@ -223,6 +225,7 @@ def integration_set(ctx: Ctx, inp: ArrivalInput) -> Connected:
 
 @command("integration_disconnect", affects_plan=True)
 def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
+    """Disconnect a service; its work stays in Friday, or goes with it."""
     source = require(ctx, inp.id)
     if not inp.keep:
         from friday.api.commands import ItemRef

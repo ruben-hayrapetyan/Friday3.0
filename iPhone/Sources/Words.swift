@@ -60,9 +60,8 @@ struct Words {
     func when(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
-        if local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart, let before = Words.adding(-1, to: date) {
-            return "\(when(before, today: today)), end of day"
-        }
+        let due = dueDay(local)
+        if due != date { return "\(when(due, today: today)), end of day" }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
         if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }
@@ -79,10 +78,15 @@ struct Words {
     /// When a block is, in a list's time column.
     func listTime(_ b: Snapshot.Block) -> String { b.isAllDay ? "all-day" : span(b.start, b.end) }
 
-    /// When a block is, on its card: "Monday, Oct 19 · 2–3pm"; an all-day event's days, to its last.
+    /// When a block is, on its card, as the web says it (web/src/plan/wholeDay.ts cardTime): "Monday, Oct 19 · 2–3pm";
+    /// an all-day event's days, to its last; and one of a day or more, the day it ends too (24 Dec, the audit: a trip
+    /// from Friday 5pm to Sunday 2pm read "5–2pm").
     func cardTime(_ b: Snapshot.Block) -> String {
         let first = Words.calendarDay(b.start), day = Words.longDay(first)
-        guard b.isAllDay else { return "\(day) · \(span(b.start, b.end))" }
+        guard b.isAllDay else {
+            guard (Words.minutes(from: b.start, to: b.end) ?? 0) >= 24 * 60 else { return "\(day) · \(span(b.start, b.end))" }
+            return "\(day) · \(clockTime(b.start))–\(Words.longDay(Words.calendarDay(b.end))), \(clockTime(b.end))"
+        }
         let last = Words.adding(-1, to: Words.calendarDay(b.end)) ?? first
         return "\(day)\(last == first ? "" : " to \(Words.longDay(last))") · all day"
     }
@@ -152,6 +156,14 @@ struct Words {
         guard let next = adding(1, to: date) else { return { _, _ in false } }
         let from = "\(date)T00:00", to = "\(next)T00:00"
         return { start, end in start < to && end > from && (end > start || start >= from) }
+    }
+
+    /// The day a due is on: one as a planning day starts, where a repeat's window ends, is the end of the day before
+    /// (web/src/lib/format.ts dueDay; 24 Dec, the audit: a problem set due "Mon, end of day" was listed under Tuesday).
+    func dueDay(_ local: String) -> String {
+        let date = String(local.prefix(10))
+        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart else { return date }
+        return Words.adding(-1, to: date) ?? date
     }
 
     /// The planning day a local time belongs to: before your day start it's still the day before.

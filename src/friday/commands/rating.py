@@ -28,6 +28,7 @@ from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.ingest import llm
 from friday.ingest.rating import guessed, rate
+from friday.planner.hidden import Hidden, hidden_of
 from friday.planner.snapshot import EVENTS_GOING, EVENTS_YOU_GO_TO, going_ids, gone_to_titles
 from friday.planner.store import kv_get, kv_set, load_settings
 
@@ -37,17 +38,23 @@ AHEAD_DAYS = 14
 def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, client: Any | None = None) -> int:
     """Rate the titles of the next two weeks' events not rated yet, and once a day those only guessed from their words
     (no AI then, or it failed: every call did while the event list went to the command as an option); returns how
-    many were asked."""
-    found = rows(
-        conn,
-        "SELECT id, title, location FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
-        "AND start_utc >= ? AND start_utc < ? ORDER BY start_utc",
-        [user_id, format_utc(now_utc), format_utc(now_utc + AHEAD_DAYS * 1440)],
-    )
+    many were asked. Nothing of a calendar you hid is asked about or said (24 Dec, the audit: asked in words, the AI
+    heard nothing of it, and here it was sent every title on it)."""
+    settings = load_settings(conn, user_id)
+    hidden = hidden_of(conn, settings, user_id)
+    found = [
+        r
+        for r in rows(
+            conn,
+            "SELECT id, title, location FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' "
+            "AND start_utc >= ? AND start_utc < ? ORDER BY start_utc",
+            [user_id, format_utc(now_utc), format_utc(now_utc + AHEAD_DAYS * 1440)],
+        )
+        if not hidden.calendar(r["id"])
+    ]
     kept = kv_get(conn, "event_ratings", {}, user_id)
     today = format_utc(now_utc)[:10]
     retry = kv_get(conn, "event_ratings_retried", None, user_id) != today
-    settings = load_settings(conn, user_id)
     categories = [c.name for c in settings["categories"].categories]
     # Rated before it was asked for a category, or put in one since deleted: once a day, again, so its events get
     # their color.
@@ -66,8 +73,9 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
     # what Friday knows of each, and what each category has meant for you, as clues for Claude: no extra call, the
     # same one the skip ratings make (31 Oct)
     first = {r["title"]: r for r in reversed(found)}
-    told_ = told(conn, user_id, settings["categories"], [first[t] for t in new if t in first]) if categories else {}
-    examples = clues_for(conn, user_id, settings["categories"]).examples() if categories else {}
+    kinds, unsaid = settings["categories"], only_hidden(conn, user_id, hidden)
+    told_ = told(conn, user_id, kinds, [first[t] for t in new if t in first], unsaid) if categories else {}
+    examples = clues_for(conn, user_id, kinds).examples(unsaid=unsaid) if categories else {}
     rated = rate(
         new,
         client if client is not None else llm.client(settings["llm"]),
@@ -80,6 +88,17 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
     if retry:
         kv_set(conn, "event_ratings_retried", today, user_id)
     return len(new)
+
+
+def only_hidden(conn: sqlite3.Connection, user_id: int, hidden: Hidden) -> set[str]:
+    """The titles, as keys, that only events on calendars you hid have."""
+    if not hidden.events:
+        return set()
+    every = rows(conn, "SELECT id, title FROM items WHERE user_id = ? AND when_kind = 'fixed'", [user_id])
+    away, shown = set(), set()
+    for r in every:
+        (away if hidden.calendar(r["id"]) else shown).add(rating_key(r["title"]))
+    return away - shown
 
 
 def keep_ratings(conn: sqlite3.Connection, rated: dict[str, dict], user_id: int) -> None:

@@ -5,6 +5,7 @@ import json
 import re
 import sqlite3
 from calendar import monthrange
+from collections.abc import Set
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -24,8 +25,8 @@ from friday.api.commands import (
     SeriesSpacingInput,
 )
 from friday.api.views import SeriesRow
-from friday.commands.estimates import decided, whose_length
-from friday.commands.eventwrites import put_back, queue_event_write, writes_to
+from friday.commands.estimates import decided, fitted_chunk, whose_length
+from friday.commands.eventwrites import queue_event_write, writes_to
 from friday.commands.fields import (
     all_day_is_free,
     check_parent,
@@ -36,13 +37,16 @@ from friday.commands.fields import (
     new_item,
     require_item,
     to_item_values,
+    update_item,
     with_alert,
 )
 from friday.commands.registry import Ctx, command, query
+from friday.commands.taken_off import put_back
 from friday.commands.timer import stop_timer
+from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
-from friday.core.items import FieldError, validate, with_defaults
+from friday.core.items import FieldError, amount_units, validate, with_defaults
 from friday.core.recurrence import (
     counted_on,
     days_shifted,
@@ -51,6 +55,7 @@ from friday.core.recurrence import (
     last_day,
     local_rule,
     next_occurrence,
+    occurrences,
     ordinal,
     read_repeat,
     rule_parts,
@@ -65,6 +70,7 @@ from friday.core.time import (
     clock_time,
     event_local,
     format_local,
+    format_utc,
     lasts,
     local_midnight,
     parse_local,
@@ -180,6 +186,11 @@ def span_of(values: dict[str, Any]) -> tuple[int, int]:
 
 
 def length_of(values: dict[str, Any], zone: str) -> int:
+    """How long each time lasts. One that doesn't end after it starts is refused, as an event that happens once is (24
+    Dec, the audit: changed on its Inbox card, a repeat was taken with every time ending a week before it began)."""
+    begins, ends = span_of(values)
+    if ends <= begins:
+        raise FieldError("end_utc", "must be after the start")
     return lasts(*span_of(values), zone)
 
 
@@ -373,24 +384,25 @@ def remove_future_occurrences(
     and_later: bool = False,
     from_calendar: bool = True,
     keep_changed: bool = True,
+    keep: Set[int] = frozenset(),
 ) -> list[int]:
     """Delete undone occurrences from `from_day` on; returns the ones kept: being timed (you're on it now, so it isn't
-    taken from under the timer), and with `keep_changed`, those changed on their own (detached: a split repeat keeps
-    them). Deleting or stopping the repeat takes those too (30 Nov: a calendar read had changed every time of
-    Armenian Conversation Hours, and Delete left them all). `and_later`: on a calendar, every later time goes from
-    there too, those Friday hasn't made yet included (the repeat itself is going)."""
+    taken from under the timer), those named in `keep`, and with `keep_changed`, those changed on their own (detached:
+    a split repeat keeps them). Deleting or stopping the repeat takes those too (30 Nov: a calendar read had changed
+    every time of Armenian Conversation Hours, and Delete left them all). `and_later`: on a calendar, every later time
+    goes from there too, those Friday hasn't made yet included (the repeat itself is going)."""
     kept = []
     timed = {r["item_id"] for r in rows(ctx.conn, "SELECT item_id FROM timer WHERE user_id = ?", [ctx.user_id])}
-    links = event_links(ctx.conn, ctx.user_id)
+    there = set(event_links(ctx.conn, ctx.user_id)) | being_made(ctx.conn, ctx.user_id)
     for row in rows(
         ctx.conn,
         "SELECT id, detached FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
         [series_id, from_day.isoformat()],
     ):
-        if (keep_changed and row["detached"]) or row["id"] in timed:
+        if (keep_changed and row["detached"]) or row["id"] in timed or row["id"] in keep:
             kept.append(row["id"])
         else:
-            remove_occurrence(ctx, row["id"], row["id"] in links, and_later, from_calendar)
+            remove_occurrence(ctx, row["id"], row["id"] in there, and_later, from_calendar)
     return kept
 
 
@@ -468,6 +480,8 @@ def edit_series_from(
     values = to_item_values(ctx, given)
     template_times = {}
     begins_on, apart = day, day - shown  # where a new pattern starts, and how far its days are from those you see
+    opened = moved_to(ctx, old, shown) if every else None  # the time you're changing, on another day than its own
+    since = stood_from(old, opened, day) if opened else day
     if values.get("start_utc"):
         # a new pattern with its time (8 Nov: the editor sent the time as an edit first, which split the repeat once,
         # and the pattern split it again: every Wednesday twice): one split, at the new time and length
@@ -475,7 +489,11 @@ def edit_series_from(
         moved = to_local(parse_utc(values["start_utc"]), clock)
         at = moved.time()
         seen = to_local(parse_utc(values["start_utc"]), ctx.tz).date()
-        begins_on, apart = max(day, moved.date()), moved.date() - seen
+        # on the day you set, an earlier one too, but never beside a time the repeat had before (24 Dec, the audit: a
+        # Wednesday's moved to Tuesday with a new pattern was gone, and the first was on the Thursday or a week later)
+        before = time_before(old, since)
+        begins_on = max(moved.date(), before + timedelta(days=1)) if before else moved.date()
+        apart = moved.date() - seen
         if values.get("end_utc"):
             begins_utc, ends_utc = parse_utc(values["start_utc"]), parse_utc(values["end_utc"])
             at = parse_local(event_local(begins_utc, ends_utc, clock)[0]).time()
@@ -488,12 +506,15 @@ def edit_series_from(
         begins = datetime.combine(begins_on, at)
         rule = days_shifted(rule_from(ctx, every), apart)
         first = next_occurrence(rule, begins, begins - timedelta(seconds=1)) or begins
+        if first.date() != begins_on:
+            opened = None  # the new pattern doesn't have the day it's on: it stays, a time changed alone
+    if opened:  # it's the first of the new pattern: from its own day on, unless another time comes between
+        day = since
     begun = day <= ctx.today or one(
         ctx.conn, "SELECT 1 FROM items WHERE series_id = ? AND occurrence_date < ?", [series_id, day.isoformat()]
     )
     whole = not begun and day <= parse_local(old["dtstart_local"]).date()
-    dealt = dealt_with(ctx, series_id, day)
-    remove_future_occurrences(ctx, series_id, day)
+    dealt = [r for r in dealt_with(ctx, series_id, day) if r["id"] != (opened or {}).get("id")]
     template = json.loads(old["template"])
     if "duration_min" in given and template.get("when") != "fixed":
         values |= whose_length(given) | {"duration_units": values["duration_units"] or template.get("duration_units")}
@@ -506,9 +527,14 @@ def edit_series_from(
         "per_window": per_window or old["per_window"],
         "release_offset_min": old["release_offset_min"],
         "due_offset_min": old["due_offset_min"],
+        **(windowed(ctx, old, template, values, first) if template.get("when") != "fixed" else {}),
         **(offsets or {}),
+        "min_gap_days": old["min_gap_days"],  # 24 Dec, the audit: "at least 5 days apart" was forgotten
         "updated_utc": ctx.now_text,
     }
+    begun_already = worked_times(ctx, series_id, day, changed)
+    remove_future_occurrences(ctx, series_id, day, keep={r["id"] for r in begun_already})
+    stay_open = [*begun_already, *([opened | {"occurrence_date": begins_on.isoformat()}] if opened else [])]
     if whole:
         # nothing came before: ended the day before it began, it stayed as an empty row in Settings until that day, and
         # set to go on there it had every time twice (23 Dec, the audit)
@@ -518,6 +544,8 @@ def edit_series_from(
                 ctx.db.update("items", {"id": r["id"]}, {"series_id": None})
         ctx.db.update("series", {"id": series_id}, changed)
         check_changed(ctx, series_id, series_id)
+        for r in stay_open:
+            goes_along(ctx, r, series_id, values)
         materialize_series(ctx, series_id)
         return series_id
     ending = {"rrule": ending_before(old["rrule"], day), "updated_utc": ctx.now_text}
@@ -529,8 +557,99 @@ def edit_series_from(
     keep_calendar(ctx, new_id, calendar_of(ctx, series_id))  # the changed copy goes where the series went
     for r in dealt:
         stand_in(ctx, r["id"], new_id, r["occurrence_date"], r["occurrence_n"])
+    for r in stay_open:
+        goes_along(ctx, r, new_id, values)
     materialize_series(ctx, new_id)
     return new_id
+
+
+def moved_to(ctx: Ctx, row: dict[str, Any], shown: date) -> dict[str, Any] | None:
+    """A repeating event's time that you changed alone, on the day you see it on (24 Dec, the audit: this week's moved
+    to Thursday, then "Every week on Thursday", was there twice, as it still stood for its Wednesday). None when
+    another of its times is on that day too: which one you mean can't be told."""
+    lo, hi = (format_utc(to_utc(local_midnight(d), ctx.tz)) for d in (shown, shown + timedelta(days=1)))
+    found = rows(
+        ctx.conn,
+        "SELECT id, detached, occurrence_date, occurrence_n FROM items WHERE series_id = ? AND status = 'todo' "
+        "AND when_kind = 'fixed' AND start_utc >= ? AND start_utc < ?",
+        [row["id"], lo, hi],
+    )
+    return found[0] if len(found) == 1 and found[0]["detached"] and found[0]["occurrence_date"] else None
+
+
+def stood_from(row: dict[str, Any], moved: dict[str, Any], day: date) -> date:
+    """The day a time moved to `day` changes its repeat from: the one it stood for, unless another of the repeat's times
+    comes between the two."""
+    own = date.fromisoformat(moved["occurrence_date"])
+    start = parse_local(row["dtstart_local"])
+    between = occurrences(row["rrule"], start, local_midnight(own + timedelta(days=1)), local_midnight(max(own, day)))
+    return day if between else min(own, day)
+
+
+def time_before(row: dict[str, Any], day: date) -> date | None:
+    """The day of a repeat's last time before `day`."""
+    start = parse_local(row["dtstart_local"])
+    found = occurrences(row["rrule"], start, start, local_midnight(day))
+    return found[-1].date() if found else None
+
+
+def worked_times(ctx: Ctx, series_id: int, day: date, changed: dict[str, Any]) -> list[dict[str, Any]]:
+    """A repeat's open to-dos from `day` on that you've put time in and that it still has as `changed`: they go along,
+    with that time (24 Dec, the audit: 30 minutes read, then Reading made 45 minutes from today on: all 45 to do)."""
+    open_ = rows(
+        ctx.conn,
+        "SELECT id, occurrence_date, occurrence_n FROM items WHERE series_id = ? AND status = 'todo' AND detached = 0 "
+        "AND when_kind != 'fixed' AND occurrence_date >= ?",
+        [series_id, day.isoformat()],
+    )
+    found = [r for r in open_ if worked_on(ctx, r["id"])]
+    if not found:
+        return []
+    first, until = parse_local(changed["dtstart_local"]), max(r["occurrence_date"] for r in found)
+    days = occurrences(changed["rrule"], first, first, local_midnight(date.fromisoformat(until) + timedelta(days=1)))
+    return [r for r in found if r["occurrence_date"] in {d.date().isoformat() for d in days}]
+
+
+def goes_along(ctx: Ctx, row: dict[str, Any], series_id: int, values: dict[str, Any]) -> None:
+    """An open time as the changed repeat's one of its day, with what was changed: a new time of day too, when one was
+    given, and it's one of the repeat's own again."""
+    stand_in(ctx, row["id"], series_id, row["occurrence_date"], row["occurrence_n"] or 1)
+    before = require_item(ctx, row["id"])
+    timed = before.when != "fixed" or bool(values.get("start_utc"))
+    timing = timing_on(ctx, load_series(ctx, series_id), row["occurrence_date"]) if timed else {}
+    after = replace(before, **without_times(values), **timing, detached=before.detached and not timed)
+    if amount_units(after) != amount_units(before):
+        after.min_chunk_units = fitted_chunk(ctx, before, after)
+    validate(after)
+    update_item(ctx, before, after)
+    queue_event_write(ctx, after, "save", target=calendar_of(ctx, series_id))
+
+
+def windowed(
+    ctx: Ctx, row: dict[str, Any], template: dict[str, Any], values: dict[str, Any], first: datetime
+) -> dict[str, int | None]:
+    """A to-do repeat's new opening and due, counted from each time's beginning, from the ones given for its `first`;
+    one taken off (null) leaves it its own window's (24 Dec, the audit: the due stayed, and Friday said it was done)."""
+    offsets = {k: row[k] for k in OFFSETS.values()}
+    for field, offset in OFFSETS.items():
+        if field not in values:
+            continue
+        offsets[offset] = None
+        if values[field]:
+            offsets[offset] = (to_local(parse_utc(values[field]), clock_of(ctx, row)) - first) // timedelta(minutes=1)
+    if "due_utc" in values and not values["due_utc"] and offsets["release_offset_min"] is not None:
+        offsets["due_offset_min"] = own_end(ctx, row | {"template": json.dumps(template)}, first)
+    return offsets
+
+
+OFFSETS = {"release_utc": "release_offset_min", "due_utc": "due_offset_min"}
+
+
+def own_end(ctx: Ctx, row: dict[str, Any], opens: datetime) -> int | None:
+    """Where a to-do repeat's own window ends, in minutes from the time it opens: the due one needs that has an opening
+    of its own and no due (with none, its later times had no due at all: 23 Dec, the audit)."""
+    ends = occurrence_timing(as_series(row | dict.fromkeys(OFFSETS.values())), opens, ctx.tz).get("due_utc")
+    return (to_local(parse_utc(ends), clock_of(ctx, row)) - opens) // timedelta(minutes=1) if ends else None
 
 
 def own_day(ctx: Ctx, row: dict[str, Any], shown: date) -> date:
@@ -543,6 +662,13 @@ def own_day(ctx: Ctx, row: dict[str, Any], shown: date) -> date:
     near = [shown + timedelta(days=n) for n in (-1, 0, 1)]
     seen = {to_local(to_utc(datetime.combine(d, first.time()), row["zone"]), ctx.tz).date(): d for d in near}
     return seen.get(shown, shown)
+
+
+def first_shown(ctx: Ctx, row: dict[str, Any]) -> date:
+    """The day you see a repeat's first time on (`own_day` the other way round)."""
+    first = parse_local(row["dtstart_local"]).date()
+    near = [first + timedelta(days=n) for n in (0, -1, 1)]
+    return next((d for d in near if own_day(ctx, row, d) == first), first)
 
 
 def dealt_with(ctx: Ctx, series_id: int, day: date) -> list[dict[str, Any]]:
@@ -605,7 +731,7 @@ def without_times(values: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in values.items() if k not in TIME_KEYS}
 
 
-def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> dict[str, Any]:
+def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str | None]) -> dict[str, Any]:
     """The series' row once one of its times has new times from then on (31 Oct: "Salsa at 1:25 from the 7th on"
     moved nothing): a fixed one's time of day and length; a window's opening and due, from its day's start. Within
     the day: a repeat moves to another day by changing how it repeats."""
@@ -629,9 +755,12 @@ def retimed(ctx: Ctx, row: dict[str, Any], item: Any, times: dict[str, str]) -> 
         }
     opens = local_midnight(date.fromisoformat(item.occurrence_date)) + (first - local_midnight(first.date()))
     out = dict(row)
-    for key, offset in (("release_utc", "release_offset_min"), ("due_utc", "due_offset_min")):
-        if key in times:
-            out[offset] = (to_local(parse_utc(times[key]), clock_of(ctx, row)) - opens) // timedelta(minutes=1)
+    for key, offset in OFFSETS.items():
+        if key in times:  # one taken off is its own window's again (24 Dec, the audit: an error inside Friday)
+            local = to_local(parse_utc(times[key]), clock_of(ctx, row)) if times[key] else None
+            out[offset] = (local - opens) // timedelta(minutes=1) if local else None
+    if "due_utc" in times and not times["due_utc"] and out["release_offset_min"] is not None:
+        out["due_offset_min"] = own_end(ctx, row, opens)
     if row["release_offset_min"] is None and row["due_offset_min"] is None and "due_utc" not in times and item.due_utc:
         # its due was the next time's start until now; with an opening of its own it had none (23 Dec, the audit), so
         # it keeps the one this time has
@@ -685,7 +814,8 @@ def series_add(ctx: Ctx, inp: SeriesAddInput) -> SeriesOut:
 
 @command("series_edit", affects_plan=True)
 def series_edit(ctx: Ctx, inp: SeriesEditInput) -> SeriesOut:
-    """Change a series from a date on (today when left out); an imported calendar repeat's tag and kind only."""
+    """Change a series from a date on (left out: from today, or from its first day when it hasn't begun); an imported
+    calendar repeat's tag and kind only."""
     given = given_fields(inp)
     only_tag = set(given) <= OWN_KEYS and inp.every is None and inp.per_window is None
     # A tag, kind, notes or importance isn't about when, so it changes the repeat as it is and its open times, as an
@@ -694,7 +824,8 @@ def series_edit(ctx: Ctx, inp: SeriesEditInput) -> SeriesOut:
     if only_tag and (is_external(ctx, inp.id) or inp.from_date is None):
         return retag_imported(ctx, inp.id, given)
     refuse_external(ctx, inp.id)
-    from_date = inp.from_date or ctx.today.isoformat()
+    # 24 Dec, the audit: a class from 24 Nov on, asked in October to be on Tuesdays and Thursdays, began the next day
+    from_date = inp.from_date or max(ctx.today, first_shown(ctx, load_series(ctx, inp.id))).isoformat()
     new_id = edit_series_from(ctx, inp.id, from_date, given_fields(inp), inp.every, inp.per_window)
     return series_out(ctx, new_id)
 
@@ -713,7 +844,10 @@ def series_spacing(ctx: Ctx, inp: SeriesSpacingInput) -> SeriesOut:
 @command("series_stop", affects_plan=True)
 def series_stop(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     """Stop a series; its undone future occurrences go (an imported calendar repeat stops coming in too)."""
+    from friday.commands.ongoing import no_day_to_resume  # ongoing projects are made of repeats, so it imports this
+
     found = load_series(ctx, inp.id)
+    no_day_to_resume(ctx, inp.id)
     from_day = week_under_way(ctx, found)
     undone = todo_ids(ctx, inp.id, from_day)
     ctx.db.update("series", {"id": inp.id}, {"active": 0, "updated_utc": ctx.now_text})
@@ -768,6 +902,13 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
         last = date.fromisoformat(inp.last) if inp.last else None
     if last is not None and last < start.date():
         raise FieldError("last", f"{template_title(found)} starts {month_day(start)}: end it on that day or later")
+    if last is not None and last < ctx.today and inp.last_id is None and coming(ctx, found) != 0:
+        # 24 Dec, the audit: "Before your next break" offered one already over, and every time to come went
+        raise FieldError(
+            "times" if inp.times is not None and not inp.last else "last",
+            f"{template_title(found)} has times still to come, and {month_day(last)} is over. End it today "
+            f"({month_day(ctx.today)}) or later, or open the time it ended with and choose “Make this the last one”",
+        )
     if external:
         ctx.db.update("series", {"id": inp.id}, {"ends_on": last.isoformat() if last else None})
         end_in_calendar(ctx, inp.id, last)
@@ -785,9 +926,14 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
     dates = {r["id"]: r["occurrence_date"] for r in rows(ctx.conn, "SELECT id, occurrence_date FROM items WHERE "
                                                           "series_id = ?", [inp.id])}  # fmt: skip
     back = sorted(i for i in taken if i in dates and (last is None or dates[i] <= last.isoformat()))
-    if back:
-        bring_back_stopped(ctx, inp.id, back)
-    ctx.db.update("series", {"id": inp.id}, {"ended_items": json.dumps(sorted(taken - set(back)))})
+    ended: dict[str, Any] = {"ended_items": json.dumps(sorted(taken - set(back)))}
+    if found["active"]:
+        if back:
+            bring_back_stopped(ctx, inp.id, back)
+    elif found["stopped_items"] is not None:
+        # switched off, they wait for it to start again (24 Dec, the audit: they came back at once)
+        ended["stopped_items"] = json.dumps(sorted({*json.loads(found["stopped_items"]), *back}))
+    ctx.db.update("series", {"id": inp.id}, ended)
     if external:
         if last is None or back or (found["ends_on"] and last.isoformat() > found["ends_on"]):
             reread_repeat(ctx, found["external_id"])
@@ -812,7 +958,7 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
     if time is None or not writes_to(ctx.conn, ctx.user_id, links[time].source_id):
         return False  # kept in Friday only: the calendar still repeats it
     for r in rows(ctx.conn, "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE i.series_id = ? "
-                  "AND w.op = 'end_repeat' AND w.done_utc IS NULL", [series_id]):  # fmt: skip
+                  "AND w.op = 'end_repeat' AND w.done_utc IS NULL AND w.taken_utc IS NULL", [series_id]):  # fmt: skip
         ctx.db.delete("event_writes", {"id": r["id"]})  # an earlier end not sent yet: this one replaces it
     rule = f"UNTIL={last:%Y%m%d}" if last else ""
     ctx.db.insert("event_writes", {"item_id": time, "op": "end_repeat", "rule": rule, "queued_utc": ctx.now_text})
@@ -822,24 +968,43 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
 def delete_on_calendar(ctx: Ctx, series_id: int, from_day: date) -> bool:
     """A calendar's own repeat deleted on its calendar from `from_day` on (6 Dec, the user: classes deleted here on
     2 Dec were still on their Google calendar; their choice "Ask each time"): one "this and every later time" delete,
-    sent from its first time on or after that day that's tied to the calendar, whether still to do or already taken
-    off here. Says whether it was queued: not where the calendar takes no changes from Friday."""
+    sent from its first time on or after that day that's tied to the calendar and gone here (one you're on now stays
+    in both). Says whether it was queued: not where the calendar takes no changes from Friday."""
     links = event_links(ctx.conn, ctx.user_id)
-    later = "SELECT id FROM items WHERE series_id = ? AND occurrence_date >= ? ORDER BY occurrence_date, id"
+    later = (
+        "SELECT id FROM items WHERE series_id = ? AND occurrence_date >= ? AND status != 'todo' "
+        "ORDER BY occurrence_date, id"
+    )
     for r in rows(ctx.conn, later, [series_id, from_day.isoformat()]):
         if r["id"] in links:
             return queue_event_write(ctx, require_item(ctx, r["id"]), "delete_from")
     return False
 
 
-def coming(ctx: Ctx, series_id: int) -> int:
-    """A repeat's times still to come, today's included ("3 more times", beside its stop date)."""
+COUNTED_YEARS = 50  # an end further off is a calendar's way to write "never" (31 Dec 9999): not counted to
+
+
+def coming(ctx: Ctx, row: dict[str, Any]) -> int | None:
+    """A repeat's times still to come ("3 more times", beside its stop date): the ones made, an event's until it's over
+    and a to-do's from today on, and the ones its rule has after those, up to its end (24 Dec, the audit: 17 were said
+    of 32, as Friday makes them four months ahead). None when its end is too far off to count to."""
     found = one(
         ctx.conn,
-        "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo' AND occurrence_date >= ?",
-        [series_id, ctx.today.isoformat()],
+        "SELECT sum(status = 'todo' AND CASE when_kind WHEN 'fixed' THEN end_utc > ? ELSE occurrence_date >= ? END) "
+        "AS n, max(occurrence_date) AS made_to FROM items WHERE series_id = ?",
+        [ctx.now_text, ctx.today.isoformat(), row["id"]],
     )
-    return int(found["n"]) if found else 0
+    made, made_to = (int(found["n"] or 0), found["made_to"]) if found else (0, None)
+    ends = ends_of(ctx, row)
+    if not row["active"]:
+        return made  # switched off, no more are made
+    if ends is None or ends.year > ctx.today.year + COUNTED_YEARS:
+        return None
+    rule = with_end(its_rule(ctx, row), ends) if row["external_id"] else row["rrule"]
+    since = max(ctx.today, date.fromisoformat(made_to) + timedelta(days=1)) if made_to else ctx.today
+    until = local_midnight(ends + timedelta(days=1))
+    later = occurrences(rule, parse_local(row["dtstart_local"]), local_midnight(since), until)
+    return made + len(later) * row["per_window"]
 
 
 def template_title(row: dict[str, Any]) -> str:
@@ -904,6 +1069,8 @@ def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar
     """A repeat's times from `from_day` on deleted and the repeat ended the day before, so they don't come back; on a
     calendar, from that time on. A calendar's own repeat stops coming in from that day, and stays on the calendar
     unless you said to delete it there too (`from_calendar`)."""
+    from friday.commands.ongoing import forget, has_weeks_left  # made of repeats, so it imports this
+
     said_day = day_words(from_day)
     if found["external_id"]:
         remove_future_occurrences(ctx, found["id"], from_day, from_calendar=False, keep_changed=False)
@@ -916,6 +1083,8 @@ def delete_from(ctx: Ctx, found: dict, title: str, from_day: date, from_calendar
     ctx.db.update(
         "series", {"id": found["id"]}, {"rrule": ending_before(found["rrule"], from_day), "updated_utc": ctx.now_text}
     )
+    if not has_weeks_left(ctx, found["id"]):
+        forget(ctx, {found["id"]})  # nothing of it still to come: no ongoing project any more (24 Dec, the audit)
     return Changed(message=f"{title} deleted from {said_day} on; the times before it stay")
 
 
@@ -1028,7 +1197,10 @@ def materialize_all(ctx: Ctx, inp: Empty) -> Changed:
 def series_resume(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
     """Start a stopped series again; its occurrences come back from today (an imported calendar repeat's with the
     next sync, which reads them again)."""
+    from friday.commands.ongoing import no_day_to_resume  # ongoing projects are made of repeats, so it imports this
+
     found = load_series(ctx, inp.id)
+    no_day_to_resume(ctx, inp.id)
     if found["active"]:  # running already: the times you dropped stay dropped (audit, 12 Nov: they came back)
         return series_out(ctx, inp.id)
     ctx.db.update("series", {"id": inp.id}, {"active": 1, "stopped_items": "[]", "updated_utc": ctx.now_text})
@@ -1036,9 +1208,24 @@ def series_resume(ctx: Ctx, inp: SeriesRef) -> SeriesOut:
         reread_repeat(ctx, found["external_id"])
     else:
         taken = found["stopped_items"]
-        bring_back_stopped(ctx, inp.id, None if taken is None else json.loads(taken))
+        bring_back_stopped(ctx, inp.id, None if taken is None else up_to_its_end(ctx, found, json.loads(taken)))
         materialize_series(ctx, inp.id)
     return series_out(ctx, inp.id)
+
+
+def up_to_its_end(ctx: Ctx, row: dict[str, Any], stopped: list[int]) -> list[int]:
+    """Which of the times Stop took a repeat still has: one ended while it was off keeps the later ones put away with
+    the rest its end took (24 Dec, the audit: every week to March came back, "until Nov 24" beside them)."""
+    ends = ends_of(ctx, row)
+    if ends is None:
+        return stopped
+    dates = {r["id"]: r["occurrence_date"] for r in rows(ctx.conn, "SELECT id, occurrence_date FROM items WHERE "
+                                                          "series_id = ?", [row["id"]])}  # fmt: skip
+    late = {i for i in stopped if dates.get(i, "") > ends.isoformat()}
+    if late:
+        put_by = sorted({*json.loads(row["ended_items"] or "[]"), *late})
+        ctx.db.update("series", {"id": row["id"]}, {"ended_items": json.dumps(put_by)})
+    return [i for i in stopped if i not in late]
 
 
 def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> None:
@@ -1058,17 +1245,10 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
         + only,
         [series_id, ctx.today.isoformat(), ctx.now_text, *(taken or [])],
     ):
-        pending = rows(
-            ctx.conn,
-            "SELECT id FROM event_writes WHERE item_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL",
-            [row["id"]],
-        )
-        if pending or worked_on(ctx, row["id"]):
-            for write in pending:
-                ctx.db.delete("event_writes", {"id": write["id"]})
+        unsent = "SELECT 1 FROM event_writes WHERE item_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL"
+        if one(ctx.conn, unsent, [row["id"]]) or worked_on(ctx, row["id"]):
             ctx.db.update("items", {"id": row["id"]}, {"status": "todo", "updated_utc": ctx.now_text})
-            if not pending:
-                put_back(ctx, row["id"])  # one gone from its calendar meanwhile: there again too
+            put_back(ctx, row["id"])  # its delete not sent, or it's there again
         else:
             delete_item(ctx, row["id"])
 
@@ -1076,6 +1256,8 @@ def bring_back_stopped(ctx: Ctx, series_id: int, taken: list[int] | None) -> Non
 @query("series_list")
 def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     """Everything that repeats: what, how often, when next, and where it came from."""
+    # Next is an event's first time that isn't over: a past one stays open, as nothing marks it done (24 Dec, the audit:
+    # weeks into the term it was the class's first day ever). A to-do's is the oldest one still to do.
     areas = area_names(ctx.conn, ctx.user_id)
     unnamed = hidden_series(ctx.conn, ctx.hidden, ctx.now_utc)  # a hidden calendar's aren't listed
     out = []
@@ -1087,8 +1269,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         nxt = one(
             ctx.conn,
             "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
-            "AND status = 'todo' ORDER BY at LIMIT 1",
-            [row["id"]],
+            "AND status = 'todo' AND (when_kind != 'fixed' OR end_utc > ?) ORDER BY at LIMIT 1",
+            [row["id"], ctx.now_text],
         )
         source = one(  # an imported repeat by its event, which stays when its occurrences go
             ctx.conn,
@@ -1116,23 +1298,36 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 external=bool(row["external_id"]),
                 min_gap_days=row["min_gap_days"],
                 ends=ends.isoformat() if ends else None,
-                left=coming(ctx, row["id"]) if ends else None,
+                left=coming(ctx, row) if ends else None,
             )
         )
-    return out
+    return once_each(out)
+
+
+def once_each(found: list[SeriesRow]) -> list[SeriesRow]:
+    """A repeat two calendars have is one row, that of the calendar its times are read from now (24 Dec, the audit:
+    with one of them switched off it was listed as off while its weeks came in from the other)."""
+    live = {(r.title, r.pattern) for r in found if r.external and r.next}
+    last = {(r.title, r.pattern): r.id for r in found if r.external}
+    return [
+        r
+        for r in found
+        if not r.external or r.next or ((r.title, r.pattern) not in live and last[r.title, r.pattern] == r.id)
+    ]
 
 
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
-def attach_to_series(ctx: Ctx, item_id: int, batch: str) -> None:
+def attach_to_series(ctx: Ctx, item_id: int, batch: str, no_tag: bool = False) -> None:
     """An accepted instance of a repeating calendar event joins the series mirroring it (made with the first one),
-    so the event is one repeating item in To-do and Repeating, while its times still come from the calendar."""
+    so the event is one repeating item in To-do and Repeating, while its times still come from the calendar. `no_tag`:
+    "No tag" was picked for it, which its repeat keeps for the weeks to come (`imported_fields`)."""
     external = "gcal:" + batch.removeprefix("repeat:")
     series = one(ctx.conn, "SELECT id FROM series WHERE user_id = ? AND external_id = ?", [ctx.user_id, external])
     item = ctx.db.fetch("items", {"id": item_id})
     assert item is not None
-    series_id = series["id"] if series else mirror(ctx, item, batch, external)
+    series_id = series["id"] if series else mirror(ctx, item, batch, external, no_tag=no_tag)
     on = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))[:10]
     taken = one(
         ctx.conn,
@@ -1213,14 +1408,18 @@ def weekdays_rule(starts: list[str]) -> str:
     return "FREQ=WEEKLY;BYDAY=" + ",".join(DAYS[d] for d in days)
 
 
-def mirror(ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str | None = None) -> int:
+def mirror(
+    ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str | None = None, no_tag: bool = False
+) -> int:
     """The series for a calendar event: its first item's fields and the event's repeat (`rule`, when Friday made it
-    repeat), for describing."""
+    repeat), for describing. No tag picked (`no_tag`) is kept as said, a null; one nobody chose isn't there at all."""
     starts = [
         json.loads(r[0]).get("start") or json.loads(r[0]).get("due")
         for r in ctx.conn.execute("SELECT input FROM suggestions WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
+    if no_tag:
+        template["area_id"] = None
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
         template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
@@ -1278,7 +1477,8 @@ def reread_repeat(ctx: Ctx, external_id: str) -> None:
 
 
 def imported_fields(ctx: Ctx, batch: str, fields: dict[str, Any]) -> dict[str, Any]:
-    """A later instance of an imported repeat gets the tag and kind you picked (its exam prep stays exam prep)."""
+    """A later instance of an imported repeat gets the tag and kind you picked (its exam prep stays exam prep); No tag
+    picked, none (24 Dec, the audit: each new week of the class came in under its course's tag again)."""
     found = one(
         ctx.conn,
         "SELECT template FROM series WHERE user_id = ? AND external_id = ?",
@@ -1288,8 +1488,8 @@ def imported_fields(ctx: Ctx, batch: str, fields: dict[str, Any]) -> dict[str, A
         return {}
     template = json.loads(found["template"])
     out: dict[str, Any] = {}
-    if template.get("area_id") is not None:
-        out["area"] = area_names(ctx.conn, ctx.user_id).get(template["area_id"])
+    if "area_id" in template:
+        out["area"] = area_names(ctx.conn, ctx.user_id).get(template["area_id"]) or ""
     if template.get("preset") and fields.get("preset") != "Exam prep":
         out["preset"] = template["preset"]
     return out

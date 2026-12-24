@@ -64,3 +64,42 @@ def test_every_command_with_an_id_says_whether_its_an_items() -> None:
     assert with_id - NAMES_AN_ITEM - NOT_AN_ITEM == set()
     assert not NAMES_AN_ITEM & NOT_AN_ITEM
     assert NAMES_AN_ITEM - set(REGISTRY) == set()
+
+
+# 24 Dec, the audit: undoing an add takes the to-do away, and the next one made gets its number: Essay's History had the
+# dentist's edit and add in it, struck out.
+
+
+def test_a_to_do_taken_back_leaves_nothing_in_the_next_ones_history(app: App) -> None:
+    dentist = app.full("add", payload={"title": "Call the dentist", "duration_min": 30}, provisional=False)
+    item_id = dentist.result["item"]["id"]
+    edited = app.full("edit", payload={"id": item_id, "duration_min": 15}, provisional=False)
+    app.do("undo", command_id=edited.command_id)
+    app.do("undo", command_id=dentist.command_id)
+    essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
+    app.do("edit", id=essay, duration_min=90)
+    assert history(app, essay) == ["edit", "add"]
+
+
+def test_its_own_changes_undone_and_an_add_put_back_stay_in_its_history(app: App) -> None:
+    added = app.full("add", payload={"title": "Essay", "duration_min": 60}, provisional=False)
+    essay = added.result["item"]["id"]
+    edited = app.full("edit", payload={"id": essay, "duration_min": 90}, provisional=False)
+    app.do("undo", command_id=edited.command_id)
+    assert history(app, essay) == ["edit", "add"]  # struck out, and its own
+    gone = app.full("undo", payload={"command_id": added.command_id}, provisional=False)
+    app.do("undo", command_id=gone.command_id)  # put back
+    app.do("done", id=essay)
+    assert history(app, essay) == ["done", "edit", "add"]
+
+
+def test_made_and_taken_back_another_way_it_leaves_nothing_either(app: App) -> None:
+    """Not only `add` makes a to-do: a template's steps, a repeat's times."""
+    made = app.full("template_apply", payload={"template": "Essay", "title": "Talk", "hours": 3,
+                    "due": "2026-10-30T17:00"}, provisional=False)  # fmt: skip
+    steps = [i["id"] for i in app.table("items")]
+    done = app.full("done", payload={"id": steps[1]}, provisional=False)
+    app.do("undo", command_id=done.command_id)
+    app.do("undo", command_id=made.command_id)
+    again = [app.do("add", title=t, duration_min=30)["item"]["id"] for t in ("Laundry", "Dishes")]
+    assert [history(app, i) for i in again] == [["add"], ["add"]]

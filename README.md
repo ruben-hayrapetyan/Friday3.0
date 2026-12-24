@@ -31,7 +31,9 @@ building the code.
 - **No notifications.** Anything that needs you waits in the Inbox, with a count.
 - **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
   `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
-  and to read your mail, syllabi and Slack; without one, planning and everything else work.
+  and to read your mail, syllabi and Slack; on its own it sorts your events by their names. If Claude Code is on your
+  Mac, Friday uses it until you choose another. Without one, planning and everything else work. What it gets, and when:
+  <https://friday-scheduler.com/privacy.html#ai>.
 
 ## How it's built
 
@@ -108,8 +110,9 @@ says so there instead.
 ## Tests
 
 ```bash
-scripts/check.sh   # ruff, pytest, the site's tests, the website's typecheck and tests, and the Mac app's (about 25 minutes)
+scripts/check.sh   # ruff, pytest, the site's tests, the website's typecheck and tests, the Mac and iPhone apps' (about 25 minutes)
 Mac/test.sh        # the Mac app's alone
+iPhone/test.sh     # the iPhone app's alone
 ```
 
 The website's screen tests run the whole app against a real `fridayd` serving a simulated student's term. Tests never

@@ -138,3 +138,36 @@ def test_deleting_a_pace_some_days_use_replans_them() -> None:
     from friday.commands.all import REGISTRY
 
     assert REGISTRY["pace_delete"].affects_plan is True
+
+
+# 24 Dec, the audit: a saved pace changed while you're on it changed nothing (a period keeps its own copy of the
+# dials), and your pace then read "Custom"; the usual pace, changed the same way, took effect at once.
+
+
+def test_a_pace_changed_while_youre_on_it_takes_effect(app: App) -> None:
+    app.do("pace", name="Easy")
+    app.do("pace", name="Push", start="2026-10-26", for_days=7)
+    app.do("pace_save", name="Easy", capacity=0.9)
+    now = app.do("paces")
+    assert (now["now_label"], now["now_dials"]["capacity"]) == ("Easy", 0.9)
+    held = [k["value"] for k in app.table("kv") if k["key"] == "next_stability"]
+    assert [float(v) for v in held] == [app.do("settings")["pace"]["switch_stability"]]  # as switching to it does
+    app.do("undo", command_id=app.results[-3].command_id)
+    now = app.do("paces")
+    assert (now["now_label"], now["now_dials"]["capacity"]) == ("Easy", 0.6)
+
+
+def test_a_pace_changed_reaches_the_days_to_come_and_leaves_the_days_gone(app: App) -> None:
+    app.do("pace", name="Easy", for_days=2)  # Monday and Tuesday
+    app.at("2026-10-22T09:00")
+    app.do("pace", name="Easy", start="2026-10-26", for_days=7)
+    app.do("pace_save", name="easy", capacity=0.9)
+    kept = {p["start_date"]: json.loads(p["dials"])["capacity"] for p in app.table("pace_periods")}
+    assert kept == {"2026-10-19": 0.6, "2026-10-26": 0.9}
+
+
+def test_dials_you_set_by_hand_arent_changed_with_a_pace(app: App) -> None:
+    app.do("pace", growth=0.5)  # from Normal's
+    app.do("pace_save", name="Easy", capacity=0.9)
+    now = app.do("paces")
+    assert (now["now_label"], now["now_dials"]["growth"], now["now_dials"]["capacity"]) == ("Custom", 0.5, 1.0)

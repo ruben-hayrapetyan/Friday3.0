@@ -93,6 +93,7 @@ WHOSE = {  # the rows a command's ids are about, by its name and the field; an i
     "archived_ok.id": DROPPED, "reopen.id": ANY_ITEM, "item.id": ANY_ITEM, "log_list.item_id": ANY_ITEM,
     "ongoing_set.id": ONGOING, "ongoing_delete.id": ONGOING, "suggestion_accept.id": "suggestions",
     "suggestion_reject.id": "suggestions", "suggestion_restore.id": "suggestions", "mac_written.id": "event_writes",
+    "mac_write_start.id": "event_writes",
     "suggestion_effect.id": "suggestions", "reminder_written.id": "source_writes", "template_save.project_id": PROJECTS,
     "reorder.parent_id": PROJECTS, "learn_apply.version": "learned_profile", "learn_reject.version": "learned_profile",
     "sitting_edit.id": "progress_item", "sitting_delete.id": "progress_item",

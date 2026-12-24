@@ -3,6 +3,7 @@
 // it went: what you timed, when you did it, and what was missed struck through (Friday planned it again).
 
 import { useLocation, useNavigate } from "react-router"
+import { type Drawn, drawnOf, useDrawn } from "@/plan/drawn"
 import { allOfDay, isOnDay, timeOnDay } from "@/plan/wholeDay"
 import { useShownPlan } from "@/plan/shown"
 import type { Block, Item, Schemas } from "@/api/client"
@@ -26,6 +27,7 @@ interface Entry {
   block: Block
   event?: Item // a calendar event, opened in the drawer
   missed?: boolean // planned, not done: struck through
+  meal?: boolean // one you ate, opened where it's changed
 }
 
 export function DayAgenda() {
@@ -35,14 +37,15 @@ export function DayAgenda() {
   // Today is the calendar's date, turning at midnight (15 Nov), as the calendar's columns are
   const today = fromMin(now).slice(0, 10)
   const day = agendaDay ?? today
-  const calendar = useCalendar(day, 1).data
+  const calendar = useCalendar(addDays(day, -1), 2).data // the day before too: its night is on this one
   const plan = useShownPlan(`${day}T00:00`, `${addDays(day, 1)}T00:00`, { quiet: true }).data
-  const entries = agendaOf(day, plan, calendar)
+  const entries = agendaOf(day, plan, calendar, useDrawn(plan, breaksOf(calendar)))
   const nowAt = day === today ? nowAfter(entries, now) : -1
   // An event opens beside the plan, so from another page Friday goes there first (23 Dec, the audit: nothing happened)
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const open = (e: Entry) => {
+    if (e.meal) return void navigate("/insights?tab=meals")
     if (!e.event) return select(e.block)
     if (pathname !== "/") navigate("/")
     setEvent(draftOf(e.event))
@@ -92,24 +95,33 @@ export function nowAfter(entries: Entry[], now: number): number {
   return next < 0 ? entries.length : next
 }
 
-/** The day's events, planned work and deadlines, by the clock; all-day events first, then what began a day before. */
-export function agendaOf(day: string, plan: Schemas["PlanOut"] | undefined, calendar: Schemas["CalendarOut"] | undefined): Entry[] {
+/** Whether an event is on the day's list, or fills it in the mini month: not one you said you're not going to, which the
+ * calendar draws faint behind, to change your mind there; here it read as on your day (20 Nov, you: "the sidebar of
+ * 'today' shows deleted events even when they don't show up in the main calendar"). */
+export function isListed(f: Item, day: string, onBreak: boolean): f is Item & { start: string; end: string } {
+  if (!f.start || !f.end || f.event_kind === "shove" || f.left_out === "skipped" || (onBreak && f.left_out === "paused")) return false
+  return isOnDay({ start: f.start, end: f.end }, day)
+}
+
+// A break day has a list, not times (breaks/): its paused events and planned work aren't the day's; what you timed is.
+// Work is its planning day's (plan/drawn.ts): at 12:15am it's still the day before's.
+const breaksOf = (calendar: Schemas["CalendarOut"] | undefined) => new Set((calendar?.days ?? []).filter((d) => d.vacation).map((d) => d.date))
+
+/** The day's events, work and deadlines, by the clock; all-day events first, then what began a day before. `drawn`: the
+ * work as the calendar draws it, a meal you ate when you ate it (24 Dec, the audit: here it stood where it was planned). */
+export function agendaOf(day: string, plan: Schemas["PlanOut"] | undefined, calendar: Schemas["CalendarOut"] | undefined, drawn: Drawn = drawnOf(plan ?? { blocks: [], sessions: [] }, [], breaksOf(calendar))): Entry[] {
   const out: Entry[] = []
-  // A break day has a list, not times (breaks/): its paused events and planned work aren't the day's; what you timed is
-  const onBreak = !!calendar?.days?.find((d) => d.date === day)?.vacation
+  const onBreak = breaksOf(calendar).has(day)
   for (const f of plan?.fixed ?? []) {
-    // not one you said you're not going to: the calendar draws it faint behind, to change your mind there; here it
-    // read as on your day (20 Nov, you: "the sidebar of 'today' shows deleted events even when they don't show up in
-    // the main calendar")
-    if (!f.start || !f.end || f.event_kind === "shove" || f.left_out === "skipped" || (onBreak && f.left_out === "paused")) continue
+    if (!isListed(f, day, onBreak)) continue
     const times = { start: f.start, end: f.end }
-    if (!isOnDay(times, day)) continue
     out.push({ key: `F${f.id}`, ...times, time: timeOnDay(times, day), title: f.title, sort: allOfDay(times, day) ? "allday" : "event", area: f.area, block: fixedBlock(f as Item & { start: string; end: string }), event: f })
   }
-  const work = [...(plan?.blocks ?? []).filter((b) => b.state !== "timed" && b.state !== "gone" && !onBreak), ...(plan?.sessions ?? [])]
-  for (const b of work) {
-    if (isOnDay(b, day)) out.push({ key: b.key, start: b.start, end: b.end, time: timeOnDay(b, day), title: b.title, sort: "work", area: b.area, block: b, missed: b.state === "missed" })
+  const work = (b: Block, meal = false) => {
+    if (isOnDay(b, day)) out.push({ key: b.key, start: b.start, end: b.end, time: timeOnDay(b, day), title: b.title, sort: "work", area: b.area, block: b, missed: b.state === "missed", meal })
   }
+  for (const b of [...drawn.blocks, ...drawn.sessions]) work(b)
+  for (const m of drawn.meals) work(m.block, true)
   for (const d of calendar?.dues ?? []) {
     if (d.due.startsWith(day)) {
       out.push({ key: `D${d.item_id}`, start: d.due, end: null, time: d.due.endsWith("T23:59") ? "due" : clock(d.due), title: d.title, sort: "due", area: null, block: { key: `D${d.item_id}`, item_id: d.item_id, title: d.title, start: d.due, end: d.due } })

@@ -67,6 +67,15 @@ describe("moving the calendar from the menus", () => {
     expect(placeAfter({ action: "search" }, { view: 7, first: null }, today)).toBeNull()
   })
 
+  it("steps a day while the window is too narrow for the week chosen, which it keeps (24 Dec, the audit)", () => {
+    expect(placeAfter({ action: "next" }, { view: 7, first: null }, today, false)).toEqual({ view: 7, first: "2026-10-24" })
+    expect(placeAfter({ action: "previous" }, { view: 7, first: "2026-11-04" }, today, false)).toEqual({ view: 7, first: "2026-11-03" })
+    // the other views fit any window
+    expect(placeAfter({ action: "next" }, { view: 3, first: null }, today, false)).toEqual({ view: 3, first: "2026-10-26" })
+    expect(placeAfter({ action: "next" }, { view: "month", first: null }, today, false)).toEqual({ view: "month", first: "2026-11-01" })
+    expect(placeAfter({ action: "today" }, { view: 7, first: "2026-12-07" }, today, false)).toEqual({ view: 7, first: null })
+  })
+
   it("months shift across years both ways", () => {
     expect(shiftMonth("2026-01-01", -1)).toBe("2025-12-01")
     expect(shiftMonth("2026-01-31", 13)).toBe("2027-02-01")

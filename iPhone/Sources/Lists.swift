@@ -268,9 +268,13 @@ extension Snapshot {
                 .sorted { ($0.due!, $0.id) < ($1.due!, $1.id) }
             let late = open.filter { overdue($0) && $0.stillMatters }
             if !late.isEmpty { out.append(("Overdue", late, true)) }
-            let end = (Words.adding(7, to: today) ?? today) + "T00:00"
-            for todo in open where !overdue(todo) && todo.due! < end {
-                let name = Lists.dueDay(String(todo.due!.prefix(10)), today: today)
+            let end = Words.adding(7, to: today) ?? today, words = self.words
+            // after midnight, what's due by your day start is still today's; by day, as one due at 3am comes before one
+            // due at your day start, which is the day before's
+            let day = { (t: Todo) -> String in max(words.dueDay(t.due!), today) }
+            let ahead = open.filter { !overdue($0) && day($0) < end }.sorted { (day($0), $0.due!, $0.id) < (day($1), $1.due!, $1.id) }
+            for todo in ahead {
+                let name = Lists.dueDay(day(todo), today: today)
                 if out.last?.name == name, !out.last!.red { out[out.count - 1].todos.append(todo) } else { out.append((name, [todo], false)) }
             }
         } else {
@@ -278,7 +282,7 @@ extension Snapshot {
                 switch view.group {
                 case "Tag": return t.area ?? Lists.noTag
                 case "Kind": return t.preset ?? Lists.other
-                default: return Day.section(of: t, next: next[t.id], today: today)
+                default: return Day.section(of: t, next: next[t.id], today: today, words: self.words)
                 }
             }
             let rank = { (name: String) -> Int in

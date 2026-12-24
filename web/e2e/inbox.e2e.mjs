@@ -29,7 +29,7 @@ const LIST = '[role=list][aria-label="Waiting for you"]'
 const openRow = (until, title) =>
   until(
     `(() => {
-      const row = [...document.querySelectorAll('${LIST} [role=listitem]')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})
+      const row = [...document.querySelectorAll('${LIST} [role=listitem] > button')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})
       if (!row) return false
       row.click()
       return true
@@ -54,9 +54,9 @@ const pressButton = (until, words) =>
 
 /** Waits until the row for `title` says `words`. */
 const rowShows = (until, title, words) =>
-  until(`([...document.querySelectorAll('${LIST} [role=listitem]')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})?.innerText ?? "").includes(${JSON.stringify(words)})`, 10_000, `the row ${title} to say ${words}`)
+  until(`([...document.querySelectorAll('${LIST} [role=listitem] > button')].find((r) => r.querySelector("span span")?.textContent.trim() === ${JSON.stringify(title)})?.innerText ?? "").includes(${JSON.stringify(words)})`, 10_000, `the row ${title} to say ${words}`)
 
-const rowTitles = (until) => until(`JSON.stringify([...document.querySelectorAll('${LIST} [role=listitem]')].map((r) => r.querySelector("span span")?.textContent.trim()))`, 10_000).then(JSON.parse)
+const rowTitles = (until) => until(`JSON.stringify([...document.querySelectorAll('${LIST} [role=listitem] > button')].map((r) => r.querySelector("span span")?.textContent.trim()))`, 10_000).then(JSON.parse)
 const waiting = async (q) => (await q("inbox")).suggestions
 const pendingTitled = async (q, title) => (await waiting(q)).find((s) => s.input.title === title)
 const shared = {}
