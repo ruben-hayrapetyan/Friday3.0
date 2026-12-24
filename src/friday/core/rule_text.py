@@ -2221,7 +2221,9 @@ def singular(word: str) -> str:
     last = word.split(" ")[-1]
     if len(last) <= 3 or not last.endswith("s") or last.endswith("ss"):
         return word
-    if last.endswith("ies"):
+    if last == "quizzes":  # "quizze" was in no event's name (24 Dec, the audit)
+        one = "quiz"
+    elif last.endswith("ies"):
         one = last[:-3] + "y"
     elif last.endswith(("sses", "xes", "ches", "shes")):
         one = last[:-2]

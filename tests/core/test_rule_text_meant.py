@@ -4,7 +4,7 @@ rule about something else. With the tables: the words Friday writes for a rule, 
 
 import pytest
 
-from friday.core.rule_text import Reading, read, scope_of, sentence, spec
+from friday.core.rule_text import Reading, read, scope_of, sentence, spec, with_singulars
 
 WEEKENDS = ("sat", "sun")
 KINDS = ["Assignment", "Reading", "Chore", "Errand", "Exam prep", "Routine", "Gaming"]
@@ -422,3 +422,15 @@ def test_weekend_words_name_both_days() -> None:
     for text in ("no work over the weekend", "no work at the weekend", "no work during the weekend"):
         found = read(text)[0]
         assert found == Reading("days", "work", rel="not_on", days=WEEKENDS), text
+
+
+# 24 Dec, the second audit: each of these was read as another rule, often the opposite of what it says.
+
+
+def test_the_night_before_quizzes_finds_a_quiz() -> None:
+    """The one of "quizzes" was worked out as "quizze", which no event is called."""
+    assert with_singulars(["quizzes"]) == ["quizzes", "quiz"]
+    assert with_singulars(["math quizzes"]) == ["math quizzes", "math quiz"]
+    reading, strength = read("no work after 10pm the night before quizzes")
+    assert reading is not None
+    assert "quiz" in spec(reading, strength, "x", [], KINDS)["params"]["titles"]
