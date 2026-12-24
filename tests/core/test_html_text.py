@@ -74,3 +74,12 @@ def test_a_table_that_leaves_out_its_cells_ends_is_read_in_rows() -> None:
     assert html_text("<table><tr><td>Week 3\n<td>Oct 30\n<tr><td>Week 4\n<td>Nov 6</table>") == (
         "Week 3 | Oct 30\nWeek 4 | Nov 6"
     )
+
+
+def test_struck_out_text_is_read_unless_asked_not_to() -> None:
+    """An assignment's struck-out line is no longer asked for, so its size leaves it out (24 Dec, change 7)."""
+    page = (
+        '<p>Do <s>1–12</s> <span>problems</span> <span style="text-decoration:line-through">3 <b>and</b></span> 4</p>'
+    )
+    assert html_text(page) == "Do 1–12 problems 3 and 4"
+    assert html_text(page, struck_out=False) == "Do problems 4"
