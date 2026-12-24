@@ -54,7 +54,7 @@ from friday.core.time import (
     to_local,
     to_zoned,
 )
-from friday.learn.meals import Learned, Meal, learn, length_changes, meal_name, nths, planned_length
+from friday.learn.meals import Learned, Meal, learn, length_changes, meal_name, most_days, nths, planned_length
 from friday.planner.store import kv_get, kv_set, load_item, load_settings
 
 SHIFT_OFF_BY = 45  # minutes a usual meal's middle must be off its window's middle (or outside it) to offer moving it
@@ -683,7 +683,8 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
     days, eating, now = as_days(shown)
     away = not_counted(ctx, "meals")  # a break's meals only when it counts them (30 Nov), as `learned` does
     since = ctx.today - timedelta(days=LEARN_DAYS)
-    found = learn([m for m in every if m.date >= since and not away(m.date)], settings.min_days)  # what Friday plans by
+    counted = [m for m in every if m.date >= since and not away(m.date)]
+    found = learn(counted, settings.min_days)  # what Friday plans by
     usual = learn([m for m in shown if not away(m.date)], settings.min_days)  # the card's: the days listed
     planned = planned_routines(ctx)
     changes = length_changes(found, {kind: minutes for kind, (_, minutes) in planned.items()})
@@ -694,6 +695,8 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
         again=None if now else again(ctx, shown),
         days=days,
         learned=[MealLearnedOut(**vars(x)) for x in usual],
+        known=[MealLearnedOut(**vars(x)) for x in found],
+        known_days=most_days(counted),
         weeks=inp.weeks,
         changes=[
             MealChangeOut(kind=k, planned_min=planned[k][1], usual_min=v, new_min=planned_length(v))

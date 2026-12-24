@@ -73,13 +73,24 @@ def clock(minutes: int) -> str:
     return f"{rounded // 60 % 24:02d}:{rounded % 60:02d}"
 
 
-def learn(meals: Iterable[Meal], min_days: int) -> list[Learned]:
-    """Each meal's usual start, length, regularity and skips, by weekdays and weekends, where there are enough days."""
+def by_day(meals: Iterable[Meal]) -> dict[tuple[str, str], dict[date, Meal]]:
+    """Each meal's recorded days, weekdays and weekends apart, with the one that counts of each day."""
     by: dict[tuple[str, str], dict[date, Meal]] = {}
     for m in meals:
         days = by.setdefault((m.kind, group_of(m.date)), {})
         if m.date not in days or (days[m.date].skipped and not m.skipped):  # a meal eaten counts over a skip
             days[m.date] = m
+    return by
+
+
+def most_days(meals: Iterable[Meal]) -> int:
+    """The recorded days of the meal nearest to being learned: how far it is from `min_days`."""
+    return max((len(days) for days in by_day(meals).values()), default=0)
+
+
+def learn(meals: Iterable[Meal], min_days: int) -> list[Learned]:
+    """Each meal's usual start, length, regularity and skips, by weekdays and weekends, where there are enough days."""
+    by = by_day(meals)
     out = []
     for kind in KINDS:
         for group in ("weekdays", "weekends"):

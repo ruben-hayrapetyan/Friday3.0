@@ -12,7 +12,6 @@ import { useAsks } from "@/inbox/asks"
 import { dur } from "@/lib/format"
 import { clockTime } from "@/lib/time"
 import { soFarWords } from "./lengthsWords"
-import { sameMealDays } from "./shapes"
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 
@@ -41,14 +40,16 @@ export function InboxLink({ n, what, none }: { n: number; what: string; none?: s
 /** How far each learner has got: what it has seen, what it waits for, and what it learned once it has. */
 function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
   const sleep = useSleep().data
-  const meals = useMeals().data
+  // what Friday plans by, from the days it counts, over eight weeks (24 Dec, the audit: the page counted a break's days
+  // itself, and "5 of 4 days" said nothing learned)
+  const meals = useMeals().data as (Schemas["MealsOut"] & { known?: Schemas["MealLearnedOut"][]; known_days?: number }) | undefined
   const progress = learning?.progress ?? {}
   const durations = learning?.durations as { in_use: boolean; n: number } | null | undefined
   const energy = learning?.energy as { observations: number; worst: unknown[] } | null | undefined
-  const mealDays = sameMealDays(meals?.days ?? [])
   const nights = sleep?.recorded_nights ?? 0
   const needNights = sleep?.min_nights ?? 4
-  const learnedMeals = (meals?.learned ?? []).filter((m) => m.usual_start)
+  const learnedMeals = meals?.known ?? []
+  const mealDays = meals?.known_days ?? 0
   const rows: { icon: string; name: string; have?: number; need?: number; text: string; to?: string }[] = [
     {
       icon: "timer",
@@ -88,7 +89,7 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
         : learnedMeals.length
           ? learnedMeals
               .slice(0, 3)
-              .map((m) => `${m.kind[0].toUpperCase()}${m.kind.slice(1)} about ${clockTime(m.usual_start as string)}${m.usual_min ? `, ${dur(m.usual_min)}` : ""}${m.group === "weekends" ? " at weekends" : ""}`)
+              .map((m) => `${m.kind[0].toUpperCase()}${m.kind.slice(1)} ${m.usual_start ? `about ${clockTime(m.usual_start)}${m.usual_min ? `, ${dur(m.usual_min)}` : ""}` : "usually skipped"}${m.group === "weekends" ? " at weekends" : ""}`)
               .join(" · ")
           : `${mealDays} of ${meals.min_days ?? 4} days of the same meal recorded`,
       to: "/insights?tab=meals",

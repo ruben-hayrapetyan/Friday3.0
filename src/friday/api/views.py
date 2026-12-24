@@ -1042,6 +1042,8 @@ class MealsOut(Model):
     again: str | None = None  # the meal you last had today, offered again when you aren't eating ("Another dinner")
     days: list[MealDayOut] = []  # the period's days, newest first
     learned: list[MealLearnedOut] = []  # what's usual in those days (the card's figures)
+    known: list[MealLearnedOut] = []  # what Friday learned from the last eight weeks: what it plans by
+    known_days: int = 0  # the days of one meal counted in those weeks, of the meal with most: `min_days` to be learned
     weeks: int = 2  # the period
     changes: list[MealChangeOut] = []  # routine lengths 10 minutes or more off what you take
     min_days: int = 4
