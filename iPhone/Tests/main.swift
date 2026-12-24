@@ -630,7 +630,9 @@ await test("day: each tile looks as the Mac draws its kind; one you're not going
         return e
     }
     check(Day.held(ev("skipped", nil, false)) == "off" && Day.held(ev("paused", nil, false)) == "off", "skipped, paused: off")
-    check(Day.held(ev("skipped", "Essay", false)) == "proposed", "Friday's suggestion first")
+    check(Day.held(ev(nil, "Essay", false)) == "proposed", "Friday's suggestion")
+    // until 24 Dec it came first, and a Mac went on sending it after Skip it: skipped, the tile still asked "Skip?"
+    check(Day.held(ev("skipped", "Essay", false)) == "off" && Day.held(ev("through", "Essay", false)) == "open", "what you chose first")
     check(Day.held(ev("through", nil, false)) == "open" && Day.held(ev("free", nil, false)) == "open", "its time free for work")
     check(Day.held(ev(nil, nil, true)) == "holds" && Day.held(ev(nil, nil, false)) == nil, "holding a task's time; going")
     var b = Snapshot.Block(key: "F1@x", itemId: 1, title: "Gym", start: "2026-10-19T18:00", end: "2026-10-19T19:00", fixed: true)
@@ -4152,6 +4154,28 @@ await test("what the phone tells you leaves a calendar's alert to that calendar 
     await phone.addEvent(draft)
     check(at("Tea") == nil, "added to a calendar: that one rings")
     check(phone.shown!.plan.fixed.first { $0.title == "Tea" }?.calendar == "Home", "and says which")
+}
+
+await test("Skip it or I'm going on an optional event shows on the calendar at once (24 Dec, the audit)") {
+    // it stayed dotted with "Skip?", and on in the Now bar, until the Mac's next plan
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        var plan = json["plan"] as! [String: Any], fixed = plan["fixed"] as! [[String: Any]]
+        (fixed[0]["optional"], fixed[0]["gives_way_to"]) = (true, "History essay")
+        plan["fixed"] = fixed
+        json["plan"] = plan
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    zone.offline = true
+    let lab = { phone.shown!.plan.fixed.first { $0.title == "Chem lab" }! }
+    check(Day.held(lab()) == "proposed", "asked")
+    await phone.choose(lab(), "skip")
+    check(Day.held(lab()) == "off" && lab().givesWayTo == nil && lab().going == false, "skipped: crossed out")
+    await phone.choose(lab(), "through")
+    check(Day.held(lab()) == "open", "worked through: its time free")
+    await phone.choose(lab(), "going")
+    check(Day.held(lab()) == nil && lab().going == true, "going: as any event")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")

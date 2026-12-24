@@ -1029,7 +1029,7 @@ final class Phone: ObservableObject {
                 var e = e
                 if e.id == eventId {
                     e.leftOut = choice == "skip" ? "skipped" : choice == "through" ? "through" : nil
-                    if e.optional == true { e.going = choice == "going" }
+                    if e.optional == true { (e.going, e.givesWayTo) = (choice == "going", nil) }  // chosen: not asked now
                 }
                 return e
             }

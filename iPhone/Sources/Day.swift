@@ -110,6 +110,8 @@ enum Day {
     static func held(_ e: Snapshot.Event) -> String? {
         if e.givesWayTo != nil { return "proposed" }
         if e.leftOut == "skipped" || e.leftOut == "paused" { return "off" }
+        if e.leftOut == "through" { return "open" }
+        if e.givesWayTo != nil { return "proposed" }
         if e.leftOut != nil { return "open" }
         return e.holds != nil ? "holds" : nil
     }
