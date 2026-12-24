@@ -52,8 +52,18 @@ final class Place: ObservableObject {
         }
     }
 
+    /// Today is `today` now: a day chosen before it, come or gone by since, is let go (Day.still).
+    func turned(to today: String) {
+        let still = Day.still(day, chosenOn: chosenOn ?? today, today: today)
+        if day != still { day = still }
+    }
+
     /// The calendar on `day`: the one way every screen and glance sets it, so today stays today (Day.keeping).
-    func show(_ day: String, today: String) { self.day = Day.keeping(day, today: today) }
+    func show(_ day: String, today: String) {
+        self.day = Day.keeping(day, today: today)
+        chosenOn = today
+    }
+    private var chosenOn: String?  // what today was then
 
     /// A deadline, by its to-do: its card's sheet.
     struct DueOpen: Identifiable { let id: Int }

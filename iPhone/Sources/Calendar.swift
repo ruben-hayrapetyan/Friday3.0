@@ -88,6 +88,7 @@ struct CalendarView: View {
                     }
                 }
                 .background(Look.desk)
+                .onChange(of: today) { place.turned(to: today) }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {  // the month, beside Friday's ring (the month view heads its own)

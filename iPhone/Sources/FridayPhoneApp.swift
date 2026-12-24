@@ -148,6 +148,8 @@ struct FridayPhoneApp: App {
                 }
                 .onChange(of: scenePhase) { _, phase in  // back in front: read at once, and iCloud asked again
                     guard phase == .active else { return }
+                    let shown = (samples.phone ?? phone).shown  // a day chosen before, gone by since: today (Day.still)
+                    place.turned(to: Words.calendarDay(Words.localNow(shown?.timezone ?? TimeZone.current.identifier, at: Clock.now())))
                     Task {
                         await phone.refresh()
                         // the live timer of what the Mac began while Friday was away: iOS lets it start only in front, and

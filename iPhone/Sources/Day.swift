@@ -240,6 +240,13 @@ enum Day {
     /// overnight, the day shown stayed yesterday; 23 Dec, the audit: chosen in Month or by a glance it still did).
     static func keeping(_ day: String, today: String) -> String? { day == today ? nil : day }
 
+    /// The day chosen, once the clock has gone on: none when it's today by now, or was ahead as it was chosen and has gone by
+    /// (24 Dec, the audit: left on tomorrow, two days later the calendar opened on yesterday).
+    static func still(_ day: String?, chosenOn: String, today: String) -> String? {
+        guard let day, day != today else { return nil }
+        return day > chosenOn && day < today ? nil : day
+    }
+
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
         var start: Int

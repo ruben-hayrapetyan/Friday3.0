@@ -4380,6 +4380,17 @@ await test("work on a break day is on its list, with no time (24 Dec, the audit)
     check(words("2026-10-20T14:00") == nil, "an ordinary day: its time")
 }
 
+await test("a day chosen ahead is let go once it's today, or gone by (24 Dec, the audit)") {
+    // tomorrow, looked at in the evening: two days later the calendar opened on yesterday
+    let still = { (day: String?, chosen: String, today: String) in Day.still(day, chosenOn: chosen, today: today) }
+    check(still("2026-10-20", "2026-10-19", "2026-10-19") == "2026-10-20", "that evening: as chosen")
+    check(still("2026-10-20", "2026-10-19", "2026-10-20") == nil, "the day itself: today")
+    check(still("2026-10-20", "2026-10-19", "2026-10-21") == nil, "passed meanwhile: today")
+    check(still("2026-10-16", "2026-10-19", "2026-10-20") == "2026-10-16", "a past day looked up: stays")
+    check(still("2026-10-30", "2026-10-19", "2026-10-21") == "2026-10-30", "one further on: stays")
+    check(still(nil, "2026-10-19", "2026-10-21") == nil, "today, all along")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!
@@ -4415,6 +4426,22 @@ await test("a glance tapped leaves an event being edited open, and closes the re
     plain.follow(.now, today: today)
     try await Task.sleep(nanoseconds: 50_000_000)
     check(plain.nowOpen, "nothing open: at once")
+}
+
+await test("the calendar's day follows the clock (24 Dec, the audit)") {
+    // left on tomorrow in the evening, two days later it opened on yesterday
+    let place = Place()
+    place.show("2026-10-20", today: "2026-10-19")
+    place.turned(to: "2026-10-19")
+    check(place.day == "2026-10-20", "that evening: as chosen")
+    place.turned(to: "2026-10-21")
+    check(place.day == nil, "gone by meanwhile: \(place.day ?? "today")")
+    place.show("2026-10-22", today: "2026-10-21")
+    place.turned(to: "2026-10-22")
+    check(place.day == nil, "come: \(place.day ?? "today")")
+    place.show("2026-10-16", today: "2026-10-22")
+    place.turned(to: "2026-10-23")
+    check(place.day == "2026-10-16", "a day gone by, looked up: stays")
 }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
