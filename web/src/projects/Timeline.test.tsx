@@ -3,6 +3,7 @@
 import { cleanup, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import type { Item, Schemas } from "@/api/client"
+import { given } from "@/test/given"
 import { onePage } from "@/test/onePage"
 import { Timeline } from "./Timeline"
 
@@ -24,6 +25,6 @@ describe("the time beside a step's bars", () => {
         onePage(DAY, <Timeline p={project} steps={[step(2, "Outline"), step(3, "Draft"), step(4, "Read", "done")]} tone="" />, { plan, settings: {}, areas: [] })
         for (const said of ["2pm–3:30pm", "2 sessions, 2h", "10am–11am"]) expect((await screen.findByText(said)).style.color).toMatch(/^var\(--color-neutral-(300|400|500)\)$/)
         const bar = screen.getByLabelText("Outline · Thu 2pm–3:30pm")
-        expect(bar.style.background === "var(--color-accent)").toBe(blocks === "Solid") // the bar itself as the look has it
+        expect(String(given(bar).background).includes("24%")).toBe(blocks === "Soft") // the bar itself as the look has it
       })
 })
