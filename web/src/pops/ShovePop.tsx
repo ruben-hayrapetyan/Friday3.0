@@ -17,6 +17,7 @@ import { addDays, fromMin, toMin } from "@/lib/time"
 import { useShell } from "@/shell/ShellContext"
 import { markShoved } from "./shoved"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { whatIf } from "@/whatif/store"
 
 type Decision = "ask" | "shove_anyway" | "keep_must_dos"
 
@@ -57,14 +58,21 @@ export function ShovePop() {
   const now = useClock()
   const [hours, setHours] = useState(1)
   const [mustDo, setMustDo] = useState(shoveAsk) // the question it was closed before being asked, "Choose" in its toast
+  const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
+  const [done, setDone] = useState<Done | null>(null)
   const open = useRef(false)
   useEffect(() => {
     open.current = true
-    setShoveAsk(null) // asked now: not again the next time it's opened
     return () => void (open.current = false)
-  }, [setShoveAsk])
-  const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
-  const [done, setDone] = useState<Done | null>(null)
+  }, [])
+  // asked now, here or in the panel opened again meanwhile (24 Dec, the audit: Choose did nothing in that one, and the
+  // question came up the next time Shove was opened): not again the next time
+  useEffect(() => {
+    if (!shoveAsk) return
+    setMustDo(shoveAsk)
+    setDone(null)
+    setShoveAsk(null)
+  }, [shoveAsk, setShoveAsk])
   const close = useCallback(() => setPop(null), [setPop]) // steady, so the clock's ticks don't restart its timer
   const nowClock = fromMin(now).slice(11, 16)
   // Any stretch of any day this week: from the next quarter hour for an hour, unless you say otherwise.
@@ -79,10 +87,14 @@ export function ShovePop() {
   const wrong = "wrong" in chosen ? chosen.wrong : null
   const shove = async (key: string, range: string, decision: Decision = "ask") => {
     if (busy) return
+    // In What if it's one more change being tried, drawn on the calendar and listed in its panel (24 Dec, the audit: this
+    // one said "Nothing cleared", and pressed again it was tried twice).
+    const staged = whatIf.stages("shove")
     setBusy(key)
     const out = await runCommand(client, toast, "shove", { range, decision }, { label: (o) => o.result.message ?? "Shoved", quiet: true })
     setBusy(null)
     if (!out) return
+    if (staged) return setPop(null)
     const list = out.result.must_do ?? []
     const created = out.result.created ?? []
     const message = out.result.message ?? "Shoved"
