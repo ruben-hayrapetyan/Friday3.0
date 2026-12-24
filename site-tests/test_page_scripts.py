@@ -15,6 +15,7 @@ MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHT
 IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Mobile Safari"
 LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
+WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36"
 OK = {"body": {"state": "ok", "name": "Ana", "hours": 23, "serial": "7F3A"}}
 YOURS = {"body": {"state": "yours", "name": "Ana", "downloads": {"mac": "0.9.1", "linux": "0.9.1"}}}
 
@@ -74,27 +75,30 @@ def test_the_torn_stub_is_gone_once_it_has_fallen(tmp_path: Path, width: int) ->
 
 
 def shown_on(system: str | None, selector_class: str) -> bool:
-    """Whether the stylesheet shows .on-phone or .on-computer to this computer (`data-system`)."""
+    """Whether the stylesheet shows .on-mac or .off-mac to this one (`data-system`, none on a Mac)."""
     hidden = [s for s, body in css_rules("join.css") if selector_class in s and re.search(r"display:\s*none", body)]
     assert hidden
-    phone = '[data-system="phone"]'
-    return not any((f":not({phone})" in s) != (system == "phone") for s in hidden if phone in s)
+    away = "[data-system]"
+    assert all(away in s for s in hidden)
+    return not any((f":not({away})" in s) != (system is not None) for s in hidden)
 
 
 @pytest.mark.parametrize(("agent", "platform", "touch", "system"), [
     (IPHONE, "iPhone", 5, "phone"), (ANDROID, "Linux armv81", 5, "phone"), (MAC, "MacIntel", 5, "phone"),  # an iPad
-    (MAC, "MacIntel", 0, None), (LINUX, "Linux x86_64", 0, "linux"),
+    (MAC, "MacIntel", 0, None), (LINUX, "Linux x86_64", 0, "linux"), (WINDOWS, "Win32", 0, "other"),
+    (WINDOWS, "Win32", 10, "other"),  # with a touch screen
 ])  # fmt: skip
-def test_a_phone_isnt_offered_to_join_this_mac(
+def test_only_a_mac_is_offered_to_join_as_this_mac(
     tmp_path: Path, agent: str, platform: str, touch: int, system: str | None
 ) -> None:
-    """It opened Friday for iPhone on today, or nothing, with a pass used up and the Mac not joined."""
-    steps = [OPENED, {"see": "[$('main').getAttribute('data-system'), !!$('#join-mac').closest('.on-computer'), "
-                             "!!$('#mac-form').closest('.on-computer'), words($('#get-mac .on-phone'))]"}]  # fmt: skip
+    """It opened Friday for iPhone on today, or nothing, with a pass used up and the Mac not joined. 24 Dec, the audit:
+    Windows and Linux were still offered it, with a Mac's download; a phone alone had been told."""
+    steps = [OPENED, {"see": "[$('main').getAttribute('data-system'), !!$('#join-mac').closest('.on-mac'), "
+                             "!!$('#mac-form').closest('.on-mac'), words($('#get-mac .off-mac'))]"}]  # fmt: skip
     seen = invite(tmp_path, steps, {"/test/invite": [YOURS]}, agent=agent, platform=platform, touch=touch)[0]
     assert seen[:3] == [system, True, True] and "Open this link on your Mac" in seen[3]
-    assert shown_on(system, ".on-computer") is (system != "phone")
-    assert shown_on(system, ".on-phone") is (system == "phone")
+    assert shown_on(system, ".on-mac") is (system is None)
+    assert shown_on(system, ".off-mac") is (system is not None)
 
 
 def test_what_is_hidden_is_hidden_whatever_its_layout() -> None:
