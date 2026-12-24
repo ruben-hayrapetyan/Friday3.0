@@ -225,7 +225,14 @@ export function aimFor(due: string, days: number): string {
   return addDays(due.slice(0, 10), -days) + due.slice(10)
 }
 
-export const EARLY_DAYS = [0, 1, 2, 3, 5, 7]
+const EARLY_DAYS = [0, 1, 2, 3, 5, 7]
+
+/** The days early a project can aim for: fewer than are left to its due, as the server takes them; "No" and the one
+ * it's set to always (24 Dec, the audit: "3 days early" of one due in two was offered, then refused). */
+export function earlyChoices(due: string | null, now: string, set: number): number[] {
+  const left = due ? (toMin(due) - toMin(now)) / 1440 : Infinity
+  return EARLY_DAYS.filter((d) => !d || d === set || d < left)
+}
 
 /** A project's pace through its work, and what each does with its hours. */
 export const PACES = [

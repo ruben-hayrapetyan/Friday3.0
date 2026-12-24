@@ -196,6 +196,30 @@ describe("an exam's popup", () => {
   })
 })
 
+describe("a project's Finish early", () => {
+  const choices = async (due: string, early = 0) => {
+    const { user, popup } = await opened(/^Kiln/, { projects: [project({}, { due })], project_options: [{ id: 1, pacing: null, early_days: early }] })
+    await user.click(within(popup).getByRole("button", { name: /^Finish early/ }))
+    const group = within(popup).getByRole("radiogroup", { name: "Finish early" })
+    return { labels: within(group).getAllByRole("radio").map((r) => r.firstElementChild?.nextElementSibling?.firstElementChild?.textContent), text: group.parentElement?.textContent ?? "" }
+  }
+  it("offers only the days there are before its due, as Friday takes them", async () => {
+    expect((await choices("2026-12-26T08:00")).labels).toEqual(["No", "1 day early", "2 days early"]) // 2 days 17 hours off
+  })
+  it("offers every one while there's time, and exactly that many days off isn't fewer", async () => {
+    expect((await choices("2027-01-20T23:00")).labels).toHaveLength(6)
+    cleanup()
+    expect((await choices("2026-12-26T15:00")).labels).toEqual(["No", "1 day early", "2 days early"])
+  })
+  it("says there isn't time, of one due today or overdue, and keeps the one it's set to", async () => {
+    const none = await choices("2026-12-22T12:00")
+    expect(none.labels).toEqual(["No"])
+    expect(none.text).toContain("There isn't time to finish it a day early.")
+    cleanup()
+    expect((await choices("2026-12-24T08:00", 3)).labels).toEqual(["No", "3 days early"])
+  })
+})
+
 describe("an ongoing project paused until next week", () => {
   const until = async (o: Ongoing, week_start = "mon") => {
     const p = await opened("Guitar", { ongoing_projects: [o], settings: { time: { week_start }, presets: {} } })
