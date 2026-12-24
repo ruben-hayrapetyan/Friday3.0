@@ -28,7 +28,7 @@ building the code.
   work, deadlines in your mail (Gmail, Outlook, iCloud and others) and Slack, read by your AI, and to-dos from Todoist,
   TickTick, Notion, Trello, Microsoft To Do, Apple Reminders, Things, Google Tasks, Asana, Linear, Jira, GitHub and
   Canvas.
-- **No notifications.** Anything that needs you waits in the Inbox, with a count.
+- **Quiet by design.** Anything that needs you waits in the Inbox, with a count, and tells you once.
 - **Brings no AI of its own.** Connect the one you use (Claude, OpenAI or Gemini through their own command, such as
   `claude`, or an API key; Grok, Muse, another service that speaks OpenAI's API, or a model on your Mac) to ask in words
   and to read your mail, syllabi and Slack; on its own it sorts your events by their names. If Claude Code is on your
