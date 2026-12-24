@@ -8,14 +8,18 @@ const settle = async (check, what, ms = 30_000) => {
   throw new Error(`waited ${ms / 1000}s for ${what}`)
 }
 
-/** A block of work coming up that's on the page and free to pin: its key, item and time. */
+/** A block of work coming up that's on the page and free to pin: its key, item and time. The page asks for the plan once
+ *  it's open, so its blocks come a moment after it (25 Dec: looked for at once, on a busy machine none was there yet). */
 const aBlock = async ({ q, evaluate }) => {
-  const now = new Date()
-  for (const b of (await q("plan")).blocks) {
-    if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < new Date(now.getTime() + 3_600_000)) continue
-    if (await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`)) return b
-  }
-  throw new Error("no block of work coming up on the page")
+  let found
+  await settle(async () => {
+    const soon = Date.now() + 3_600_000
+    for (const b of (await q("plan")).blocks) {
+      if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < soon) continue
+      if (await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`)) return (found = b)
+    }
+  }, "a block of work coming up on the page")
+  return found
 }
 const pinOf = async (q, item) => (await q("plan")).blocks.filter((b) => b.item_id === item).map((b) => b.pinned)
 const openBlock = async ({ evaluate, has }, key, title) => {

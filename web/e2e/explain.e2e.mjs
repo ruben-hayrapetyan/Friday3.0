@@ -11,16 +11,18 @@ const settle = async (check, what, ms = 30_000) => {
 }
 const local = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 
-/** A block of work coming up that's on the page, opened in its card. */
+/** A block of work coming up that's on the page, opened in its card; the page has its blocks a moment after it opens. */
 const openBlock = async ({ q, evaluate, has }, wanted = () => true) => {
-  for (const b of (await q("plan")).blocks) {
-    if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < new Date(Date.now() + 3_600_000) || !(await wanted(b))) continue
-    if (!(await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`))) continue
-    await evaluate(`document.querySelector('[data-block-key="${b.key}"]').click()`)
-    await has(b.title, ".fr-block-card")
-    return b
-  }
-  throw new Error("no block of work coming up on the page")
+  let found
+  await settle(async () => {
+    for (const b of (await q("plan")).blocks) {
+      if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < Date.now() + 3_600_000) continue
+      if ((await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`)) && (await wanted(b))) return (found = b)
+    }
+  }, "a block of work coming up on the page")
+  await evaluate(`document.querySelector('[data-block-key="${found.key}"]').click()`)
+  await has(found.title, ".fr-block-card")
+  return found
 }
 
 export default [
