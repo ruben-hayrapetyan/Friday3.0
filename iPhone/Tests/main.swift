@@ -4380,5 +4380,42 @@ await test("work on a break day is on its list, with no time (24 Dec, the audit)
     check(words("2026-10-20T14:00") == nil, "an ordinary day: its time")
 }
 
+await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
+    // the event's card closed under its Edit, and took what was typed with it
+    let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!
+    for link in [GlanceLink.now, .day("2026-10-22"), .today] {
+        let place = Place()
+        (place.block, place.writing) = (lab, true)
+        place.follow(link, today: today)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        check(place.block?.id == lab.id, "\(link): still being edited")
+        check(!place.nowOpen, "\(link): the Now sheet doesn't come up behind it")
+        check(place.day == (link == .day("2026-10-22") ? "2026-10-22" : nil), "\(link): the day behind it: \(place.day ?? "today")")
+        place.writing = false  // saved, or let go: a glance closes the card again
+        place.follow(.today, today: today)
+        check(place.block == nil, "\(link): done with")
+    }
+    let adding = Place()
+    adding.adding = .todo
+    adding.follow(.now, today: today)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    check(adding.adding != nil && !adding.nowOpen, "a to-do being written: the same")
+    // Show, opened from the calendar, stayed over the day asked for, and kept the Now sheet from coming
+    let show = Place()
+    show.choosing = true
+    show.follow(.now, today: today)
+    check(!show.choosing && !show.nowOpen, "Show closes first")
+    try await Task.sleep(nanoseconds: 700_000_000)
+    check(show.nowOpen, "then the Now sheet")
+    show.nowOpen = false
+    show.choosing = true
+    show.follow(.day("2026-10-22"), today: today)
+    check(!show.choosing && show.day == "2026-10-22", "a day: over nothing")
+    let plain = Place()
+    plain.follow(.now, today: today)
+    try await Task.sleep(nanoseconds: 50_000_000)
+    check(plain.nowOpen, "nothing open: at once")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

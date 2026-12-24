@@ -10,7 +10,6 @@ struct CalendarView: View {
     @EnvironmentObject var store: ShowStore
     let s: Snapshot
     @AppStorage("friday.calendarView") private var mode = "Day"  // Day, 2 days, Month or List, as Calendar keeps its view
-    @State private var choosing = false
     @State private var forward = true  // the way the last day change went: the next day slides in from the right
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -103,7 +102,7 @@ struct CalendarView: View {
                         .accessibilityIdentifier("calendar.month")
                     }
                     ToolbarItemGroup(placement: .topBarLeading) {
-                        Button { choosing = true } label: { Image(systemName: "eye") }
+                        Button { place.choosing = true } label: { Image(systemName: "eye") }
                             .accessibilityLabel("Show")
                         if chosen != today || listed {
                             Button("Today") {
@@ -131,7 +130,7 @@ struct CalendarView: View {
                             .accessibilityLabel("New event")
                     }
                 }
-                .sheet(isPresented: $choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
+                .sheet(isPresented: $place.choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
                 .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
@@ -765,6 +764,7 @@ struct BlockTile: View {
 /// A block opened, as Calendar's event details: what, when, its kind; for work, its due and what you can do with it.
 struct BlockDetail: View {
     @EnvironmentObject var phone: Phone
+    @EnvironmentObject var place: Place
     @Environment(\.dismiss) var dismiss
     let block: Snapshot.Block
     let s: Snapshot
@@ -895,6 +895,8 @@ struct BlockDetail: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onChange(of: editingEvent) { place.writing = editingEvent }  // a glance tapped meanwhile leaves it open
+        .onDisappear { place.writing = false }
     }
 
     /// An event on your calendar past Friday's weeks: where it is, and that Friday hasn't made it its own yet.
@@ -1141,8 +1143,6 @@ struct DueMarks: View {
     let now: String
     let lanes: Bool
     let open: (Int) -> Void
-
-    struct Opened: Identifiable { let id: Int }
 
     var body: some View {
         let marked = days.map { Day.dayDues(s.dues ?? [], on: $0, now: now) }

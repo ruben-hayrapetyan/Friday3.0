@@ -269,6 +269,33 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssertFalse(app.buttons["Lock here"].exists)
     }
 
+    func testAGlancesTapLeavesAnEventBeingEdited() {
+        // 24 Dec, the audit: its card closed under it, and took what was typed; Show stayed over the day asked for
+        let appointment = block("Advising appointment")
+        for _ in 0..<4 where !appointment.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+        appointment.tap()
+        XCTAssert(app.buttons["event.edit"].waitForExistence(timeout: 5))
+        app.buttons["event.edit"].tap()
+        let title = app.textFields["event.title"]
+        XCTAssert(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("Bring the form ")
+        let typed = title.value as? String
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        sleep(2)
+        XCTAssert(title.exists, "still being edited")
+        XCTAssertEqual(title.value as? String, typed, "as typed")
+        app.buttons["Cancel"].tap()
+        XCUIDevice.shared.system.open(URL(string: "friday://today")!)
+        XCTAssert(app.buttons["event.edit"].waitForNonExistence(timeout: 10), "done with: its card closes as before")
+        app.buttons["Show"].tap()
+        let show = app.navigationBars["Show"]
+        XCTAssert(show.waitForExistence(timeout: 5))
+        XCUIDevice.shared.system.open(URL(string: "friday://day/2026-11-13")!)
+        XCTAssert(show.waitForNonExistence(timeout: 10), "Show closes")
+        XCTAssertEqual(app.staticTexts["calendar.day"].label, "Friday, Nov 13")
+    }
+
     func testToDoRowsInTwoLinesShowHowFarEachHasCome() {
         // 17 Dec: the Mac's View options → Rows; One line (its default): as it was; Two lines: a bar and its words
         let progress = NSPredicate(format: "value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*|No length yet.*|Fills free time.*)")
