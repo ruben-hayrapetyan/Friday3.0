@@ -50,7 +50,7 @@ serve() {  # Friday answering, started if it wasn't; else why not, on stderr
       # by the clock: asking one that hangs takes seconds by itself, and the window waits ten minutes for all of this
       until=$((SECONDS + ${FRIDAY_PATIENCE:-180}))
       while :; do answering && break 2; [ $SECONDS -lt $until ] || break; sleep 0.5; done
-      [ -f "$ROOT/trying" ] || break
+      [ -e "$ROOT/trying" ] || [ -L "$ROOT/trying" ] || break  # a link on a full disk (start.sh)
     done
     if ! answering; then
       if ask taken; then echo "Another program is using Friday's port ($(port)), so Friday can't start." >&2

@@ -4,6 +4,7 @@ back: opening Friday said it didn't start, each time, with nothing in the app to
 with a stand-in for what it answers."""
 
 import socket
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -13,6 +14,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI, HTTPException
 
+from friday.core import data_copy
 from friday.server.events import Hub
 from friday.server.main import Quick
 
@@ -27,7 +29,7 @@ def within(seconds: float, holds: Callable[[], bool]) -> bool:
 
 
 class Running:
-    def __init__(self, status: Callable[[], dict]) -> None:
+    def __init__(self, status: Callable[[], dict], data: Path | None = None) -> None:
         app = FastAPI()
         app.get("/api/q/status")(status)
         app.get("/")(lambda: {})
@@ -35,6 +37,7 @@ class Running:
             free.bind(("127.0.0.1", 0))
             self.port = free.getsockname()[1]
         self.server = Quick(uvicorn.Config(app, port=self.port, log_level="critical"), Hub())
+        self.server.data = data
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         assert within(20, lambda: self.server.started)
@@ -61,8 +64,8 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def run() -> Iterator[Callable[[Callable[[], dict]], Running]]:
     ran: list[Running] = []
 
-    def go(status: Callable[[], dict]) -> Running:
-        ran.append(Running(status))
+    def go(status: Callable[[], dict], data: Path | None = None) -> Running:
+        ran.append(Running(status, data))
         return ran[-1]
 
     yield go
@@ -121,6 +124,30 @@ def test_one_stopped_before_it_answered_hasnt(root: Path, run: Callable) -> None
     names = [t.name for t in threading.enumerate()]
     assert within(5, lambda: "linux-came-up" not in [t.name for t in threading.enumerate()]), names
     assert (root / "trying").exists()
+
+
+def test_the_copy_of_your_data_is_kept_until_it_has_come_up(root: Path, tmp_path: Path, run: Callable) -> None:
+    """24 Dec, the user's answer: the data from before the update is there to go back to for as long as start.sh may put
+    the version before back, and gone once it won't: what's done from then on is never written over."""
+    data = tmp_path / "data"
+    data.mkdir()
+    with sqlite3.connect(data / "friday.db") as conn:
+        conn.execute("CREATE TABLE items (title TEXT)")
+    data_copy.copy(data, "0.9.3.1")
+    let_answer = threading.Event()
+
+    def status() -> dict:
+        if not let_answer.is_set():
+            raise HTTPException(500)
+        return {}
+
+    run(status, data)
+    time.sleep(1.5)
+    assert (data / "before-update" / "friday.db").exists() and (root / "trying").exists()
+    let_answer.set()
+    assert within(20, lambda: not (data / "before-update").exists())
+    assert not (root / "trying").exists(), "start.sh has nothing to put back by then"
+    assert sorted(f.name for f in data.iterdir()) == ["friday.db"]
 
 
 def test_the_macs_server_asks_itself_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: Callable) -> None:

@@ -107,8 +107,8 @@ echo "==> Waiting for Friday to answer (the first start takes a minute)"
 until=$((SECONDS + 180))
 while ! answering && [ $SECONDS -lt $until ]; do sleep 0.5; done
 answering || die "Friday's service didn't answer on port $(port). What it said: journalctl --user -u $UNIT"
-if [ "$(cat "$ROOT/failed" 2>/dev/null)" = "$VERSION" ]; then
-  die "$SHOWN didn't start on this computer, so the Friday you had is back. What it said: journalctl --user -u $UNIT"
+if [ "$(readlink "$ROOT/failed" || cat "$ROOT/failed" 2>/dev/null)" = "$VERSION" ]; then  # a link on a full disk
+  die "$SHOWN didn't start on this computer, so the Friday you had is back (Settings → Updates says how your data stands). What it said: journalctl --user -u $UNIT"
 fi
 PORT="$(port)"
 # Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep

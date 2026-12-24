@@ -18,11 +18,12 @@ from pathlib import Path
 
 import pytest
 
-from friday.commands import updates
+from friday.commands import connecting, updates
 from friday.core import linux_app
+from friday.core.time import parse_local, to_utc
 from friday.server.jobs import look_for_updates
 from friday.sync import updates as net
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import TZ, App, new_app
 from tests.commands.test_updates import finish
 
 FEED = "https://site.example/updates.json"
@@ -191,12 +192,66 @@ def test_a_version_just_put_back_isnt_offered_until_the_next_look_either(app: Ap
 def test_a_version_put_back_isnt_offered_again_and_settings_says_so(app: App, site: Site, root: Path) -> None:
     """6 Dec, in a systemd container: put back, then a look for updates cleared what Settings said."""
     (root / "failed").write_text("0.7.9\n")
-    said = "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. It won't be offered here again."
+    said = (
+        "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. It won't be offered here again. "
+        "Your data couldn't be put back as it was before that update, so what that version changed stays."
+    )
     shown = launch(app)
     assert [v["version"] for v in shown["versions"]] == ["0.7.8"] and shown["message"] == said
     app.do("update_check")
     updates.run_for(app.conn).thread.join(10)
     assert app.do("update_status")["message"] == said
+
+
+def put_back_with_your_data(app: App, root: Path, version: str = "0.7.9", at: str = "2026-12-24T15:12") -> Path:
+    """As start.sh leaves it: the version before back, and the data from just before the update."""
+    folder = connecting.data_file(app.conn).parent
+    (root / "failed").write_text("0.7.9\n")
+    (folder / "put-back" / "newer").mkdir(parents=True)
+    made = to_utc(parse_local(at), TZ) * 60
+    (folder / "put-back" / "note").write_text(json.dumps({"version": version, "made": made}))
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("clock", "at"), [("12h", "3:12pm on December 24"), ("24h", "15:12 on December 24")], ids=["12h", "24h"]
+)
+def test_your_data_put_back_too_says_what_is_lost(app: App, site: Site, root: Path, clock: str, at: str) -> None:
+    """24 Dec, the user's answer: what they did in between is lost, and they're told so plainly, where they're told the
+    update was put back; whatever looks for updates meanwhile."""
+    app.do("settings_set", key="clock", value=clock)
+    put_back_with_your_data(app, root)
+    said = (
+        "Friday 0.7.9 didn't start on this computer, so Friday 0.7.7 is back. It won't be offered here again. "
+        f"Your data is back too, as it was just before that update ({at}): what you did in Friday after that is lost."
+    )
+    assert launch(app)["message"] == said
+    app.do("update_check")
+    updates.run_for(app.conn).thread.join(10)
+    assert app.do("update_status")["message"] == said
+
+
+def test_data_put_back_for_an_update_before_isnt_said_of_this_one(app: App, site: Site, root: Path) -> None:
+    put_back_with_your_data(app, root, version="0.7.8")
+    assert "Your data couldn't be put back" in app.do("update_status")["message"]
+
+
+@pytest.mark.parametrize("note", [None, "", "{}", "[]", '{"version": 9, "made": "x"}'])
+def test_a_note_that_cant_be_read_says_nothing_untrue(app: App, site: Site, root: Path, note: str | None) -> None:
+    folder = put_back_with_your_data(app, root)
+    (folder / "put-back" / "note").unlink()
+    if note is not None:
+        (folder / "put-back" / "note").write_text(note)
+    assert "is lost" not in app.do("update_status")["message"]
+
+
+def test_whats_said_of_a_version_put_back_is_read_from_a_link_too(app: App, site: Site, root: Path) -> None:
+    """On a full disk start.sh leaves it as the name a link points at, which takes no room (24 Dec)."""
+    (root / "failed").symlink_to("0.7.9")
+    assert linux_app.put_back() == "0.7.9"
+    assert "Friday 0.7.9 didn't start" in app.do("update_status")["message"]
+    linux_app.forget_put_back()
+    assert linux_app.put_back() is None and not (root / "failed").is_symlink()
 
 
 def test_the_hub_sees_a_linux_computer_by_its_name_and_its_linux(root: Path, tmp_path: Path) -> None:

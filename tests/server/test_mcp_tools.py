@@ -152,6 +152,9 @@ def test_on_linux_an_assistant_reaches_the_friday_whose_program_it_ran(
     monkeypatch.setattr(sys, "executable", str(root / "current" / "friday" / "python" / "bin" / "python3.12"))
     fridayd.main(["--data-dir", str(tmp_path / "data"), "mcp"])
     assert reached == [asked]
+    # 24 Dec: opening your data brings it up to the version that opens it, and as an update goes in that's for the
+    # server alone, once there's a copy to go back to (Linux/start.sh)
+    assert (tmp_path / "data" / "friday.db").exists() is (asked == 8765)
 
 
 def rpc(number: int, method: str, params: dict[str, Any]) -> str:

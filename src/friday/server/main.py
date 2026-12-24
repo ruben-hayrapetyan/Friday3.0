@@ -18,7 +18,7 @@ import uvicorn
 from friday.commands.registry import run
 from friday.core import linux_app
 from friday.core.db import connect
-from friday.core.paths import config_path
+from friday.core.paths import config_path, data_dir
 from friday.engine.sampler import default_chains
 from friday.planner.store import kv_get, kv_set, load_settings
 from friday.server import desktop_calendars, logs, planner_cache
@@ -32,7 +32,7 @@ from friday.sync import gcal, google_auth
 from friday.sync.tailnet import address as tailnet_address
 from friday.sync.tailnet import name as tailnet_name
 
-DATA_DIR = Path(os.environ.get("FRIDAY_DATA_DIR", "~/.local/share/friday")).expanduser()
+DATA_DIR = data_dir()
 
 
 HERE = Path(__file__).resolve()
@@ -106,10 +106,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "init":
         initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
     elif args.command == "mcp":
-        conn = connect(db_path)
-        port = linux_app.port_beside() or load_settings(conn)["server"].port
-        conn.close()
-        serve_stdio(port, query_by_get)
+        serve_stdio(linux_app.port_beside() or port_set(db_path), query_by_get)
     elif args.command == "google-calendars":
         google_calendars(db_path.parent)
     elif args.command == "google-login":
@@ -151,12 +148,21 @@ def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[]
         proxy_headers=False,  # the client is the socket's: an X-Forwarded-For from this Mac can't pose as another
     )
     server = Quick(config, app.state.services.hub)
+    server.data = db_path.parent
     server.beside = lambda: desktop_calendars.start(port or serving.port, db_path.parent)
     server.run()
     if server.reader is not None:
         server.reader.stop()
     if linux_app.restart_asked:  # Friday for Linux's updater: a new version waits for systemd to start it
         raise SystemExit(linux_app.RESTART)
+
+
+def port_set(db_path: Path) -> int:
+    conn = connect(db_path)
+    try:
+        return load_settings(conn)["server"].port
+    finally:
+        conn.close()
 
 
 def phone_on(db_path: Path) -> bool:
@@ -187,6 +193,7 @@ class Quick(uvicorn.Server):
         self.hub = hub
         self.beside: Callable[[], desktop_calendars.DesktopCalendars | None] = lambda: None
         self.reader: desktop_calendars.DesktopCalendars | None = None
+        self.data: Path | None = None
 
     def handle_exit(self, sig: int, frame: Any) -> None:
         self.hub.close()
@@ -202,7 +209,7 @@ class Quick(uvicorn.Server):
         if self.started:
             linux_app.serving(self.stop)
             # once it answers, Friday for Linux's new version came up (Linux/start.sh puts nothing back)
-            linux_app.came_up(lambda: answers(self.config.port), lambda: self.should_exit)
+            linux_app.came_up(lambda: answers(self.config.port), lambda: self.should_exit, data=self.data)
             self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 

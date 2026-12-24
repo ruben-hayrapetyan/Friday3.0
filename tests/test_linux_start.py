@@ -5,6 +5,7 @@ both, so they run on Linux only: on debian, through remote-run, and on GitHub's 
 
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from friday.core import linux_app
+from friday.core import data_copy, linux_app
 from friday.sync import updates
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Friday for Linux's scripts run on Linux")
@@ -34,6 +35,11 @@ def stand_in(folder: Path, version: str) -> Path:
         (folder / script).chmod(0o755)
     (folder / "friday.png").write_bytes(b"png")
     return folder
+
+
+@pytest.fixture(autouse=True)
+def nobodys_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(tmp_path / "no-data"))  # never that of whoever runs these
 
 
 @pytest.fixture
@@ -163,6 +169,218 @@ def test_the_same_version_again_replaces_itself_with_no_previous_of_itself(root:
     wait_for(root, staged(root, "0.7.7"))
     start(root)
     assert os.readlink(root / "current") == "versions/0.7.7" and not (root / "previous").exists()
+
+
+# Your data as it was before an update (24 Dec, the user's answer: an update that didn't start was put back, but the
+# data had been changed for it by then). A Friday here runs the real core/data_copy.py with its Python.
+
+
+def with_python(folder: Path) -> Path:
+    """This Friday's Python is a real one, with Friday in it."""
+    python = folder / "friday" / "python" / "bin" / "python3.12"
+    python.write_text(f'#!/bin/sh\nPYTHONPATH="{Path(linux_app.__file__).parents[2]}" exec "{sys.executable}" "$@"\n')
+    return folder
+
+
+def in_friday(data: Path) -> list[str]:
+    with sqlite3.connect(data / "friday.db") as conn:
+        return [row[0] for row in conn.execute("SELECT title FROM items ORDER BY title")]
+
+
+def add(data: Path, title: str) -> None:
+    with sqlite3.connect(data / "friday.db") as conn:
+        conn.execute("INSERT INTO items VALUES (?)", [title])
+
+
+@pytest.fixture
+def data(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Your data: an essay, and the calendars Friday reads on this computer."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    monkeypatch.setenv("FRIDAY_DATA_DIR", str(folder))
+    with sqlite3.connect(folder / "friday.db") as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE items (title TEXT)")
+    add(folder, "Essay")
+    (folder / "linux-calendars.json").write_text("before")
+    with_python(root / "versions" / "0.7.7")
+    return folder
+
+
+def changes_the_data(root: Path, version: str, then: str = "") -> Path:
+    """A new version that changes your data for itself as it starts, and gets no further (or does `then`)."""
+    place = with_python(staged(root, version))
+    (place / "changes.py").write_text(
+        "import os, sqlite3, sys\n"
+        "folder = os.environ['FRIDAY_DATA_DIR']\n"
+        "conn = sqlite3.connect(folder + '/friday.db')\n"
+        "conn.execute('CREATE TABLE IF NOT EXISTS steps (n)')\n"
+        "conn.execute('INSERT INTO steps VALUES (1)')\n"
+        "conn.execute(\"UPDATE items SET title = title || ' (new)'\")\n"
+        "conn.commit()\n"
+        "open(folder + '/linux-calendars.json', 'w').write('after')\n"
+        "os._exit(3)\n"  # its last changes still beside the database (-wal), as a crash leaves them
+    )
+    (place / "run.sh").write_text(
+        f'#!/bin/bash\nHERE="$(dirname "$0")"\necho "{version}" >> "$HERE/../../ran"\n'
+        f'"$HERE/friday/python/bin/python3.12" "$HERE/changes.py"\n{then}\nexit 0\n'
+    )
+    wait_for(root, place)
+    return place
+
+
+def test_an_update_that_doesnt_start_is_put_back_with_the_data_from_before_it(root: Path, data: Path) -> None:
+    changes_the_data(root, "0.7.8")
+    start(root)
+    assert in_friday(data) == ["Essay (new)"]
+    assert data_copy.note_in(data / "before-update").version == "0.7.8"
+    start(root)
+    said = start(root)
+    assert ran(root) == ["0.7.8", "0.7.8", "0.7.7"]
+    assert in_friday(data) == ["Essay"], "as it was before the update, not as its first start had left it"
+    assert (data / "linux-calendars.json").read_text() == "before"
+    assert "your data is as it was on" in said.stderr
+    # what the new version had left is set aside, whole, not lost
+    assert in_friday(data / "put-back" / "newer") == ["Essay (new) (new)"]
+    assert (data / "put-back" / "newer" / "linux-calendars.json").read_text() == "after"
+    assert data_copy.note_in(data / "put-back").version == "0.7.8"
+    assert not (data / "before-update").exists() and not (root / "previous").exists()
+
+
+def test_a_version_that_came_up_is_never_put_back_nor_your_data(root: Path, data: Path) -> None:
+    changes_the_data(root, "0.7.8", then='[ -e "$HERE/../../slow" ] || rm -f "$HERE/../../trying"')
+    (root / "slow").touch()  # its first start didn't come up, the second does
+    start(root)
+    (root / "slow").unlink()
+    start(root)
+    add(data, "Written since")
+    for _ in range(3):
+        start(root)
+    assert any(title.startswith("Written since") for title in in_friday(data)), "each start of 0.7.8 marks it again"
+    assert not (data / "put-back").exists()
+    assert os.readlink(root / "current") == "versions/0.7.8"
+
+
+def test_a_version_installed_from_the_terminal_or_a_package_goes_back_with_the_data_too(
+    data: Path, root: Path, tmp_path: Path
+) -> None:
+    home = tmp_path / "home"
+    place = changes_the_data(root, "0.7.8")
+    (root / "pending").unlink()
+    assert setup(place, root, home).returncode == 0
+    for _ in range(3):
+        start(root)
+    assert ran(root) == ["0.7.8", "0.7.8", "0.7.7"] and in_friday(data) == ["Essay"]
+
+
+def test_with_no_copy_the_version_goes_back_all_the_same(root: Path, data: Path) -> None:
+    """The version before is from before copies were made, or none could be: as it was until then."""
+    changes_the_data(root, "0.7.8")
+    (root / "versions" / "0.7.7" / "friday" / "python" / "bin" / "python3.12").write_text("#!/bin/sh\nexit 1\n")
+    for _ in range(3):
+        start(root)
+    assert ran(root) == ["0.7.8", "0.7.8", "0.7.7"] and (root / "failed").read_text().strip() == "0.7.8"
+    assert in_friday(data) == ["Essay (new) (new)"] and not (data / "put-back").exists()
+
+
+# start.sh cut short, by the power or a shutdown, as it runs each of these: the next start goes on from there
+CUT = ["ln", "mv", "rm", "python"]
+
+
+@pytest.mark.parametrize("nth", range(1, 6))
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("command", CUT)
+@pytest.mark.parametrize("cut_at", ["putting it in", "putting it back"])
+def test_cut_short_anywhere_it_goes_on_from_there(
+    root: Path, data: Path, tmp_path: Path, command: str, nth: int, before: bool, cut_at: str
+) -> None:
+    """Whatever was done: one whole Friday runs in the end, on the data from before the update, and never the version
+    before on data that was changed for the new one."""
+    changes_the_data(root, "0.7.8")
+    if cut_at == "putting it back":
+        start(root)
+        start(root)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    python = root / "versions" / "0.7.7" / "friday" / "python" / "bin" / "python3.12"
+    was = python.read_bytes()
+    real = str(shutil.copy2(python, python.with_name("whole"))) if command == "python" else shutil.which(command)
+    wrapped = python if command == "python" else bin_ / command
+    first = "" if before else f'"{real}" "$@"; '
+    wrapped.write_text(
+        f'#!/bin/sh\necho x >> "{bin_}/count"\n'
+        f'if [ "$(wc -l < "{bin_}/count")" -eq {nth} ]; then {first}kill -9 $PPID; exit 1; fi\nexec "{real}" "$@"\n'
+    )
+    wrapped.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}"}
+    subprocess.run([root / "start.sh"], env=env, capture_output=True, timeout=60)
+    python.write_bytes(was)
+    for _ in range(4):
+        start(root)
+        on = os.readlink(root / "current").removeprefix("versions/")
+        # the version before only ever runs on the data as it was
+        assert on == "0.7.8" or in_friday(data) == ["Essay"]
+    assert ran(root)[-1] == "0.7.7" and in_friday(data) == ["Essay"]
+    assert (data / "linux-calendars.json").read_text() == "before"
+    assert not (root / "trying").exists()
+    assert not (root / "previous").exists() or os.readlink(root / "previous") == os.readlink(root / "current")
+    if "0.7.8" in ran(root):
+        assert (root / "failed").read_text().strip() == "0.7.8" and data_copy.note_in(data / "put-back").version
+
+
+def full(root: Path) -> subprocess.CompletedProcess:
+    """A start with a disk that has no room: every write fails, as on one (EFBIG here, for ENOSPC); names still go."""
+    code = (
+        "import os, resource, signal, sys\n"
+        "signal.signal(signal.SIGXFSZ, signal.SIG_IGN)\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (0, resource.RLIM_INFINITY))\n"
+        "os.execv(sys.argv[1], sys.argv[1:])\n"
+    )
+    return subprocess.run([sys.executable, "-c", code, root / "start.sh"], capture_output=True, text=True, timeout=60)
+
+
+def noted(root: Path, name: str) -> str:
+    place = root / name
+    return os.readlink(place) if place.is_symlink() else place.read_text().strip()
+
+
+def test_on_a_full_disk_an_update_still_goes_back_with_the_data(root: Path, data: Path) -> None:
+    """The count of its starts was written as nothing then, so it was tried for ever."""
+    changes_the_data(root, "0.7.8")
+    start(root)
+    (root / "versions" / "0.7.8" / "run.sh").write_text("#!/bin/sh\nexit 3\n")  # nor can it say it ran
+    full(root)
+    assert noted(root, "trying") == "2" and in_friday(data) == ["Essay (new)"]
+    full(root)
+    assert os.readlink(root / "current") == "versions/0.7.7" and not os.path.lexists(root / "trying")
+    assert noted(root, "failed") == "0.7.8" and in_friday(data) == ["Essay"]
+
+
+def test_on_a_disk_full_from_the_start_the_update_goes_in_without_a_copy_and_back(root: Path, data: Path) -> None:
+    place = changes_the_data(root, "0.7.8")
+    (place / "run.sh").write_text("#!/bin/sh\nexit 3\n")
+    said = full(root)
+    assert "no copy of your data was made before 0.7.8" in said.stderr
+    assert os.readlink(root / "current") == "versions/0.7.8" and noted(root, "trying") == "1"
+    assert not (data / "before-update").exists() and not list(data.glob(".before-update*")), "nothing half made"
+    for _ in range(2):
+        full(root)
+    assert os.readlink(root / "current") == "versions/0.7.7" and noted(root, "failed") == "0.7.8"
+    assert in_friday(data) == ["Essay"]
+
+
+def test_what_a_full_disk_left_is_read_by_everyone_who_asks(tmp_path: Path) -> None:
+    """The package (Linux/package/open) put a version that hadn't started here in again: it saw no word of that."""
+    opt, root = package(tmp_path, "0.9.3.1", files=5), tmp_path / "home" / ".local" / "share" / "friday-app"
+    subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60)
+    package(tmp_path, "0.9.4.1", files=5)
+    (root / "failed").symlink_to("0.9.4.1")
+    said = subprocess.run([opt / "open"], env=person(tmp_path), check=True, timeout=60, capture_output=True, text=True)
+    assert "Getting Friday ready" not in said.stderr
+    for script in ("friday-open", "setup.sh", "package/open"):
+        for line in (LINUX / script).read_text().splitlines():
+            assert not ("$ROOT/failed" in line and "cat " in line and "readlink" not in line), f"{script}: {line}"
+            assert '[ -f "$ROOT/trying"' not in line, f"{script}: {line}"
 
 
 # setup.sh, the files only
@@ -356,7 +574,7 @@ def test_your_own_python_settings_never_reach_fridays(root: Path, systemd: tuple
         assert ran.read_text().split() == ["PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1"], ran.name
 
 
-@pytest.mark.parametrize("script", ["run.sh", "setup.sh", "friday-open"])
+@pytest.mark.parametrize("script", ["run.sh", "setup.sh", "friday-open", "start.sh"])
 def test_every_script_leaves_them_out_before_it_runs_python(script: str) -> None:
     """Packages of your own (~/.local/lib/python3.12, what Ubuntu 24.04's pip fills) came before Friday's in its first
     setup, which only run.sh kept out: an old one there and Friday was never set up."""

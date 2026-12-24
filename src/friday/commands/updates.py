@@ -35,10 +35,10 @@ from friday.api.types import Empty
 from friday.api.views import TestUserOut, UpdateStatusOut, UpdateVersionOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
-from friday.core import linux_app
+from friday.core import data_copy, linux_app
 from friday.core.db import connect, one, transaction
 from friday.core.items import FieldError
-from friday.core.time import to_zoned
+from friday.core.time import clock_time, to_local, to_zoned
 from friday.planner.store import kv_get, kv_set, load_settings
 from friday.sync import updates as net
 
@@ -274,14 +274,23 @@ def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
 # What the page shows
 
 
-def put_back_said() -> str | None:
+def put_back_said(ctx: Ctx | None = None) -> str | None:
     """Friday for Linux put back a version that didn't start (Linux/start.sh): said in Settings → Updates until a newer
-    version goes in, whatever looks for updates meanwhile."""
+    version goes in, whatever looks for updates meanwhile. With what became of your data, which that version had changed
+    for itself (24 Dec, the user's answer; core/data_copy.py)."""
     bad = linux_app.put_back()
     if bad is None:
         return None
-    bad, here = net.shown(bad), net.shown(have() or "")
-    return f"Friday {bad} didn't start on this computer, so Friday {here} is back. It won't be offered here again."
+    here = net.shown(have() or "")
+    said = f"Friday {net.shown(bad)} didn't start on this computer, so Friday {here} is back."
+    note = data_copy.note_in(data_file(ctx.conn).parent / data_copy.BACK) if ctx else None
+    if ctx and note and note.version == bad:
+        made = to_local(note.made // 60, ctx.tz) if ctx.settings["time"].timezone else None
+        when = f" ({clock_time(made)} on {made:%B} {made.day})" if made else ""
+        data = f"is back too, as it was just before that update{when}: what you did in Friday after that is lost"
+    else:
+        data = "couldn't be put back as it was before that update, so what that version changed stays"
+    return f"{said} It won't be offered here again. Your data {data}."
 
 
 def entry_out(entry: dict) -> UpdateVersionOut:
@@ -352,7 +361,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         else None,
         state=shown_state(run),
         progress=run.progress,
-        message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(),
+        message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(ctx),
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
         and run.state in ("idle", "failed")  # up while it looks too: it went, and came back a second later (23 Dec)

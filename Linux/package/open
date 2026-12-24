@@ -24,7 +24,7 @@ mkdir -p "$CACHE" && exec 9>"$CACHE/friday-setup.lock" && flock 9
 wanted() {
   newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)" \
     && newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)" \
-    && [ "$(cat "$ROOT/failed" 2>/dev/null)" != "$(cat "$HERE/VERSION")" ]
+    && [ "$(readlink "$ROOT/failed" || cat "$ROOT/failed" 2>/dev/null)" != "$(cat "$HERE/VERSION")" ]
 }
 if ! whole || wanted; then
   # taking the package off takes the Friday it put in, not one from the terminal (removing)
