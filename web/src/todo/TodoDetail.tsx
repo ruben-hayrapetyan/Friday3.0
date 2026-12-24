@@ -433,12 +433,15 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </button>
         )}
         {asking && item.series_id != null ? (
-          <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
+          <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <button className="btn btn-ghost" onClick={() => (drop({ id }), onClose())}>
               Just this one
             </button>
             <button className="btn btn-ghost" onClick={() => (deleteSeries({ id: item.series_id as number, from_id: id }), onClose())} style={{ color: "var(--fr-due)" }}>
               From this one on
+            </button>
+            <button className="fr-link" onClick={() => setAsking(false)} style={{ fontSize: 12 }}>
+              Cancel
             </button>
           </span>
         ) : (

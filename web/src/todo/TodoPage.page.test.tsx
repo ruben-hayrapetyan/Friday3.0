@@ -151,6 +151,17 @@ describe("a finished to-do", () => {
   })
 })
 
+// Deleting a repeat asks "Just this one / From this one on", with no way to say neither but closing the panel
+it("a repeat's delete can be thought better of", async () => {
+  const shown = details(todo(1, "Water the plants", { series_id: 4 }))
+  fireEvent.click(await screen.findByRole("button", { name: "Delete" }))
+  expect(screen.getByRole("button", { name: "From this one on" })).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+  expect(screen.queryByRole("button", { name: "From this one on" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy()
+  expect(shown.asked.some((a) => a.name === "drop" || a.name === "series_delete")).toBe(false)
+})
+
 describe("the sections there are always", () => {
   const sections = () => ["Add a reading…", "Add an assignment…", "Add an errand…"].filter((hint) => screen.queryByPlaceholderText(hint))
   it("only kinds you're offered: out of school no empty Readings and Assignments", async () => {
