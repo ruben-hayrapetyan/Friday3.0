@@ -140,13 +140,14 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
         raise FieldError("changes", "your plan changed while Friday tried this; try again")
     titles = {i.id: i for i in before.items} | {i.id: i for i in after.items}
     outs = []
+    # each change beside things as they were just before it, and just after
+    states = [{i.id: i for i in s.items} for s in ([before, *steps] if steps else [before, after])]
     for n, ((name, payload), t) in enumerate(zip(changes, done, strict=True)):
-        now = {i.id: i for i in (steps[n] if steps else after).items}  # as it was just after this change
         try:
             given = resolved(payload, [d.created for d in done[:n]])
         except FieldError:
             given = payload
-        words = said(ctx, name, given, t, titles, now)
+        words = said(ctx, name, given, t, titles, *(states[n : n + 2] if steps else states))
         outs.append(WhatIfChangeOut(said=words, error=t.error, created=t.created, changed=t.changed))
     if steps:
         for out, earlier, now, t in zip(outs, [before, *steps[:-1]], steps, done, strict=True):
@@ -283,10 +284,16 @@ def on_day(ctx: Ctx, day: date) -> str:
 
 
 def said(
-    ctx: Ctx, name: str, payload: dict[str, Any], t: Tried, items: dict[int | None, Item], now: dict[int | None, Item]
+    ctx: Ctx,
+    name: str,
+    payload: dict[str, Any],
+    t: Tried,
+    items: dict[int | None, Item],
+    was: dict[int | None, Item],
+    now: dict[int | None, Item],
 ) -> str:
-    """A staged change in words, as things were just after it (`now`): "Add Dinner with Sam, Fri 7pm", "Skip
-    Climbing Club, Wed 6pm"."""
+    """A staged change in words, by what it changed of things as they `was` just before it, and as they were just after
+    (`now`): "Add Dinner with Sam, Fri 7pm", "Skip Climbing Club, Wed 6pm"."""
     if name in ("series_edit", "series_delete"):
         return said_of_repeat(ctx, name, payload, items)
     made = now.get(t.created[0]) if t.created else None
@@ -303,9 +310,7 @@ def said(
         length = (made.duration_units or 0) * 15
         return f"Add {title}{f' ({hours(length)})' if length else ''}{due}{repeats}"
     if name == "edit":
-        moved = target is not None and target.when == "fixed" and ("start" in payload or "end" in payload)
-        new = now.get(target.id) if target is not None else None
-        return f"Move {title} to {when(ctx, new.start_utc if new else None)}" if moved else f"Change {title}"
+        return edit_said(ctx, title, was.get(named), now.get(named))
     if name == "skip":
         return f"Skip {title}, {when(ctx, target.start_utc if target else None)}".rstrip(", ")
     if name in ("event_choice", "event_keep"):
@@ -328,6 +333,21 @@ def said(
     if name == "day_override":
         return f"Change {day_said(ctx, str(payload.get('date', '')))}'s limits"
     return name.replace("_", " ").capitalize()
+
+
+def edit_said(ctx: Ctx, title: str, was: Item | None, now: Item | None) -> str:
+    """An event moved, or made longer or shorter by one of its edges (24 Dec, the audit: its end dragged down was "Move
+    Dinner to Wed 6pm", the time it already had); anything else about it is a change."""
+    if was is None or now is None or now.when != "fixed" or not (was.start_utc and now.start_utc and now.end_utc):
+        return f"Change {title}"
+    starts, ends = was.start_utc != now.start_utc, was.end_utc != now.end_utc
+    if starts and ends:
+        return f"Move {title} to {when(ctx, now.start_utc)}"
+    if not (starts or ends):
+        return f"Change {title}"
+    edge, at, beside = ("start", now.start_utc, was.start_utc) if starts else ("end", now.end_utc, now.start_utc)
+    moment, other = (to_local(parse_utc(x), ctx.tz) for x in (at, beside))
+    return f"Make {title} {edge} at {clock_time(moment) if moment.date() == other.date() else when(ctx, at)}"
 
 
 def range_said(ctx: Ctx, given: str) -> str:

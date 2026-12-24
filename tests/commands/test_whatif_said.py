@@ -199,3 +199,38 @@ def test_a_repeat_changed_from_a_day_weeks_away_says_its_date(app: App) -> None:
     assert out["changes"][0]["said"] == "Change Gym to every Tue and Thu, from Wed, Nov 4 on"
     out = tried(app, ("series_delete", {"id": series, "from_id": late["id"]}))
     assert out["changes"][0]["said"] == "Delete Gym from Wed, Oct 28, 5pm on"
+
+
+# 24 Dec, the audit: an event's bottom edge dragged down was said as "Move Dinner to Wed 6pm", the time it already had.
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "said"),
+    [
+        ("2026-10-21T18:00", "2026-10-21T21:00", "Make Dinner end at 9pm"),
+        ("2026-10-21T18:00", "2026-10-22T01:00", "Make Dinner end at Thu 1am"),
+        ("2026-10-21T17:00", "2026-10-21T19:00", "Make Dinner start at 5pm"),
+        ("2026-10-21T19:00", "2026-10-21T20:00", "Move Dinner to Wed 7pm"),
+        ("2026-10-21T17:00", "2026-10-21T20:00", "Move Dinner to Wed 5pm"),
+    ],
+)
+def test_an_event_made_longer_or_shorter_is_said_by_the_edge_that_moved(
+    app: App, start: str, end: str, said: str
+) -> None:
+    dinner = app.do("add", title="Dinner", when="fixed", start="2026-10-21T18:00", end="2026-10-21T19:00")["item"]["id"]
+    assert tried(app, ("edit", {"id": dinner, "start": start, "end": end}))["changes"][0]["said"] == said
+
+
+def test_an_event_tried_twice_is_said_by_what_each_change_did(app: App) -> None:
+    dinner = app.do("add", title="Dinner", when="fixed", start="2026-10-21T18:00", end="2026-10-21T19:00")["item"]["id"]
+    out = tried(
+        app,
+        ("edit", {"id": dinner, "start": "2026-10-21T19:00", "end": "2026-10-21T20:00"}),
+        ("edit", {"id": dinner, "start": "2026-10-21T19:00", "end": "2026-10-21T21:00"}),
+        ("edit", {"id": dinner, "title": "Dinner with Sam"}),
+    )
+    assert [c["said"] for c in out["changes"]] == [
+        "Move Dinner to Wed 7pm",
+        "Make Dinner end at 9pm",
+        "Change Dinner with Sam",
+    ]
