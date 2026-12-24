@@ -66,8 +66,8 @@ extension Snapshot {
     /// The plan's blocks and events that start after `now`, soonest first, without what's being timed, nor a break day's
     /// work: it's a list, no times (23 Dec, the audit: the widget said "then Reading 2pm" on a day off).
     func ahead(of now: String, besides timing: Set<Int>) -> [Block] {
-        let away = breakDates
-        return (plan.blocks.filter { !away.contains(Words.calendarDay($0.start)) } + eventsOn)
+        let away = breakDates, words = words
+        return (plan.blocks.filter { !away.contains(words.planningDay($0.start)) } + eventsOn)
             .filter { $0.start > now && !timing.contains($0.itemId) && $0.look != "running" }
             .sorted { $0.start < $1.start }
     }

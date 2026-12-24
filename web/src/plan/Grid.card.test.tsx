@@ -55,6 +55,35 @@ describe("which block a card goes on with after a replan", () => {
   })
 })
 
+// 24 Dec, the audit: a block under way is cut at now, its first piece keeping its key. After Start and Pause from its card
+// the card stood on the hour just worked, "Planned · Friday decides", and offered to pin it there.
+describe("a block cut at now while its card is open", () => {
+  const now = toMin(`${DAY}T15:00`)
+  const was = block("14:00", "17:00")
+  const next = (blocks: Block[], from = was) => followed(from, blocks, [DAY, NEXT], now)?.key ?? null
+  const piece = (state: Block["state"]) => block("14:00", "15:00", DAY, 5, { state })
+  it("goes on with what's left of it, however the first piece went", () => {
+    for (const state of ["timed", "done", "missed"] as const) expect(next([piece(state), block("20:00", "21:00"), block("15:00", "17:00")]), state).toBe(`T5@${DAY}T15:00`)
+  })
+  it("timed with the rest planned elsewhere, goes to the work's next block", () => {
+    expect(next([piece("timed"), block("09:00", "11:00", NEXT), block("15:00", "17:00", DAY, 6)])).toBe(`T5@${NEXT}T09:00`)
+  })
+  it("with none left, or over and marked, stays: its card says what became of it", () => {
+    expect(next([piece("timed")])).toBe(was.key)
+    expect(next([piece("missed"), block("20:00", "21:00")])).toBe(was.key) // "I did it" is on its card
+    expect(next([piece("done"), block("20:00", "21:00")])).toBe(was.key)
+    expect(next([piece("timed"), block("15:00", "17:00")], piece("timed")), "a piece already over when it was opened").toBe(was.key)
+  })
+  it("in the open card, after Start and then Pause", () => {
+    vi.setSystemTime(new Date(2026, 11, 22, 15, 0))
+    const { shell } = open([was])
+    act(() => shell().select(was))
+    act(() => replan([piece("timed"), block("15:00", "17:00")]))
+    expect(shell().selected).toMatchObject({ key: `T5@${DAY}T15:00`, start: `${DAY}T15:00`, end: `${DAY}T17:00` })
+    expect(shell().selected?.state).toBeFalsy()
+  })
+})
+
 describe("the open card, its block moved by a replan", () => {
   it("follows it, so what it says and pins is where the work is now", () => {
     const { shell } = open([block("14:00", "15:00")])

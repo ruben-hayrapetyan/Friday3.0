@@ -78,10 +78,15 @@ struct Words {
     /// When a block is, in a list's time column.
     func listTime(_ b: Snapshot.Block) -> String { b.isAllDay ? "all-day" : span(b.start, b.end) }
 
-    /// When a block is, on its card: "Monday, Oct 19 · 2–3pm"; an all-day event's days, to its last.
+    /// When a block is, on its card, as the web says it (web/src/plan/wholeDay.ts cardTime): "Monday, Oct 19 · 2–3pm";
+    /// an all-day event's days, to its last; and one of a day or more, the day it ends too (24 Dec, the audit: a trip
+    /// from Friday 5pm to Sunday 2pm read "5–2pm").
     func cardTime(_ b: Snapshot.Block) -> String {
         let first = Words.calendarDay(b.start), day = Words.longDay(first)
-        guard b.isAllDay else { return "\(day) · \(span(b.start, b.end))" }
+        guard b.isAllDay else {
+            guard (Words.minutes(from: b.start, to: b.end) ?? 0) >= 24 * 60 else { return "\(day) · \(span(b.start, b.end))" }
+            return "\(day) · \(clockTime(b.start))–\(Words.longDay(Words.calendarDay(b.end))), \(clockTime(b.end))"
+        }
         let last = Words.adding(-1, to: Words.calendarDay(b.end)) ?? first
         return "\(day)\(last == first ? "" : " to \(Words.longDay(last))") · all day"
     }

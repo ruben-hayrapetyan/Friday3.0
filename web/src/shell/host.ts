@@ -56,14 +56,19 @@ export function shiftMonth(first: string, by: number): string {
   return new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10)
 }
 
-/** Where the calendar goes for today, previous, next or a view; null when the request doesn't move it. */
-export function placeAfter(request: HostRequest, place: CalendarPlace, today: string): CalendarPlace | null {
+/** What the calendar shows of the view you chose: a week in a window too narrow to read one is its day. */
+export const shownView = (view: View, weekFits: boolean): View => (view === 7 && !weekFits ? 1 : view)
+
+/** Where the calendar goes for today, previous, next or a view; null when the request doesn't move it. It steps by what
+ * it shows (24 Dec, the audit: seven days from the menu, of a week drawn as one day), and keeps the view you chose. */
+export function placeAfter(request: HostRequest, place: CalendarPlace, today: string, weekFits = true): CalendarPlace | null {
   // A day, three days or a week are centered on `first` (lib/time.ts pageStart), so they step from it.
   const center = place.first ?? today
   const shown = place.view === "month" ? (place.first ?? monthStart(today)) : center
+  const view = shownView(place.view, weekFits)
   const step = (by: number) => ({
     view: place.view,
-    first: place.view === "month" ? shiftMonth(shown, by) : addDaysTo(center, by * place.view),
+    first: view === "month" ? shiftMonth(shown, by) : addDaysTo(center, by * view),
   })
   switch (request.action) {
     case "today":

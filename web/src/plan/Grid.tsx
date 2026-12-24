@@ -22,14 +22,15 @@ import { DueCount, dueBlock } from "./DueCount"
 import { DueRow } from "./DueRow"
 import { foundHref } from "@/todo/found"
 import { useGlide } from "./glide"
-import { type TrialPlan, useWhatIf, whatIf } from "@/whatif/store"
-import { asBlock, BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand, type TriedLook } from "./Pieces"
+import { useWhatIf } from "@/whatif/store"
+import { BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand } from "./Pieces"
 import { type Over, roomAbove } from "./lines"
 import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks } from "./picks"
 import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
 import { useDrawn } from "./drawn"
+import { useTried } from "./tried"
 import { laneBox, LEAST_MIN, type Running, runningSpans, timerLanes } from "./timerLanes"
 import { isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
@@ -44,14 +45,19 @@ interface Props {
 
 /** The block an open card is about, in a new plan: itself, or, moved by a replan, the same to-do's nearest to where it
  * was, of those still ahead (23 Dec, the audit: the card kept the old time, and "Pin here" pinned the work back to it).
- * Null when it has none to go to: done, over already, or on a day that isn't shown. */
+ * Cut at now, its first piece keeps its key and is over: the card goes on with the rest, or, timed over with none left
+ * there, to the next (24 Dec, the audit: after Start and Pause it stood on the hour just worked). Null when it has none
+ * to go to: done, over already, or on a day that isn't shown. */
 export function followed(was: Block, blocks: Block[], dates: string[], now: number): Block | null {
   const itself = blocks.find((b) => b.key === was.key)
-  if (itself) return itself
-  if (was.state || !dates.includes(was.start.slice(0, 10))) return null
+  if (itself && (was.state || !itself.state)) return itself
+  const its = blocks.filter((b) => b.item_id === was.item_id && !b.state)
+  const rest = itself && its.find((b) => b.start === itself.end)
+  if (rest) return rest
+  if (itself && itself.state !== "timed") return itself // missed, done or deleted: its card says so, and what to do
+  if (was.state || !dates.includes(was.start.slice(0, 10))) return itself ?? null
   const far = (b: Block) => Math.abs(toMin(b.start) - toMin(was.start))
-  const ahead = blocks.filter((b) => b.item_id === was.item_id && !b.state && toMin(b.end) > now)
-  return ahead.sort((a, b) => far(a) - far(b))[0] ?? null
+  return its.filter((b) => toMin(b.end) > now).sort((a, b) => far(a) - far(b))[0] ?? itself ?? null
 }
 
 export function Grid({ dates, calendar, plan, marginRight }: Props) {
@@ -68,16 +74,10 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const elapsed = useElapsed(timer?.elapsed_s, sittingOf(timer))
   const drift = timer ? elapsed - (timer.elapsed_s ?? 0) : 0 // seconds since the server said, for those alongside too
   const open = new Set((useItems().data ?? []).map((i) => i.id))
-  const moved = useMoved(plan)
+  const moved = useMoved(plan, dates.join())
   // What if: what the tried changes made, changed or deleted, and blocks' moves against your real plan.
-  const tried = (plan as TrialPlan).tried
+  const { tried, lookOf, bringBack, openEvent } = useTried(plan)
   const trying = useWhatIf().on
-  const lookOf = (id: number): TriedLook | undefined =>
-    !tried ? undefined : tried.gone.has(id) ? "gone" : tried.made.has(id) ? "made" : tried.changed.has(id) ? "changed" : undefined
-  const bringBack = (id: number) => {
-    const at = tried?.goneBy.get(id)
-    if (at !== undefined) whatIf.remove(at)
-  }
   const retime = useRetime()
   // The block whose card is open, as the plan has it now: what you do in the card leaves it open, showing what changed
   // (12 Nov: "when i hit skip it, the sidebar shouldn't close")
@@ -158,7 +158,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
         {dates.map((date) => (
           <DayHead key={date} date={date} day={days.get(date)} hours={hours[date] ?? 0} isToday={date === dated} dues={lanes ? [] : calendar.dues} />
         ))}
-        <WholeDays events={allDay} dates={dates} />
+        <WholeDays events={allDay} dates={dates} plan={plan} />
         <BreakRow days={calendar.days} dates={dates} />
         {lanes && <DueRow dues={calendar.dues} dates={dates} cols={cols} />}
       </div>
@@ -186,12 +186,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   ? undefined
                   : multi(e) && !tried && p.item.event_kind !== "shove"
                   ? (picks.toggle(pickOfEvent(p.item), selectedPick()), select(null))
-                  : (picks.clear(),
-                    lookOf(p.item.id) === "gone"
-                      ? bringBack(p.item.id)
-                      : tried && whatIf.madeBy(p.item.id) !== null
-                        ? (select(null), setEvent(draftOf(p.item)))
-                        : select(asBlock(p.item)))
+                  : (picks.clear(), openEvent(p.item))
               }
               onEdit={p.item.event_kind === "shove" ? undefined : () => (select(null), setEvent(draftOf(p.item)))}
               retime={{ begin: () => select(null), save: (span) => retime.event(p.item, span) }}
@@ -264,7 +259,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   selected={p.item.key === selected?.key || pickedKeys.has(p.item.key)}
                   done={p.item.state === "done" || (toMin(p.item.end) <= now && !open.has(p.item.item_id))}
                   look={p.item.key.startsWith("S") ? "sitting" : p.item.state === "missed" ? "missed" : undefined}
-                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.item_id)}
+                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.key)}
                   inside={heldIn(p.item)}
                   tried={lookOf(p.item.item_id)}
                   today={today}
@@ -273,6 +268,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                     const pickable = p.item.key.startsWith("T") && p.item.state !== "missed" && p.item.state !== "done"
                     if (multi(e) && pickable) return (picks.toggle(pickOfBlock(p.item), selectedPick()), select(null))
                     picks.clear()
+                    if (lookOf(p.item.item_id) === "gone") return bringBack(p.item.item_id) // as a deleted event's press does
                     select(p.item)
                   }}
                   // A selected block let go of, as retyping its time does: its popover would act on where it was. A
@@ -463,23 +459,40 @@ function useRetime() {
   }
 }
 
-/** Items whose first block moved in the latest plan, with where it was, for ten seconds. */
-function useMoved(plan: Schemas["PlanOut"]): Map<number, string> {
-  const seen = useRef<{ planId: number | null; firsts: Map<number, string> } | null>(null)
-  const [moved, setMoved] = useState(new Map<number, string>())
+/** Blocks a new plan moved, each with where it was, for ten seconds: a to-do's first block still ahead, if it's
+ * somewhere else than its first still ahead in the plan before. By what's ahead now in both, so one that has begun or is
+ * over, which "Friday's past plan" off leaves out, isn't taken for moved; and only against the same days (24 Dec, the
+ * audit: each session begun or ended said "moved from", and so did another week's blocks). */
+function useMoved(plan: Schemas["PlanOut"], place: string): Map<string, string> {
+  const seen = useRef<{ planId: number | null; place: string; blocks: Block[] } | null>(null)
+  const [moved, setMoved] = useState(new Map<string, string>())
   // the ten seconds run on whatever plan objects come in meanwhile (a patch drawn or dropped, What if): only a new
   // plan restarts them (the audit, 31 Oct: captions stuck when a same-plan update cleared the timer)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   useEffect(() => {
-    const firsts = new Map<number, string>()
-    for (const b of plan.blocks) if (!firsts.has(b.item_id)) firsts.set(b.item_id, b.start)
     const before = seen.current
-    seen.current = { planId: plan.plan_id, firsts }
-    if (!before || before.planId === plan.plan_id) return
-    setMoved(movedSince(before.firsts, firsts))
+    seen.current = { planId: plan.plan_id, place, blocks: plan.blocks }
+    const elsewhere = before?.place !== place
+    if (!before || (!elsewhere && before.planId === plan.plan_id)) return
     clearTimeout(timer.current)
+    if (elsewhere) return setMoved(new Map())
+    const now = nowMin()
+    const ahead = firstAhead(plan.blocks, now)
+    const from = movedSince(starts(firstAhead(before.blocks, now)), starts(ahead))
+    setMoved(new Map([...from].map(([item, start]) => [(ahead.get(item) as Block).key, start])))
     timer.current = setTimeout(() => setMoved(new Map()), 10_000)
-  }, [plan])
+  }, [plan, place])
   return moved
 }
+
+/** Each to-do's first block still to begin. */
+function firstAhead(blocks: Block[], now: number): Map<number, Block> {
+  const first = new Map<number, Block>()
+  for (const b of blocks) {
+    const soonest = first.get(b.item_id)
+    if (!b.state && toMin(b.start) > now && (!soonest || b.start < soonest.start)) first.set(b.item_id, b)
+  }
+  return first
+}
+const starts = (blocks: Map<number, Block>) => new Map([...blocks].map(([item, b]) => [item, b.start]))

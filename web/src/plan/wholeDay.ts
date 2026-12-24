@@ -3,7 +3,7 @@
 // draws them, packed into as few rows as fit.
 
 import { dayStartMin } from "@/lib/dayStart"
-import { clock } from "@/lib/format"
+import { clock, dayLabel } from "@/lib/format"
 import { addDays, toMin } from "@/lib/time"
 
 export type WholeDay = { start: string; end: string } // local midnights; the end is the day after the last
@@ -62,6 +62,16 @@ export function isOnDay(e: { start?: string | null; end?: string | null }, date:
 /** Whether an event takes the whole of a day it's on: a whole-day one, or the days between a trip's first and last. */
 export function allOfDay(e: { start: string; end: string }, date: string): boolean {
   return isWholeDay(e) || (e.start < date && e.end >= `${addDays(date, 1)}T00:00`)
+}
+
+/** When something is, on its card: "Mon, Oct 19 · 2pm–3pm"; whole days by their dates, to the last of them; and one of a
+ * day or more, the day it ends too (24 Dec, the audit: a holiday's card said "12am–12am", and a trip's from Friday 5pm to
+ * Sunday 2pm "5pm–2pm"). */
+export function cardTime(e: { start: string; end: string }): string {
+  const [from, to] = [e.start.slice(0, 10), e.end.slice(0, 10)]
+  if (isWholeDay(e)) return `${dayLabel(from)}${to > addDays(from, 1) ? ` to ${dayLabel(addDays(to, -1))}` : ""} · all day`
+  const long = toMin(e.end) - toMin(e.start) >= 24 * 60
+  return `${dayLabel(from)} · ${clock(e.start)}–${long ? `${dayLabel(to)}, ` : ""}${clock(e.end)}`
 }
 
 /** An event's time as said on a day it's on: "5pm", "all day", or on the last day of one begun before, "until 2pm". */

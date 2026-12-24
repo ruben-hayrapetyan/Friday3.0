@@ -11,6 +11,8 @@ import { useToast } from "@/components/Toasts"
 import { runCommand, undoAll } from "@/hooks/useCommand"
 import { undoes } from "@/hooks/useKeys"
 import { useClock } from "@/hooks/useClock"
+import { useOpenedFocus } from "@/hooks/useOpenedFocus"
+import { useStillOpen } from "@/hooks/useStillOpen"
 import { clockTime, weekday } from "@/lib/format"
 import { dayStartMin, minutesOf } from "@/lib/dayStart"
 import { addDays, fromMin, toMin } from "@/lib/time"
@@ -57,12 +59,10 @@ export function ShovePop() {
   const now = useClock()
   const [hours, setHours] = useState(1)
   const [mustDo, setMustDo] = useState(shoveAsk) // the question it was closed before being asked, "Choose" in its toast
-  const open = useRef(false)
-  useEffect(() => {
-    open.current = true
-    setShoveAsk(null) // asked now: not again the next time it's opened
-    return () => void (open.current = false)
-  }, [setShoveAsk])
+  const stillOpen = useStillOpen()
+  const box = useRef<HTMLDivElement>(null)
+  useOpenedFocus(box, "shove", "panel")
+  useEffect(() => setShoveAsk(null), [setShoveAsk]) // asked now: not again the next time it's opened
   const [busy, setBusy] = useState<string | null>(null) // the choice being shoved
   const [done, setDone] = useState<Done | null>(null)
   const close = useCallback(() => setPop(null), [setPop]) // steady, so the clock's ticks don't restart its timer
@@ -92,7 +92,7 @@ export function ShovePop() {
     markShoved(created)
     // Closed before Friday had answered: a toast says it (23 Dec, the audit: neither what was cleared nor what it needed
     // to know was ever seen).
-    if (!open.current) {
+    if (!stillOpen()) {
       const undo = { label: "Undo", run: () => void undoAll(client, toast, [out.command_id as number]) }
       const choose = { label: "Choose", run: () => (setShoveAsk(question), setPop("shove")) }
       return toast({ message, action: question ? choose : created.length && out.command_id !== null ? undo : undefined })
@@ -115,7 +115,7 @@ export function ShovePop() {
   ]
   const working = (key: string, idle: ReactNode) => (busy === key ? <Working /> : idle)
   return (
-    <div className="fr-float" style={{ position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
+    <div ref={box} tabIndex={-1} role="group" aria-label="Shove" className="fr-float" style={{ outline: "none", position: "absolute", right: 12, top: 56, width: "min(340px, calc(100vw - 24px))", maxHeight: "calc(100% - 72px)", overflowY: "auto", zIndex: 10, padding: 12, display: "flex", flexDirection: "column", gap: 2 }}>
       {done ? (
         done.created.length ? <Shoved done={done} onClose={close} /> : <NothingCleared message={done.message} onBack={() => setDone(null)} />
       ) : (
