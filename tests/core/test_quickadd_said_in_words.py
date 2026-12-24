@@ -611,8 +611,13 @@ def test_a_due_on_a_day_there_isnt(text: str) -> None:
 
 
 def test_a_weekday_and_hours_is_no_date() -> None:
-    """Feb 5 is a Friday too: "fri 2-5" is two to five, unless a time comes after it."""
-    assert due("study fri 2-5") == ("study 2-5", "2026-12-25T23:59")
+    """Feb 5 is a Friday too: "fri 2-5" is two to five, unless a time comes after it. Since 24 Dec, the user's answer to
+    "lab every Thursday 1-4", those are its hours; until then they were left in the title."""
+    fields = quick("study fri 2-5")
+    assert (fields["title"], fields["start_local"], fields["end_local"]) == (
+        "study", "2026-12-25T14:00", "2026-12-25T17:00",
+    )  # fmt: skip
+    assert quick("study fri 2-5 5pm")["start_local"] == "2027-02-05T17:00"
     assert due("essay due fri 2-5 pages") == ("essay 2-5 pages", "2026-12-25T23:59")
 
 

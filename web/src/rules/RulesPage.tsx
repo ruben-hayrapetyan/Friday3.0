@@ -257,7 +257,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const reading = preview?.reading as Reading | null | undefined
   const chosen = strength ?? ((preview?.strength as Strength) || "Prefer")
   const unread = !!text.trim() && !!preview && !reading
-  // A sentence with several stretches of the day reads as a rule for each (8 Nov), added together.
+  // A sentence with several stretches of the day (8 Nov), or two whens kept free ("keep evenings and weekends free", 24
+  // Dec, the user's answer), reads as a rule for each, added together.
   const all = preview && reading ? [preview, ...(preview.also ?? [])] : []
   // One that still lacks a part (days, with none picked) comes with no sentence, and what's missing as its effect (23 Dec,
   // the audit)

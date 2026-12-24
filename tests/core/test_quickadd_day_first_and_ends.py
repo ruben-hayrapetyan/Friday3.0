@@ -114,11 +114,12 @@ def test_an_end_with_no_am_or_pm_is_the_next_such_hour(said: str, start: str, en
     )
 
 
-@pytest.mark.parametrize("said", ["10pm-1", "8pm-12", "1:15-1"])
-def test_over_midnight_only_when_it_says_so(said: str) -> None:
-    """As 23 Dec's audit has it for the other ranges (test_a_time_range_always_runs_forward_under_a_day)."""
+@pytest.mark.parametrize("said", ["1:15-1", "6:30-5"])
+def test_over_midnight_only_from_a_time_that_says_pm(said: str) -> None:
+    """Until 24 Dec "10pm-1" and "8pm-12" were here too; the user chose to read them past midnight
+    (test_quickadd_hours_and_work.py). A start that says no half of the day still isn't guessed so far."""
     assert parse_time_range(said) is None and "start_local" not in fields(f"party fri {said}")
-    assert parse_time_range("10pm-1am") == (22 * 60, 25 * 60)
+    assert parse_time_range("10pm-1am") == parse_time_range("10pm-1") == (22 * 60, 25 * 60)
 
 
 @pytest.mark.parametrize("text", ["work 9-5", "work 9 to 5", "problems 10-20", "gym 9am-13", "email 9am to 5 people"])
