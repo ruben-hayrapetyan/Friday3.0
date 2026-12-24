@@ -38,6 +38,21 @@ def test_words_that_name_no_day(words: str) -> None:
     assert names_the_day(words, OCT_2) is None
 
 
+@pytest.mark.parametrize("words", [
+    "Chapters 3/4 due Friday", "Section 10/12, Fri", "Problem 2/3, Friday", "1/2 page due Friday", "ch. 3/4, Oct 2",
+    "Problems 1/2, 3/4 due Fri", "pp 9/10 for Friday", "Lab 3/4 on 10/2",
+])  # fmt: skip
+def test_a_chapter_or_a_page_written_with_a_slash_is_no_date(words: str) -> None:
+    """24 Dec, the audit: the right Friday was doubted, "the words don't say Fri, Oct 2", for the 3/4 beside it."""
+    assert names_the_day(words, OCT_2) is True
+
+
+@pytest.mark.parametrize("words", ["Fri 10/9", "Chapter 5 due Fri 10/9", "Reading, 10/9 or Fri"])
+def test_a_date_beside_a_right_weekday_still_counts(words: str) -> None:
+    """Both Fridays: the date is the one that tells a wrong reading."""
+    assert names_the_day(words, OCT_2) is False
+
+
 def essay(due: str, quote: str, confidence: float = 0.95, field: str = "due") -> dict[str, Any]:
     item = {"title": "Essay 2", "preset": "Assignment", field: due, "confidence": confidence}
     return {"is_syllabus": True, "items": [item | {"quotes": [{"field": field, "words": quote}]}]}

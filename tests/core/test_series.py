@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from friday.core.recurrence import ending_before
 from friday.core.series import Series, materialize
 from friday.core.time import parse_utc, to_local
@@ -98,3 +100,25 @@ def test_editing_from_a_date_splits_the_series_without_overlap() -> None:
 
 def test_a_stopped_series_makes_nothing() -> None:
     assert materialize(series(active=False), MON, 7, TZ, set()) == []
+
+
+@pytest.mark.parametrize("rule", ["FREQ=MONTHLY;BYMONTHDAY=1", "FREQ=MONTHLY;BYMONTHDAY=-1", "FREQ=MONTHLY;BYDAY=1MO"])
+def test_a_to_do_on_a_day_of_the_month_is_for_that_day(rule: str) -> None:
+    """24 Dec, the audit: rent on the 1st of every month was due on the 1st of the next, so it was planned for the 27th
+    and never late."""
+    rent = series(rrule=rule, dtstart_local="2026-10-19T04:00")
+    made = materialize(rent, MON, 120, TZ, set())
+    assert len(made) >= 3
+    for item in made:
+        assert parse_utc(item.due_utc or "") - parse_utc(item.release_utc or "") in (1440, 1500)  # 25 h on 1 Nov
+        assert to_local(parse_utc(item.release_utc or ""), TZ).date().isoformat() == item.occurrence_date
+
+
+def test_a_plain_month_is_still_a_month_long() -> None:
+    made = materialize(series(rrule="FREQ=MONTHLY", dtstart_local="2026-10-19T04:00"), MON, 40, TZ, set())
+    assert (made[0].release_utc, made[0].due_utc) == ("2026-10-19T08:00Z", "2026-11-19T09:00Z")
+
+
+def test_one_with_a_due_of_its_own_keeps_it() -> None:
+    rent = series(rrule="FREQ=MONTHLY;BYMONTHDAY=1", dtstart_local="2026-11-01T04:00", due_offset_min=3 * 1440)
+    assert local(materialize(rent, MON, 40, TZ, set())[0].due_utc) == "Wed 04:00"

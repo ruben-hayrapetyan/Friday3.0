@@ -1,5 +1,6 @@
 """Series → occurrences (DESIGN §6.3). Pure: the caller says which occurrences already exist."""
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -76,8 +77,9 @@ def occurrence_timing(series: Series, moment: datetime, tz: str) -> dict[str, st
         due = moment + timedelta(minutes=series.due_offset_min) if series.due_offset_min is not None else None
     else:
         release, due = moment, following_occurrence(series, moment)
-        if due is not None and "BYDAY=" in series.rrule.upper():
-            # "gym every mon, wed and fri" is gym on those days, not some time before the next one.
+        if due is not None and re.search(r"\bBY(?:MONTH)?DAY=", series.rrule.upper()):
+            # "gym every mon, wed and fri" is gym on those days, not some time before the next one; and rent on the
+            # 1st of every month is due on the 1st (24 Dec, the audit: a month later, so it was planned for the 27th)
             due = min(due, moment + timedelta(days=1))
     timing = {"release_utc": format_utc(to_utc(release, tz))}
     if due is not None:
