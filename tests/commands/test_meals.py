@@ -137,7 +137,7 @@ def test_lunches_taken_longer_offer_a_longer_routine(app: App) -> None:
     out = app.do("meals")
     (weekdays,) = [x for x in out["learned"] if x["kind"] == "lunch" and x["group"] == "weekdays"]
     assert (weekdays["usual_start"], weekdays["usual_min"], weekdays["skip_share"]) == ("12:00", 45, 0)
-    assert out["changes"] == [{"kind": "lunch", "planned_min": 30, "usual_min": 45, "new_min": 45}]
+    assert out["changes"] == [{"kind": "lunch", "planned_min": 30, "usual_min": 45, "new_min": 45, "days": None}]
     assert "planned at 45 min" in app.do("meal_use_length", kind="lunch")["message"]
     assert todays_lunch(app)["ideal_units"] == 3
     assert app.do("meals")["changes"] == []
@@ -172,7 +172,7 @@ def test_breakfast_is_planned_once_you_have_it_most_days_and_dropped_when_you_sk
     on(app)
     breakfasts(app, range(1, 8))
     (offered,) = app.do("meals")["plans"]
-    assert offered == {"kind": "breakfast", "plan": True, "usual_start": "08:00", "usual_min": 15}
+    assert offered == {"kind": "breakfast", "plan": True, "usual_start": "08:00", "usual_min": 15, "days": None}
     assert "around 8am, 15 min" in app.do("meal_plan", kind="breakfast", plan=True)["message"]
     made = [r for r in app.table("items") if r["title"] == "Breakfast" and r["occurrence_date"] == "2026-10-19"]
     assert made and made[0]["release_utc"] == "2026-10-19T11:15Z"  # 7:15am EDT, 45 minutes before
@@ -310,7 +310,7 @@ def test_a_new_length_covers_what_you_take(app: App, took: int, offered: int | N
         with pytest.raises(FieldError, match="hasn't learned a different length"):
             app.do("meal_use_length", kind="lunch")
         return
-    assert changes == [{"kind": "lunch", "planned_min": 30, "usual_min": took, "new_min": offered}]
+    assert changes == [{"kind": "lunch", "planned_min": 30, "usual_min": took, "new_min": offered, "days": None}]
     assert f"planned at {offered} min" in app.do("meal_use_length", kind="lunch")["message"]
     assert todays_lunch(app)["ideal_units"] == offered // 15
 
