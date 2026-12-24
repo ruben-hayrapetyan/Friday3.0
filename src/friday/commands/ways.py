@@ -15,7 +15,7 @@ from friday.commands.registry import Ctx, command, query
 from friday.core.time import format_utc, parse_utc
 from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
-from friday.planner.snapshot import at_your_weights, read_snapshot, take_snapshot
+from friday.planner.snapshot import at_your_weights, learned, read_snapshot, take_snapshot
 from friday.planner.store import current_plan, kv_get
 from friday.planner.views import WAY_TRIES, signature, yours_ahead
 from friday.planner.views import other_way as find_way
@@ -53,16 +53,12 @@ def current_report(ctx: Ctx) -> dict[str, Any]:
 def way_out(ctx: Ctx, yours: dict[str, Any], weights: dict[str, float], seed: int, plan: AssembledPlan) -> OtherWay:
     """A way beside your plan, given by its report. Each was made with weights of its own, so both are read at the ones
     you set (23 Dec, the audit: a way with your very sittings was described as "Fewer, longer sittings")."""
-    rules, scale = learnable(ctx.settings), ctx.settings["engine"].scale
-    mine, theirs = (
-        at_your_weights(made.get("rule_totals", {}), rules, scale, made.get("weighed", {}))
-        for made in (yours, plan.report)
-    )
+    mine, theirs = costs(ctx, yours), costs(ctx, plan.report)
     late = {int(k): v for k, v in plan.report.get("late_hours", {}).items()}
     return OtherWay(
         weights=weights,
         seed=seed,
-        summary=difference(mine, theirs, rules),
+        summary=difference(mine, theirs, tuple(mine)),
         blocks=[block_out(ctx, b.item_id, b.start_utc, b.end_utc) for b in plan.blocks],
         hours=round(sum(b.end_utc - b.start_utc for b in plan.blocks) / 60, 1),
         sessions=len(plan.blocks),
@@ -70,6 +66,17 @@ def way_out(ctx: Ctx, yours: dict[str, Any], weights: dict[str, float], seed: in
         rule_totals=plan.report.get("rule_totals", {}),
         signature=signature(plan.blocks),
     )
+
+
+def costs(ctx: Ctx, made: dict[str, Any]) -> dict[str, float]:
+    """What each rule costs in a plan, by its report, at the weights you set. The two prices kept beside a late-night
+    rule are weighed as it is but for what Friday learned of you (build.sleep_first), so that isn't taken out of them
+    (24 Dec, the audit: they weren't compared at all, and a way with more work past your bedtime didn't say so)."""
+    rules, times = learnable(ctx.settings), dict(made.get("weighed", {}))
+    taught = learned(ctx.conn, ctx.now_utc, ctx.settings, ctx.user_id).get("multipliers", {})
+    beside = {f"{r}:{part}": r for r in rules for part in ("past_bed", "after_midnight")}
+    times |= {name: times.get(r, 1.0) / taught.get(r, 1.0) for name, r in beside.items()}
+    return at_your_weights(made.get("rule_totals", {}), (*rules, *beside), ctx.settings["engine"].scale, times)
 
 
 # What a way gains or gives up by each rule (personal's PHRASES): costing less, then costing more.
