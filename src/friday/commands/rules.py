@@ -3,6 +3,7 @@ read from what you type by a fixed grammar (`core/rule_text.py`). Every change i
 logged and undoable; your sentence and reading are kept in kv `rule_readings` to change the strength later."""
 
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -24,7 +25,7 @@ from friday.api.types import Empty
 from friday.api.views import RuleClashOut, RuleConflict, RuleNumber, RuleOut, RuleReadOut, RuleWhyLine, RuleWhyOut
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
-from friday.core.dates import month_day
+from friday.core.dates import month_day, parse_duration
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
@@ -44,7 +45,7 @@ from friday.core.rule_text import (
     with_singulars,
     wrong_with,
 )
-from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, minutes_of
+from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, in_quarters, minutes_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
 from friday.engine.rules.prices import has_words
@@ -570,7 +571,7 @@ NUMBERS: dict[str, tuple[str, str, str, float, float, float]] = {
     "daily_load": ("threshold", "h", "Hours", 1, 16, 0.5),
     "finish_early": ("days", "days", "Days", 1, 14, 1),
     "reserve": ("free", "h", "Hours free", 0.5, 12, 0.5),
-    "buffer": ("minutes", "min", "Minutes", 0, 60, 5),
+    "buffer": ("minutes", "min", "Minutes", 0, 60, 15),  # as the plan goes (24 Dec, the user's answer: it went in 5s)
 }
 
 
@@ -581,14 +582,15 @@ def number_of(rule: Any, mine: dict[str, Any]) -> RuleNumber | None:
     if found is None or rule.name in mine or rule.name in ALWAYS or (rule.reason and rule.reason != rule.name):
         return None
     param, unit, label, low, high, step = found
-    value = number_value(rule.params.get(param), unit)
+    raw = rule.params.get(param)
+    value = in_quarters(raw) if unit == "min" and raw is not None else number_value(raw, unit)  # what the plan keeps
     if value is None:
         return None
 
     def said_with(n: float) -> str:
         return words(rule.model_copy(update={"params": rule.params | {param: number_param(n, unit)}}), mine)
 
-    template = said_with(987.0).replace("987", "{n}")
+    template = said_with(975.0).replace("975", "{n}")  # quarter hours, as breathing room is said
     return RuleNumber(value=value, unit=unit, label=label, low=low, high=high, step=step, said=template,
                       one=said_with(1.0))  # fmt: skip
 
@@ -617,6 +619,8 @@ def renumber(rule: dict[str, Any], value: float) -> None:
     param, unit, _, low, high, _ = found
     if not low <= value <= high:
         raise FieldError("number", f"between {low:g} and {high:g} {unit}")
+    if unit == "min":  # typed in between: the next quarter hour, which is what the plan would keep
+        value = in_quarters(f"{math.ceil(value)}m")
     rule["params"] = rule["params"] | {param: number_param(value, unit)}
 
 
@@ -966,8 +970,10 @@ def written(rule: Any, mine: dict[str, Any], ctx: Ctx | None = None) -> str:
     if rule.type == "reserve":
         span = f"{rule.params.get('start')}–{rule.params.get('end')}"
         return f"Keep {params.get('free', '')} free {rule.name.replace('_', ' ')} ({span})"
-    if rule.type == "buffer" and rule.params.get("minutes") not in (None, "0m", 0):
-        return f"{said}: {rule.params['minutes']}"
+    if rule.type == "buffer" and (kept := in_quarters(rule.params.get("minutes"))):
+        given = rule.params["minutes"]
+        between = isinstance(given, str) and parse_duration(given) != kept  # saved when Rules went in fives, or by hand
+        return f"{said}: {kept}m" + (f" (you set {given}; the plan goes by quarter hours)" if between else "")
     try:
         return said.format(**params)
     except KeyError:

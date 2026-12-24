@@ -495,12 +495,14 @@ function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
   const save = useRuleCommand("rule_edit", (o) => o.result.message ?? "Saved")
   useEffect(() => box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), [])
   const fits = !n || (Number.isFinite(value) && value >= n.low && value <= n.high)
-  const said = !n ? rule.sentence : value === 1 ? n.one : n.said.replace("{n}", String(value))
+  // breathing room goes in quarter hours, as the plan does: an amount typed in between is kept as the next one (24 Dec)
+  const kept = n?.unit === "min" ? Math.ceil(value / n.step) * n.step : value
+  const said = !n ? rule.sentence : kept === 1 ? n.one : n.said.replace("{n}", String(kept))
   const options = rule.strength === "Always" ? (["Always"] as Strength[]) : (["Prefer", "Strongly"] as Strength[])
   const submit = async () => {
     if (!fits) return
-    const input = { name: rule.name, strength, ...(n && value !== n.value ? { number: value } : {}) }
-    const number = n ? { ...n, value } : n
+    const input = { name: rule.name, strength, ...(n && kept !== n.value ? { number: kept } : {}) }
+    const number = n ? { ...n, value: kept } : n
     if (await save(input, changed(rule.name, { sentence: said, strength, number }))) onDone()
   }
   return (
@@ -527,7 +529,7 @@ function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
               <input type="number" className="input" aria-label={n.label} min={n.low} max={n.high} step={n.step} value={Number.isFinite(value) ? value : ""} onChange={(e) => setValue(e.target.value === "" ? Number.NaN : Number(e.target.value))} onKeyDown={(e) => (e.key === "Enter" ? submit() : e.key === "Escape" ? onDone() : undefined)} style={{ width: 90, padding: "4px 8px", fontSize: 12, minHeight: 0 }} />
               <span className="fr-kicker" style={{ color: fits ? undefined : "var(--fr-warn)" }}>
                 {n.unit}
-                {fits ? "" : `: from ${n.low} to ${n.high}`}
+                {fits ? (kept === value ? "" : `, kept as ${kept}`) : `: from ${n.low} to ${n.high}`}
               </span>
             </span>
           </>

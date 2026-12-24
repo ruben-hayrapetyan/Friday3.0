@@ -204,24 +204,27 @@ def rule(type: str, name: str, weight: float = 1.0, **params: Any) -> RuleSpec:
     return RuleSpec(type=type, name=name, weight=weight, params=params)
 
 
+def in_quarters(value: Any) -> int:
+    """An amount of time a rule keeps ("10m", "1h"; a bare number is quarter hours), in minutes as the plan goes by it:
+    whole quarter hours, up, as the engine reads it (engine/rules.parse_units)."""
+    from friday.core.dates import parse_duration  # noqa: PLC0415 (dates reads no settings, but keep this light)
+
+    if isinstance(value, int | float):
+        return int(value) * 15
+    return -(-(parse_duration(str(value)) or 0) // 15) * 15 if value else 0
+
+
 def breathing_room(rules: list[RuleSpec]) -> Any:
     """A to-do's breathing room between blocks in minutes, by its area's name and its kind (the `buffer` rule: its
     own, its area's or its kind's, whichever is most, in whole quarter hours); 0 with the rule off."""
     found = next((r for r in rules if r.type == "buffer" and r.enabled), None)
     params = found.params if found else {}
 
-    def minutes(value: Any) -> int:
-        from friday.core.dates import parse_duration  # noqa: PLC0415 (dates reads no settings, but keep this light)
-
-        if isinstance(value, int | float):
-            return int(value) * 15  # a bare number is quarter hours, as the engine reads it
-        return -(-(parse_duration(str(value)) or 0) // 15) * 15 if value else 0
-
     def room(area: str | None, preset: str | None) -> int:
         return max(
-            minutes(params.get("minutes")),
-            minutes((params.get("by_area") or {}).get(area or "")),
-            minutes((params.get("by_preset") or {}).get(preset or "")),
+            in_quarters(params.get("minutes")),
+            in_quarters((params.get("by_area") or {}).get(area or "")),
+            in_quarters((params.get("by_preset") or {}).get(preset or "")),
         )
 
     return room

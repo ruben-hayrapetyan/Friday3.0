@@ -109,6 +109,20 @@ describe("editing a rule", () => {
     await waitFor(async () => expect(await named("deep_run")).toMatchObject({ sentence: "No more than 2 h of focused work in a row", strength: "Strongly" }))
   })
 
+  it("breathing room typed in between quarter hours says what the plan keeps", async () => {
+    // 24 Dec, the user's answer: the box went in fives, and "10m" was said and saved where the plan kept 15
+    const { user } = await openFriday("/rules?edit=buffer")
+    const minutes = (await screen.findByRole("spinbutton", { name: "Minutes" })) as HTMLInputElement
+    expect([minutes.min, minutes.max, minutes.step]).toEqual(["0", "60", "15"])
+    await user.clear(minutes)
+    await user.type(minutes, "10")
+    expect(editBox().getByText("Breathing room between blocks: 15m")).toBeTruthy()
+    expect(editBox().getByText("min, kept as 15")).toBeTruthy()
+    await user.click(editBox().getByRole("button", { name: "Save" }))
+    expect((await waitForSent("rule_edit")).body).toEqual({ name: "buffer", number: 15, strength: "Prefer" })
+    await waitFor(async () => expect((await named("buffer"))?.sentence).toBe("Breathing room between blocks: 15m"))
+  })
+
   it("won't save a built-in number out of its range", async () => {
     const { user } = await openFriday("/rules")
     const load = (await named("daily_load")) as Rule
