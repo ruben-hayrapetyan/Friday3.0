@@ -72,10 +72,11 @@ export default [
       expect(shared.add && shared.edit, "no add and edit suggestions in the sample")
       await open("/inbox")
       await has(`${shared.add.input.title}`, LIST)
+      // what else waits (a question Friday asks) can come a moment after the suggestions: counted once the two agree
+      const agree = `(() => { const said = document.querySelector(".fr-page-head")?.innerText.match(/(\\d+) to deal with/)?.[1]; return Number(said) === document.querySelectorAll('${LIST} [role=listitem]').length })()`
+      await until(agree, 10_000, "the count to say how many rows there are")
       const titles = await rowTitles(until)
       for (const s of sugg) expect(titles.includes(s.input.title), `${s.input.title} isn't in the list: ${titles}`)
-      const head = await until(`document.querySelector(".fr-page-head")?.innerText`, 5_000)
-      expect(head.includes(`${titles.length} to deal with`), `the count says "${head}" for ${titles.length} rows`)
     }),
   },
   {
@@ -105,7 +106,7 @@ export default [
       await pressButton(until, "Edit")
       await type("Title", title)
       await pressButton(until, "Accept")
-      await rowShows(until, s.input.title, "Accepted")
+      await rowShows(until, title, "Accepted") // under the name you gave it
       const made = await eventually(async () => (await q("items", { status: "all" })).find((i) => i.title === title), 15_000, `the server to add ${title}`)
       expect(made.due === s.input.due, `added due ${made.due}, not the ${s.input.due} found`)
       expect(!(await waiting(q)).some((x) => x.id === s.id), "still waiting on the server after Accept")
@@ -121,7 +122,7 @@ export default [
       await openRow(until, s.input.title)
       await has("A change", LIST)
       await pressButton(until, "Update it")
-      await rowShows(until, s.input.title, "Accepted")
+      await rowShows(until, s.input.title, "Updated")
       await eventually(async () => !(await waiting(q)).some((x) => x.id === s.id), 15_000, "the server to take the change")
       const event = (await q("events", { text: s.input.title })).find((e) => e.title === s.input.title)
       expect(event, `no event ${s.input.title} on the server`)
