@@ -468,7 +468,7 @@ struct SliceView: View {
             }
             let stands = lane.lengthAt.map { min(y($0), yNow) } ?? yNow  // the line the time stands on
             if let up = lane.up {
-                figure(up, lane.upWord, size: lane.big ? 32 : 15, color: Look.ink)
+                figure(up, lane.upWord, size: lane.big ? 32 : 15)
                     .frame(width: width - 12, height: upHeight, alignment: .bottomLeading)
                     .offset(x: 10, y: stands - 6 - upHeight)
                     .accessibilityIdentifier("now.timed")
@@ -482,7 +482,7 @@ struct SliceView: View {
                     .accessibilityIdentifier("now.over")
             }
             if let down = lane.down {
-                figure(down, lane.downWord, size: lane.big ? 20 : 15, color: lane.free ? Look.ink : lane.paint)
+                figure(down, lane.downWord, size: lane.big ? 20 : 15)
                     .frame(width: width - 12, alignment: .leading)
                     .offset(x: 10, y: yNow + 8)
                     .accessibilityIdentifier("now.left")
@@ -519,10 +519,11 @@ struct SliceView: View {
         .offset(y: top)
     }
 
-    private func figure(_ value: String, _ word: String?, size: CGFloat, color: Color) -> some View {
+    /// A length on the slice, in ink: its paint is the block's (24 Dec, the audit: what's left, in yellow, read at 2.6 to 1).
+    private func figure(_ value: String, _ word: String?, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(value).font(.system(size: size, weight: .semibold, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(color).tracking(size > 30 ? -0.6 : 0)
+                .foregroundStyle(Look.ink).tracking(size > 30 ? -0.6 : 0)
             if let word { Text(word).font(Look.printed(.caption)).foregroundStyle(.secondary) }
         }
         .lineLimit(1)
