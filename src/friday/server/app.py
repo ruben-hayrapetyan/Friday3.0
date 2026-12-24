@@ -199,7 +199,8 @@ def create_app(
                 return actor_of(request, conn, services.clock()) not in (PHONE,) and bearer(request) is None
 
         if not await anyio.to_thread.run_sync(yours):
-            raise FieldError("file", "Only you can go back to a backup: do it in Friday's Settings on your Mac")
+            said = linux_app.computer_words("Only you can go back to a backup: do it in Friday's Settings on your Mac")
+            raise FieldError("file", said)
         target = db_path.parent / "backups" / CHOSEN
         target.parent.mkdir(exist_ok=True)
         part = target.with_name(f"{CHOSEN}.part")
