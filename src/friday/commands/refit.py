@@ -14,7 +14,7 @@ import numpy as np
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.settings import minutes_of
-from friday.core.time import format_utc, parse_utc, planning_date, to_local
+from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
 from friday.engine.rules import in_hour_window, matching_weekdays, parse_clock
 from friday.learn.preferences import Comparison, answer_scale, design, fit
 from friday.learn.proposals import propose
@@ -164,7 +164,10 @@ def refit(ctx: Ctx) -> int | None:
     proposals = dict(base.get("proposals") or EMPTY_PROFILE["proposals"])
     proposals["pending"] = proposals.get("pending") or pending_proposal(ctx, found, extras, rules, proposals)
     walls = dict(base.get("wall_decisions") or EMPTY_PROFILE["walls"])
-    walls["pending"] = walls.get("pending") or forbidden_work(ctx, walls)
+    waiting = hard_rule(
+        ctx, walls.get("pending")
+    )  # one no longer hard, or gone, doesn't keep the next from being asked
+    walls["pending"] = waiting.name if waiting else forbidden_work(ctx, walls)
     changes = [
         {"rule": r, "from": round(before.get(r, 1.0), 2), "to": round(t, 2)}
         for r, t in theta.items()
@@ -206,30 +209,43 @@ def pending_proposal(
     return best.name if best else None
 
 
+def is_hard(rule: Any) -> bool:
+    """A "never" rule: a forbid time preference, switched on."""
+    return rule.enabled and rule.type == "time_preference" and rule.params.get("price") == "forbid"
+
+
+def hard_rule(ctx: Ctx, name: str | None) -> Any | None:
+    """The hard rule of this name; none once it's gone, bends or is switched off."""
+    return next((r for r in ctx.settings["rules"] if r.name == name and is_hard(r)), None)
+
+
 def forbidden_work(ctx: Ctx, walls: dict[str, Any]) -> str | None:
-    """A "never" rule (a forbid time preference) that recorded work fell inside, asked about once (§21.6). Work is read
-    on the clock it was done by (19 Dec: read in the zone now, a move put work done in New York's evening inside "no
-    work after 11pm" in Vienna, and took work past 11pm out of it in Los Angeles)."""
-    for rule in ctx.settings["rules"]:
-        if rule.type != "time_preference" or rule.params.get("price") != "forbid" or rule.name in walls["decided"]:
-            continue
-        # As the planner reads the rule (engine/rules/prices.py): its days, or all but `days_except`, by the planning
-        # day, and hours that may run past midnight (audit, 12 Nov: "no work after 11pm", 23:00 to 04:00, matched
-        # nothing, and "only on weekends" asked about Saturday's work).
-        days = matching_weekdays(rule.params.get("days"), rule.params.get("days_except"))
-        lo, hi = (parse_clock(rule.params[k]) if rule.params.get(k) else None for k in ("start", "end"))
-        for r in rows(
-            ctx.conn,
-            "SELECT start_utc, end_utc, created_utc FROM progress WHERE user_id = ? AND source IN "
-            "('timer', 'review', 'retro') AND start_utc IS NOT NULL",
-            [ctx.user_id],
-        ):
-            at = parse_utc(r["start_utc"])
-            zone = ctx.zone_written(r, r["start_utc"])
-            start = to_local(at, zone)
-            day = planning_date(at, zone, ctx.day_start)
-            if day.weekday() in days and in_hour_window(start.hour * 60 + start.minute, lo, hi):
-                return rule.name
+    """A hard rule that recorded work fell inside, asked about once (§21.6)."""
+    asked = (r for r in ctx.settings["rules"] if is_hard(r) and r.name not in walls["decided"])
+    return next((r.name for r in asked if worked_inside(ctx, r)), None)
+
+
+def worked_inside(ctx: Ctx, rule: Any) -> str | None:
+    """When recorded work last began inside a hard rule's hours, on the clock it was done by (19 Dec: read in the zone
+    now, a move put work done in New York's evening inside "no work after 11pm" in Vienna, and took work past 11pm out
+    of it in Los Angeles); none when none did."""
+    # As the planner reads the rule (engine/rules/prices.py): its days, or all but `days_except`, by the planning day,
+    # and hours that may run past midnight (audit, 12 Nov: "no work after 11pm", 23:00 to 04:00, matched nothing, and
+    # "only on weekends" asked about Saturday's work).
+    days = matching_weekdays(rule.params.get("days"), rule.params.get("days_except"))
+    lo, hi = (parse_clock(rule.params[k]) if rule.params.get(k) else None for k in ("start", "end"))
+    for r in rows(
+        ctx.conn,
+        "SELECT start_utc, end_utc, created_utc FROM progress WHERE user_id = ? AND source IN "
+        "('timer', 'review', 'retro') AND start_utc IS NOT NULL ORDER BY start_utc DESC",
+        [ctx.user_id],
+    ):
+        at = parse_utc(r["start_utc"])
+        zone = ctx.zone_written(r, r["start_utc"])
+        start = to_local(at, zone)
+        day = planning_date(at, zone, ctx.day_start)
+        if day.weekday() in days and in_hour_window(start.hour * 60 + start.minute, lo, hi):
+            return format_local(start)
     return None
 
 

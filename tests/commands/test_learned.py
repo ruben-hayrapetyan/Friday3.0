@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from friday.commands.learned import learn_nightly
+from friday.commands.learned import keep, learn_nightly
 from friday.core.db import connect
 from friday.planner.service import replan
 from friday.planner.snapshot import take_snapshot
@@ -108,6 +108,40 @@ def test_in_auto_mode_hours_are_used_at_once(app: App) -> None:
     learned = app.do("learning")
     assert learned["energy"]["in_use"] is True
     assert learned["energy"]["worst"] == [{"day": "Mon", "time": "20:00", "price": 2.0}]
+
+
+# 24 Dec, the audit: the Inbox asked about them with no plain No, only Not now, and it went on asking
+# with the learning set to off in Settings.
+def test_a_no_to_your_hours_is_remembered(app: App) -> None:
+    prices = [[0.0] * 48 for _ in range(7)]
+    prices[0][40] = 2.0  # Monday 8pm
+    kv_set(app.conn, "learned_energy", {"prices": prices, "observations": 5})
+    asked = app.do("learning")
+    assert asked["energy"]["declined"] is False
+    assert asked["digest"] == ["Planned work often slips around Mon 20:00. Plan less deep work there?"]
+    out = app.full("learn_module", payload={"module": "energy", "use": False}, provisional=False)
+    assert out.result["message"] == "Friday won't ask about your good and bad hours again"  # it never used them
+    assert out.generation is None  # nothing it plans with changed
+    keep(app.conn, 1, "learned_energy", {"prices": prices, "observations": 9})  # the next night's
+    learned = app.do("learning")
+    assert learned["energy"]["declined"] is True and learned["digest"] == []
+    app.do("learn_module", module="energy", use=True)  # switched on after all, in Settings
+    assert app.do("learning")["energy"] | {"worst": []} == {
+        "in_use": True,
+        "observations": 9,
+        "worst": [],
+        "declined": False,
+    }
+    assert app.do("learn_module", module="energy", use=False)["message"] == "Stopped using learned good and bad hours"
+
+
+def test_hours_arent_asked_about_with_their_learning_off(app: App) -> None:
+    prices = [[0.0] * 48 for _ in range(7)]
+    prices[0][40] = 2.0
+    kv_set(app.conn, "learned_energy", {"prices": prices, "observations": 5})
+    app.do("settings_set", key="learn", value={"energy": "off"})
+    learned = app.do("learning")
+    assert learned["energy"]["declined"] is True and learned["digest"] == []
 
 
 def test_lengths_set_to_off_in_settings_are_each_kinds_usual_one(app: App) -> None:

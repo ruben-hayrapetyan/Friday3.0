@@ -467,6 +467,65 @@ describe("going over a task again", () => {
   })
 })
 
+describe("what Friday learned about your hours", () => {
+  const worst = [{ day: "Mon", time: "20:00", price: 3 }, { day: "Fri", time: "09:00", price: 2 }, { day: "Mon", time: "08:00", price: 1 }]
+  const learned = (more: Given = {}) => ({ learning: { energy: { in_use: false, observations: 40, worst, ...more } } })
+  const asks = () => row("Plan less deep work when it tends to slip")
+
+  // 24 Dec, the audit: Not now lasted until the next night, when one more day had been counted
+  it("Not now holds while the hours are the same, however many more days Friday has watched", async () => {
+    const page = await open({ ...learned(), ask_later: saved() })
+    await page.user.click(screen.getByRole("button", { name: "Not now" }))
+    await waitFor(() => expect(sent(page, "ask_later")).toHaveLength(1))
+    const { key, evidence } = sent(page, "ask_later")[0] as { key: string; evidence: string }
+    const later = { asks_later: { later: { [key]: evidence } } }
+    cleanup()
+    const [a, b, c] = worst
+    await open({ ...learned({ observations: 43, worst: [c, a, b] }), ...later }) // the same hours, weighed another way
+    expect(asks()).toBeUndefined()
+    cleanup()
+    await open({ ...learned({ worst: [a, b, { day: "Tue", time: "08:00", price: 1 }] }), ...later })
+    expect(asks()).toBeTruthy()
+  })
+
+  it("No is said, and it isn't asked again, nor while the setting is off", async () => {
+    const page = await open({ ...learned(), learn_module: saved() })
+    await page.user.click(screen.getByRole("button", { name: "No" }))
+    await waitFor(() => expect(sent(page, "learn_module")).toEqual([{ module: "energy", use: false }]))
+    cleanup()
+    await open(learned({ declined: true }))
+    expect(asks()).toBeUndefined()
+  })
+})
+
+// 24 Dec, the audit: the page read the rule's name where Friday doesn't send it, so whether to keep a hard rule you had
+// worked past was never asked
+describe("a hard rule you worked past", () => {
+  const LATE = "you:no-work-after-11pm"
+  const wall = (last: string) => ({ questions: { comparisons: [], proposal: null, wall: { rule: LATE, sentence: `You worked during '${LATE}'.`, last }, checkin: false }, rules: [{ name: LATE, sentence: "No work after 11pm", strength: "Always", enabled: true }] })
+
+  it.each([["Keep it hard", true], ["Let it bend", false]])("is asked in its own words; %s", async (button, yes) => {
+    const page = await open({ ...wall("2026-11-10T23:15"), proposal_answer: saved() })
+    expect(row("No work after 11pm")).toBeTruthy()
+    expect(document.body.textContent).not.toContain(LATE)
+    await page.user.click(screen.getByRole("button", { name: button }))
+    await waitFor(() => expect(sent(page, "proposal_answer")).toEqual([{ kind: "wall", name: LATE, yes }]))
+  })
+
+  it("Not now sets it aside until you've worked past it again", async () => {
+    const page = await open({ ...wall("2026-11-10T23:15"), ask_later: saved() })
+    await page.user.click(screen.getByRole("button", { name: "Not now" }))
+    await waitFor(() => expect(sent(page, "ask_later")).toEqual([{ key: `wall:${LATE}`, evidence: "2026-11-10T23:15" }]))
+    const later = { asks_later: { later: { [`wall:${LATE}`]: "2026-11-10T23:15" } } }
+    cleanup()
+    await open({ ...wall("2026-11-10T23:15"), ...later })
+    expect(row("No work after 11pm")).toBeUndefined()
+    cleanup()
+    await open({ ...wall("2026-11-12T23:30"), ...later })
+    expect(row("No work after 11pm")).toBeTruthy()
+  })
+})
+
 describe("copies of several tasks", () => {
   it("Keep one of each leaves out the ones just said to be different", async () => {
     const page = await open({ duplicates: { groups: [copies("Essay", 1, 2), copies("Lab", 3, 4), copies("Quiz", 5, 6)], sources: {} }, not_duplicates: () => saved(), duplicates_merge: () => saved() })

@@ -730,7 +730,7 @@ export function learnModuleSet(client: QueryClient, input: { module?: string; us
     if (!l) return l
     const part = (x: unknown) => (x && typeof x === "object" ? { ...(x as object), in_use: use } : x)
     if (module === "durations") return { ...l, durations_wanted: use, durations: part(l.durations) } as Learning
-    if (module === "energy") return { ...l, energy: part(l.energy) } as Learning
+    if (module === "energy") return { ...l, energy: l.energy && { ...l.energy, in_use: use, declined: !use } } as Learning
     return l
   })
 }
