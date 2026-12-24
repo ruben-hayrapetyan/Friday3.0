@@ -528,6 +528,24 @@ def test_from_one_hour_until_another_is_the_time_between(text: str, want: str) -
 @pytest.mark.parametrize(
     ("text", "want"),
     [
+        ("no work or chores on sundays", "No work on Sun"),
+        ("no work and chores on sundays", "No work on Sun"),
+        ("no chores or work on sundays", "No work on Sun"),
+        ("no work or reading after 9", "No work after 9pm"),
+        ("no work or email after 9pm", "No work after 9pm"),
+        ("no deep work or chores after 9pm", "Deep work or chores before 9pm"),
+        ("no work or gym on sundays", None),  # the gym isn't work: a rule about all work would leave it out
+        ("no work, gym, or reading after 9pm", None),
+    ],
+)
+def test_work_named_with_something_else_is_never_dropped(text: str, want: str | None) -> None:
+    """The first was a rule about chores alone: work was still planned on Sunday."""
+    assert said(text) == want
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
         ("no work from 10pm to 6", "No work between 10pm and 6am"),
         ("no work 10pm-6", "No work between 10pm and 6am"),
         ("no work between midnight and 6", "No work between 12am and 6am"),
@@ -623,3 +641,38 @@ def test_not_working_that_late_is_not_starting_then(text: str) -> None:
 
 def test_not_working_until_a_morning_hour_is_starting_then() -> None:
     assert said("i don't want to work until 10") == "No work before 10am"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "less reading on weekends",
+        "less homework on sundays",
+        "more math on fridays",
+        "fewer chores on weekdays",
+        "work less in the evenings",
+        "no more than usual on fridays",
+    ],
+)
+def test_less_of_something_is_no_rule_about_a_task_called_less(text: str) -> None:
+    assert read(text)[0] is None
+
+
+def test_less_work_is_still_a_days_pace() -> None:
+    assert said("study less on fridays") == "Easy on Fridays"
+    assert said("less work on fridays") == "Easy on Fridays"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no meetings before 10am",
+        "no meetings or calls before 10am",
+        "no meetings, calls or classes before 10am",
+        "skip class on fridays",
+        "no classes on fridays",
+    ],
+)
+def test_events_named_together_are_events_too(text: str) -> None:
+    """Friday never moves your calendar's events: the rule was saved and did nothing."""
+    assert read(text)[0] is None

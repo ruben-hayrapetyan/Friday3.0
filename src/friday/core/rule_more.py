@@ -157,6 +157,12 @@ PACES = {**PACE_WORDS, "grind": "Push", "grinding": "Push", "push": "Push", "bea
 PACE_SAID = "|".join(sorted((re.escape(w) for w in PACES), key=len, reverse=True))
 
 
+# "More math on fridays": how much of one thing, no rule Friday has (24 Dec, the audit: a push for all work).
+MORE_OF_ONE_THING = (
+    r"\b(?:less|more|fewer) (?!(?:work|on|than|intense|relaxed|chill|busy)\b)[a-z]|\b(?:more|less) than usual\b"
+)
+
+
 def read_pace(t: str) -> Reading | None:
     """How hard each named day goes, however it's said: "fridays: easy. saturdays: push. sundays: normal", "go light on
     the days i have choir, which is tues and thurs", "on saturdays i can grind, on sundays go easy, rest of the week
@@ -171,6 +177,8 @@ def read_pace(t: str) -> Reading | None:
     found: dict[str, str] = {}
     pending_pace, pending_days = None, None
     rest_of_week = None
+    if re.search(MORE_OF_ONE_THING, t):
+        return None
     t = re.sub(rf"({DAY}|weekends?|weekdays?)\s+(?:and|&)\s+(?=(?:{DAY}|weekends?|weekdays?)\b)", r"\1/", t)
     for clause in re.split(r"\s*(?:[,;.]|\band\b|\bbut\b|\bthen\b)\s*", t.replace(":", " ")):
         if not clause.strip():
@@ -358,12 +366,22 @@ def clock_of(said: str, rel: str | None) -> str | None:
 
 def subject_left(words: str) -> str | None:
     """What the rule is about: the words left once its frame, times, days and parts are gone; "work" when none."""
-    from friday.core.rule_text import JUNK_SUBJECT, subject_of
+    from friday.core.rule_text import JUNK_SUBJECT, names_events, subject_of
 
     words = re.sub(
         r"\b(?:i )?(?:only )?(?:can't |cannot )?(?:start|study|do|work on|write|read) (?:for )?(?=[a-z])", " ", words
     )
-    left = [w for w in re.findall(r"[a-z0-9']+", words) if w not in FRAME]
+    said = re.findall(r"[a-z0-9']+", words)
+    left = [w for w in said if w not in FRAME]
+    kept = [i for i, w in enumerate(said) if w not in FRAME and w not in ("for", "of")]
+    joins = [i for i in range(kept[0], kept[-1]) if said[i] in ("and", "or", "nor")] if kept else []
+    if joins:  # "math and chem": two names, never one ("math chem") nor one of them (24 Dec, the audit)
+        if len(kept) > 5 or any(j - 1 not in kept or j + 1 not in kept for j in joins):
+            return None
+        names = "".join(" or " if i in joins else f"{w} " for i, w in enumerate(said) if i in joins or i in kept)
+        each = [subject_left(n) for n in names.split(" or ")]
+        subject = None if None in each else subject_of(" or ".join(n for n in each if n))
+        return None if not subject or re.search(JUNK_SUBJECT, subject) else subject
     while left and left[0] in ("for", "of", "work"):
         left = left[1:] if len(left) > 1 or left[0] != "work" else left
         if left == ["work"]:
@@ -377,7 +395,7 @@ def subject_left(words: str) -> str | None:
         return subject
     if len(left) > 3 or any(w in NOT_SUBJECT or w.isdecimal() for w in left):
         return None
-    return None if re.search(JUNK_SUBJECT, subject) else subject
+    return None if re.search(JUNK_SUBJECT, subject) or names_events(subject) else subject
 
 
 # Off work from then ("fridays off after 3pm") or time of your own ("me time after 9pm"): no work then (24 Dec, the

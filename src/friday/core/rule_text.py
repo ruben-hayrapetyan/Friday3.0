@@ -255,11 +255,14 @@ NOT_NAMED = (
     r"|i'm|it|is|are|my|the|so|if|when|unless|keep|make|let|stop|finish|before|after|by|until|between|from|on|in|at"
     r"|breakfast|brunch|lunch|dinner|supper|meals?|optional|skip|easy|push|\d+)\b)"
 )
-NAMED = rf"{NOT_NAMED}[a-z][a-z0-9]*(?: {NOT_NAMED}[a-z0-9]+){{0,2}}"
+NAMED = rf"{NOT_NAMED}(?:[a-z]{{2,5}} \d{{3,4}}\b|[a-z][a-z0-9]*(?: {NOT_NAMED}[a-z0-9]+){{0,2}})"
+# At the start, or after an amount ("at most 3 hours of reading, writing and math a day"), and before any words that say
+# when or how much (24 Dec, the audit: only the first or the last of these names was kept).
 ONE_OF_SEVERAL = (
-    rf"^( ?(?:please )?(?:no |never |don't |do not |only |i (?:hate|don't do|won't do) )?(?:do |any )?)({NAMED}"
-    rf"(?:, {NAMED})*),? (?:and|or|nor|&) ({NAMED})"
-    r"(?= (?:only|on|in|before|after|by|until|till|past|between|from|during)\b)"
+    rf"(^ ?(?:please )?(?:no |never |don't |do not |only |i (?:hate|don't do|won't do) )?(?:do |any )?"
+    rf"|\b(?:h|hrs?|hours?|m|mins?|minutes?) of )({NAMED}(?:, {NAMED})*),? (?:and|or|nor|&) ({NAMED})"
+    r"(?= (?:only|on|in|before|after|by|until|till|past|between|from|during|as (?:late|close)|(?:a|per|each|every) day"
+    r"|daily|noon|midnight|\d))"
 )
 
 
@@ -781,8 +784,11 @@ JUNK_SUBJECT = (
     r"|sat(?:ur)?|sun)(?:day)?s?"
     # 23 Dec, the audit: rules about tasks called "Over", "Skip gym", "Work hard", "Hate", "Midnight", "Work in morning"
     r"|over|skip|cancel|hate|midnight|noon|(?:in|this|that) (?:morning|afternoon|evening|night)"
-    r"|(?:work|study) (?:and|or|hard|harder|late|less|more|much|long|longer))\b|:"
+    r"|(?:work|study) (?:hard|harder|late|less|more|much|long|longer)|spend|spending|per)\b|:"
     r"|^(?:and|or|morning|afternoon|evening|night|free|available)$|^(?:and|or) | (?:and|or)$"
+    # 24 Dec, the audit: about a task called "Less reading"; all work beside what isn't work ("no work or gym")
+    r"|^(?:less|more|fewer)\b|^(?:work|study|studying) (?:and|or) "
+    r"| (?:and|or) (?:work|study|studying)(?= (?:and|or) |$)"
 )
 KNOWN_SUBJECTS = {"work", "deep work", "light work", "undated work", "exam prep", "events", "meals", "pace"}
 # Work with no due date, however it's said, read as "undated work" (3 Nov: undated work is placed by rules).
@@ -1053,6 +1059,11 @@ def subject_of(words: str) -> str:
     s = re.sub(r" (?:straight away|right away|immediately|asap|first thing)$", "", s)  # when, not what
     if re.fullmatch(EXAM_PREP, s):
         return "exam prep"
+    # "work or chores" is all of it (24 Dec, the audit: work was dropped, and the rule about chores alone). Not beside
+    # what isn't work: "work or gym" stays as it is, which no reading takes (JUNK_SUBJECT).
+    names = [n.strip() for n in re.split(r" (?:and|or|nor) |, ", s) if n.strip()]
+    if len(names) > 1 and any(n in PLAIN_WORK for n in names):
+        return s if any(re.fullmatch(NOT_WORK_NAMED, n) for n in names) else "work"
     if s in WORK_WORDS or s in ("finish", "submit", "complete", "write", "deadlines", "everything due"):
         return "work"
     bare = re.sub(r" (?:work|stuff|things|tasks)$", "", s)
@@ -1078,6 +1089,9 @@ def subject_of(words: str) -> str:
     if not s or s in EVERYTHING:
         return "work"
     return "deep work" if s in DEEP else "light work" if s in LIGHT else s
+
+
+PLAIN_WORK = {"work", "school work", "schoolwork", "school", "study", "studying", "anything", "everything"}
 
 
 PACE_WORDS = {
@@ -1980,7 +1994,14 @@ def free_span(t: str, negated: bool = False) -> Reading | None:
 UNCLEAR = r"\b(?:during|after|before|while|until|at|with|when)\b"  # a subject that's a phrase, not a kind of work
 # Events by kind, which a window or days rule can't move (8 Nov: "no meetings before 10" was a rule about a task
 # called "meetings"): the calendar's to keep, Claude's to read.
-EVENTS_BY_KIND = r"^(?:meetings?|calls?|zoom calls?|appointments?|appts?|classes|lectures?|events?|shifts?)$"
+EVENTS_BY_KIND = r"(?:meetings?|calls?|zoom calls?|appointments?|appts?|class(?:es)?|lectures?|events?|shifts?)"
+NOT_WORK_NAMED = rf"{TIME_OFF}|{MEAL}|meals?|{EVENTS_BY_KIND}"
+
+
+def names_events(subject: str) -> bool:
+    """Whether one of the names is of events, alone or in a list (24 Dec, the audit: "no meetings, calls or classes
+    before 10am" was saved as a rule, which nothing followed)."""
+    return any(re.fullmatch(EVENTS_BY_KIND, name.strip()) for name in re.split(r" (?:and|or|nor) |, ", subject))
 
 
 def read_window(t: str, negated: bool) -> Reading | None:
@@ -2013,7 +2034,7 @@ def read_window(t: str, negated: bool) -> Reading | None:
         if negated:
             rel = "after" if rel == "before" else "before"
         subject = subject_of(m[1])
-        if re.fullmatch(EVENTS_BY_KIND, subject):
+        if names_events(subject):
             return None
         return Reading("window", subject, rel=rel, at=at, days=days) if at and not re.search(UNCLEAR, subject) else None
     return None
@@ -2037,7 +2058,7 @@ def read_days(t: str, negated: bool) -> Reading | None:
     if not days_of(m[3]) or re.search(r"\b\d+ ?(?:minutes?|mins?|hours?|hrs?|h|m)\b|\beach way\b|\bmax\b", m[1]):
         return None  # "every day" names no days; "commute 40 minutes each way on tuesdays" isn't work on days
     subject = subject_of(m[1])
-    if re.search(UNCLEAR, subject) or re.fullmatch(EVENTS_BY_KIND, subject):
+    if re.search(UNCLEAR, subject) or names_events(subject):
         return None  # "no work during movie night on thursdays" names no kind of work: Claude reads it
     return Reading("days", subject, rel=rel, days=days_of(m[3]))
 
