@@ -235,6 +235,30 @@ describe("an event's color, from its card", () => {
   })
 })
 
+// 24 Dec, the audit: a birthday's card said "Work keeps off its time", though it takes none: skipping it changed nothing
+describe("a whole-day event's choices", () => {
+  const BIRTHDAY = { ...EVENT, id: 22, title: "Sam's birthday", start: FROM, end: TO, blocks_time: false } as unknown as Item
+  const choices = () => screen.queryByRole("radiogroup", { name: "What you'll do in its time" })
+  it("aren't offered, as it takes no time from work", async () => {
+    await openEvent(BIRTHDAY)
+    expect(screen.getByText("Sam's birthday")).toBeTruthy()
+    expect(choices()).toBeNull()
+    cleanup()
+    await openEvent({ ...BIRTHDAY, left_out: "free" } as unknown as Item) // marked free in its calendar
+    expect(choices()).toBeNull()
+  })
+  it("are, on one that keeps its day from work, till it doesn't", async () => {
+    const { sent, readAgain } = await openEvent({ ...BIRTHDAY, title: "Away", blocks_time: true } as unknown as Item)
+    expect(chosen()).toEqual(["I'm going"])
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    expect(sent("event_choice")).toEqual([{ id: 22, choice: "skip" }])
+    expect(calendar(), "an all-day one isn't crossed out: Friday says no more of it").toBe("Away: automatic, on")
+    await readAgain({ blocks_time: false } as unknown as Partial<Item>)
+    expect(choices()).toBeNull()
+  })
+})
+
 describe("an optional event's choices", () => {
   const GYM = { ...EVENT, id: 21, title: "Gym", optional: true, going: false, gives_way_to: "Essay" } as unknown as Item
   it("going, or not after all, is one change, so one undo takes it back", async () => {

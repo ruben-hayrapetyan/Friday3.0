@@ -833,7 +833,7 @@ struct BlockDetail: View {
                 } else if let event, event.ahead == true {  // on your calendar, past Friday's weeks: as it is
                     aheadFacts(event)
                 } else {
-                    if let event, event.eventKind != "shove", Self.choosable(event) { EventChoice(event: event) }
+                    if let event, event.eventKind != "shove", Day.choosable(event) { EventChoice(event: event) }
                     if let event, event.eventKind != "shove" { calendarRow(event) }
                     if flexible && finished {
                         HStack {  // finished: nothing to start; it says so, and can be opened again
@@ -953,11 +953,6 @@ struct BlockDetail: View {
             }
             .font(.subheadline)
         }
-    }
-
-    /// An event whose time you choose what to do with: not one you hid, filtered, or that holds a to-do's time alone.
-    static func choosable(_ e: Snapshot.Event) -> Bool {
-        e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
     }
 
     /// The card's last row, as the Mac's: might not happen, pin or unlock, skip this one, delete (a repeat asks which).

@@ -4478,6 +4478,30 @@ await test("a day's all-day events fold past three (24 Dec, the audit)") {
     check(Day.allDayRow(12, open: true) == (12, 0), "opened: all")
 }
 
+await test("an all-day event asks nothing of its time unless it keeps it (24 Dec, the audit)") {
+    // a birthday's card said "Work keeps off its time"; skipped then gone to, it took the whole day
+    var birthday = Snapshot.Event(id: 70, title: "Birthday", start: "2026-10-21T00:00", end: "2026-10-22T00:00")
+    birthday.blocksTime = false
+    check(!Day.choosable(birthday), "it holds no time: nothing to ask")
+    birthday.leftOut = "free"
+    check(!Day.choosable(birthday), "marked free in its calendar: the same")
+    birthday.leftOut = nil
+    birthday.blocksTime = nil
+    check(!Day.choosable(birthday), "an older Friday doesn't say: not asked")
+    var away = birthday
+    away.blocksTime = true
+    check(Day.choosable(away), "a whole day that's busy: asked")
+    let lab = snapshotOf(fixture).plan.fixed.first { $0.title == "Chem lab" }!
+    check(Day.choosable(lab), "at a time: as before")
+    // let go, it holds no time, and the Mac says no more of it than that
+    var s = snapshotOf(fixture)
+    s.plan.fixed.append(away)
+    for choice in ["skip", "through"] {
+        let e = Phone.apply(.chose(eventId: 70, choice: choice), to: s, local: -1).plan.fixed.last!
+        check(e.blocksTime == false && e.leftOut == nil && !Day.choosable(e), "\(choice): \(e)")
+    }
+}
+
 await test("work under way is said from when it began, not the last quarter hour (24 Dec, the audit)") {
     // the Mac's plan cuts a block at now, for its calendar: the Now sheet said "Now 9:45–11am, 5m gone"
     let s = snapshotOf(changed { json in

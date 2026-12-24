@@ -251,6 +251,14 @@ enum Day {
     /// open the rest (24 Dec, the audit: a dozen left the day's hours no room).
     static func allDayRow(_ count: Int, open: Bool) -> (shown: Int, more: Int) { open || count <= 3 ? (count, 0) : (3, count - 3) }
 
+    /// Whether an event's card asks what you'll do in its time: not of one you hid, filtered, or that holds a to-do's time
+    /// alone; nor of an all-day one, unless it keeps its day from work (24 Dec, the audit: a birthday's said "Work keeps off
+    /// its time", and skipped then gone to, it did, all day).
+    static func choosable(_ e: Snapshot.Event) -> Bool {
+        if e.isAllDay && e.blocksTime != true { return false }
+        return e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
+    }
+
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
         var start: Int

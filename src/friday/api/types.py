@@ -92,6 +92,7 @@ class ItemOut(Model):
     category_like: str | None = None  # the event it's like, when its clues decided
     category_hint: str | None = None  # the clues' unsure guess, offered on the card and not painted
     chroma_color: str | None = None  # the pigment Chroma showed it in, before your own or its category's
+    blocks_time: bool | None = None  # an event: whether work keeps off its time (an all-day one's doesn't, as a rule)
     left_out: str | None = None  # why it doesn't count as busy: calendar, reminder, free, filtered, skipped or through
     filtered: bool = False  # the categories' filter hides it (office hours), when you hide what it hides
     # On a calendar you hid (planner/hidden.py): its name. Shown in the plan only while you switch it on under Show;

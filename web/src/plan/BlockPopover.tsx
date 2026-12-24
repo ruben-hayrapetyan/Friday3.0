@@ -30,7 +30,7 @@ import { useShell } from "@/shell/ShellContext"
 import { ProjectName, StepOf, useProjectOf } from "@/projects/StepOf"
 import { projectOf, withoutStepProjects } from "@/lib/todo"
 import { useWhatIf, whatIf } from "@/whatif/store"
-import { CHOOSABLE, type Choice } from "./choice"
+import { asks, CHOOSABLE, type Choice } from "./choice"
 import { Elsewhere } from "./Elsewhere"
 import { kindOf } from "./Pieces"
 import { useSaid } from "./said"
@@ -178,7 +178,7 @@ export function BlockPopover() {
             <Icon name="x" />
           </button>
         </div>
-        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={event.id} event={event} read={read} />}
+        {event && event.event_kind !== "shove" && asks(event) && <EventChoice key={event.id} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

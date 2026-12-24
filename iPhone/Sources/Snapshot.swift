@@ -279,6 +279,7 @@ struct Snapshot: Decodable, Equatable {
         var hiddenCalendar: String? = nil  // on a calendar you hid on the Mac
         var filtered: Bool? = nil  // what the categories' filter hides
         var leftOut: String? = nil  // why it doesn't hold its time: skipped, through, free, paused, calendar, filtered
+        var blocksTime: Bool? = nil  // whether it keeps work off its time (24 Dec); none from an older Mac
         var givesWayTo: String? = nil  // the work Friday would skip it for
         var optional: Bool? = nil  // an optional event (gym): Friday's to give to work until you choose
         var going: Bool? = nil  // you said you're going this time

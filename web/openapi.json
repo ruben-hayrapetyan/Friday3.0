@@ -23671,6 +23671,17 @@
       ],
       "title": "Chroma Color"
      },
+     "blocks_time": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Blocks Time"
+     },
      "left_out": {
       "anyOf": [
        {
