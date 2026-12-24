@@ -129,6 +129,35 @@ func serverTests() {
         check(stops.count == 2 && stops[0].hasSuffix("Task.detached { "), "waited for off the main thread")
     }
 
+    test("a server Friday didn't start is started again once it's gone, and never for being slow (24 Dec)") {
+        // Friday opened from the disk image and from Applications: the first quit, its server with it, and the other said
+        // "Reconnecting to Friday…" until it was quit too
+        /// What each look finds, one after another, the last again and again: does it answer, is its port free. Left
+        /// alone (`using` false) after 9 looks.
+        func watched(_ looks: [(answers: Bool, free: Bool)]) -> (gone: Bool, looks: Int) {
+            var at = -1
+            let gone = waited {
+                await Server.gone(using: { at < 8 }, answers: { looks[min(at, looks.count - 1)].answers },
+                                  isFree: { looks[min(at, looks.count - 1)].free }, pause: { at += 1 })
+            }
+            return (gone, at + 1)
+        }
+        let there = (answers: true, free: false), gone = (answers: false, free: true), slow = (answers: false, free: false)
+        check(watched([there, there, gone]) == (true, 4), "gone two looks in a row: \(watched([there, there, gone]))")
+        check(watched([there]) == (false, 9), "there: left alone")
+        check(watched([slow]) == (false, 9), "slow to answer, its port still taken: never stopped to make room")
+        check(watched([gone, there]) == (false, 9), "back by the next look: one restarted by hand")
+        check(watched([gone, slow, gone, there]) == (false, 9), "not two in a row")
+        let stopped = waited {
+            var asked = 0
+            return await Server.gone(using: { asked += 1; return asked < 3 }, answers: { false }, isFree: { true }, pause: {})
+        }
+        check(!stopped, "Friday quit, or started one, meanwhile: nothing to do")
+        let source = (try? String(contentsOfFile: "Sources/Server.swift", encoding: .utf8)) ?? ""
+        let opened = source.components(separatedBy: "private func setUp(").last?.components(separatedBy: "\n    }\n").first ?? ""
+        check(opened.contains("watch()"), "looked at from when Friday opens on it, however it came to")
+    }
+
     test("a first start is set up though one look goes unanswered, and says so when it isn't (24 Dec)") {
         // the look just before the first set-up went unanswered on a busy Mac: "Friday is getting ready…", with no button
         /// Answers in turn, the last again and again; what set-up ends with; its code when it failed, and how often each.

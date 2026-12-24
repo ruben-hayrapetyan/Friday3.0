@@ -26,6 +26,7 @@ final class Server: ObservableObject {
     private var process: Process?
     private var log = ""
     private var restarts: [Date] = []
+    private var watching: Task<Void, Never>?  // a server this app didn't start, looked at now and then
     private var heldBy: String?  // what held the port when Friday last had to move or couldn't start: "Anki"
 
     /// Where `fridayd` may be: what you chose in Settings, then the usual places.
@@ -266,6 +267,35 @@ final class Server: ObservableObject {
         Task { await ensureRunning() }
     }
 
+    /// A server this app didn't start (another copy of Friday's, or `fridayd` run by hand) can't tell it that it has
+    /// stopped, so it's looked at while Friday uses it, and one is started when it's gone (24 Dec, the audit: opened from
+    /// the disk image and from Applications too, quitting the first left the other at "Reconnecting to Friday…").
+    private func watch() {
+        guard process == nil, watching == nil else { return }
+        watching = Task {
+            let gone = await Self.gone(using: { self.state == .ready && self.process == nil },
+                                       answers: { await Self.status() != nil }, isFree: { TestUser.isFree(Self.port) },
+                                       pause: { try? await Task.sleep(for: .seconds(5)) })
+            watching = nil
+            guard gone else { return }
+            state = .starting
+            await ensureRunning()
+        }
+    }
+
+    /// Whether the server stopped, two looks in a row, while it was in use. Its port has to be free too: one only slow
+    /// to answer still has it, and would be stopped to make room.
+    nonisolated static func gone(using: () async -> Bool, answers: () async -> Bool, isFree: () -> Bool,
+                                 pause: () async -> Void) async -> Bool {
+        var missed = 0
+        while await using() {
+            await pause()
+            missed = await answers() || !isFree() ? 0 : missed + 1
+            if missed == 2 { return await using() }
+        }
+        return false
+    }
+
     nonisolated static let restartWindow: TimeInterval = 300
 
     /// Whether to start the server again after it stopped by itself: not a fourth time within five minutes, when
@@ -353,6 +383,7 @@ final class Server: ObservableObject {
             return
         }
         state = .ready
+        watch()
         await tellServerItsPort()
     }
 
