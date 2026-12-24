@@ -10,7 +10,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
-import { query, type Schemas } from "@/api/client"
+import { errorWords, query, type Schemas } from "@/api/client"
 import { Chip, H, Icon, Menu } from "@/components/fr/controls"
 import { DateTimeInput } from "@/components/fr/TimeInput"
 import { useToast } from "@/components/Toasts"
@@ -31,7 +31,7 @@ import { DecisionPane } from "./Decisions"
 import { leftWaiting, type Message, nextAfter, rowOf, shownFields, taken, waitingCount } from "./messages"
 import { Actions, After, Pane } from "./Pane"
 import { type Answer, answer, editsOf, forgetEdits, forgetTaken, keepEdits, unanswer } from "./answers"
-import { useDuplicates, useInbox, useInboxLoaded, useInboxMessages, useLiveAnswers, useToReview } from "./queries"
+import { useDuplicates, useInbox, useInboxMessages, useInboxRead, useLiveAnswers, useToReview } from "./queries"
 import { SourceText } from "./SourceText"
 import { AgainPane, CopiesPane } from "./TaskPanes"
 import { updateSays } from "./updateSays"
@@ -74,10 +74,11 @@ export function InboxPage() {
   // mail or a "will be late" took its place while it was edited, the edits went, and the next letters typed answered
   // the new one). Set as it's drawn, not after: a click made in between was lost to it.
   const hold = () => current && setSelected(current.key)
-  const loaded = useInboxLoaded()
+  const { loaded, reading: unread, error, again } = useInboxRead()
   if (loaded && current && current.key !== selected) setSelected(current.key)
   const archived = inbox?.archived?.length ?? 0 // waits for your OK, so it counts, as the sidebar's badge does
   const count = waitingCount(list) + archived
+  const clear = !unread && !error // all of it read: with nothing in it, it's clear
   const tight = useShell().layout.tight // a narrow window: the list, then one message with a way back
   const [reading, setReading] = useState(false)
   const showList = !tight || !reading
@@ -165,7 +166,7 @@ export function InboxPage() {
       <div className="fr-page-head">
         <span className="fr-h fr-title">Inbox</span>
         <span className="tnum" style={{ color: "var(--color-neutral-500)" }}>
-          {count ? `${count} to deal with` : "All clear"}
+          {count ? `${count} to deal with` : clear ? "All clear" : ""}
         </span>
         <div style={{ flex: 1 }} />
         {!going?.items.length && (
@@ -177,11 +178,19 @@ export function InboxPage() {
       <div className="fr-panel" style={{ display: "grid", gridTemplateColumns: tight ? "minmax(0,1fr)" : "320px minmax(0,1fr)", overflow: "hidden" }}>
         {showList && (
           <div role="list" aria-label="Waiting for you" data-tour="inbox" className="fr-scroll-column" style={{ overflowY: "auto", minHeight: 0, padding: `10px 8px ${dockRoom(40)}`, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 7%, transparent)", display: "flex", flexDirection: "column", gap: 2 }}>
+            {!!error && (
+              <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, padding: 10, fontSize: 13 }}>
+                <span style={{ color: "var(--fr-due)", textWrap: "pretty" }}>Couldn’t read your Inbox: {errorWords(error)}</span>
+                <button className="btn btn-secondary" onClick={again}>
+                  Try again
+                </button>
+              </div>
+            )}
             {!!archived && <Archived items={inbox?.archived ?? []} />}
             {list.map((m) => (
               <Row key={m.key} m={m} on={m.key === current?.key} answered={resolved.find((r) => m.kind === "suggestion" && r.s.id === m.s.id)} onClick={() => open(m.key)} />
             ))}
-            {!list.length && !archived && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>Nothing waiting.</span>}
+            {!list.length && !archived && (unread || clear) && <span style={{ padding: 10, color: "var(--color-neutral-500)" }}>{unread ? "Reading your Inbox…" : "Nothing waiting."}</span>}
             {!!inbox?.set_aside?.length && <SetAside items={inbox.set_aside} />}
           </div>
         )}
@@ -194,7 +203,7 @@ export function InboxPage() {
             )}
             {current ? (
               pane(current)
-            ) : (
+            ) : !clear ? null : (
               <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "60px 40px", maxWidth: 460 }}>
                 <Icon name="tray" size={28} style={{ color: "var(--color-neutral-400)" }} />
                 <H size={26}>{archived ? "Only archived work is left" : "Inbox is clear"}</H>

@@ -271,6 +271,30 @@ describe("Undo under an accepted one", () => {
   })
 })
 
+// 24 Dec, the audit: two accepted a moment apart, the second went back to waiting and then left with no Accepted row
+describe("an answer and a list read a moment before Friday had it", () => {
+  it("stays answered, and waits again once a list asked for after it says so", async () => {
+    const both = { suggestions: [suggestion(1, "Lab report"), suggestion(2, "Quiz 4")], archived: [], set_aside: [] }
+    let arrive: ((x: unknown) => void) | null = null
+    let late = false
+    const page = await open({ ...inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]), inbox: () => (late ? new Promise((go) => (arrive = go)) : both) })
+    late = true
+    act(() => void page.client.refetchQueries({ queryKey: ["inbox"] }))
+    await waitFor(() => expect(arrive).toBeTruthy())
+    await page.user.click(accept())
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toHaveLength(1))
+    await new Promise((go) => setTimeout(go, 20)) // answered, a while after the list was asked for
+    await act(async () => arrive?.(both))
+    await waitFor(() => expect(page.client.isFetching()).toBe(0))
+    expect(row("Lab report").textContent).toContain("Accepted")
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
+    late = false // undone from anywhere: read again, it waits
+    await act(() => page.client.refetchQueries({ queryKey: ["inbox"] }))
+    await waitFor(() => expect(row("Lab report").textContent).not.toContain("Accepted"))
+    expect(screen.getByText("2 to deal with")).toBeTruthy()
+  })
+})
+
 describe("what the Inbox says", () => {
   it("counts archived work waiting for your OK, as the sidebar's badge does", async () => {
     await open(inbox([], { archived: [{ id: 4, title: "Practice prelim", why: "Its exam was at 9am" }] }))
@@ -315,6 +339,40 @@ describe("what the Inbox says", () => {
     await screen.findByText("Too long")
     expect(screen.queryByText(/Friday will remember that/)).toBeNull()
     expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("I left the club")
+  })
+})
+
+// 24 Dec, the audit: "All clear", "Nothing waiting." and "Inbox is clear" stood there before the Inbox had been read, and
+// for good when it couldn't be
+describe("before the Inbox has been read", () => {
+  const clear = () => ["All clear", "Nothing waiting.", "Inbox is clear", "Only archived work is left"].filter((said) => screen.queryByText(said))
+  it("says it's reading, then that it's clear", async () => {
+    let answer!: (x: unknown) => void
+    onePage(TODAY, <InboxPage />, { ...quiet(), inbox: () => new Promise((go) => (answer = go)) })
+    await screen.findByText("Reading your Inbox…")
+    expect(clear()).toEqual([])
+    await act(async () => answer({ suggestions: [], archived: [], set_aside: [] }))
+    await screen.findByText("Inbox is clear")
+    expect(clear()).toEqual(["All clear", "Nothing waiting.", "Inbox is clear"])
+    expect(screen.queryByText("Reading your Inbox…")).toBeNull()
+  })
+
+  it.each(["inbox", "duplicates"])("that %s couldn't be read is said, with a way to try again", async (name) => {
+    let up = false
+    const { user } = await open({ [name]: () => (up ? quiet()[name] : refused("Friday is busy", 500)) })
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Couldn’t read your Inbox: .*busy/)
+    expect(clear()).toEqual([])
+    up = true
+    await user.click(screen.getByRole("button", { name: "Try again" }))
+    await screen.findByText("Inbox is clear")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("one part unread, the rest is still there to deal with", async () => {
+    await open({ ...inbox([suggestion(1, "Lab report")]), duplicates: () => refused("Friday is busy", 500) })
+    expect(row("Lab report")).toBeTruthy()
+    expect(screen.getByRole("alert").textContent).toMatch(/Couldn’t read/)
+    expect(screen.getByText("1 to deal with")).toBeTruthy()
   })
 })
 

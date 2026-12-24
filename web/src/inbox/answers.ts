@@ -29,8 +29,9 @@ export function answer(rs: Answer[]): void {
 }
 
 /** What's still answered against the server's list: an answer while Friday saves it, and once saved, until a list
- * fetched after that still has it waiting. Then it waits again: you undid it, from its toast, ⌘Z or anywhere (23 Nov,
- * found debugging 0.6.6: an undone accept stayed "Accepted" all session and the Inbox's count was one short). */
+ * asked for (`listedAt`) after that still has it waiting. Then it waits again: you undid it, from its toast, ⌘Z or
+ * anywhere (23 Nov, found debugging 0.6.6: an undone accept stayed "Accepted" all session and the Inbox's count was one
+ * short). */
 export function settled(rs: Answer[], listed: Set<number>, listedAt: number): Answer[] {
   return rs.filter((r) => r.commandId === null || !listed.has(r.s.id) || listedAt <= (r.savedAt ?? 0))
 }

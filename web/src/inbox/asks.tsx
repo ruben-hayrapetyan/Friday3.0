@@ -66,10 +66,8 @@ const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => query("rul
 const useClashes = () => useQuery({ queryKey: ["rule_clashes"], queryFn: () => query("rule_clashes") })
 const useLater = () => useQuery({ queryKey: ["asks_later"], queryFn: () => query("asks_later") })
 
-/** Whether everything the questions come from has been read once. */
-export function useAsksLoaded(): boolean {
-  return [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()].every((q) => q.isFetched)
-}
+/** Everything the questions come from. */
+export const useAsksReads = () => [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()]
 
 function useAllAsks(): Ask[] {
   const learning = useLearning().data
