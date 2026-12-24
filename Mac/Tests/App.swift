@@ -351,6 +351,15 @@ func windowTests() {
               "and it opens again as it did the first time")
     }
 
+    test("what Friday's server missed is said again as soon as it's there (24 Dec)") {
+        // a first start that needed Try again: this Mac's calendars came in up to ten minutes later
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(shell.contains("Server.shared.$state.removeDuplicates().filter { $0 == .ready }.sink"), "each time it's ready")
+        let missed = shell.components(separatedBy: "private func serverReady()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(missed.contains("calendars.again()") && missed.contains("ShortcutKeeper.shared.again()"), "the calendars and the keys: \(missed)")
+        onMain { CalendarBridge().again() }  // calendars not allowed, or not sent: nothing to say (and nothing asked)
+    }
+
     test("the menus bring Friday's window back, and name no AI you may not have (23 Dec)") {
         let source = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
         let menus = source.components(separatedBy: "struct FridayMenus").last?.components(separatedBy: "struct MacSettings").first ?? ""

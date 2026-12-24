@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import ServiceManagement
 import SwiftUI
 
@@ -15,11 +16,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let calendars = CalendarBridge()
     private let reminders = RemindersBridge()
     private let things = ThingsBridge()
+    private var whenReady: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if TestUser.isTest { dockIcon.ribbon = "TEST" }
         dockIcon.start()
         timer.openFriday = { [weak self] in self?.show(then: nil) }
+        whenReady = Server.shared.$state.removeDuplicates().filter { $0 == .ready }.sink { [weak self] _ in self?.serverReady() }
         Task {
             if TestUser.current != nil, TestUser.fresh { await StartOver.forget() }  // before the new user's page loads
             await Server.shared.ensureRunning()
@@ -41,6 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await PhoneLinkService.shared.start()  // Friday on your iPhone, through your iCloud (Friday Test for now)
         }
         if !TestUser.isTest { LoginItem.enableOnFirstLaunch() }
+    }
+
+    /// Each time Friday's server is there: what it missed is said again at once (24 Dec, the audit: after a first start
+    /// that needed Try again, this Mac's calendars came in up to ten minutes later, the keys from any app up to a minute).
+    private func serverReady() {
+        calendars.again()
+        ShortcutKeeper.shared.again()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
