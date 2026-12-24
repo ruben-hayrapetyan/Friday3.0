@@ -60,7 +60,16 @@ from friday.commands.taken_off import put_back
 from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds
 from friday.core.db import one, rows
 from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
-from friday.core.items import FieldError, Item, amount_units, apply_preset, validate, with_defaults, would_create_cycle
+from friday.core.items import (
+    FieldError,
+    Item,
+    amount_units,
+    apply_preset,
+    validate,
+    with_defaults,
+    with_its_most,
+    would_create_cycle,
+)
 from friday.core.presets import in_use, kind_called
 from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
@@ -412,7 +421,7 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     values = to_item_values(ctx, given)
     values |= of_yours(values, given)
     base = of_kind(ctx, item, values["preset"], values) if values.get("preset") not in (None, item.preset) else item
-    changed = dataclasses.replace(base, **values)
+    changed = dataclasses.replace(base, **with_its_most(vars(base), values))
     if "preset" in values and changed.when == "fixed" and "event_kind" not in values:
         # an event made a Class or an Exam keeps a class's or an exam's time around it (audit, 8 Nov)
         kind = ctx.settings["presets"].get(changed.preset or "")
@@ -529,8 +538,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)
     if "duration_min" in given or any(getattr(decided, k) != getattr(item, k) for k in LENGTHS):
         values |= {k: getattr(decided, k) for k in LENGTHS}  # those made later as these (22 Dec)
-    template = json.loads(series["template"]) | values
-    series["template"] = json.dumps(template)
+    template = json.loads(series["template"])
+    series["template"] = json.dumps(template | with_its_most(template, values))
     kept = ("template", "dtstart_local", "release_offset_min", "due_offset_min")
     ctx.db.update("series", {"id": item.series_id}, {k: series[k] for k in kept} | {"updated_utc": ctx.now_text})
     for row in rows(
@@ -541,7 +550,8 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     ):
         before = require_item(ctx, row["id"])
         moved = timing_on(ctx, series, row["occurrence_date"]) if row["id"] != item.id else times
-        after = dataclasses.replace(before, **values, **{k: v for k, v in moved.items() if k in times})
+        its = with_its_most(vars(before), values) | {k: v for k, v in moved.items() if k in times}
+        after = dataclasses.replace(before, **its)
         if "min_chunk_min" not in given and amount_units(after) != amount_units(before):
             after.min_chunk_units = fitted_chunk(ctx, before, after)
         validate(after)

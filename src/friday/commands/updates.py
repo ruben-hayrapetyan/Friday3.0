@@ -203,7 +203,7 @@ def has_newer_data(conn: sqlite3.Connection) -> bool:
 
 
 # What a rule's scope or params may hold since 0.8.2 (tests/commands/test_rules_of_another_version.py has all it knew)
-RULE_PARTS_SINCE = ("any_of", "other_days")
+RULE_PARTS_SINCE = ("any_of", "beyond", "other_days")
 
 
 def due(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> bool:

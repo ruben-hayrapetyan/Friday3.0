@@ -133,8 +133,8 @@ def chunk_violations(problem: Problem, solution: Solution, item: EngineItem) -> 
             out.append(Violation("partial_one_sitting", key, f"{placed} of {item.need}"))
     for a, b in chunks:
         chunk_units = int(units[a : b + 1].sum())
-        if chunk_units < item.min_chunk:
-            out.append(Violation("short_chunk", key, f"slots {a}-{b}: {chunk_units} < {item.min_chunk}"))
+        if chunk_units < (least := item.least_piece(range(a, b + 1))):
+            out.append(Violation("short_chunk", key, f"slots {a}-{b}: {chunk_units} < {least}"))
         if item.max_chunk is not None and chunk_units > item.max_chunk:
             out.append(Violation("long_chunk", key, f"slots {a}-{b}: {chunk_units} > {item.max_chunk}"))
     return out

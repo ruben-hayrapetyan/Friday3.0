@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from friday.planner.snapshot import take_snapshot
+from friday.planner.solve import prepared_problem
 from tests.commands.helpers import App, new_app
 
 
@@ -57,3 +59,101 @@ def test_what_waits_on_a_locked_to_do_starts_after_the_lock(app: App) -> None:
     app.do("depend", item_id=then, depends_on_id=first)
     app.do("replan")
     assert min(start for start, _ in blocks(app, then)) >= "2026-10-22T15:00", blocks(app, then)
+
+
+# 24 Dec, the audit: what waits on the lock is wanted by then, and its own due is still its due
+
+
+def late(app: App) -> dict[str, float]:
+    """Hours late, by title."""
+    return app.do("status")["late"]
+
+
+def said(app: App) -> str:
+    """Every word of the Inbox's questions and the plan's notices."""
+    status = app.do("status")
+    return " | ".join([*status["notices"], *(f"{d['title']} {d['detail']}" for d in status["decisions"])])
+
+
+def test_a_locked_practice_exam_leaves_its_study_guide_the_days_after_it(app: App) -> None:
+    """The lock's time became the last the guide could be planned at all: 12 of its 30 hours had no place with three
+    days free before the exam, and the locked practice exam lost its own block."""
+    due = "2026-10-23T14:00"
+    guide = app.do("add", title="Study guide", preset="Exam prep", duration_min=30 * 60, due=due)["item"]["id"]
+    exam = app.do("add", title="Practice exam", preset="Exam prep", duration_min=120, due=due)["item"]["id"]
+    app.do("depend", item_id=exam, depends_on_id=guide)
+    app.do("pin", id=exam, start="2026-10-20T19:00", end="2026-10-20T21:00", kind="locked")
+    app.do("replan")
+    assert blocks(app, exam) == [("2026-10-20T19:00", "2026-10-20T21:00")]
+    assert hours(blocks(app, guide)) == 30 and blocks(app, guide)[-1][1] <= due
+    assert late(app) == {} and "late" not in said(app)
+    assert "Your lock on Practice exam (Tue 7pm) comes before Study guide is done" in said(app)
+
+
+@pytest.mark.parametrize("steps", [False, True], ids=["two to-dos", "two steps"])
+def test_work_done_before_its_own_due_isnt_late_for_a_lock(app: App, steps: bool) -> None:
+    """Outline ended two days before its due and was "17h 30m late", counted from the lock on what waits for it."""
+    due = "2026-10-23T17:00"
+    if steps:
+        paper = app.do("add", title="Paper", preset="Project", due=due, firmness="hard")["item"]["id"]
+        first, then = (
+            app.do("add", title=t, duration_min=m, parent_id=paper)["item"]["id"]
+            for t, m in (("Outline", 1200), ("Draft", 60))
+        )
+    else:
+        first = app.do("add", title="Outline", preset="Assignment", duration_min=1200, due=due)["item"]["id"]
+        then = app.do("add", title="Draft", duration_min=60, due=due, firmness="hard")["item"]["id"]
+        app.do("depend", item_id=then, depends_on_id=first)
+    app.do("pin", id=then, start="2026-10-20T15:00", end="2026-10-20T16:00", kind="locked")
+    app.do("replan")
+    assert blocks(app, first)[-1][1] <= due
+    assert late(app) == {} and "late" not in said(app) and "Keep Draft where you locked it" not in said(app)
+    assert "Your lock on Draft (Tue 3pm) comes before Outline is done" in said(app)
+
+
+def test_past_its_own_due_it_is_late_by_its_own_due(app: App) -> None:
+    first = app.do("add", title="Outline", preset="Assignment", duration_min=1200, due="2026-10-20T17:00")["item"]["id"]
+    then = app.do("add", title="Draft", duration_min=60, due="2026-10-23T17:00", firmness="hard")["item"]["id"]
+    app.do("depend", item_id=then, depends_on_id=first)
+    app.do("pin", id=then, start="2026-10-19T15:00", end="2026-10-19T16:00", kind="locked")
+    app.do("replan")
+    end = blocks(app, first)[-1][1]
+    assert end > "2026-10-20T17:00"
+    day, clock = int(end[8:10]), int(end[11:13]) + int(end[14:16]) / 60
+    assert late(app)["Outline"] == pytest.approx((day - 20) * 24 + clock - 17, abs=0.3)
+
+
+def test_locking_next_weeks_repeat_doesnt_make_this_weeks_late(tmp_path: Path) -> None:
+    app = new_app(tmp_path, horizon_days=14)
+    week = dict(every="sun", due_offset_min=16 * 60, release_offset_min=16 * 60 - 7 * 1440, duration_min=60)
+    laundry = app.do("series_add", title="Laundry", preset="Assignment", **week)["id"]
+    app.do("series_spacing", id=laundry, days=7)
+    app.at("2026-10-24T10:00")
+    app.do("replan")
+    _, after = sorted((r["due_utc"], r["id"]) for r in app.table("items") if r["title"] == "Laundry")[:2]
+    app.do("pin", id=after[1], start="2026-10-30T17:00", end="2026-10-30T18:00", kind="locked")
+    app.do("replan")
+    assert late(app) == {} and "Laundry will be late" not in said(app)
+    assert "Keep Laundry where you locked it" not in said(app)
+    assert "comes before Laundry is done" not in said(app)  # the line on its spacing says how close they are
+
+
+def test_a_rules_last_day_is_counted_from_its_own_due(app: App) -> None:
+    app.do("rule_add", text="if math homework becomes overdue, it must be done before sunday")
+    due = "2026-10-28T17:00"
+    first, then = (
+        app.do("add", title=f"Math homework {k}", preset="Assignment", duration_min=m, due=due, firmness="hard")[
+            "item"
+        ]["id"]
+        for k, m in ((1, 480), (2, 60))
+    )
+    app.do("depend", item_id=then, depends_on_id=first)
+    item = lambda: prepared_problem(take_snapshot(app.conn, app.now_utc))[1].items[f"item:{first}"]  # noqa: E731
+    without = item().cutoff_utc
+    app.do("pin", id=then, start="2026-10-20T15:00", end="2026-10-20T16:00", kind="locked")
+    assert item().cutoff_utc == without is not None
+
+
+def hours(blocks: list[tuple[str, str]]) -> float:
+    minutes = lambda t: int(t[8:10]) * 1440 + int(t[11:13]) * 60 + int(t[14:16])  # noqa: E731
+    return sum(minutes(end) - minutes(start) for start, end in blocks) / 60

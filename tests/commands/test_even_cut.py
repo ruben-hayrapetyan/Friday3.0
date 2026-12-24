@@ -3,6 +3,8 @@ the prep off of one exam but rather cuts the prep off of all exams evenly (but t
 rule)"). Black box, through the commands: the rule as you type it, the plan with it and without, what the Rules page
 and each prep's details say. Three finals' 60 hours of prep in a week: without it one kept 50 hours and another 10."""
 
+import json
+import math
 import random
 from pathlib import Path
 
@@ -10,6 +12,9 @@ import pytest
 
 from friday.core.rule_text import read, sentence
 from friday.planner.service import replan
+from friday.planner.snapshot import take_snapshot
+from friday.planner.solve import prepared_problem
+from friday.planner.store import current_plan
 from tests.commands.helpers import App, new_app
 
 RULE = "If exam prep doesn't all fit, cut every exam's prep evenly"
@@ -172,3 +177,37 @@ def test_random_preps_are_cut_to_the_same_share(tmp_path: Path, seed: int) -> No
         return
     shares = [planned(app, ids[t]) / h for (t, _), h in zip(FINALS[:2], hours[:2], strict=True)]
     assert max(shares) - min(shares) <= 0.02, (seed, hours, shares)
+
+
+# 24 Dec, the audit: prep that waits for other prep that was cut
+
+
+@pytest.mark.parametrize("numbered", [True, False], ids=["parts in order", "a wait you set"])
+def test_prep_that_waits_for_cut_prep_gets_its_share(app: App, numbered: bool) -> None:
+    """The wait asked for the whole of the first one, more than its cut left to plan, so what waited had no time."""
+    app.do("rule_add", text=RULE)
+    titles = ("CS final prep 1", "CS final prep 2") if numbered else ("Study guide for CS final", "CS practice exam")
+    due = "2026-10-21T14:00"
+    first, then = (
+        app.do("add", title=t, preset="Exam prep", due=due, duration_min=20 * 60)["item"]["id"] for t in titles
+    )
+    if not numbered:
+        app.do("depend", item_id=then, depends_on_id=first)
+    app.do("replan")
+    report = json.loads(current_plan(app.conn)["report"])
+    cut = report["even_cut"]["hours"]
+    assert cut[str(first)][1] < 20 and cut[str(then)][1] == cut[str(first)][1]
+    for item in (first, then):
+        assert planned(app, item) == pytest.approx(cut[str(item)][1], abs=0.5), item
+    assert not report["no_room_hours"] and not report["late_hours"]
+
+
+def test_what_waits_for_half_of_cut_prep_waits_for_half_of_whats_left(app: App) -> None:
+    app.do("rule_add", text=RULE)
+    due = "2026-10-21T14:00"
+    guide = app.do("add", title="Study guide", preset="Exam prep", due=due, duration_min=20 * 60)["item"]["id"]
+    exam = app.do("add", title="Practice exam", preset="Exam prep", due=due, duration_min=20 * 60)["item"]["id"]
+    app.do("depend", item_id=exam, depends_on_id=guide, fraction=0.5)
+    items = prepared_problem(take_snapshot(app.conn, app.now_utc))[1].items
+    [wait] = items[f"item:{exam}"].depends_on
+    assert wait.total == items[f"item:{guide}"].total_units < 80 and wait.required == math.ceil(wait.total / 2)

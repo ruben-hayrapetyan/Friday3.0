@@ -19,8 +19,8 @@ from ortools.linear_solver import pywraplp
 from friday.core.pace import DayScales, budget_factor
 from friday.core.time import Grid
 from friday.engine.problem import EngineItem
-from friday.engine.rules import Rule, matching_weekdays
-from friday.engine.rules.measures import Reserve, pacing_fraction, window_share
+from friday.engine.rules import Rule
+from friday.engine.rules.measures import Reserve, pace_of, pacing_fraction, window_share
 from friday.engine.waits import Waits, topological
 
 POINTS_PER_UNIT = 25  # the engine's 100 points per hour, over four 15-minute units
@@ -80,11 +80,11 @@ def usable_units(inp: AllocatorInput) -> list[int]:
     """The time that may be planned each day: utilization × free time, less what reserves keep free."""
     reserves = [r for r in inp.rules if isinstance(r, Reserve)]
     out = []
-    for day in inp.days:
+    for d, day in enumerate(inp.days):
         free = day.free_units
         for rule in reserves:
-            if day.date.weekday() in matching_weekdays(rule.p.days, rule.p.days_except):
-                free -= min(round(rule.p.free * day.scales.reserve_free), free)
+            if rule.on(day.date.weekday()):
+                free -= min(rule.still(day.scales.reserve_free, d == 0), free)
         utilization = min(0.95, inp.utilization * day.scales.utilization)
         out.append(math.floor(utilization * free))
     return out
@@ -141,7 +141,7 @@ def wall_of(item: EngineItem) -> int | None:
     """Where an item's work must stop, as the scheduler's slots stop (engine/prune.py): its cutoff (late work's last
     chance), and its due when it's never planned after it (a hard window: work pointless once late, an exam's prep).
     None: no wall, only prices for lateness."""
-    walls = [t for t in (item.cutoff_utc, item.due_utc if item.window_is_hard else None) if t is not None]
+    walls = [t for t in (item.cutoff_utc, item.own_due if item.window_is_hard else None) if t is not None]
     return min(walls) if walls else None
 
 
@@ -182,16 +182,13 @@ def claims(inp: AllocatorInput) -> tuple[list[int], list[int]]:
 
 
 def goal_by_day(inp: AllocatorInput, item: EngineItem, first: int, last: int) -> dict[int, float]:
-    """What's left of a goal's target, over the days from `first` up to `last` evenly, more on a day whose pace asks
-    for more."""
-    asked = item.target * window_share(item, inp.now_utc, item.due_utc or inp.now_utc)
-    by_day = {
-        d: asked / (last - first) * budget_factor(inp.days[d].scales.target_amount, item.priority)
-        for d in range(first, last)
-    }
-    whole = sum(by_day.values())
-    left = max(0.0, whole - item.progress) / whole if whole > 0 else 0.0
-    return {d: units * left for d, units in by_day.items()}
+    """What's left of what a goal's time asks for, as the plan counts it (`pace_of`), over the days from `first` up to
+    `last`: more on a day whose pace asks for more, and evenly when none of those left asks for any."""
+    due = item.due_utc or inp.now_utc
+    left = max(0.0, item.target * window_share(item, inp.now_utc, due) * pace_of(item, due) - item.progress)
+    asks = {d: budget_factor(inp.days[d].scales.target_amount, item.priority) for d in range(first, last)}
+    whole = sum(asks.values())
+    return {d: left * (ask / whole if whole > 0 else 1 / len(asks)) for d, ask in asks.items()}
 
 
 def room_for_fixed(inp: AllocatorInput) -> list[int]:
@@ -300,20 +297,50 @@ def quotas(inp: AllocatorInput, todo: list[EngineItem], units: dict[str, list[fl
     """Weekly quotas inside the scheduler's horizon, for items due after it; due inside, `late_work` acts. Each is a
     share the plan can meet (23 Dec, the audit): it's a deadlines rule, so one that can't be met reads as late work when
     nothing is, and the plan then gives up what it keeps while nothing is late."""
-    out: dict[str, dict[int, int]] = {}
-    for item in todo:
-        if item.due_utc is None or item.due_utc <= inp.horizon_end_utc:
-            continue
-        per_week: dict[int, float] = {}
+    far = {item.key: item for item in todo if item.due_utc is not None and item.due_utc > inp.horizon_end_utc}
+    weekly: dict[str, dict[int, float]] = {key: {} for key in far}
+    for key, per_week in weekly.items():
         for d in range(min(inp.horizon_days, len(inp.days))):
             week = inp.days[d].week
-            per_week[week] = per_week.get(week, 0.0) + units[item.key][d]
-        last = inp.last_quotas.get(item.key, {})
+            per_week[week] = per_week.get(week, 0.0) + units[key][d]
+    lend_to_sources(far, weekly)
+    out: dict[str, dict[int, int]] = {}
+    for key, item in far.items():
+        last = inp.last_quotas.get(key, {})
         whole = item.shape == "one_sitting"
-        shares = one_sitting_share(item, per_week, last) if whole else split_shares(item, per_week, last)
+        shares = one_sitting_share(item, weekly[key], last) if whole else split_shares(item, weekly[key], last)
         if shares:
-            out[item.key] = shares
-    return after_sources(todo, out)
+            out[key] = shares
+    return after_sources(far, out)
+
+
+def sources_first(far: Mapping[str, EngineItem]) -> list[str]:
+    waits = Waits({k: tuple(d.key for d in it.depends_on if d.key in far) for k, it in far.items()})
+    return topological(waits, list(far))[0]
+
+
+def lend_to_sources(far: Mapping[str, EngineItem], weekly: dict[str, dict[int, float]]) -> None:
+    """What waits gives its time to what it waits for, from the first week on, until that's done: the forecast keeps
+    both as far along as each other, but none of the one can be worked on before all of the other is (24 Dec, the audit:
+    a 20-hour paper that waited for an hour's interview, both due weeks away, had 6 hours in the plan and the interview
+    none, so nothing at all was planned, and the plan read as late)."""
+    order = sources_first(far)
+    behind: dict[str, set[str]] = {key: set() for key in far}  # what waits for each, and what waits for that
+    for key in reversed(order):
+        for dep in far[key].depends_on:
+            if dep.key in far and dep.required > 0:
+                behind[dep.key] |= {key} | behind[key]
+    for key in order:
+        asked = [d.required for k in behind[key] for d in far[k].depends_on if d.key == key]
+        mine = weekly[key]
+        short = max(asked, default=0) - sum(mine.values())
+        for week in sorted(mine):
+            for other in (k for k in order if k in behind[key]):
+                lent = min(short, weekly[other][week])
+                if lent > 0:
+                    weekly[other][week] -= lent
+                    mine[week] += lent
+                    short -= lent
 
 
 def one_sitting_share(item: EngineItem, per_week: Mapping[int, float], last: Mapping[int, int]) -> dict[int, int]:
@@ -358,18 +385,17 @@ def split_shares(item: EngineItem, per_week: Mapping[int, float], last: Mapping[
     return shares
 
 
-def after_sources(todo: list[EngineItem], shares: dict[str, dict[int, int]]) -> dict[str, dict[int, int]]:
+def after_sources(far: Mapping[str, EngineItem], shares: dict[str, dict[int, int]]) -> dict[str, dict[int, int]]:
     """What waits has its shares from the week its sources' shares are done in: earlier ones join that week, and when
-    they aren't done inside the plan's days, nothing after them can be."""
-    items = {item.key: item for item in todo}
-    waits = Waits({k: tuple(d.key for d in it.depends_on if d.key in items) for k, it in items.items()})
-    for key in topological(waits, list(items))[0]:
-        for dep in items[key].depends_on:
+    they aren't done inside the plan's days, or have no share at all, nothing after them can be. Work with no due, or
+    due inside the plan's days, has no share because the plan has it anyway."""
+    for key in sources_first(far):
+        for dep in far[key].depends_on:
             own = shares.get(key)
-            if own is None or dep.required == 0 or dep.key not in shares:
+            if own is None or dep.required == 0 or dep.key not in far:
                 continue
             done, ready = 0, None
-            for week, units in sorted(shares[dep.key].items()):
+            for week, units in sorted(shares.get(dep.key, {}).items()):
                 done += units
                 if done >= dep.required:
                     ready = week
@@ -605,7 +631,7 @@ def apply_quotas(
         item.quotas = dict(allocation.quotas.get(item.key, {}))
         if item.amount == "fixed" and item.due_utc is not None and item.due_utc > horizon_end_utc:
             put = put_by_week(item, grid) if grid is not None else {}
-            if put and item.shape == "one_sitting":
+            if put and (item.shape == "one_sitting" or item.parted):
                 item.quotas = {}  # it's where you put it, whole
                 continue
             # Work due after the horizon goes in only as its quotas say: costing nothing either way, the rest

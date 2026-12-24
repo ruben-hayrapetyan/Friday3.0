@@ -152,14 +152,14 @@ class DeadlineModel:
                 self.m.add(start <= 1 - before)
         if item.shape == "one_sitting":
             self.m.add(sum(self.start[item.key, s] for s in item.allowed) <= 1)
-        if item.min_chunk > 1:  # C7: a chunk that starts covers the minimum
+        if item.min_chunk > 1:  # C7: a chunk that starts covers the minimum, a shorter one if it's the one you're on
             for s in item.allowed:
                 units, j, run = 0, s, []
-                while units < item.min_chunk and j < self.g.S and (item.key, j) in self.x:
+                while units < item.least_piece(run) and j < self.g.S and (item.key, j) in self.x:
                     units += int(self.g.units[j])
                     run.append(j)
                     j += 1
-                if units < item.min_chunk:
+                if units < item.least_piece(run):
                     self.m.add(self.start[item.key, s] == 0)
                 else:
                     for j in run[1:]:

@@ -57,10 +57,18 @@ def test_capacity_is_utilization_of_free_time_under_the_day_cap() -> None:
 
 
 def test_reserves_keep_free_time_scaled_by_the_rest_dial() -> None:
-    reserve = prepared(dict(type="reserve", name="evenings", params=dict(days=["mon"], free="2h")))
-    days = make_days(2, free=40, cap=48, scales=[DayScales(reserve_free=2.0)])
-    caps = day_capacities(AllocatorInput(days, [], reserve, NOW, 14, at(14, "04:00"), utilization=0.5))
-    assert caps == [12, 20]  # Monday keeps 4 h (2 h × rest 2) free: 0.5 × (40 − 16); Tuesday has no reserve
+    caps = lambda day, dials: day_capacities(  # noqa: E731
+        AllocatorInput(
+            make_days(2, free=40, cap=48, scales=dials), [],
+            prepared(dict(type="reserve", name="evenings", params=dict(days=[day], free="2h"))),
+            NOW, 14, at(14, "04:00"), utilization=0.5,
+        )
+    )  # fmt: skip
+    rest = DayScales(reserve_free=2.0)
+    # Tuesday keeps 4 h (2 h × rest 2) free: 0.5 × (40 − 16); Monday has no reserve
+    assert caps("tue", [DayScales(), rest]) == [20, 12]
+    # Monday, 10am: 2½ of its 4 hours went by since you got up (24 Dec, the audit: they were kept again)
+    assert caps("mon", [rest]) == [17, 20]
 
 
 def test_elastic_and_target_items_claim_capacity_before_fixed_work() -> None:

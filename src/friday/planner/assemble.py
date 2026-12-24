@@ -114,14 +114,15 @@ def coarse_overshoot(problem: Problem, blocks: list[Block]) -> dict[int, int]:
 
 
 def late_hours(problem: Problem, plan: Plan, over_units: dict[str, int]) -> dict[int, float]:
-    """Hours each hard item finishes after its due, overflow counted as late."""
+    """Hours each hard item finishes after its due (its own: `EngineItem.own_due`), overflow counted as late."""
     grid, out = problem.grid, {}
     for item in problem.items.values():
-        if item.firmness != "hard" or item.due_utc is None or item.amount != "fixed":
+        due = item.own_due
+        if item.firmness != "hard" or due is None or item.amount != "fixed":
             continue
         slots = plan.get(item.key, ())
-        hours = max(0.0, (int(grid.end[slots[-1]]) - item.due_utc) / 60) if slots else 0.0
-        if item.due_utc <= grid.horizon_end:  # work on a later due waits for its weeks; it isn't late
+        hours = max(0.0, (int(grid.end[slots[-1]]) - due) / 60) if slots else 0.0
+        if due <= grid.horizon_end:  # work on a later due waits for its weeks; it isn't late
             hours += over_units.get(item.key, 0) * UNIT_MIN / 60
         if hours > 0:
             out[id_of(item.key)] = round(hours, 2)
@@ -356,7 +357,8 @@ def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None)
     later and said nothing). Friday keeps your lock, and plans what it waits on to be done by then when there's room
     (planner/build.py due_by_locks); when there isn't, it says so. Nothing is said of the waits Friday adds itself:
     there's none of yours to remove, and locking it was your choice (23 Dec, the audit: "let it stop waiting" was said
-    of long-term work for every short-term to-do of the week)."""
+    of long-term work for every short-term to-do of the week); of a repeat's times kept apart, `closer_notices` says how
+    close they come (24 Dec)."""
     grid, tz, out = problem.grid, problem.grid.spec.timezone, []
     for item in problem.items.values():
         if not item.locked or not item.depends_on:
@@ -364,7 +366,7 @@ def lock_waits(problem: Problem, plan: Plan, held: dict[str, str] | None = None)
         first = min(int(grid.start[s]) for s in item.locked)
         for dep in item.depends_on:
             other = problem.items.get(dep.key)
-            if other is None or dep.required <= 0 or dep.why in WAITS_ADDED:
+            if other is None or dep.required <= 0 or dep.why in WAITS_ADDED or dep.why == "spacing":
                 continue
             done_at = done_by(problem, plan.get(dep.key, ()), dep.required)
             if done_at is not None and done_at + dep.lag_min <= first:
