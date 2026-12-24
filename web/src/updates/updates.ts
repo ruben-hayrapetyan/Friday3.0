@@ -134,7 +134,10 @@ export function headline(status: UpdateStatus): string {
   if (status.state === "downloading") return `Downloading Friday ${shownOf(newest(status))}`.trim()
   if (status.state === "ready") return `Friday ${shownOf(newest(status))} is ready to go in`
   const next = newest(status)
-  return next ? `Friday ${shownOf(next)} is out` : "Friday is up to date"
+  if (next) return `Friday ${shownOf(next)} is out`
+  // up to date only once it has looked, and could (24 Dec, the audit: said with no Wi-Fi, over why it couldn't)
+  if (status.state === "failed") return "Couldn't look for a new version"
+  return status.last_checked ? "Friday is up to date" : "Friday hasn't looked for a new version yet"
 }
 
 /** When Friday last looked, as people say it: "just now", "5 minutes ago", "yesterday", "on November 3". */
