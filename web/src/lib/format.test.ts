@@ -115,6 +115,14 @@ describe("a task said with whose it is", () => {
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
   })
+  // 24 Dec, the audit: "Email Sam", a step of "AI", was shown without it
+  it("isn't said by letters inside another word", () => {
+    expect(named("Email Sam", "AI")).toBe("Email Sam: AI")
+    expect(named("Start sketch", "Art")).toBe("Start sketch: Art")
+    expect(named("Read C++ notes", "C++")).toBe("Read C++ notes")
+    expect(named("AI: email Sam", "ai")).toBe("AI: email Sam")
+    expect(named("Précis", "Pr")).toBe("Précis: Pr")
+  })
 })
 
 // 23 Dec, the audit: a flight on Thursday at 4am (the usual day start) was "Wed, end of day" in Search and the Now bar:
