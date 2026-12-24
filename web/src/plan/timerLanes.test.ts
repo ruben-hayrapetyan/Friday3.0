@@ -13,6 +13,11 @@ describe("the timers drawn on the calendar", () => {
     ])
     expect(laneBox(1, 2)).toEqual({ left: "calc(50% + 3px)", width: "calc(50% - 6px)" })
   })
+  // 24 Dec, the audit: one alongside read at another moment than the main one has its own count
+  it("one alongside that says when it was read counts from then", () => {
+    const [lane] = timerLanes(null, [{ item_id: 3, title: "B", elapsed_s: 5, at: Date.now() - 60_000 }], 999)
+    expect(Math.round(lane.seconds)).toBe(65)
+  })
   it("one timer keeps the whole column; one timed alongside a planned block (drawn by the plan) gets it alone", () => {
     expect(timerLanes({ key: "main", title: "A", seconds: 60 }, [], 0).map((l) => l.lanes)).toEqual([1])
     expect(laneBox(0, 1)).toEqual({ left: "calc(0% + 3px)", width: "calc(100% - 6px)" })

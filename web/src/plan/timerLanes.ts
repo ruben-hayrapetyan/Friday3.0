@@ -1,6 +1,7 @@
 // Everything being timed, drawn live on the calendar side by side (15 Nov, a client: "timing two tasks at once but only
 // one is getting recorded in the calendar as im doing it"; you chose both, side by side): the main timer, when the
 // calendar draws it from the timer, and each one timed alongside it, each in its share of the column.
+import { type Counting, secondsOn } from "@/hooks/useClock"
 import { fromMin, type Span } from "@/lib/time"
 
 /** The least a timer is drawn at: a line of words. */
@@ -10,9 +11,10 @@ export type Timed = { key: string; title: string; seconds: number }
 export type Lane = Timed & { lane: number; lanes: number }
 
 /** The timers to draw, in lanes: `main` (null when the plan's block already shows it) first, then those alongside.
- * `drift` is how many seconds have passed since the server said how long each had run. */
-export function timerLanes(main: Timed | null, alongside: { item_id: number | null; title?: string | null; elapsed_s?: number }[], drift: number): Lane[] {
-  const all: Timed[] = [...(main ? [main] : []), ...alongside.map((a) => ({ key: `along-${a.item_id}`, title: a.title ?? "", seconds: (a.elapsed_s ?? 0) + drift }))]
+ * One alongside counts from when it was read (`at`), as every timer does; `drift`, the seconds since the main one was
+ * read, stands in for one that doesn't say. */
+export function timerLanes(main: Timed | null, alongside: (Counting & { item_id: number | null; title?: string | null })[], drift: number): Lane[] {
+  const all: Timed[] = [...(main ? [main] : []), ...alongside.map((a) => ({ key: `along-${a.item_id}`, title: a.title ?? "", seconds: a.at != null ? secondsOn({ ...a, at: a.at }) : (a.elapsed_s ?? 0) + drift }))]
   return all.map((t, lane) => ({ ...t, lane, lanes: all.length }))
 }
 

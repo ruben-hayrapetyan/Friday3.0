@@ -11,7 +11,7 @@ import type { Item, Schemas } from "@/api/client"
 import { EstimateNudge } from "@/components/EstimateNudge"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { Icon, Menu } from "@/components/fr/controls"
-import { sittingOf, useElapsed } from "@/hooks/useClock"
+import { useElapsed } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
 import { placeEvent } from "@/hooks/useDrop"
 import { useItem, useItems, useSettings, useStatus, useWhy } from "@/hooks/queries"
@@ -375,7 +375,7 @@ export function BlockPopover() {
 function Expected({ itemId }: { itemId: number }) {
   const status = useStatus().data
   const timer = [status?.timer, ...(status?.alongside ?? [])].find((t) => t?.item_id === itemId)
-  const running = useElapsed(timer?.elapsed_s, sittingOf(timer))
+  const running = useElapsed(timer)
   return <EstimateNudge itemId={itemId} runningMin={timer ? running / 60 : 0} />
 }
 

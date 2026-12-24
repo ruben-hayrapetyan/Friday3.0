@@ -12,6 +12,12 @@ describe("what's going on at once (21 Nov: timing CATC, then lunch, then math)",
     expect(going.map((r) => [r.title, r.kind, !!r.main])).toEqual([["CATC", "timer", false], ["Lunch", "meal", false], ["MATH 1910", "timer", true]])
   })
 
+  // 24 Dec, the audit: the pill's times were counted from when it was drawn
+  it("each timer goes with when its seconds were read, for its count", () => {
+    const status = { timer: { ...timer(2, "MATH 1910", "2026-11-21T13:05"), at: 5000 }, alongside: [{ ...timer(1, "CATC", "2026-11-21T12:00"), at: 4000 }] } as unknown as Schemas["StatusOut"]
+    expect(runningNow(status, undefined).map((r) => [r.elapsed_s, r.at])).toEqual([[30, 4000], [30, 5000]])
+  })
+
   it("one thing, or none: no list to draw side by side", () => {
     expect(runningNow({ timer: timer(1, "CATC", "2026-11-21T12:00"), alongside: [] } as unknown as Schemas["StatusOut"], { on: true, eating: null } as unknown as Schemas["MealsOut"])).toHaveLength(1)
     expect(runningNow(undefined, undefined)).toEqual([])

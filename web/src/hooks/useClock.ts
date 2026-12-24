@@ -44,19 +44,28 @@ export function useDate(): string {
   return fromMin(useClock()).slice(0, 10)
 }
 
-/** Which sitting a timer is on, for useElapsed: another one, or the same one started at another time, counts afresh. */
+/** Which sitting a timer is on: another one, or the same one started at another time, counts afresh. */
 export const sittingOf = (t: { item_id?: number | null; started?: string | null } | null | undefined): string | null => (t ? `${t.item_id}|${t.started}` : null)
 
-/** Seconds on a running timer, ticking once a second. `elapsed` is as of its fetch, so every fetch rebases it; so does
- * another sitting (`of`), whose seconds may be the same number (23 Dec, the audit: B, started the second A was, counted
- * from A's beginning). */
-export function useElapsed(elapsed: number | null | undefined, of: string | null): number {
+/** A running timer: `elapsed_s` is how long it had run `at`, when the page read or set it (hooks/queries.ts useStatus,
+ * now/instant.ts). */
+export type Counting = { item_id?: number | null; started?: string | null; elapsed_s?: number | null; at?: number }
+
+/** Its seconds now. */
+export const secondsOn = (t: Counting & { at: number }): number => (t.elapsed_s ?? 0) + (Date.now() - t.at) / 1000
+
+/** Seconds on a running timer, ticking once a second, from when they were read: every place says the same, whenever it
+ * came on screen (24 Dec, the audit: each counted from when it was opened, so a block's card said 0:15 beside the Now
+ * bar's 0:40, and starting another alongside set the first back). Without that moment, from when it was first seen;
+ * another sitting counts afresh (23 Dec, the audit: B, started the second A was, counted from A's beginning). */
+export function useElapsed(timer: Counting | null | undefined): number {
   const [, tick] = useState(0)
-  const base = useMemo(() => ({ at: Date.now(), elapsed: elapsed ?? 0 }), [elapsed, of])
+  const seen = useMemo(() => Date.now(), [timer?.elapsed_s, sittingOf(timer)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const on = timer != null
   useEffect(() => {
-    if (elapsed == null) return
+    if (!on) return
     const id = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(id)
-  }, [elapsed])
-  return elapsed == null ? 0 : base.elapsed + (Date.now() - base.at) / 1000
+  }, [on])
+  return timer ? secondsOn({ ...timer, at: timer.at ?? seen }) : 0
 }

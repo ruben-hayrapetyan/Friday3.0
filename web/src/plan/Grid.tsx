@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { Block, Item, Schemas } from "@/api/client"
 import { type Drag, justDragged, minuteAt, selectionFrom, useDragging } from "@/components/calendar/useDrag"
 import { useToast } from "@/components/Toasts"
-import { nowMin, sittingOf, useClock, useElapsed } from "@/hooks/useClock"
+import { nowMin, useClock, useElapsed } from "@/hooks/useClock"
 import { retimeBlock, retimeEvent } from "@/hooks/useDrop"
 import { useGhosts, useItems, useNow, useStatus } from "@/hooks/queries"
 import { movedSince } from "@/lib/drag"
@@ -65,7 +65,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const current = nowData?.current?.key
   const status = useStatus().data
   const timer = status?.timer
-  const elapsed = useElapsed(timer?.elapsed_s, sittingOf(timer))
+  const elapsed = useElapsed(timer)
   const drift = timer ? elapsed - (timer.elapsed_s ?? 0) : 0 // seconds since the server said, for those alongside too
   const open = new Set((useItems().data ?? []).map((i) => i.id))
   const moved = useMoved(plan)

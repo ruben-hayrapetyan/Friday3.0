@@ -5,7 +5,8 @@
 
 import type { QueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
-import { nowMin } from "@/hooks/useClock"
+import { type Counting, nowMin } from "@/hooks/useClock"
+import { dayStartMin } from "@/lib/dayStart"
 import { fromMin, toMin } from "@/lib/time"
 import { asChosen } from "@/plan/choice"
 import { pending } from "@/plan/pending"
@@ -98,7 +99,7 @@ export function known(client: QueryClient, id: number): Known | null {
 }
 
 export function started(s: Status, id: number, alongside: boolean, title: string | null = null, replaces: number | null = null): Status {
-  const timer: Timer = { item_id: id, title, started: fromMin(nowMin()), minutes: 0, elapsed_s: 0 }
+  const timer: Timer & Counting = { item_id: id, title, started: fromMin(nowMin()), minutes: 0, elapsed_s: 0, at: Date.now() }
   const others = [...(s.alongside ?? []), ...(s.timer ? [s.timer] : [])].filter((t) => t.item_id !== id && t.item_id !== replaces)
   return { ...s, timer, alongside: alongside || replaces !== null ? others : [] }
 }

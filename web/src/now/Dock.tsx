@@ -135,7 +135,7 @@ export function Dock() {
 
 /** Minimal's pill: the dot, what's on (or free), and its main round actions; the rest is a tap away. */
 function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, onOpen }: { now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; timer: Schemas["TimerOut"] | null; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
-  const seconds = useElapsed(timer?.elapsed_s, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -367,7 +367,7 @@ const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overf
  * a moment before, Done stopped what had just begun and marked that done). */
 function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; thenSame: boolean }) {
   const started = timer.started ?? null
-  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
@@ -479,7 +479,7 @@ function StartedAt({ id, started, onClose }: { id: number; started: string; onCl
     optimistic: (client, input) => {
       const from = input.at as string
       const elapsed = Math.max(0, (nowMin() - toMin(from)) * 60 + new Date().getSeconds())
-      const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, minutes: Math.floor(elapsed / 60) })
+      const fix = (t: Schemas["TimerOut"]) => ({ ...t, started: from, elapsed_s: elapsed, at: Date.now(), minutes: Math.floor(elapsed / 60) })
       const main = (s?: Schemas["StatusOut"]) => s?.timer?.item_id === id // or one beside it
       client.setQueryData<Schemas["StatusOut"]>(["status"], (s) => (!s ? s : main(s) ? (s.timer ? { ...s, timer: fix(s.timer) } : s) : { ...s, alongside: (s.alongside ?? []).map((t) => (t.item_id === id ? fix(t) : t)) }))
       if (main(client.getQueryData<Schemas["StatusOut"]>(["status"])))
@@ -730,7 +730,7 @@ function PillOfSeveral({ running, dot, marks, round, onOpen }: { running: Runnin
 
 /** One thing going on, in the pill of several: a pulse (or the meal's icon), its name, how long so far. */
 function Going({ r, dot }: { r: Running; dot: string }) {
-  const seconds = useElapsed(r.kind === "timer" ? r.elapsed_s : null, `${r.key}|${r.started}`)
+  const seconds = useElapsed(r.kind === "timer" ? r : null)
   const nowMin = useClock()
   const soFar = r.kind === "timer" ? hms(seconds) : dur(Math.max(0, nowMin - (r.started ? toMin(r.started) : nowMin)))
   // Only names give way, a long one far before a short one ("Lunch" whole beside "Prep: PHYS 1112 Prel…"); the dot and
@@ -824,7 +824,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
   const id = timer.item_id as number
   const title = timer.title ?? ""
   const started = timer.started ?? null
-  const seconds = useElapsed(timer.elapsed_s ?? 0, sittingOf(timer))
+  const seconds = useElapsed(timer)
   const nowMin = useClock()
   const { color } = useLook()
   const task = useItem(id).data?.item
