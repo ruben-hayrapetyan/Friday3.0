@@ -157,3 +157,39 @@ def test_a_difference_too_small_to_be_more_than_rounding_isnt_said() -> None:
     assert difference({"chunk_cost": 1200}, {"chunk_cost": 1199}, rules) == "Much the same, arranged differently"
     assert difference({"chunk_cost": 1200}, {"chunk_cost": 1000}, rules) == "Fewer, longer sittings"
     assert difference({}, {"energy": 3}, rules) == "Arranged differently; but less work in your best hours"
+
+
+# 24 Dec, the audit: once part of today's plan was behind you, "another way" was your own plan over again ("Much the
+# same, arranged differently"): your plan still has what's past, and a way starts now.
+
+
+@pytest.fixture
+def light(tmp_path: Path) -> App:
+    """One sensible arrangement: Essay by 1pm, Reading by 8pm, class from 2 to 6."""
+    app = new_app(tmp_path)
+    app.do("add", title="Essay", preset="Assignment", due="2026-10-19T13:00", duration_min=180)
+    app.do("add", title="Reading", preset="Reading", due="2026-10-19T14:00", duration_min=60)
+    app.do("add", title="Class", when="fixed", start="2026-10-19T14:00", end="2026-10-19T23:00")
+    replan(app.conn, app.now_utc)
+    return app
+
+
+def arranged(blocks: list[dict]) -> set[tuple[str, str]]:
+    """What's worked on in each quarter hour from now on, however it's cut into blocks."""
+    return {(b["title"], minute) for b in blocks for minute in quarters(b["start"], b["end"])}
+
+
+def quarters(start: str, end: str) -> list[str]:
+    return [str(m) for m in range(utc(start), utc(end), 15)]
+
+
+@pytest.mark.parametrize("at", ["09:00", "10:00", "11:00", "11:05"])
+def test_your_own_plan_isnt_offered_as_another_way(light: App, at: str) -> None:
+    light.at(f"2026-10-19T{at}")
+    replan(light.conn, light.now_utc)
+    now = f"2026-10-19T{'11:15' if at == '11:05' else at}"
+    mine = arranged([b | {"start": max(b["start"], now)} for b in light.do("plan")["blocks"] if b["end"] > now])
+    for seed in (1, 2, 3):
+        way = light.do("other_way", seed=seed)["way"]
+        assert way is None or arranged(way["blocks"]) != mine, seed
+    assert all(arranged(w["blocks"]) != mine for w in light.do("other_ways")["ways"])

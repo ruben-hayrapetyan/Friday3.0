@@ -17,7 +17,7 @@ from friday.planner.assemble import AssembledPlan
 from friday.planner.learning import learnable
 from friday.planner.snapshot import at_your_weights, read_snapshot, take_snapshot
 from friday.planner.store import current_plan, kv_get
-from friday.planner.views import WAY_TRIES, signature
+from friday.planner.views import WAY_TRIES, signature, yours_ahead
 from friday.planner.views import other_way as find_way
 from friday.planner.views import other_ways as find_ways
 
@@ -40,7 +40,7 @@ def other_way(ctx: Ctx, inp: OtherWayInput) -> OneWayOut:
     app asks for them one at a time and keeps the first two unlike each other."""
     snapshot = take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
     weights, plan = find_way(snapshot, inp.seed)
-    yours = signature(plan.blocks) == signature(snapshot.plan_blocks)
+    yours = signature(plan.blocks) == signature(yours_ahead(snapshot))
     way = None if yours else way_out(ctx, current_report(ctx), weights, inp.seed, plan)
     return OneWayOut(way=way, tries=WAY_TRIES, wanted=WAYS)
 
