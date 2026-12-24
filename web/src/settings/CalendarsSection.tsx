@@ -5,7 +5,7 @@
 
 import { Fragment, useRef, useState } from "react"
 import { CalendarName } from "@/components/fr/CalendarName"
-import { Chip, Icon, Menu, MenuChoice, Switch, useMenuClose } from "@/components/fr/controls"
+import { Chip, Icon, Menu, MenuChoice, Switch, useListKeys, useMenuClose } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useTogether } from "./together"
 import { useSettings } from "@/hooks/queries"
@@ -232,14 +232,16 @@ export function PigmentMenu({ value, onPick, own = null }: { value: string | nul
   const box = useRef<HTMLSpanElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const escape = useMenuClose(open, setOpen, box, button)
+  const list = useRef<HTMLDivElement>(null)
+  const arrows = useListKeys(open, list)
   return (
-    <span ref={box} style={{ position: "relative" }} onKeyDown={escape}>
+    <span ref={box} style={{ position: "relative" }} onKeyDown={(e) => (escape(e), arrows(e))}>
       <button ref={button} className="fr-menu-button" onClick={() => setOpen(!open)} aria-haspopup="listbox" aria-expanded={open}>
         <MenuChoice options={[null, ...PIGMENTS.map((p) => p.id)].map((id) => ({ value: id ?? "", label: <Pigment id={id} own={own} light={light} gap={6} /> }))} value={value ?? ""} />
         <Icon name="caret-down" size={12} />
       </button>
       {open && (
-        <div className="fr-menu-list fr-float" role="listbox" style={{ minWidth: 170 }}>
+        <div ref={list} className="fr-menu-list fr-float" role="listbox" style={{ minWidth: 170 }}>
           {[null, ...PIGMENTS.map((p) => p.id)].map((id) => (
             <button key={id ?? "none"} role="option" aria-selected={id === value} onClick={() => (onPick(id), setOpen(false), button.current?.focus())}>
               <Pigment id={id} own={own} light={light} gap={8} />

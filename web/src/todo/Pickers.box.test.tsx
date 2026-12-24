@@ -104,3 +104,91 @@ describe("the repeat picker", () => {
     expect(picked).toHaveBeenLastCalledWith({ every: "rrule:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;COUNT=5", perWindow: null })
   })
 })
+
+// 24 Dec, the audit: Escape in a length box of a dialog put the length back and closed the dialog too, with what you
+// had filled in lost (a native dialog closes on an Escape nothing took).
+describe("Escape in a length box in a dialog", () => {
+  it("puts back what was there first, and only then is the dialog's", async () => {
+    const user = userEvent.setup()
+    render(<LengthInput value={90} onPick={vi.fn()} />)
+    const box = screen.getByRole("textbox", { name: "Length" }) as HTMLInputElement
+    await user.clear(box)
+    await user.type(box, "3h")
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(false) // taken
+    expect(box.value).toBe("1h 30m")
+    expect(fireEvent.keyDown(box, { key: "Escape" })).toBe(true) // the dialog's
+  })
+})
+
+// 24 Dec, the audit: 80h typed for an ongoing project read "→ 80h" and was saved as 60h with nothing said
+describe("the most a length can be", () => {
+  it("is said, and what's over it isn't saved", async () => {
+    const picked = vi.fn()
+    const user = userEvent.setup()
+    render(<LengthInput value={null} onPick={picked} most={60 * 60} />)
+    const box = screen.getByRole("textbox", { name: "Length" }) as HTMLInputElement
+    await user.type(box, "80h{Enter}")
+    expect(screen.getByText("At most 60h")).toBeTruthy()
+    expect(box.value).toBe("80h")
+    expect(box.getAttribute("aria-invalid")).toBe("true")
+    fireEvent.blur(box)
+    expect(picked).not.toHaveBeenCalled()
+    await user.type(box, "60h{Enter}")
+    expect(picked.mock.calls).toEqual([[3600]])
+  })
+
+  it("in a field's Or type box too", async () => {
+    const picked = vi.fn()
+    const user = userEvent.setup()
+    render(<LengthField label="Hours a week" value={60} onPick={picked} most={60 * 60} />)
+    await user.click(screen.getByRole("button", { name: /^Hours a week: / }))
+    await user.type(screen.getByRole("textbox", { name: "Hours a week, typed" }), "61h{Enter}")
+    expect(screen.getByText("At most 60h")).toBeTruthy()
+    expect(picked).not.toHaveBeenCalled()
+  })
+})
+
+// 24 Dec, the audit: a bare time already past today was moved to tomorrow twice, by Friday's own reading and again
+// here, so "3pm" typed at 3:05pm on the 23rd was read as the 25th; and a slow answer for what was typed before showed
+// for what's typed now.
+describe("a due as Friday reads it", () => {
+  function reads() {
+    const waiting = new Map<string, (due: string) => void>()
+    vi.stubGlobal("fetch", vi.fn((url: string) => new Promise<Response>((go) => {
+      const text = new URL(String(url), "http://friday.test").searchParams.get("text") as string
+      waiting.set(text, (due) => go(new Response(JSON.stringify({ fields: { due_local: due }, spans: [], warnings: [] }))))
+    })))
+    return waiting
+  }
+  const due = () => document.querySelector("[data-due-reading]")?.textContent
+  afterEach(() => (vi.unstubAllGlobals(), vi.useRealTimers()))
+
+  it("is the day it says, not the day after it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(2026, 11, 23, 15, 5))
+    const waiting = reads()
+    const user = userEvent.setup()
+    render(<DuePicker value={null} today="2026-12-23" onPick={vi.fn()} />)
+    await user.type(screen.getByLabelText("Due"), "dec 23 3pm")
+    await waitFor(() => expect(waiting.has("x due dec 23 3pm")).toBe(true))
+    waiting.get("x due dec 23 3pm")?.("2026-12-23T15:00")
+    await waitFor(() => expect(due()).toMatch(/3pm/))
+    expect(due()).toMatch(/\(today\)/)
+  })
+
+  it("is of the words there now, not an answer for the ones before", async () => {
+    const waiting = reads()
+    const user = userEvent.setup()
+    render(<DuePicker value={null} today="2026-12-23" onPick={vi.fn()} />)
+    const box = screen.getByLabelText("Due")
+    await user.type(box, "dec 30")
+    await waitFor(() => expect(waiting.has("x due dec 30")).toBe(true))
+    await user.type(box, " 5pm")
+    await waitFor(() => expect(waiting.has("x due dec 30 5pm")).toBe(true))
+    waiting.get("x due dec 30 5pm")?.("2026-12-30T17:00")
+    await waitFor(() => expect(due()).toMatch(/5pm/))
+    waiting.get("x due dec 30")?.("2026-12-30T23:59")
+    await new Promise((go) => setTimeout(go, 30))
+    expect(due()).toMatch(/5pm/)
+  })
+})

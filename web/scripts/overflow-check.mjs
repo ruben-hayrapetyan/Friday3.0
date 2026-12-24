@@ -27,6 +27,8 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : u
 const only = option("--only")
 const shots = option("--shots")
 const widths = (option("--widths") ?? "1440,390").split(",").map(Number)
+// a state's own `also`: widths between a laptop's and a phone's it's looked at too, unless the widths are given
+const between = option("--widths") ? [] : [720, 1000]
 
 // What to look at: a page (or, given the server's address, a function finding one), and what to press there first.
 // `open` presses every folded row's button (in the page's column, or in the one a selector names); `each` opens every
@@ -107,7 +109,8 @@ const STATES = [
   { name: "what's on this page", path: "/", click: ["Menu?", "What's on this page"] },
   { name: "tour", path: "/", click: ["Menu?", "What's on this page", "Take the tour"], then: ["Next", "Next", "Next"] },
   { name: "to-do", path: "/todo" },
-  { name: "to-do details", path: "/todo", each: ".fr-todo-line", most: 2 },
+  // half a screen too (24 Dec, the audit: beside its details the list had no room for a title)
+  { name: "to-do details", path: "/todo", each: ".fr-todo-line", most: 2, also: [720, 1000] },
   { name: "projects & exams", path: "/projects" },
   { name: "new exam", path: "/projects", click: ["New exam"] },
   { name: "new project", path: "/projects", click: ["New project"] },
@@ -335,11 +338,12 @@ async function main() {
   const findings = []
   const problems = []
   try {
-    for (const width of widths) {
+    for (const width of [...widths, ...between]) {
       const [w, h] = SIZES[width] ?? [width, 900]
       await page("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
       for (const state of STATES) {
         if (only && !state.name.includes(only)) continue
+        if (!widths.includes(width) && !state.also?.includes(width)) continue
         const began = Date.now()
         try {
           await answer(state.answer && (await state.answer(sample.base)))

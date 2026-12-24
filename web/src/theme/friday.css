@@ -302,12 +302,6 @@ body {
 [data-tight] .fr-todo-row > :nth-child(4) {
   display: none !important;
 }
-[data-tight] .fr-todo-split[data-open] {
-  grid-template-columns: minmax(0, 1fr) !important;
-}
-[data-tight] .fr-todo-split[data-open] > :first-child {
-  display: none !important;
-}
 [data-tight] .fr-rule-row {
   grid-template-columns: 36px minmax(0, 1fr) 60px !important;
 }
@@ -465,6 +459,11 @@ body {
 }
 .fr-chip:hover {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+.fr-chip:disabled {
+  background: transparent;
+  opacity: 0.45;
+  cursor: default;
 }
 .fr-chip[aria-pressed="true"] {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
@@ -648,22 +647,37 @@ kbd.fr-kbd {
   overflow: hidden;
 }
 
-/* A block's card is open at the top right: the toasts stand beside it rather than over its ✕ (the audit, 31 Oct). */
+/* What's open at the right has its ✕ where the toasts stand: they stand beside it rather than over it (the audit, 31 Oct:
+   a block's card; 24 Dec: a to-do's details and the drawer, where Undo lay right on the ✕). */
 @media (min-width: 760px) {
   body:has(.fr-block-card) .fr-toasts {
     right: 376px !important;
     max-width: calc(100vw - 376px - 16px);
   }
 }
-/* Narrower, the card is the window's width: they go to its foot instead. */
+body:has(.fr-todo-split[data-open="beside"]) .fr-toasts {
+  right: 424px !important;
+}
+body:has(.fr-drawer:not([data-over])) .fr-toasts {
+  right: max(376px, calc(var(--fr-drawer-room, 352px) + 12px)) !important; /* a block's card can be open over it */
+}
+/* Where it fills the page, they go to the foot instead, above the Now bar. */
 @media (max-width: 759.98px) {
   body:has(.fr-block-card) .fr-toasts {
     top: auto !important;
-    bottom: 16px;
+    bottom: max(16px, calc(var(--fr-dock, 0px) + 12px));
     left: 16px;
     right: 16px !important;
     align-items: center !important;
   }
+}
+body:has(.fr-todo-split[data-open="alone"]) .fr-toasts,
+body:has(.fr-drawer[data-over]) .fr-toasts {
+  top: auto !important;
+  bottom: max(16px, calc(var(--fr-dock, 0px) + 12px));
+  left: 16px;
+  right: 16px !important;
+  align-items: center !important;
 }
 
 /* A day's deadlines in its header (plan/DueCount.tsx): red, and plainly a button (3 Nov). */

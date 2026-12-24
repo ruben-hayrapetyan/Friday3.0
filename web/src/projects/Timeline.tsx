@@ -5,11 +5,11 @@ import type { Item, Schemas } from "@/api/client"
 import { H, Icon } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useHorizon } from "@/hooks/queries"
-import { clock, dur, startWhen, weekday, when } from "@/lib/format"
+import { clock, dur, startWhen, weekday } from "@/lib/format"
 import { dayRange, fromMin, toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
-import { dueAt, finishWords, frame, place } from "./gantt"
+import { dueAt, finishLine, frame, place } from "./gantt"
 
 type Project = Schemas["ProjectOut"]
 type Block = Schemas["BlockOut"]
@@ -31,13 +31,7 @@ export function Timeline({ p, steps, tone }: { p: Project; steps: Item[]; tone: 
   const day = layout.tight ? 54 : 72 // the narrowest a day gets before the chart scrolls
   const nowAt = fromMin(now)
   const showNow = nowAt.slice(0, 10) >= f.first && x(nowAt) > 0 && x(nowAt) < 100
-  const finish = p.planned_finish
-  const line =
-    p.status === "unplanned"
-      ? "Some steps don't fit before the due: free up time, or move the due."  // (a client: "give them a length" showed though all had one)
-      : finish && due
-        ? `Planned to finish ${when(finish, today)}, ${finishWords(finish, due)}.`
-        : ""
+  const line = finishLine(p, today, nowAt)
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
@@ -84,7 +78,7 @@ export function Timeline({ p, steps, tone }: { p: Project; steps: Item[]; tone: 
           </div>
         </div>
       </div>
-      {line && <span style={{ fontSize: 12, color: tone }}>{line}</span>}
+      {line && <span data-finish style={{ fontSize: 12, color: tone }}>{line}</span>}
     </div>
   )
 }

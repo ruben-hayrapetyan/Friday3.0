@@ -4610,6 +4610,10 @@ export interface components {
             item?: components["schemas"]["ItemOut"] | null;
             /** Series Id */
             series_id?: number | null;
+            /** Title */
+            title?: string | null;
+            /** Repeats */
+            repeats?: string | null;
             /**
              * Occurrences
              * @default 0

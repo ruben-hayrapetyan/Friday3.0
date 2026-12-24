@@ -178,3 +178,34 @@ describe("words that come with no key pressed", () => {
     expect(saved.mock.calls).toEqual([["3h"]])
   })
 })
+
+// 24 Dec, the audit: with half of a due retyped, Return took the due out (the browser gives half a date as blank), where
+// leaving the box put the old one back. The same however you finish, and nothing you cleared whole is put back.
+describe("half a date", () => {
+  const open = () => {
+    const saved = vi.fn()
+    const view = render(<DateTimeInput label="Due" value="2026-12-14T17:00" onChange={saved} />)
+    const box = screen.getByLabelText("Due day") as HTMLInputElement
+    const half = (badInput: boolean) => {
+      Object.defineProperty(box, "validity", { configurable: true, value: { badInput } })
+      type(box, "")
+    }
+    return { saved, box, half, ...view }
+  }
+  it.each([
+    ["Return", ({ box }: ReturnType<typeof open>) => fireEvent.keyDown(box, { key: "Enter" })],
+    ["leaving the box", ({ box }: ReturnType<typeof open>) => fireEvent.blur(box)],
+    ["what holds it going away", ({ unmount }: ReturnType<typeof open>) => unmount()],
+  ])("is put back, not taken out, by %s", (_, finish) => {
+    const at = open()
+    at.half(true)
+    finish(at)
+    expect(at.saved).not.toHaveBeenCalled()
+  })
+  it("a day cleared whole, then Return, is none", () => {
+    const { saved, box, half } = open()
+    half(false)
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(saved).toHaveBeenCalledTimes(1)
+  })
+})

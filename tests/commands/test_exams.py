@@ -98,3 +98,22 @@ def test_prep_that_gives_no_number_still_goes_by_its_department_or_tag(app: App)
         "add", title="Practice problems", preset="Exam prep", due="2026-11-05T12:00", duration_min=60, area="Algebra"
     )
     assert listed(app) == {"MATH 2940 Prelim": ["Math prelim prep"], "Linear algebra final": ["Practice problems"]}
+
+
+# 24 Dec, the audit: a licensing exam five months off was added ("Exam and its prep added"), then on no page, as
+# only a term ahead was listed; and one moved past that left the page, its popup closing over it.
+
+
+def test_an_exam_you_made_is_listed_however_far_off(app: App) -> None:
+    far = prelim(app, "Licensing exam", "2027-05-14")
+    app.do("add", title="Study guide", preset="Exam prep", due="2027-05-13T23:59", duration_min=120, before=[far])
+    near = prelim(app, "CS 2800 Prelim 2", "2026-10-28")
+    assert listed(app) == {"CS 2800 Prelim 2": [], "Licensing exam": ["Study guide"]}
+    app.do("edit", id=near, start="2027-11-02T19:30", end="2027-11-02T21:00")  # moved, it stays too
+    assert list(listed(app)) == ["Licensing exam", "CS 2800 Prelim 2"]
+
+
+def test_a_repeating_one_you_made_is_listed_for_the_term_only(app: App) -> None:
+    app.do("add", title="Quiz", preset="Exam", start="2026-10-23T10:00", end="2026-10-23T10:20", every="week")
+    days = [e["item"]["start"][:10] for e in app.do("exams")]
+    assert days[0] == "2026-10-23" and days[-1] < "2027-02-20"

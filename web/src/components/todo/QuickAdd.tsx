@@ -11,7 +11,6 @@ import { useShell } from "@/shell/ShellContext"
 
 type Parsed = Schemas["ParseOutput"]
 
-
 /** How a quick-add line reads, asked of the server 120 ms after typing stops. An answer that comes once the line has
  * changed is dropped (the audit, 12 Nov: "essay fri"'s came after the box was emptied, and showed its due on nothing). */
 export function useParsed(text: string): Parsed | null {
@@ -28,6 +27,24 @@ export function useParsed(text: string): Parsed | null {
   return parsed
 }
 
+/** A line as it reads now, title and all: "pset due today" and a quick Enter has a due, which the reading of a moment ago
+ * hadn't. Null when Friday doesn't answer. */
+export async function readLine(text: string): Promise<(Read & { title: string | null }) | null> {
+  const fields = await query("parse", { text }).then((p) => p.fields ?? {}, () => null)
+  return fields && { ...readFields(fields), title: typeof fields.title === "string" ? fields.title : null }
+}
+
+const A_REPEAT = "a repeat Friday knows"
+const A_DAY = "a day Friday knows"
+
+/** What Friday couldn't read of a line: a repeat or a day it doesn't know (23 Dec, the audit: "gym every blue moon" was
+ * added once with nothing said). The parser's other notes are on the chips already; nor is one said of what's `set`
+ * another way. */
+export function unknownIn(warnings: string[] | undefined, set: { repeat?: boolean; due?: boolean } = {}): string | undefined {
+  const unsaid = [...(set.repeat ? [] : [A_REPEAT]), ...(set.due ? [] : [A_DAY])]
+  return warnings?.find((w) => unsaid.some((words) => w.includes(words)))
+}
+
 /** Add, shown in the lists at once (now/instant.ts addedStandIn); `hint`, what the box read of the line just before.
  * One with a time of its own isn't a to-do: it's on the calendar then, so no row stands in for it, and the message says
  * where it went (23 Dec, the audit: "call mom sat 3pm" was "Added call mom", and in no list). */
@@ -35,9 +52,12 @@ export function useAdd(hint: () => AddHint & { start?: string | null } = () => (
   const { today } = useShell()
   return useCommand("add", {
     label: (out) => {
-      const item = out.result.item
+      // a repeat is no one item: its name, and how it goes (24 Dec, the audit: "Added  (120)")
+      const { item, series_id, warnings, title, repeats } = out.result
       const at = item?.when === "fixed" && item.start ? ` to your calendar: ${startWhen(item.start, today)}` : ""
-      return `Added ${item?.title ?? ""}${out.result.occurrences ? ` (${out.result.occurrences})` : ""}${at}`
+      const often = repeats ? `, ${repeats[0].toLowerCase()}${repeats.slice(1)}` : ""
+      const unknown = unknownIn(warnings, { repeat: series_id != null, due: !!item?.due })
+      return `Added ${item?.title ?? title ?? "it"}${at}${often}${unknown ? `. ${unknown}.` : ""}`
     },
     optimistic: (client, input) => {
       const { start, ...said } = hint()
@@ -47,8 +67,8 @@ export function useAdd(hint: () => AddHint & { start?: string | null } = () => (
 }
 
 /** Said when a line wasn't added and another is already being typed: which one, and a way back for it (23 Dec, the
- * audit: only why was said, and the line was gone). */
-export const notAdded = (line: string, putBack: () => void): Toast => ({ message: `“${line.trim()}” wasn’t added.`, tone: "error", action: { label: "Put it back", run: putBack } })
+ * audit: only why was said, and the line was gone); none once the box it came from is gone. */
+export const notAdded = (line: string, putBack?: () => void): Toast => ({ message: `“${line.trim()}” wasn’t added.`, tone: "error", ...(putBack ? { action: { label: "Put it back", run: putBack } } : {}) })
 
 /** A line put back in the box, before what's being typed there. */
 export const before = (line: string, typed: string): string => (typed.trim() ? `${line.trim()} ${typed.trimStart()}` : line)

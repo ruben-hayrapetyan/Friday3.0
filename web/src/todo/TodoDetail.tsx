@@ -8,6 +8,7 @@ import { useDayList } from "@/breaks/usePlannedWhen"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { underWay, useRunningMin } from "@/hooks/useRunning"
 import { useAreas, useItem, useNow, useSettings, useStatus, useWhy } from "@/hooks/queries"
 import { clock, dur, weekday, when } from "@/lib/format"
 import { fromMin, toMin } from "@/lib/time"
@@ -17,7 +18,7 @@ import { StepOf, useProjectOf } from "@/projects/StepOf"
 import { TimesApart, useSeriesRow } from "@/settings/Repeating"
 import { usePresets } from "./AddBox"
 import { progress } from "./groups"
-import { fadingSaid } from "./fading"
+import { fadingSaid, whyLate } from "./fading"
 import { lengthWords } from "./lengthWords"
 import { LogWork } from "./LogWork"
 import { DuePicker, LengthPicker, LengthStepper, ListPicker } from "./Pickers"
@@ -101,7 +102,9 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const deleteSeries = useCommand("series_delete", { label: (o) => o.result.message ?? "Deleted" })
   const [asking, setAsking] = useState(false)
   const [logging, setLogging] = useState(false)
-  const halfLife = (useSettings().data as { fading_late?: { half_life_days?: number } } | undefined)?.fading_late?.half_life_days ?? 3
+  const late = useSettings().data as { fading_late?: { half_life_days?: number; kinds?: string[] }; pointless_late?: { kinds?: string[] } } | undefined
+  const halfLife = late?.fading_late?.half_life_days ?? 3
+  const running = useRunningMin(id)
   const series = useSeriesRow(detail?.item.series_id) // a repeating task: its times apart are set here too (8 Nov)
   const project = useProjectOf(detail?.item)?.project
   const projectDue = !detail?.item.due && project?.due ? project : undefined
@@ -119,8 +122,28 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
       </Aside>
     )
   const item = detail.item
-  const p = progress(item)
   const isDone = item.status === "done"
+  const shown = isDone ? item : underWay(item, running) // with the sitting under way; what's set by hand starts from the saved
+  const p = progress(shown)
+  if (item.status === "dropped")
+    // deleted while it was open, here or on the phone: what else there was to press, Friday refuses (24 Dec, the audit)
+    return (
+      <Aside>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+            <span className="fr-h" style={{ fontSize: 30, lineHeight: 1, overflowWrap: "anywhere" }}>
+              {item.title}
+            </span>
+            <span style={{ fontSize: 13, color: "var(--color-neutral-400)" }}>This was deleted.</span>
+          </div>
+          <Close onClose={onClose} />
+        </div>
+        <button className="btn btn-secondary" onClick={() => reopen({ id })} style={{ alignSelf: "flex-start" }}>
+          <Icon name="arrow-counter-clockwise" />
+          Open again
+        </button>
+      </Aside>
+    )
   // being timed, alone or beside another, as the plan's card decides it: Pause; else always a start (23 Dec, the audit:
   // none while the plan had it on now, and "Start now" for one timed alongside, which stopped the other)
   const timedNow = status?.timer?.item_id === id || !!status?.alongside?.some((t) => t.item_id === id)
@@ -162,7 +185,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
           <span style={{ color: "var(--color-neutral-300)" }}>{p.text}</span>
           <span style={{ display: "flex", gap: 8, color: "var(--color-neutral-500)" }}>
-            {item.remaining_min != null ? `${dur(item.remaining_min)} left${item.done_min ? ` · ${dur(item.done_min)} done` : ""}` : ""}
+            {shown.remaining_min != null ? `${dur(shown.remaining_min)} left${shown.done_min ? ` · ${dur(shown.done_min)} done` : ""}` : ""}
             {!isDone && (
               <button className="fr-link" onClick={() => setLogging(!logging)} title="Time you worked on it without the timer" style={{ fontSize: 12 }}>
                 Log time
@@ -186,7 +209,7 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           // ← and → a twentieth at a time, Home and End none and all (the audit, 31 Oct: no keyboard way)
           onKeyDown={(e) => {
             if (isDone || item.remaining_min == null) return
-            const now = p.pct / 100
+            const now = progress(item).pct / 100
             const share = e.key === "ArrowRight" || e.key === "ArrowUp" ? now + 0.05 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? now - 0.05 : e.key === "Home" ? 0 : e.key === "End" ? 1 : null
             if (share === null) return
             e.preventDefault()
@@ -260,8 +283,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             size="small"
           />
           <span className="fr-kicker">
-            {item.expires == null ? (item.pointless_late ? "As for all exam prep. " : "") : "Your choice for this one. "}
-            {item.pointless_late ? "Never planned after it's due." : item.fading_late ? fadingSaid(item.preset, halfLife) : "Planned late if it can't be on time."}
+            {item.expires != null ? "Your choice for this one. " : item.pointless_late && late ? `${whyLate(item.preset, late.pointless_late)}. ` : ""}
+            {item.pointless_late ? "Never planned after it's due." : item.fading_late ? fadingSaid(item.preset, halfLife, whyLate(item.preset, late?.fading_late)) : "Planned late if it can't be on time."}
           </span>
         </span>
         <span className="fr-kicker" title="Laundry, a long simulation, a download: you start it, then it runs while you do other work">
@@ -329,6 +352,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </>
         )}
       </div>
+      {/* done, there's none to come: only what became of those it had (24 Dec, the audit: "Nothing planned yet.") */}
+      {(!isDone || sessions.length > 0) && (
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
           <span className="fr-h" style={{ fontSize: 16 }}>
@@ -365,10 +390,11 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             </span>
           </button>
         ))}
-        {!ahead.length && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
+        {!ahead.length && !isDone && <span className="fr-kicker">{nothingPlanned(detail.note, item)}</span>}
         {/* exam prep your rule cut with every exam's, in the plan's words (30 Nov: planner/even_cut.py) */}
         {detail.cut && <span className="fr-kicker" data-cut style={{ textWrap: "pretty" }}>{detail.cut}.</span>}
       </div>
+      )}
       {why && (
         <div style={{ padding: 12, borderRadius: "var(--radius-md)", background: "color-mix(in srgb, var(--color-accent) 8%, var(--color-bg))", display: "flex", flexDirection: "column", gap: 4 }}>
           <span style={{ fontSize: 12, color: "var(--color-accent-300)" }}>Why these times</span>
@@ -407,12 +433,15 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </button>
         )}
         {asking && item.series_id != null ? (
-          <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
+          <span style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <button className="btn btn-ghost" onClick={() => (drop({ id }), onClose())}>
               Just this one
             </button>
             <button className="btn btn-ghost" onClick={() => (deleteSeries({ id: item.series_id as number, from_id: id }), onClose())} style={{ color: "var(--fr-due)" }}>
               From this one on
+            </button>
+            <button className="fr-link" onClick={() => setAsking(false)} style={{ fontSize: 12 }}>
+              Cancel
             </button>
           </span>
         ) : (

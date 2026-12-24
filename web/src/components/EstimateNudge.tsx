@@ -7,6 +7,7 @@ import { useItem } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { useSteps } from "@/hooks/useSteps"
 import { dur } from "@/lib/format"
+import { useWhatIf, whatIf } from "@/whatif/store"
 
 const STEPS = [-15, 15, 30, 60]
 const SAVE_AFTER_MS = 700
@@ -21,7 +22,9 @@ export function EstimateNudge(props: { itemId: number; runningMin?: number }) {
 function Nudge({ itemId, runningMin = 0 }: { itemId: number; runningMin?: number }) {
   const item = useItem(itemId).data?.item
   const edit = useCommand("edit", { label: (o) => `${o.result.item.title}: ${dur(o.result.item.duration_min ?? 0)} expected` })
-  const { shown, set, changing } = useSteps(item?.duration_min ?? null, (to) => edit({ id: itemId, duration_min: to }), SAVE_AFTER_MS)
+  useWhatIf() // drawn again as what's tried changes
+  const real = whatIf.triedLength(itemId) ?? item?.duration_min ?? null
+  const { shown, set, changing } = useSteps(real, (to) => edit({ id: itemId, duration_min: to }), SAVE_AFTER_MS)
   if (!item || item.amount !== "fixed" || item.duration_min == null) return null
   const total = shown ?? item.duration_min
   const left = total - item.done_min - Math.floor(runningMin)

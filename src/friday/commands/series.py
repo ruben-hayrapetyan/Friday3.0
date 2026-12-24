@@ -793,6 +793,17 @@ def pattern(ctx: Ctx, row: dict[str, Any]) -> str:
     return describe(with_end(row["rrule"], last) if last else row["rrule"])
 
 
+def goes(ctx: Ctx, row: dict[str, Any]) -> str:
+    """`pattern`, with how many times each it's for: "Every week, 3 times"."""
+    return pattern(ctx, row) + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
+
+
+def added_repeat(ctx: Ctx, series_id: int) -> tuple[str, str]:
+    """A repeat just made: its name, and how it goes, as Settings → Repeating says it."""
+    row = load_series(ctx, series_id)
+    return json.loads(row["template"]).get("title", ""), goes(ctx, row)
+
+
 def its_rule(ctx: Ctx, row: dict[str, Any]) -> str:
     """A repeat's rule on its own clock; a calendar's is kept as the calendar writes it, its end in UTC."""
     return local_rule(row["rrule"], row["zone"] or ctx.tz)
@@ -1290,9 +1301,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 title=template.get("title", ""),
                 area=areas.get(template.get("area_id")),
                 fixed=template.get("when_kind", template.get("when")) == "fixed",  # `add` keeps it as "when"
-                pattern=pattern(ctx, row)
-                + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
-                + (imported_times(row) if row["external_id"] else ""),
+                pattern=goes(ctx, row) + (imported_times(row) if row["external_id"] else ""),
                 next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),

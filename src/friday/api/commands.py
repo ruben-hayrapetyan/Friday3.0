@@ -51,6 +51,10 @@ class AddInput(ItemFields):
 class AddOutput(Model):
     item: ItemOut | None = None
     series_id: int | None = None
+    # a repeat has no one `item`: its name, and how it goes in words ("Every Mon and Wed"), to say what was added
+    # (24 Dec, the audit: "Added  (120)", how many times it had been laid out)
+    title: str | None = None
+    repeats: str | None = None
     occurrences: int = 0
     warnings: list[str] = []
 
