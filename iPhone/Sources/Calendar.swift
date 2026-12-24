@@ -1059,7 +1059,7 @@ struct EventChoice: View {
         let now: String? = event.leftOut == "skipped" ? "skip"
             : ["through", "free"].contains(event.leftOut ?? "") || event.holds != nil ? "through"
             : optional && event.going != true ? nil : "going"
-        VStack(alignment: .leading, spacing: 6) {
+        if Day.asksOnlyGoing(event) { wholeDay(skipping: now == "skip") } else { VStack(alignment: .leading, spacing: 6) {
             choice("going", "I'm going", event.givesWayTo != nil && now != "going" ? "Go anyway: work keeps off it" : "Work keeps off its time", now)
             choice("through", "Work through it", "You're there, and Friday plans work in its time", now)
             choice("skip", "Skip it", "You're not going: crossed out, its time free", now)
@@ -1069,7 +1069,19 @@ struct EventChoice: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("What you'll do in its time")
+        .accessibilityLabel("What you'll do in its time") }
+    }
+
+    /// A whole day's answer, and the way back (24 Dec, the user's answer: one you skipped said nothing of it).
+    private func wholeDay(skipping: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(skipping ? "You're skipping it." : "You're going.").font(.subheadline)
+            Spacer(minLength: 0)
+            Button(skipping ? "I'm going" : "Skip it") { Task { await phone.choose(event, skipping ? "going" : "skip") } }
+                .buttonStyle(.bordered).tapFeedback()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Whether you're going")
     }
 
     private func choice(_ id: String, _ label: String, _ note: String, _ now: String?) -> some View {
