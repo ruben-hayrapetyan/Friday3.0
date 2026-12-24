@@ -664,6 +664,24 @@ await check("opening", "opened again while it quits, it opens once it has quit, 
   assert.doesNotMatch(ran(), /friday-open/)
 })
 
+await check("opening", "quit while a new version is still starting, nothing starts it again", async () => {
+  // 24 Dec, the audit: friday-open went on waiting without the window, and started Friday again minutes later
+  await quitIt()
+  friday.up = false
+  opener("sleep 2; systemctl --user restart friday.service; sleep 2; systemctl --user restart friday.service")
+  writeFileSync(RAN, "")
+  app = start()
+  await until("being started", () => ran().includes("friday-open --serve"), 20_000)
+  await until("the window in front", async () => focused(), 20_000)
+  await ask("keys Control_L q")
+  await until("quit", async () => (await programs()).length === 0, 20_000)
+  const [before] = ran().split("systemctl --user stop friday.service")
+  await wait(5000)
+  assert.equal(ran(), `${before}systemctl --user stop friday.service\n`)
+  friday.up = true
+  opener("exit 0")
+})
+
 if (failed) console.log(`== what the window said\n${output.split("\n").slice(-25).join("\n")}\n== what it ran\n${ran()}\n== the desktop\n${JSON.stringify(lines().slice(-6))}`)
 console.log(failed ? `${failed} failed` : "all passed")
 for (const child of [app, wm, desktop]) child?.kill("SIGKILL")

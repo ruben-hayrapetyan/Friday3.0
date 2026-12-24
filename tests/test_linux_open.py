@@ -5,7 +5,9 @@ its sandbox, Linux/service.sh keeps the app menu's entry."""
 import contextlib
 import http.server
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -304,6 +306,26 @@ def test_a_friday_that_isnt_from_a_package_says_nothing_of_one(computer: Compute
     (computer.root / "current/VERSION").write_text("0.9.3.1\n")
     assert computer.open(FRIDAY_PACKAGE=str(computer.home / "none")) == ["friday-window"]
     assert not (computer.root / "package-version").exists() and computer.last.stderr == ""
+
+
+def test_the_wait_for_friday_ends_with_all_it_started(computer: Computer) -> None:
+    """24 Dec, the audit: quit while a new version was still starting, Friday started itself again minutes later: the
+    window's Quit now ends this (Linux/window/run.js), as here, with what it's waiting on."""
+    (computer.root / "trying").write_text("1\n")
+    computer.script(computer.bin / "systemctl", "")  # started, and never answering
+    computer.said.write_text("")
+    waiting = subprocess.Popen(
+        [computer.root / "friday-open", "--serve"], env=computer.env(), start_new_session=True, stderr=subprocess.PIPE
+    )
+    until = time.monotonic() + 10
+    while "systemctl" not in computer.said.read_text() and time.monotonic() < until:
+        time.sleep(0.05)
+    os.killpg(waiting.pid, signal.SIGTERM)
+    waiting.communicate(timeout=5)  # and nothing is left holding what it says
+    began = computer.said.read_text()
+    assert began.count("systemctl") == 1
+    time.sleep(3)  # past its patience: it would have started Friday again by now
+    assert computer.said.read_text() == began
 
 
 def test_everything_goes_to_the_port_friday_has(computer: Computer) -> None:

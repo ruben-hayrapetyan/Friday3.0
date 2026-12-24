@@ -7,7 +7,7 @@
 //
 // FRIDAY_APP_ROOT, FRIDAY_UNIT and FRIDAY_PORT say which Friday, for the tests' second one beside the first.
 
-import { execFile, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -16,6 +16,7 @@ import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeT
 import { KeyKeeper } from "./keys.js"
 import { hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
+import { started } from "./run.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
 import { firstLine, fraction, iconPixels, timed, timerActs, waitingCount } from "./timer.js"
@@ -47,6 +48,7 @@ let opened = null // what Friday was opened with, until its page has heard it
 let again = null // what it was opened with while it quits
 let hash = "" // the page it's on, after the # in its address, or was on before one that says Friday is starting
 let starting = null
+let helper = null // friday-open, while it starts Friday
 
 // ---- small things kept between starts: where the window was, what the Inbox had
 
@@ -71,9 +73,8 @@ function keep(changes) {
 
 // ---- the server: its own service, started by friday-open's own way of starting it
 
-// ten minutes: friday-open --serve waits three for each of three starts, when a new version hangs
-const run = (program, args) =>
-  new Promise((done) => execFile(program, args, { timeout: 600_000 }, (failed, _, said) => done({ ok: !failed, said: said.trim() })))
+// ten minutes at most: friday-open --serve waits three for each of three starts, when a new version hangs
+const run = (program, args) => started(program, args).done
 
 const setUp = (status) => !!status && status.ready !== false
 
@@ -84,7 +85,9 @@ function ensureServer() {
   starting ??= (async () => {
     const status = await server.get("status")
     if (setUp(status)) return ""
-    const { ok, said } = await run(join(ROOT, "friday-open"), ["--serve"])
+    if (quitting) return "Friday is quitting."
+    helper = started(join(ROOT, "friday-open"), ["--serve"])
+    const { ok, said } = await helper.done
     if (ok && status && onFriday()) window.webContents.reload() // it was saying Friday isn't set up
     return ok ? "" : said || "Friday's service didn't start."
   })().finally(() => (starting = null))
@@ -153,12 +156,13 @@ function outside(event, url) {
 
 /** The starting page, then Friday's, the one it was on, or why it didn't start with a Try again. */
 async function load() {
-  if (!window) return
+  if (!window || quitting) return
   loading++
   hash = hashOf(window.webContents.getURL(), hash)
   try {
     if (!setUp(await server.get("status"))) await window?.loadFile(STARTING).catch(() => {})
     const why = await ensureServer()
+    if (quitting) return
     if (why) await window?.loadFile(STARTING, { query: { why } }).catch(() => {})
     else if (!renewed(await server.get("status")) && !quitting) await window?.loadURL(`${server.base}/${hash}`).catch(() => {}) // did-fail-load tries again
   } finally {
@@ -219,11 +223,14 @@ function show(asked) {
   window.focus()
 }
 
-/** Friday stopped by its service's name, the window's or not: Quit Friday, and the terms' Quit. Opened again before it
- * has stopped, it opens once it has (23 Dec, the audit: this window took the request, and went with it). */
+/** Friday stopped by its service's name, the window's or not: Quit Friday, and the terms' Quit. While it's still being
+ * started, that ends first (24 Dec, the audit: friday-open went on without the window, and started Friday again minutes
+ * later). Opened again before it has stopped, it opens once it has (23 Dec, the audit: this window took the request, and
+ * went with it). */
 async function quit() {
   if (quitting) return
   quitting = true
+  await helper?.end()
   await run("systemctl", ["--user", "stop", `${UNIT}.service`])
   app.releaseSingleInstanceLock() // opened from here on, it starts by itself
   if (again) startAfterThis(join(ROOT, "friday-open"), again)

@@ -51,3 +51,27 @@ test("what's next stays while only that answer is late", async (t) => {
   await w.look()
   assert.equal(w.menu()[0], "Nothing planned next")
 })
+
+// ---- Quit while Friday is still starting
+
+const SLOW = 'sleep 1; systemctl --user restart friday.service; sleep 1; systemctl --user restart friday.service'
+
+test("Quit while a new version is still starting: nothing starts it again", async (t) => {
+  // 24 Dec, the audit: friday-open went on waiting after the window had gone, and started Friday again, up to twice
+  const w = await opened(t, { answers: { status: { ready: false } }, serve: SLOW })
+  await until("it's being started", () => w.ran().includes("friday-open --serve"))
+  w.bar("Friday", "Quit Friday")
+  await until("quit", () => w.did.ended === "quit")
+  await wait(2500)
+  assert.deepEqual(w.ran().filter((ran) => ran.startsWith("systemctl")), ["systemctl --user stop friday.service"])
+  assert.ok(!w.did.loads.some((url) => url.includes("why=")), "nor is it said that it didn't start")
+})
+
+test("Quit before Friday has said whether it's there: it isn't started after", async (t) => {
+  const w = await opened(t, { answers: { status: undefined }, serve: SLOW })
+  await until("it's asked", () => w.friday.asked.includes("status"))
+  w.bar("Friday", "Quit Friday")
+  await until("quit", () => w.did.ended === "quit")
+  await wait(2500)
+  assert.deepEqual(w.ran().filter((ran) => !ran.startsWith("busctl")), ["systemctl --user stop friday.service"])
+})
