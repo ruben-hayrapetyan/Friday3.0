@@ -7,6 +7,7 @@ __pycache__/
 .DS_Store
 node_modules
 web/dist/
+search/target/
 # Your own config and secrets, if copied into the repo by mistake
 friday.toml
 secrets.toml

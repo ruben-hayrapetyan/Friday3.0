@@ -34,6 +34,13 @@ and query belongs to one feature; every one is named in a regular test and a hea
 has a web test. `tests/features_todo.txt` lists what isn't there yet, while the suite is being built: it only shrinks,
 and `tests/test_features.py` fails if something is missing from it or listed but already done.
 
+The planner's search is written twice: in Python for numba (`src/friday/engine/`: kernel, moves, remake, chain, least),
+which Friday plans with, and in Rust (`search/`), for a browser or a phone, where numba can't run. They must make the
+same plan to the minute: `tests/engine/test_rust_search.py` runs the two side by side, from the random numbers up to
+whole made-up weeks, and a change to one needs the same change in the other. It builds the Rust itself and needs only
+`cargo` (without it, it's skipped); `uv run python -m tests.bench.same_search 0 100000` compares as many weeks as you
+like, about a second of one core each.
+
 The iPhone link (C145) is tested on both sides of iCloud: the server's in `tests/commands/test_phone_link.py` and
 `tests/system/test_phone_link_pipeline.py`, the stand-in for iCloud in `tests/phone/`, the Mac app's link in
 `Mac/Tests/main.swift` (`Mac/test.sh`), and the three together in `tests/system/test_phone_link_e2e.py`, which builds
