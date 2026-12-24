@@ -271,7 +271,8 @@ def with_what_is_done(conn: sqlite3.Connection, read: Snapshot) -> Snapshot:
         room=room_by_task(settings["rules"], read.areas),
     )
     calendars = break_calendars(conn, user_id) if read.vacations else {}
-    items, paused = breaks.on_break(items, read.vacations, settings, calendars)
+    locked = breaks.locked_ahead(((p.item_id, p.kind, p.end_utc) for p in pins), read.now_utc)
+    items, paused = breaks.on_break(items, read.vacations, settings, calendars, locked)
     carried = carried_minutes(conn, read.now_utc, user_id, done)
     return replace(read, items=items, pins=pins, paused=paused, carried=carried)
 
