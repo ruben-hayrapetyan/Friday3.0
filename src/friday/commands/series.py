@@ -70,6 +70,7 @@ from friday.core.time import (
     parse_local,
     parse_utc,
     planning_date,
+    starts_local,
     to_local,
     to_utc,
 )
@@ -1086,7 +1087,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         ends = ends_of(ctx, row)
         nxt = one(
             ctx.conn,
-            "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
+            "SELECT id, start_utc, end_utc, COALESCE(start_utc, due_utc, release_utc) AS at FROM items "
+            "WHERE series_id = ? "
             "AND status = 'todo' ORDER BY at LIMIT 1",
             [row["id"]],
         )
@@ -1108,7 +1110,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 pattern=pattern(ctx, row)
                 + (f", {row['per_window']} times" if row["per_window"] > 1 else "")
                 + (imported_times(row) if row["external_id"] else ""),
-                next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
+                next=next_said(ctx, nxt) if nxt else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),
                 source=source["name"] if source else "you",
@@ -1120,6 +1122,12 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
             )
         )
     return out
+
+
+def next_said(ctx: Ctx, nxt: dict[str, Any]) -> str | None:
+    if nxt["start_utc"] and nxt["end_utc"]:
+        return starts_local(parse_utc(nxt["start_utc"]), parse_utc(nxt["end_utc"]), ctx.tz)
+    return ctx.local(nxt["at"])
 
 
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
