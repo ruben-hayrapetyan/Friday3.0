@@ -13,6 +13,7 @@ import { useCalendar, useSettings } from "@/hooks/queries"
 import { useDate } from "@/hooks/useClock"
 import { addDays, toMin } from "@/lib/time"
 import { monthStart } from "@/plan/MonthView"
+import { isOnDay } from "@/plan/wholeDay"
 import { dayLabel } from "@/lib/format"
 import { isListed } from "./DayAgenda"
 import { type CalendarPlace, useShell } from "./ShellContext"
@@ -27,15 +28,16 @@ export function followedMonth(place: CalendarPlace, today: string): string {
   return monthStart(place.first ?? today)
 }
 
-/** How much of a day is taken, none to all: the hours its events have on it (those on the day's list), and the work
- * planned on it (24 Dec, the audit: one you're not going to counted, and a trip's 45 hours were all its first day's). */
+/** How much of a day is taken, none to all: the hours its events have on it (those on the day's list, a night out all on
+ * the day it began), and the work planned on it (24 Dec, the audit: one you're not going to counted, and a trip's 45
+ * hours were all its first day's). */
 export function fullness(date: string, plan: Schemas["PlanOut"] | undefined, day: Schemas["CalendarDay"] | undefined): number {
   const cap = day?.cap_hours ?? 8
   const midnight = toMin(date)
   const fixed = (plan?.fixed ?? [])
     .filter((f) => isListed(f, date, !!day?.vacation))
     .filter((f) => !(f.start.endsWith("T00:00") && f.end.endsWith("T00:00")))
-    .reduce((sum, f) => sum + (Math.min(toMin(f.end), midnight + 1440) - Math.max(toMin(f.start), midnight)) / 60, 0)
+    .reduce((sum, f) => sum + (Math.min(toMin(f.end), isOnDay(f, addDays(date, 1)) ? midnight + 1440 : Infinity) - Math.max(toMin(f.start), midnight)) / 60, 0)
   return Math.min(1, ((plan?.day_hours[date] ?? 0) + fixed) / Math.max(cap + 4, 1))
 }
 

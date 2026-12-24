@@ -133,8 +133,8 @@ describe("how full a day is", () => {
     expect(full("2026-11-14", trip)).toBe(1)
     expect(full("2026-11-15", trip)).toBe(1) // 14 of its hours
     expect(full("2026-11-16", trip)).toBe(0)
-    const late = plan([event("2026-11-13T22:00", "2026-11-14T01:00")])
-    expect([full("2026-11-13", late), full("2026-11-14", late)]).toEqual([2 / 12, 1 / 12])
+    const late = plan([event("2026-11-13T22:00", "2026-11-14T01:00")]) // a night out is its first day's alone, as on its list
+    expect([full("2026-11-13", late), full("2026-11-14", late)]).toEqual([3 / 12, 0])
   })
   it("leaves out what the day's list does: skipped, paused for a break, time shoved, and whole days", () => {
     const six = (more: object) => plan([event("2026-11-14T10:00", "2026-11-14T16:00", more)])
