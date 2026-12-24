@@ -80,6 +80,24 @@ test("busy isn't gone: an answer that's late, or that isn't one, says Friday is 
   assert.deepEqual(await server.ask("status"), { said: null, busy: false }, "nothing there")
 })
 
+test("a command's answer, whole: what Friday said to one it won't do, and the key its tries share", async (t) => {
+  const keys = []
+  const { server, close } = await answering(t, (q, s) => {
+    keys.push(q.headers["idempotency-key"])
+    q.resume()
+    if (q.url === "/api/c/late") return
+    if (q.url === "/api/c/refused") s.statusCode = 422
+    s.end(q.url === "/api/c/refused" ? '{"field":"title","message":"give it a title: what is it?"}' : '{"result":{}}')
+  })
+  server.patience = 100
+  assert.deepEqual(await server.post("add", { text: "x" }, "key-1"), { status: 200, said: { result: {} } })
+  assert.deepEqual(await server.post("refused", {}, "key-1"), { status: 422, said: { field: "title", message: "give it a title: what is it?" } })
+  assert.equal(await server.post("late", {}), null)
+  assert.deepEqual(keys, ["key-1", "key-1", undefined])
+  close()
+  assert.equal(await server.post("add", {}), null)
+})
+
 // 22 Dec, the review: with two people on one computer, the second one's window showed the first one's Friday
 const row = (port, uid, state = "0A") => `   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, "0")} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000  ${uid}        0 1 1 0 100 0 0 10 0`
 function listening(...rows) {

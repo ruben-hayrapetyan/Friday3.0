@@ -59,20 +59,28 @@ export class FridayServer {
 
   /** A command; whether it was done. */
   async send(command, body = {}) {
-    if (!mine(this.port())) return false
+    return isDone(await this.post(command, body))
+  }
+
+  /** A command's answer, {status, said}; null for none. Tries with one `key` are one command: Friday does it once. */
+  async post(command, body = {}, key = null) {
+    if (!mine(this.port())) return null
     try {
-      const said = await fetch(`${this.base}/api/c/${command}`, {
+      const answer = await fetch(`${this.base}/api/c/${command}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "X-Friday-Client": "linux" },
+        headers: { "content-type": "application/json", "X-Friday-Client": "linux", ...(key && { "Idempotency-Key": key }) },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.patience * 2),
       })
-      return said.ok && (await said.json()).result !== undefined
+      return { status: answer.status, said: await answer.json() }
     } catch {
-      return false
+      return null
     }
   }
 }
+
+/** Whether a command's answer (`post`) says it was done. */
+export const isDone = (answer) => answer?.status === 200 && answer.said?.result !== undefined
 
 /** Friday's own page, the only kind the window shows. */
 export function isFridays(url, base) {

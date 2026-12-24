@@ -25,6 +25,8 @@ assert spec and spec.loader
 class Friday(http.server.BaseHTTPRequestHandler):
     sent: list[tuple[str, dict]]
     slow = 0.0  # seconds before it answers a question; its page comes at once
+    refuses: dict | None = None  # what it says to a command it won't do
+    lost = 0  # how many commands it does and then never answers; with some, each's Idempotency-Key is kept too
     status: object = {"server_pid": 7, "ready": True}  # what it says of itself; None: only that something broke
 
     def answer(self, what: object) -> None:
@@ -47,6 +49,16 @@ class Friday(http.server.BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         type(self).sent.append((self.path, body))
+        if self.lost:
+            body["key"] = self.headers["Idempotency-Key"]
+        if self.refuses is not None:
+            said = json.dumps(self.refuses).encode()
+            self.send_response(422)
+            self.end_headers()
+            self.wfile.write(said)
+            return
+        if len(self.sent) <= self.lost:
+            return
         self.answer({"result": {"test_user": {"device": "x"}}})
 
     def log_message(self, *_: object) -> None:
@@ -295,3 +307,30 @@ def test_a_link_that_couldnt_be_done_says_so(ask, computer: Computer, capsys) ->
         port = str(free.getsockname()[1])
     code, words = said(ask, capsys, "link", port, "friday://add?text=essay 3h")
     assert code == 1 and "essay 3h" in words and "wasn't added" in words
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        ({"field": "title", "message": "give it a title: what is it?"}, "Give it a title: what is it?"),
+        ({"field": "due", "message": "due: friday the 40th isn't a day"}, "Friday the 40th isn't a day"),
+        ({"field": None, "message": "A number given is too large"}, "A number given is too large"),
+        ({"detail": "no"}, "Friday couldn't do that"),
+    ],
+)
+def test_a_to_do_friday_refused_is_said_with_its_reason(ask, friday, capsys, monkeypatch, answer, why) -> None:
+    """24 Dec, the audit: "due fri" has no title, and Friday said so; what was shown was "Friday didn't answer"."""
+    monkeypatch.setattr(Friday, "refuses", answer)
+    port, sent = friday
+    assert said(ask, capsys, "link", str(port), "friday://add?text=due%20fri") == (1, f"“due fri” wasn't added. {why}")
+    assert len(sent) == 1, "asked again, it would say the same"
+
+
+def test_a_to_do_whose_answer_was_lost_is_asked_again_as_the_same_one(ask, friday, capsys, monkeypatch) -> None:
+    """Said to have failed, it was typed again, and there were two: Friday does one key's command once."""
+    monkeypatch.setattr(Friday, "lost", 1)
+    port, sent = friday
+    assert said(ask, capsys, "link", str(port), "friday://add?text=essay 3h") == (0, "-")
+    assert said(ask, capsys, "link", str(port), "friday://add?text=essay 3h") == (0, "-")
+    (_, first), (_, again), (_, another) = sent
+    assert first["key"] and first == again and first["key"] != another["key"], "typed again, it's another"

@@ -28,6 +28,7 @@ const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String
 const friday = {
   up: true,
   slow: 0, // ms before it answers
+  refuses: null, // what it says to a command it won't do
   sent: [], // commands, and what the page heard
   heard: [],
   pages: [], // each time the page was loaded: how much had been heard by then
@@ -62,7 +63,11 @@ const web = createServer((q, s) => {
     s.setHeader("content-type", "application/json")
     if (pathname === "/heard") return friday.heard.push(JSON.parse(body)), s.end("{}")
     if (pathname.startsWith("/api/q/")) return setTimeout(() => s.end(JSON.stringify(answer(pathname.slice(7)))), friday.slow)
-    if (pathname.startsWith("/api/c/")) return friday.sent.push([pathname.slice(7), JSON.parse(body)]), s.end('{"result":{}}')
+    if (pathname.startsWith("/api/c/")) {
+      friday.sent.push([pathname.slice(7), JSON.parse(body)])
+      if (friday.refuses) s.statusCode = 422
+      return s.end(JSON.stringify(friday.refuses ?? { result: {} }))
+    }
     if (pathname === "/nothing") return (s.statusCode = 204), s.end() // a link that leaves the page as it is
     s.setHeader("content-type", "text/html")
     friday.pages.push(friday.heard.length)
@@ -364,6 +369,17 @@ await check("keys", "a second start shows the open Friday; its link is followed"
   assert.equal((await seen()).length, 0)
   await start().ended
   await until("shown by the app menu", async () => (await seen()).length === 1)
+})
+
+await check("keys", "a to-do from a link Friday refuses comes back in the add box, with why", async () => {
+  // 24 Dec, the audit: a notification said Friday didn't answer, and the words went with it
+  friday.refuses = { field: "title", message: "give it a title: what is it?" }
+  const before = friday.heard.length
+  await start("friday://add?text=due fri").ended
+  const asked = await until("the add box", () => friday.heard.slice(before).find((h) => h.action === "newTodo"))
+  assert.deepEqual(asked, { action: "newTodo", argument: "due fri", why: "“due fri” wasn't added. Give it a title: what is it?" })
+  assert.equal(lines().filter((l) => l.notification).length, 0)
+  friday.refuses = null
 })
 
 await check("telling", "notifications: an event at its moment, the Inbox's new thing; clicking one opens it", async () => {

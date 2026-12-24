@@ -21,6 +21,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -90,11 +91,17 @@ def link(port: str, asked: str) -> tuple[int, str]:
         text = unquote(re.sub(r"^.*?(?:^|&)text=|^(?!.*(?:^|&)text=).*$", "", query, count=1, flags=re.DOTALL)).strip()
         if not text or len(text) > 500:
             return 0, "-"
-        try:
-            ask(port, "/api/c/add", {"text": text}, timeout=30)
-        except (OSError, ValueError):
-            return 1, f"“{text}” wasn't added: Friday didn't answer."
-        return 0, "-"
+        once = str(uuid.uuid4())  # both tries' key: Friday adds it once, though its first answer was lost
+        for _ in range(2):
+            try:
+                ask(port, "/api/c/add", {"text": text}, timeout=30, once=once)
+            except urllib.error.HTTPError as refused:
+                # 24 Dec, the audit: "due fri" has no title, as Friday said, and this said it didn't answer
+                return 1, f"“{text}” wasn't added. {why(refused)}"
+            except (OSError, ValueError):
+                continue
+            return 0, "-"
+        return 1, f"“{text}” wasn't added: Friday didn't answer."
     if what == "open":
         return 0, PAGES.get((given.get("page") or "plan").lower(), "-")
     if what == "new":
@@ -122,10 +129,22 @@ def join(port: str, invite: str) -> tuple[int, str]:
     return (0, "joined") if joined else (1, "not joined")
 
 
-def ask(port: str, path: str, body: dict | None = None, timeout: float = 2) -> dict:
+def why(refused: urllib.error.HTTPError) -> str:
+    """What Friday said to a command it won't do, as its pages show it (Linux/window/link.js, the same)."""
+    try:
+        said = json.loads(refused.read())
+    except ValueError:
+        said = {}
+    message = str(said.get("message") or "Friday couldn't do that").removeprefix(f"{said.get('field')}: ")
+    return message[:1].upper() + message[1:]
+
+
+def ask(port: str, path: str, body: dict | None = None, timeout: float = 2, once: str | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data,
-                                     headers={"Content-Type": "application/json"} if data else {})  # fmt: skip
+    headers = {"Content-Type": "application/json"} if data else {}
+    if once:
+        headers["Idempotency-Key"] = once
+    request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data, headers=headers)
     with OPEN(request, timeout=timeout) as answer:
         return json.loads(answer.read())
 

@@ -1,7 +1,7 @@
 // Friday's links on Linux: the same cases as the Mac's (Mac/Tests/main.swift, "Friday's links").
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { hashOf, linkIn, linkOf, openedWith, pageArg } from "../link.js"
+import { addLinked, hashOf, linkIn, linkOf, openedWith, pageArg } from "../link.js"
 
 const add = (text) => ({ add: text })
 const open = (action, argument) => ({ open: argument === undefined ? { action } : { action, argument } })
@@ -91,4 +91,51 @@ test("the page a window was on, after the #, kept while it says Friday is starti
   assert.equal(hashOf("http://127.0.0.1:8765/", "#/todo"), "")
   for (const none of ["file:///home/ana/starting.html?why=x", "", "about:blank"]) assert.equal(hashOf(none, "#/todo"), "#/todo", none)
   assert.equal(hashOf("", undefined), "")
+})
+
+// ---- a to-do from a link, added without opening Friday
+
+/** `addLinked` with a Friday that answers each try from `answers` in turn (the last one again after that). */
+async function adding(text, answers, ready = async () => "") {
+  const keys = []
+  let pauses = 0
+  const said = await addLinked(text, {
+    ready,
+    pause: async () => void pauses++,
+    post: async (key) => (keys.push(key), answers[Math.min(keys.length, answers.length) - 1]),
+  })
+  return { ...said, keys, pauses }
+}
+const DONE = { status: 200, said: { result: { message: "Added" } } }
+
+test("a to-do Friday refused says why, once, in the words the Mac app has", async () => {
+  // 24 Dec, the audit: "due fri" has no title, and Friday said so; the notification said it didn't answer
+  const refused = (said, status = 422) => adding("due fri", [{ status, said }])
+  const { why, off, keys } = await refused({ field: "title", message: "give it a title: what is it?" })
+  assert.equal(why, "“due fri” wasn't added. Give it a title: what is it?")
+  assert.ok(!off && keys.length === 1, "it would say the same again")
+  assert.equal((await refused({ field: "due", message: "due: friday the 40th isn't a day" })).why, "“due fri” wasn't added. Friday the 40th isn't a day")
+  assert.equal((await refused({ field: null, message: "A number given is too large" })).why, "“due fri” wasn't added. A number given is too large")
+})
+
+test("a late answer is asked for again as the same one, so it's added once", async () => {
+  const { why, keys, pauses } = await adding("essay 3h", [null, { status: 500, said: { message: "Something broke" } }, DONE])
+  assert.equal(why, "")
+  assert.ok(keys.length === 3 && new Set(keys).size === 1 && keys[0], JSON.stringify(keys))
+  assert.equal(pauses, 2)
+  assert.notEqual((await adding("essay 3h", [DONE])).keys[0], keys[0], "typed again, it's another")
+})
+
+test("one never answered is given up, with what Friday last said", async () => {
+  const silent = await adding("essay 3h", [null])
+  assert.equal(silent.why, "“essay 3h” wasn't added. Friday didn't answer")
+  assert.ok(!silent.off && silent.keys.length === 5)
+  assert.equal((await adding("essay 3h", [{ status: 500, said: { field: null, message: "Something broke" } }])).why, "“essay 3h” wasn't added. Something broke")
+  assert.equal((await adding("essay 3h", [{ status: 200, said: {} }])).why, "“essay 3h” wasn't added. Friday didn't answer", "an answer with no result: not done")
+})
+
+test("a Friday that can't start is why, and nothing is asked of it", async () => {
+  const { why, off, keys } = await adding("essay 3h", [DONE], async () => "The disk is full.")
+  assert.equal(why, "“essay 3h” wasn't added. The disk is full.")
+  assert.ok(off && keys.length === 0)
 })

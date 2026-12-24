@@ -4,6 +4,9 @@
 //   friday://new?what=event              the new-event (or to-do) box
 //   friday://join?invite=…               a test user's invite, joined with on Settings → Updates
 
+import { randomUUID } from "node:crypto"
+import { isDone } from "./server.js"
+
 const PAGES = new Map([
   ["plan", "/"], ["todo", "/todo"], ["projects", "/projects"], ["inbox", "/inbox"], ["insights", "/insights"],
   ["rules", "/rules"], ["settings", "/settings"],
@@ -62,6 +65,34 @@ export function linkOf(link) {
     default:
       return null
   }
+}
+
+const TRIES = 5
+
+/** What Friday said to a command it won't do, as its pages show it (web/src/api/client.ts withoutKeys). */
+function inWords({ message, field }) {
+  const said = message.startsWith(`${field}: `) ? message.slice(field.length + 2) : message
+  return said.charAt(0).toUpperCase() + said.slice(1)
+}
+
+/** A to-do from a link, sent to Friday as the Mac app sends one (Mac/Sources/FridayLink.swift AddLink): `why` it wasn't
+ * added, "" once it is; `off` when Friday couldn't be started. Not answered, it's asked again with the same key, so
+ * it's added once (24 Dec, the audit: one refused for having no title "wasn't added: Friday didn't answer"). `ready`
+ * starts Friday where it isn't running, and says why it can't. */
+export async function addLinked(text, { ready, post, pause }) {
+  const key = randomUUID()
+  const not = (why) => `“${text}” wasn't added. ${why}`
+  let why = "Friday didn't answer"
+  for (let tries = 0; tries < TRIES; tries++) {
+    if (tries > 0) await pause()
+    const failed = await ready()
+    if (failed) return { why: not(failed), off: true }
+    const answer = await post(key)
+    if (isDone(answer)) return { why: "", off: false }
+    if (typeof answer?.said?.message === "string") why = inWords(answer.said)
+    if (answer?.status >= 400 && answer.status < 500) break
+  }
+  return { why: not(why), off: false }
 }
 
 /** What's after the # in its page's address: which page it is; `before` where the window shows none of Friday's. */

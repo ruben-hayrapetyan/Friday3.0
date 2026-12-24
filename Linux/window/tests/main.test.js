@@ -75,3 +75,38 @@ test("Quit before Friday has said whether it's there: it isn't started after", a
   await wait(2500)
   assert.deepEqual(w.ran().filter((ran) => !ran.startsWith("busctl")), ["systemctl --user stop friday.service"])
 })
+
+// ---- a to-do from a link
+
+const DUE = "friday://add?text=due%20fri"
+
+test("a to-do from a link Friday refuses comes back in the add box, with why", async (t) => {
+  // 24 Dec, the audit: a notification said Friday didn't answer, and the words went with it
+  const w = await opened(t, { args: [DUE], commands: { add: { status: 422, said: { field: "title", message: "give it a title: what is it?" } } } })
+  const [asked] = await until("the page asked", () => w.did.heard.length && w.did.heard)
+  assert.deepEqual(asked, { action: "newTodo", argument: "due fri", why: "“due fri” wasn't added. Give it a title: what is it?" })
+  assert.ok(w.did.window.shown && w.friday.sent.filter(([c]) => c === "add").length === 1)
+  assert.deepEqual(w.did.notifications, [])
+})
+
+test("one whose answer is late is added once, without a word", async (t) => {
+  let asked = 0
+  const w = await opened(t, { args: [DUE], commands: { add: () => (asked++ ? { status: 200, said: { result: {} } } : undefined) } })
+  await until("the menu", () => w.menu().length)
+  const adds = () => w.friday.sent.filter(([c]) => c === "add")
+  await until("asked again", () => adds().length === 2)
+  await wait(1500) // and no third
+  assert.equal(adds().length, 2)
+  assert.ok(adds()[0][2] && adds()[0][2] === adds()[1][2], "the same key: Friday adds it once")
+  assert.deepEqual([w.did.notifications.length, w.did.window], [0, null])
+})
+
+test("one that came while Friday can't start says why, and pressing that brings the words back", async (t) => {
+  const w = await opened(t, { args: [DUE], answers: { status: { ready: false } }, serve: 'echo "The disk is full." >&2; exit 1' })
+  const [said] = await until("said", () => w.did.notifications.length && w.did.notifications)
+  assert.equal(said.body, "“due fri” wasn't added. The disk is full.")
+  w.friday.answers.status = { ready: true }
+  said.emit("click")
+  const [asked] = await until("the page asked", () => w.did.heard.length && w.did.heard)
+  assert.deepEqual([asked.action, asked.argument, asked.why], ["newTodo", "due fri", said.body])
+})

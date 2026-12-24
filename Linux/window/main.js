@@ -14,7 +14,7 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, session, shell, Tray } from "electron"
 import { KeyKeeper } from "./keys.js"
-import { hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
+import { addLinked, hashOf, linkIn, linkOf, openedWith, pageArg, pageOf } from "./link.js"
 import { placeOf } from "./place.js"
 import { started } from "./run.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
@@ -239,6 +239,20 @@ async function quit() {
 
 // ---- links, and what Friday is opened with
 
+/** A to-do from a link, read as the add box reads it, and back in that when it isn't added, with why, as on the Mac.
+ * While Friday can't start there's no box: a notification says why, and pressing it brings the box. */
+async function add(text) {
+  const { why, off } = await addLinked(text, {
+    ready: ensureServer,
+    post: (key) => server.post("add", { text }, key),
+    pause: () => new Promise((r) => setTimeout(r, 1000)),
+  })
+  if (!why) return
+  const back = { action: "newTodo", argument: text, why }
+  if (off) tell({ title: "Friday", body: why }, back)
+  else show(back)
+}
+
 async function follow(argv) {
   const link = linkIn(argv)
   // a newer Friday just put in, then opened with this: the new window follows it (22 Dec, the review: this one did, and
@@ -246,9 +260,7 @@ async function follow(argv) {
   if (link && renewed(await server.get("status"), [link])) return
   const asked = link && linkOf(link)
   if (asked?.add) {
-    // read as the add box reads it; the page isn't there to say it wasn't
-    if ((await ensureServer()) === "" && (await server.send("add", { text: asked.add }))) return
-    tell({ title: "Friday", body: `“${asked.add}” wasn't added: Friday didn't answer.` }, "/todo")
+    void add(asked.add) // by itself: a Friday slow to take it doesn't keep the icon waiting
     return
   }
   if (link && !asked) return // one Friday doesn't know: nothing happens, as on the Mac
@@ -393,10 +405,10 @@ function renewed(status, asked) {
 
 const shownNow = new Set() // each kept until it's gone: its click is lost with it
 
-function tell({ title, body }, page) {
+function tell({ title, body }, asked) {
   const banner = new Notification({ title, body, icon: PICTURE })
   shownNow.add(banner)
-  banner.on("click", () => show({ action: "go", argument: page }))
+  banner.on("click", () => show(asked))
   for (const gone of ["close", "failed"]) banner.on(gone, () => shownNow.delete(banner))
   banner.show()
 }
@@ -405,7 +417,7 @@ const teller = new Teller({
   ask: () => server.get("notifications"),
   load: () => kept.told ?? null,
   keep: (told) => keep({ told }),
-  show: tell,
+  show: (banner, page) => tell(banner, { action: "go", argument: page }),
 })
 
 // ---- the keys from any app
