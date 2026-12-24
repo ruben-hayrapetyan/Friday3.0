@@ -143,7 +143,7 @@ final class Server: ObservableObject {
                                      exists: (String) -> Bool, last: String? = nil,
                                      written: (String) -> Date? = { _ in nil }, app: ThisApp? = nil) -> Launcher? {
         let place = dataPlace(home: home, exists: exists, last: last, written: written)
-        if let chosen, !chosen.isEmpty, isExecutable(chosen) {
+        if let chosen = typed(chosen), isExecutable(chosen) {
             return Launcher(executable: URL(fileURLWithPath: chosen), settings: place)
         }
         if let bundled { return bundledLauncher(bundled, home: home, exists: exists, last: last, written: written, app: app) }
@@ -151,12 +151,32 @@ final class Server: ObservableObject {
             .map { Launcher(executable: $0, settings: place) }
     }
 
+    /// The path of your own server as you typed it, a ~ read as your home folder; nil for none.
+    nonisolated static func typed(_ path: String?) -> String? {
+        guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty else { return nil }
+        return (path as NSString).expandingTildeInPath
+    }
+
+    /// A file that can be run: a folder can be "executable" too.
+    nonisolated static func isProgram(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && !folder.boolValue
+            && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    /// What the Mac app's settings say under that path (24 Dec, the audit: one with nothing there was left aside without
+    /// a word, and a right one didn't say when it counts).
+    nonisolated static func pathWords(_ path: String?) -> String {
+        guard let path = typed(path) else { return "Friday's server. Left empty, the one inside this app." }
+        return isProgram(path) ? "Friday's server, from the next time Friday starts it."
+                               : "There's no program there, so Friday uses its own."
+    }
+
     var launcher: Launcher? {
         let files = FileManager.default
-        let isExecutable: (String) -> Bool = { files.isExecutableFile(atPath: $0) }
         return Self.launcher(chosen: UserDefaults.standard.string(forKey: "fridaydPath"),
-                             bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: isExecutable),
-                             home: files.homeDirectoryForCurrentUser, isExecutable: isExecutable,
+                             bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: Self.isProgram),
+                             home: files.homeDirectoryForCurrentUser, isExecutable: Self.isProgram,
                              exists: { files.fileExists(atPath: $0) },
                              last: UserDefaults.standard.string(forKey: Self.dataKey), written: Self.written, app: ThisApp.running)
     }

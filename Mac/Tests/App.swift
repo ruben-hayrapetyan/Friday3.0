@@ -204,6 +204,30 @@ func serverTests() {
         check(start(new, [nil, used], ends: 2).failed == nil, "someone else set it up meanwhile")
     }
 
+    test("a path to your own fridayd: a ~ is your home, and one with nothing there is said (24 Dec)") {
+        let folder = scratch(), mine = folder.appendingPathComponent("fridayd"), text = folder.appendingPathComponent("notes")
+        try? "#!/bin/sh\n".write(to: mine, atomically: true, encoding: .utf8)
+        try? "x".write(to: text, atomically: true, encoding: .utf8)
+        chmod(mine.path, 0o755)
+        let own = URL(fileURLWithPath: "/app/python3.12")
+        let run = { (chosen: String) in
+            Server.launcher(chosen: chosen, bundled: own, home: home, isExecutable: { $0 == NSHomeDirectory() + "/bin/fridayd" },
+                            exists: { _ in false })?.executable.path
+        }
+        check(run("~/bin/fridayd") == NSHomeDirectory() + "/bin/fridayd" && run(" ~/bin/fridayd ") == run("~/bin/fridayd"),
+              "\(run("~/bin/fridayd") ?? "none")")
+        check(run("~/bin/fridayyd") == own.path && run("") == own.path && run("  ") == own.path, "a typo: Friday's own")
+        check(Server.isProgram(mine.path) && !Server.isProgram(text.path) && !Server.isProgram(folder.path)
+              && !Server.isProgram(folder.path + "/none"), "a program, not a folder or a note")
+        check(Server.pathWords("").contains("the one inside this app") && Server.pathWords(nil) == Server.pathWords(" "), "none")
+        check(Server.pathWords(mine.path) == "Friday's server, from the next time Friday starts it.", Server.pathWords(mine.path))
+        for wrong in [text.path, folder.path, "~/no/such/fridayd"] {
+            check(Server.pathWords(wrong) == "There's no program there, so Friday uses its own.", Server.pathWords(wrong))
+        }
+        let settings = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(settings.contains("Text(Server.pathWords(fridaydPath))"), "said under its field")
+    }
+
     test("the iPhone's link asks Friday where it is now, not where it was when it began (24 Dec)") {
         let was = sparePort(), log = scratch().appendingPathComponent("log")
         var port = was

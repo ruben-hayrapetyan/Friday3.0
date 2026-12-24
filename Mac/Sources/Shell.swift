@@ -227,7 +227,7 @@ struct MacSettings: View {
                     if panel.runModal() == .OK, let url = panel.url { fridaydPath = url.path }
                 }
             }
-            Text("Friday's server. Left empty, the one inside this app.")
+            Text(Server.pathWords(fridaydPath))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
