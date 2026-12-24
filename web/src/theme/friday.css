@@ -240,6 +240,15 @@ body {
   gap: 14px;
   padding: 0 20px 0 var(--fr-head-inset, 12px);
   min-width: 0;
+  /* its tabs can be wider than the page (Insights' four, on a phone): they scroll sideways, none cut off */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* ...whole: squeezed instead, Insights' "Trends" ran over "Sleep" and its weeks broke in two (14 Nov on a phone; 24 Dec,
+   the audit: in half a laptop's screen too) */
+.fr-page-head .fr-seg {
+  flex-shrink: 0;
+  max-width: none;
 }
 /* Any size (shell/layout.ts): in a tight window, pages keep narrow margins, two-column rows stack and notes beside
    a page's title give way to it. Inline layouts are overridden here, so each page needs only a class. */
@@ -262,14 +271,6 @@ body {
 [data-tight] .fr-page-head {
   gap: 8px;
   padding-right: 12px;
-  /* on a phone a head's tabs can be wider than the screen (Insights' four): they scroll sideways, none cut off */
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-/* ...whole: squeezed instead, Insights' "Trends" ran over "Sleep" and its weeks broke in two (14 Nov) */
-[data-tight] .fr-page-head .fr-seg {
-  flex-shrink: 0;
-  max-width: none;
 }
 /* Tags/Kinds: on a phone a tag's swatches, Archive and buffer go under its name, as wide as the page */
 [data-tight] .fr-tag-row {
@@ -296,6 +297,14 @@ body {
 }
 [data-tight] .fr-accuracy-axis > .fr-accuracy-bar {
   grid-row: 1;
+}
+/* Insights: what Friday learned, its sentence under its name (24 Dec, the audit: it had 70 to 100px beside it) */
+[data-tight] .fr-learned-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto !important;
+}
+[data-tight] .fr-learned-row > .fr-learned-said {
+  grid-column: 2 / -1;
+  grid-row: 2;
 }
 [data-tight] .fr-heat-hour[data-between] {
   visibility: hidden;

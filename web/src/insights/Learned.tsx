@@ -105,10 +105,10 @@ function SoFar({ learning }: { learning?: Schemas["LearningOut"] }) {
         So far
       </span>
       {rows.map((r) => (
-        <div key={r.name} className="fr-row" style={{ display: "grid", gridTemplateColumns: "20px minmax(110px, 190px) minmax(0,1fr) auto", gap: "4px 12px", alignItems: "center", padding: "8px 0", fontSize: 12.5 }}>
+        <div key={r.name} className="fr-row fr-learned-row" style={{ display: "grid", gridTemplateColumns: "20px minmax(110px, 190px) minmax(0,1fr) auto", gap: "4px 12px", alignItems: "center", padding: "8px 0", fontSize: 12.5 }}>
           <Icon name={r.icon} size={14} style={{ color: "var(--color-neutral-400)" }} />
           <span style={{ fontWeight: 500 }}>{r.name}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexWrap: "wrap" }}>
+          <span className="fr-learned-said" style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexWrap: "wrap" }}>
             {r.need !== undefined && <Meter have={r.have ?? 0} need={r.need} />}
             <span style={{ color: "var(--color-neutral-400)", textWrap: "pretty", minWidth: 0 }}>{r.text}</span>
           </span>
