@@ -443,8 +443,16 @@ struct DayTimeline: View {
                 opened = b
             }
             .accessibilityHint(canMove ? "Hold and drag to move it" : "")
-            .accessibilityAction(named: "Later by 15 minutes") { if canMove { commit(b, start: 15, end: 15) } }
-            .accessibilityAction(named: "Earlier by 15 minutes") { if canMove { commit(b, start: -15, end: -15) } }
+            .accessibilityActions {  // where it can move, and no further than a drag takes it (24 Dec, the audit)
+                if canMove {
+                    ForEach([15, -15], id: \.self) { minutes in
+                        Button("\(minutes > 0 ? "Later" : "Earlier") by 15 minutes") {
+                            let by = Self.kept(minutes, .move, b, on: day, axis: axis)
+                            if by != 0 { commit(b, start: by, end: by) }
+                        }
+                    }
+                }
+            }
     }
 
     /// An edge of a selected block, as Calendar's dots: dragged, its start or end moves, a quarter hour at a time.
