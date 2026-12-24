@@ -39,3 +39,26 @@ def test_the_apps_settings_link_to_the_page_instead_of_a_switch() -> None:
 
 def test_the_pages_word_reaches_the_keeper() -> None:
     assert "ShortcutKeeper.shared.heard(" in source("Updater.swift")
+
+
+def test_the_go_menus_pages_leave_the_calendars_their_keys() -> None:
+    """24 Dec, the user's answer: ⌥⌘1 to 6 were the Go menu's pages and the plan's calendars both, and in the app the
+    menu had them, so no calendar could be shown by its key there. The calendars keep ⌥⌘1 to 9; the pages are ⌃⌘1 to
+    6."""
+    menus = source("Shell.swift").split("struct FridayMenus")[1].split("struct MacSettings")[0]
+    keys = re.findall(r'\.keyboardShortcut\("(.)"(?:, modifiers: \[([^\]]*)\])?\)', menus)
+    held = [(key, frozenset(re.findall(r"\w+", mods)) or frozenset({"command"})) for key, mods in keys]
+    assert not [key for key, mods in held if key.isdigit() and mods == {"command", "option"}], "the calendars' own"
+    go = menus.split('CommandMenu("Go")')[1].split("CommandGroup")[0]
+    pages = re.findall(r'Button\("([^"]+)"\).*?\.keyboardShortcut\("(\d)", modifiers: \[\.command, \.control\]\)', go)
+    assert pages == [("Plan", "1"), ("To-do", "2"), ("Projects & Exams", "3"), ("Inbox", "4"), ("Insights", "5"),
+                     ("Rules", "6")]  # fmt: skip
+    assert '"Friday Settings"' in go and '(",", modifiers: [.command, .option])' in go, "Settings keeps ⌥⌘,"
+    assert len(held) == len(set(held)), f"no two of the menus' on the same keys: {held}"
+
+
+def test_the_readme_lists_the_menus_keys() -> None:
+    listed = (REPO / "README.md").read_text()
+    assert "| ⌃⌘1 … ⌃⌘6 | Plan, To-do, Projects, Inbox, Insights, Rules |" in listed
+    assert "| ⌥⌘1 … ⌥⌘9 | A hidden calendar, shown or hidden on the plan |" in listed
+    assert "⌥⌘1 … ⌥⌘6" not in listed

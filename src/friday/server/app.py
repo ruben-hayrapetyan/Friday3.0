@@ -7,7 +7,8 @@
   mapping, which a query string can't carry).
 - `GET /events`: the SSE stream.
 - `/mcp`: the MCP server for assistants (`server/mcp.py`), with a bearer token.
-- `GET /api/backup`: a copy of the whole database, made online like the nightly backup (Settings → Back up).
+- `GET /api/backup`: a copy of the whole database, made online like the nightly backup (Settings → Back up);
+  `POST /api/backup` brings one you downloaded, to look at before you go back to it (commands/restoring.py).
 
 Each request opens its own SQLite connection: WAL lets reads run beside a write, and `BEGIN IMMEDIATE` queues
 writers.
@@ -43,8 +44,9 @@ from starlette.types import Scope
 from friday.api.types import CommandResult
 from friday.commands import phones
 from friday.commands.all import REGISTRY
+from friday.commands.backups import CHOSEN, backup
 from friday.commands.integrations import signed_in
-from friday.commands.registry import Spec, run
+from friday.commands.registry import PHONE, Spec, run
 from friday.commands.tokens import agent
 from friday.commands.updates import run_for
 from friday.core import linux_app, problems
@@ -55,7 +57,8 @@ from friday.planner.store import generation, load_settings
 from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
-from friday.server.jobs import JobLoop, backup
+from friday.server.gate import Gate
+from friday.server.jobs import JobLoop
 from friday.server.phone import Tailnet, another_accounts, pairing_page, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
@@ -72,10 +75,12 @@ class Services:
     def __init__(self, db_path: Path, clock: Callable[[], int], plugin_dir: Path):
         self.db_path, self.clock, self.plugin_dir = db_path, clock, plugin_dir
         self.hub = Hub()
+        self.gate = Gate()  # what Friday does side by side, and going back to a backup, alone
         self.supervisor: Supervisor | None = None
         self.jobs: JobLoop | None = None
         self.sender: integrations.Sender | None = None
         self.placer = Placer(db_path, self.hub, clock, plugin_dir)
+        self.placer.beside = self.gate.beside
         self.placing = False  # the placer's thread is running: a change answers before its quick placement
 
     @contextmanager
@@ -95,13 +100,30 @@ class Services:
         if background:
             self.placer.start()
             self.placing = True
-            self.supervisor = Supervisor(self.db_path, self.hub, self.clock, self.plugin_dir)
+            beside = self.gate.beside
+            self.supervisor = Supervisor(self.db_path, self.hub, self.clock, self.plugin_dir, beside=beside)
             self.supervisor.start()
             self.supervisor.request(0, reason="start")  # also loads the kernel, so the next plan is quick
-            self.jobs = JobLoop(self.db_path, self.hub, self.supervisor, self.clock)
+            self.jobs = JobLoop(self.db_path, self.hub, self.supervisor, self.clock, beside)
             self.jobs.start()
-            self.sender = integrations.Sender(self.db_path, self.clock)  # done goes back to its app at once (C97)
+            self.sender = integrations.Sender(self.db_path, self.clock, beside)  # done goes back at once (C97)
             self.sender.start()
+
+    @contextmanager
+    def going(self, spec: Spec) -> Iterator[None]:
+        """While a command runs: beside the others, or alone (going back to a backup), after which nothing worked out
+        from the database as it was is kept, and every window reads its page again."""
+        if not spec.alone:
+            with self.gate.beside():
+                yield
+            return
+        with self.gate.alone():
+            yield
+            self.placer.start_over()
+            if self.supervisor is not None:
+                self.supervisor.start_over(spec.name)
+        self.hub.publish("items.changed", {"command": spec.name})
+        self.hub.publish("status.changed")
 
     def stop(self) -> None:
         """The placer, the job loop and the solver stop side by side: one after another, each waiting on its own
@@ -167,6 +189,29 @@ def create_app(
             path = backup(conn, folder, 1, today)
         return FileResponse(path, filename=path.name, background=BackgroundTask(shutil.rmtree, folder))
 
+    @app.post("/api/backup", include_in_schema=False)
+    async def chosen_backup(request: Request) -> dict[str, str]:
+        """A backup you downloaded, kept beside the others for `backup_look` and `backup_restore` (which check it), and
+        gone again by the next night. Only you bring one: no assistant, script or phone."""
+
+        def yours() -> bool:
+            with services.connection() as conn:
+                return actor_of(request, conn, services.clock()) not in (PHONE,) and bearer(request) is None
+
+        if not await anyio.to_thread.run_sync(yours):
+            raise FieldError("file", "Only you can go back to a backup: do it in Friday's Settings on your Mac")
+        target = db_path.parent / "backups" / CHOSEN
+        target.parent.mkdir(exist_ok=True)
+        part = target.with_name(f"{CHOSEN}.part")
+        try:
+            async with await anyio.open_file(part, "wb") as file:
+                async for piece in request.stream():
+                    await file.write(piece)
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
+        return {"file": CHOSEN}
+
     @app.middleware("http")
     async def own_address_and_paired(request: Request, call_next: Any) -> Any:
         """Only Friday's own addresses, and from another device only a paired phone (server/phone.py)."""
@@ -202,7 +247,7 @@ def create_app(
         """A service's sign-in page sends your browser back here (commands/integrations.py integration_sign_in)."""
 
         def finish() -> tuple[bool, str]:
-            with services.connection() as conn:
+            with services.gate.beside(), services.connection() as conn:
                 return signed_in(conn, state, code, error)
 
         ok, words = finish()  # connected: its first read is due within the minute (integrations_now)
@@ -224,7 +269,7 @@ def create_app(
     def pair(body: Annotated[dict[str, Any], Body()], request: Request) -> JSONResponse:
         """A phone's camera opened the pairing code: it gets a sign-in of its own, kept until you remove it."""
         device = str(body.get("device") or "Phone")[:40]
-        with services.connection() as conn:
+        with services.gate.beside(), services.connection() as conn:
             session = phones.pair(conn, 1, str(body.get("code") or ""), device, services.clock())
         if session is None:
             words = linux_app.computer_words(
@@ -384,7 +429,7 @@ def execute(
     idempotency_key: str | None = None,
 ) -> CommandResult:
     """Run a command for a request (the HTTP API or an MCP call), then tell the app and the planner."""
-    with services.connection() as conn:
+    with services.going(spec), services.connection() as conn:
         user, now = user_of(request), services.clock()
         actor = actor_of(request, conn, now, writes=True)
         supervisor = services.supervisor
@@ -420,7 +465,7 @@ def execute(
 def run_tool(services: Services, name: str, arguments: dict[str, Any], request: Request) -> Any:
     spec = REGISTRY[name]
     if not spec.mutates:
-        with services.connection() as conn:
+        with services.gate.beside(), services.connection() as conn:
             actor = actor_of(request, conn, services.clock())
             return run(conn, name, arguments, now_utc=services.clock(), actor=actor, user_id=user_of(request)).result
     asked = bool(arguments.pop("preview", False))  # one that can't be previewed is refused, not done (audit)
@@ -444,7 +489,7 @@ def announce(services: Services, spec: Spec, out: CommandResult, debounce_s: flo
 
 def add_query_route(app: FastAPI, spec: Spec, services: Services) -> None:
     def endpoint(request: Request, inp: Any) -> Any:
-        with services.connection() as conn:
+        with services.gate.beside(), services.connection() as conn:
             user, now = user_of(request), services.clock()
             return run(conn, spec.name, inp, now_utc=now, actor=actor_of(request, conn, now), user_id=user).result
 

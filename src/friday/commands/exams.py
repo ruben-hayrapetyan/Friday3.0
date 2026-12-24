@@ -10,13 +10,13 @@ from friday.api.views import ExamFocusFor, ExamOut, ExamPrepOut
 from friday.commands.fields import item_out
 from friday.commands.horizon import finishes
 from friday.commands.registry import Ctx, query
-from friday.core import guess
 from friday.core.db import rows
-from friday.core.guess import EXAM, course_code
+from friday.core.guess import EXAM
 from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.settings import exam_focus_days, exam_focus_of, exam_focus_start
 from friday.core.time import UNIT_MIN, format_utc, parse_utc
+from friday.planner.prep import is_exam, near_its_due
 from friday.planner.progress import minutes_by_item, remaining_minutes
 from friday.planner.store import current_plan
 
@@ -24,7 +24,6 @@ AHEAD_DAYS = 120  # a term's worth of what's like an exam, and of a repeating on
 # An exam you made is listed however far off it is (24 Dec, the audit: a licensing exam five months off was added, then
 # on no page). A calendar's comes once Friday reads that far ahead (ahead.window_end).
 AN_EXAM = "series_id IS NULL AND (event_kind = 'exam' OR preset = 'Exam')"
-NEAR_MIN = 3 * 1440  # exam prep due within three days of an exam is for it (planner/build.exam_due reads it so too)
 
 
 @query("exams")
@@ -101,18 +100,11 @@ def prep_of(ctx: Ctx, exam: Item) -> list[Item]:
     return [work[i] for i in linked_prep(events, work, waits).get(exam.id or 0, [])]
 
 
-def before_its_exam(ctx: Ctx, item: Item) -> bool:
-    """Whether what an item prepares for, an exam or a quiz, hasn't begun yet."""
-    events, work, waits = gathered(ctx)
-    prep = linked_prep(events, work, waits)
-    return any(item.id in prep[e.id or 0] for e in events if e.start_utc and parse_utc(e.start_utc) > ctx.now_utc)
-
-
-def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]]]:
-    """The events ahead, the work done or to do, and what each waits on."""
+def events_ahead(ctx: Ctx) -> list[Item]:
+    """The events not over yet, one going on now among them, but a hidden calendar's (planner/hidden.py)."""
     now = format_utc(ctx.now_utc)
     until = format_utc(ctx.now_utc + AHEAD_DAYS * 1440)
-    events = [  # not a hidden calendar's (planner/hidden.py)
+    return [
         item_from_row(r)
         for r in rows(
             ctx.conn,
@@ -122,6 +114,18 @@ def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]
         )
         if not ctx.hidden.calendar(r["id"])
     ]
+
+
+def waits_on(ctx: Ctx) -> dict[int, list[int]]:
+    """What each thing waits on."""
+    waits: dict[int, list[int]] = {}
+    for r in rows(ctx.conn, "SELECT item_id, depends_on_id FROM dependencies WHERE user_id = ?", [ctx.user_id]):
+        waits.setdefault(r["item_id"], []).append(r["depends_on_id"])
+    return waits
+
+
+def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]]]:
+    """The events ahead, the work done or to do, and what each waits on."""
     work = {
         r["id"]: item_from_row(r)
         for r in rows(
@@ -130,14 +134,7 @@ def gathered(ctx: Ctx) -> tuple[list[Item], dict[int, Item], dict[int, list[int]
             [ctx.user_id],
         )
     }
-    waits: dict[int, list[int]] = {}
-    for r in rows(ctx.conn, "SELECT item_id, depends_on_id FROM dependencies WHERE user_id = ?", [ctx.user_id]):
-        waits.setdefault(r["item_id"], []).append(r["depends_on_id"])
-    return events, work, waits
-
-
-def is_exam(event: Item) -> bool:
-    return event.event_kind == "exam" or event.preset == "Exam"
+    return events_ahead(ctx), work, waits_on(ctx)
 
 
 def linked_prep(events: list[Item], work: dict[int, Item], waits: dict[int, list[int]]) -> dict[int, list[int]]:
@@ -150,27 +147,12 @@ def linked_prep(events: list[Item], work: dict[int, Item], waits: dict[int, list
         out[event.id or 0] = mine
         taken.update(mine)
     for item_id, item in sorted(work.items()):
-        if item_id in taken or item.preset != "Exam prep" or not item.due_utc:
+        if item_id in taken:
             continue
-        due = parse_utc(item.due_utc)
-        near = [
-            (abs(parse_utc(e.start_utc) - due), e.id or 0)
-            for e in events
-            if e.start_utc and (is_exam(e) or EXAM.search(e.title)) and same_course(e, item)
-            and abs(parse_utc(e.start_utc) - due) <= NEAR_MIN
-        ]  # fmt: skip
+        near = [(apart, e.id or 0) for e in events if (apart := near_its_due(e, item)) is not None]
         if near:
             out[min(near)[1]].append(item_id)
     return out
-
-
-def same_course(event: Item, item: Item) -> bool:
-    """Whether prep is for this exam's course: by their numbers when both give one, whatever tag they share, else by a
-    shared tag, else as the plan tells courses apart (core/guess.py). 23 Dec, the audit: by the department alone, MATH
-    2940's prep was listed under MATH 1920's exam, and dropped with it."""
-    numbered = course_code(event.title) is not None and course_code(item.title) is not None
-    shared_tag = event.area_id is not None and event.area_id == item.area_id
-    return (shared_tag and not numbered) or guess.same_course(event.title, item.title)
 
 
 def exam_out(

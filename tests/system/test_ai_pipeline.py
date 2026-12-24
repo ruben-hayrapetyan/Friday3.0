@@ -76,7 +76,15 @@ def use(friday: Friday, service: Service, model: str, small: str) -> None:
                                                "small_model": small})  # fmt: skip
 
 
+def test_with_none_chosen_it_says_where_to_choose_one(friday: Friday) -> None:
+    """24 Dec, the user's answer: a new Friday has no AI, and asks none."""
+    checks = friday.q("ai_check")
+    assert [(c["model"], c["ok"]) for c in checks] == [("None", False)] * 2
+    assert {c["said"] for c in checks} == {"No AI is chosen: choose one in Settings → Integrations → AI"}
+
+
 def test_with_no_ai_each_model_says_what_to_do_and_isnt_ok(friday: Friday) -> None:
+    friday.c("settings_set", key="llm", value={"provider": "claude"})
     checks = friday.q("ai_check")
     llm = friday.q("settings")["llm"]
     assert [(c["model"], c["job"]) for c in checks] == [

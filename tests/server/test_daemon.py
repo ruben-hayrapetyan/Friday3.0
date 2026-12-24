@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from friday.core.db import connect
+from friday.core.integrations import LlmSettings
 from friday.ingest import llm
 from friday.planner.store import kv_get, load_settings
 from friday.server import demo, jobs
@@ -63,7 +64,9 @@ def test_a_lived_in_demo_is_made_once_then_served(tmp_path: Path, monkeypatch: p
     assert served == [(folder / "friday.db", "127.0.0.1", 8799, wall_clock)] * 2  # the real clock, not shifted
     conn = connect(folder / "friday.db")
     assert kv_get(conn, "demo", False) is True and load_settings(conn)["time"].timezone == "America/New_York"
-    assert set(jobs.SAMPLE_APIS) == {"google", "mail", "client"}
+    assert set(jobs.SAMPLE_APIS) == {"google", "mail"}
+    # its AI stands in for whichever is chosen, and for none when None is (24 Dec)
+    assert llm.client(LlmSettings(provider="gemini")) is not None and llm.client(LlmSettings()) is None
 
 
 def test_a_shifted_demo_is_lived_and_served_days_from_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

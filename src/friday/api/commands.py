@@ -329,8 +329,30 @@ class WhatIfInput(Model):
     with_hidden: bool = False  # the calendar's events of calendars you hid too, as `plan` gives them
 
 
+class WhatIfShoveInput(Model):
+    """A shove about to be tried in What if: what it would ask, after the changes tried so far."""
+
+    changes: list[WhatIfChange]
+    range: str  # as `shove` takes it
+    decision: Literal["ask", "keep_must_dos"] = "ask"
+
+
+class WhatIfShoveOut(Model):
+    must_do: list[MustDo] = []  # what it would make late: the question to ask before it's tried
+    nothing: str | None = None  # why nothing would be kept free, its must-dos kept
+
+
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
+
+
+class BackupInput(Model):
+    file: str  # one that `backups` lists, or the file you chose
+
+
+class Restored(Changed):
+    name: str  # what Friday is as of: "last night, 3:30am"
+    come_back: str | None  # the backup of how things were, for today
 
 
 class WhatIfKept(Changed):
@@ -1149,6 +1171,8 @@ class MacEvent(Model):
     zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
+    guests: int = Field(0, ge=0)  # people invited, without you or a room (24 Dec); what it has stays in its account
+    call: bool = False  # its link is a video call's
     location: str = ""  # where it is, as Calendar has it
     # its first alarm, minutes before it starts; none: no alarm (21 Dec); a whole day's may be after its midnight
     # (-540: 9am on the day)

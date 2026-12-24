@@ -375,7 +375,7 @@ Presets live in settings as data: name → facet defaults. You can edit them and
 | Assignment | window | fixed | split, min 30 min | hard | deep | importance 3 |
 | Project | window | fixed | split, min 60 min | hard | deep | pacing linear; may have children |
 | Reading | window | fixed | split, min 30 min | soft | light | |
-| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it (12.6) |
+| Exam prep | window | fixed | split, min 60 min (chunk cost 0.05) | hard | deep | usually `before:` an exam; pointless once late, so never planned after it, or after the exam when its own due is sooner (12.6) |
 | Class | fixed | — | — | — | — | event_kind class; usually a series |
 | Exam | fixed | — | — | — | — | event_kind exam (15 min kept free before); prep comes `before:` it |
 | Meeting | fixed | — | — | — | — | event_kind meeting |
@@ -404,7 +404,7 @@ A **series** creates items. It stores:
 
 - Each occurrence is an ordinary `items` row with `series_id`, `occurrence_date` and `occurrence_n` (1 … per_window). These are UNIQUE together.
 - Fixed series give fixed items at the rule's local time.
-- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
+- Flexible series give window items. With no offsets, each window is one period: release at the occurrence, due at the next one, so a daily series means "once that day" and a weekly one "once that week". A rule that names weekdays (`mon,wed,fri`, `sun`) means those days: each window is that one day, so "gym every mon, wed and fri" isn't planned on Tuesday (M15); one that names days of the month ("rent on the 1st of every month") means those days too (24 Dec). A month too short for its day has it on its last day, and the month after on its own day again ("every month on the 31st": Jan 31, Feb 28, Mar 31; 24 Dec); a fixed series passes such a month over, as Google Calendar does. With offsets, release = occurrence + `release_offset_min` and due = occurrence + `due_offset_min`. With no time given, the occurrence time is `day_start`, so the window is exactly one planning day or week.
 - A target typed with no window and no repeat ("MCAT practice /goal ~6h") is a weekly series, its length the target (M15).
 - No backfilling: occurrences whose due is before the series was created are not made.
 - A flexible window that opened before today and is still open comes in: a weekly problem set added on Wednesday,
@@ -1018,6 +1018,8 @@ rules = [
 ]
 ```
 
+Free time that is all of it (Setup's "All of it": 5 h or more of a weekday evening, 13 h or more of a weekend day, with the hours above) follows your own hours instead: from when the evening starts, or from getting up, to bedtime (`planner/free_time.py`).
+
 This is `REFERENCE_RULES` in `core/settings.py`. Personal examples (rest day, area days, after-class habits) are added through the Rules page (17.5), not shipped as defaults.
 
 ### 12.5 Adding a rule type
@@ -1044,7 +1046,7 @@ Every new type also gets the kernel-vs-evaluator differential test (24.1). Anyth
 
 Some rule types are read by the planner rather than compiled into the kernel (`PLANNER_RULES`: `travel`, `meal_learned`, `late_cutoff`, `exam_focus`, `even_cut`). With two settings, they decide what may be late, and how late:
 
-- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam.
+- **Pointless once late** (`pointless_late`; an item's own `expires` wins): work that's no use after its due is never planned after it: its window is hard (`window_is_hard`, W2). By default that's Exam prep, which is useless after its exam; prep due before its exam stays open, and is planned, until the exam starts (`planner/prep.py`, 24 Dec).
 - **Fading once late** (`fading_late`, for the kinds and titles you name): an overdue item's importance halves every `half_life_days` (3) it is late, so a reading a week late gives way to work still on time. Pointless once late wins over it.
 - **`late_cutoff`**: late work's last chance ("if math homework is overdue, it must be done before Sunday"); past that day it isn't planned at all, and it and what waits for it say why.
 - **`exam_focus`** (off until you add it): in the days before an exam, other courses' work due after it waits until the exam is over, when there's time enough after it.
@@ -1339,7 +1341,7 @@ The Preferences screen maps controls to rules. Strength "a little / some / a lot
 | Prefer [area/preset] on [days] | `time_preference` days_except, scoped |
 | Never [area/preset] between [times] | `time_preference` FORBID |
 | Good / okay / poor hours (paint on a week grid) | `energy_map` cells 0 / 2 / 6 |
-| Keep free: weekday evenings [h], weekends [h] | `reserve` rules |
+| Keep free: weekday evenings [h], weekends [h] | `reserve` rules; "All of it" is to bedtime by your own hours |
 | Finish [area] [n] days early | `finish_early` |
 | Work in longer chunks: a little / some / a lot | `chunk_cost` on presets 0.05 / 0.15 / 0.3 |
 | Longest deep stretch [h] | `deep_run` threshold |
@@ -1584,6 +1586,8 @@ changed in Settings → Shortcuts (setting `shortcuts`, 21 Dec) but `⌘F`, the 
 | `space` | Start or stop the timer on the current item |
 | `↑` and `↓`, `Enter` | Move the selected block 15 minutes earlier or later; open it |
 | `⌘Z` | Undo the last command |
+| `⌥⌘1`–`⌥⌘9` | Show or hide a hidden calendar, in the order of the Show menu |
+| `⌃⌘1`–`⌃⌘6` | Plan, To-do, Projects, Inbox, Insights, Rules: the Mac app's Go menu |
 
 The month is one long scroll of weeks (`plan/monthScroll.ts`): they run on past a month's end under the weekday names, the title and the small month follow the month reached, and the days of the others are dimmed. `[`, `]`, the arrows and Today glide there. Only the months near the one shown are filled in, and those are read ahead.
 
@@ -1889,8 +1893,10 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 - **Model and cost:** `llm.model` (default `claude-sonnet-5-5`; `claude-haiku-5-5` is cheaper for mail),
   `llm.daily_calls` (default 50) and `llm.daily_tokens` (default 500k); past the budget, inputs wait for
   tomorrow and a banner says so. Results are cached by content hash, so a message is never sent twice.
-- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): Claude by default, through the
-  `claude` command signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
+- **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): none until you
+  choose one (24 Dec: `none` is the default, and with it `llm.client` gives no client at all, whatever commands and keys
+  are there; migration 059 keeps Claude for a Friday set up before that). Claude is asked through the `claude` command
+  signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
   Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac. Mail
   never goes to Google's `agy` command, which has what it's asked on its command line: the key behind it reads it, or it
   waits and its mailbox says why.
@@ -1939,6 +1945,7 @@ plus the M10 tables below.
 
 ```toml
 [llm]
+provider = "claude"                # none (the default), claude, openai, gemini, grok, muse, compatible or local
 model = "claude-sonnet-5-5"        # or claude-haiku-5-5 for mail
 daily_calls = 50
 daily_tokens = 500_000
@@ -2139,6 +2146,7 @@ Always-on targets on a Pi 5 or VM: about 3× those.
 - **A phone's browser:** Settings → Phone opens a second listener on the Mac's Tailscale address, and a phone pairs by scanning a QR code (`server/phone.py`).
 - **Data** lives in `server.data_dir` (`~/.local/share/friday/`): `friday.db`, `backups/`, `logs/`, `snapshots/` (failed solves) and `secrets.json` (Google tokens). Keys and passwords live in `secrets.toml` beside `friday.toml` (`~/.config/friday/`).
 - **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14). On Linux also a copy from just before each update (`before-update/`), dropped once the new version has come up; when it doesn't, the version before comes back with it, and what the new one had left stays in `put-back/newer/` for two weeks (`core/data_copy.py`, `Linux/start.sh`).
+- **Restore** (24 Dec, Settings → Integrations): one of those, or a file you downloaded (`POST /api/backup`, checked before anything else). `commands/restoring.py` brings a copy of it up to this version, backs up how things are now (`backups/before-*.db`, kept as many days as the nights), then swaps the rows in one SQLite transaction on the live database, so cut off anywhere it is the old one or the new. `server/gate.py` keeps commands, jobs, the planner and the placer out meanwhile, and a plan being made from before is let go. `commands/as_now.py` keeps what is true of now: tokens and paired phones, the AI, the phone and webhook settings, what was sent to your calendars (nothing is sent again; they are read again), and every number already given (none is given twice). Only you can do it: no assistant, token or phone.
 - **Always-on later:** a Pi 5 or a small Linux VM on the tailnet.
 - **Dev note:** keep the repo out of iCloud-synced `~/Documents`, or set `UV_PROJECT_ENVIRONMENT`.
 

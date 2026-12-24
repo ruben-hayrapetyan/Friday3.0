@@ -43,7 +43,7 @@ export function Toasts({ children }: { children: ReactNode }) {
               maxWidth: 460,
             }}
           >
-            {t.tone === "error" && <Icon name="warning-circle" size={18} style={{ color: "var(--fr-due)" }} />}
+            {t.tone === "error" && <Icon name="warning-circle" size={18} style={{ color: "var(--fr-now)" }} />}
             <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{t.message}</span>
             {t.action && (
               <button

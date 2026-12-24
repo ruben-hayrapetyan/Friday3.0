@@ -298,7 +298,7 @@ export function isDueWork(i: Item): boolean {
 /** personal's ⏳: work that is pointless once its deadline has passed, so never planned after it. */
 export function ExpiresMark() {
   return (
-    <span title="Pointless once late: never planned after it's due" aria-label="Pointless once late" style={{ fontSize: 11, flex: "none" }}>
+    <span title="Pointless once late: not planned late" aria-label="Pointless once late" style={{ fontSize: 11, flex: "none" }}>
       ⏳
     </span>
   )

@@ -756,6 +756,7 @@ def test_unlogged_commands_are_only_those_with_no_undo_or_a_secret_result() -> N
         "local_model_use",  # a download or a removal on this Mac: nothing Friday can take back
         "local_model_cancel",
         "terms_accept",  # the record that you agreed, which no Undo takes back (24 Dec)
+        "backup_restore",  # the log itself goes back with it (24 Dec): "Come back to today" is its undo
         "tour_offered",  # the app's own flag, nothing of yours
         "tip_shown",  # a pro tip shown or closed (#23): what the app showed, nothing of yours to undo
         # Friday's own updater: a look, a download beside the app or the popup put off; nothing of yours to undo

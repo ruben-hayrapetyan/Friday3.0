@@ -449,7 +449,7 @@ func windowTests() {
         onMain { CalendarBridge().again() }  // calendars not allowed, or not sent: nothing to say (and nothing asked)
     }
 
-    test("Open at login is looked at again as you come back from System Settings (24 Dec)") {
+    test("opening at login is looked at again as you come back from System Settings (24 Dec)") {
         let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
         let settings = shell.components(separatedBy: "struct MacSettings").last ?? ""
         check(settings.contains(".onAppear(perform: look)") && settings.contains("NSApplication.didBecomeActiveNotification)) { _ in look() }"),
@@ -503,15 +503,30 @@ func windowTests() {
         check(web.contains("^friday-(look-v8|drawer-width|drawer-view|ui|split-.+)$"), "the page keeps them under the names known here")
     }
 
-    test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
+    test("opening at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
         let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
         check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")
         check(LoginItem.why(wanted: false, status: .notRegistered, error: nil) == nil, "off")
         let off = LoginItem.why(wanted: true, status: .requiresApproval, error: denied) ?? ""
-        check(off.contains("System Settings → General → Login Items"), "switched off there: where: \(off)")
+        check(off == "macOS has Friday switched off. Switch it on under Login Items.", "switched off there: where: \(off)")
         let refused = LoginItem.why(wanted: true, status: .notFound, error: denied) ?? ""
         check(refused.contains("Operation not permitted"), "anything else, in macOS's words: \(refused)")
         check(LoginItem.why(wanted: false, status: .enabled, error: denied)?.isEmpty == false, "and when it won't go off")
+    }
+
+    test("switched off by macOS, a button opens Login Items (24 Dec, the user's answer: the note only said where it was)") {
+        let settings = ((try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? "").components(separatedBy: "struct MacSettings").last ?? ""
+        let note = settings.components(separatedBy: "if switchedOff {").dropFirst().first?.components(separatedBy: "} else if let whyNot").first ?? ""
+        check(note.contains(#"Button("Open Login Items…", action: LoginItem.openSystemSettings)"#), "beside the note, only then: \(note)")
+        check(note.contains("LoginItem.switchedOff"), "the same words as after a press")
+        let login = (try? String(contentsOfFile: "Sources/LoginItem.swift", encoding: .utf8)) ?? ""
+        check(login.contains("SMAppService.openSystemSettingsLoginItems()"), "System Settings, at that page")
+        // also when Settings opens, and back from there: switched off while Friday was closed, it said nothing till a press
+        let look = settings.components(separatedBy: "private func look()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(look.contains("switchedOff = LoginItem.isSwitchedOff"), look)
+        check(settings.contains(#"Toggle("Open Friday when you log in""#), "in the words drawn")
+        let test = settings.components(separatedBy: "if !TestUser.isTest {").last?.components(separatedBy: "HStack {\n                TextField").first ?? ""
+        check(test.contains("Open Login Items…"), "never in Friday Test, which leaves opening at login to your Friday")
     }
 }
 

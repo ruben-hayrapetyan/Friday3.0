@@ -11,6 +11,7 @@
 # (or ANTHROPIC_API_KEY in the environment). Google sign-in tokens are kept in the data folder.
 
 [llm]
+provider = "claude"                # none (the default: no AI is asked), claude, openai, gemini, grok, muse, compatible, local
 model = "claude-sonnet-5-5"        # claude-haiku-5-5 costs less for mail
 daily_calls = 50
 daily_tokens = 500_000

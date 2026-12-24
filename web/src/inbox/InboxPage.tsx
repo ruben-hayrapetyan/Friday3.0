@@ -340,7 +340,7 @@ function Archived({ items }: { items: { id: number; title: string; why: string }
             </span>
             <span className="fr-kicker">{a.why}</span>
           </span>
-          <button className="btn btn-ghost" onClick={() => restore({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }} title="Still worth doing after its due: open it again">
+          <button className="btn btn-ghost" onClick={() => restore({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }} title="Still worth doing: open it again">
             Bring back
           </button>
           <button className="btn btn-secondary" onClick={() => ok({ id: a.id })} style={{ fontSize: 11.5, padding: "2px 8px" }}>
@@ -630,7 +630,7 @@ function Effects({ id, start, end }: { id: number; start: string; end: string })
           )}
         {e?.event &&
           e.later.map((l) =>
-            line("clock-countdown", "var(--fr-due)", <><b style={{ fontWeight: 500 }}>{l.title}</b> finishes about {lateBy(l.hours)} later{l.due ? ` (due ${when(l.due, today)})` : ""}</>),
+            line("clock-countdown", "var(--fr-now)", <><b style={{ fontWeight: 500 }}>{l.title}</b> finishes about {lateBy(l.hours)} later{l.due ? ` (due ${when(l.due, today)})` : ""}</>),
           )}
         {quiet && line("check-circle", "var(--color-accent-300)", "Nothing else changes.")}
       </div>

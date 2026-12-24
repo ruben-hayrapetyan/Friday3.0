@@ -338,6 +338,18 @@ def todo(component: Any, tz: str) -> list[Proposed]:
     return [Proposed("add", {"title": summary, "preset": "Assignment", "due": due}, {"title": summary})]
 
 
+def beside(event: dict[str, Any], rule: Any = None) -> dict[str, Any]:
+    """What's kept with a calendar's event and never compared: its repeat's `recurrence`, and what it `has` that only
+    its own service can hold, counted: guests (not you, nor a room), attachments, a video call (24 Dec, the user's
+    answer: moved to another service's calendar, they stay behind, and the Calendar menu says so)."""
+    guests = sum(not (a.get("self") or a.get("resource")) for a in event.get("attendees") or [])
+    ways_in = (event.get("conferenceData") or {}).get("entryPoints") or []
+    call = bool(event.get("hangoutLink")) or any(w.get("entryPointType") == "video" for w in ways_in)
+    counted = {"guests": guests, "files": len(event.get("attachments") or []), "call": call}
+    has = {k: v for k, v in counted.items() if v}
+    return ({"recurrence": rule} if rule else {}) | ({"has": has} if has else {})
+
+
 def google_event(
     event: dict[str, Any], tz: str, read: Reading, rule: str | None = None, default_alert: int | None = None
 ) -> Found | None:
@@ -373,6 +385,7 @@ def google_event(
         facts = Event(summary, None, None, start.get("date"), end.get("date"), **said)
     text = json.dumps({"summary": summary, "start": start, "end": end} | where, sort_keys=True)
     digest = hashlib.sha256(text.encode()).hexdigest()  # without the rule, so instances read before aren't "changed"
-    if rule:
-        text = json.dumps({"summary": summary, "start": start, "end": end, "recurrence": rule} | where, sort_keys=True)
+    kept = beside(event, rule)
+    if kept:
+        text = json.dumps({"summary": summary, "start": start, "end": end} | where | kept, sort_keys=True)
     return Found(event["id"], digest, summary, text, from_facts(facts, read), facts, read)

@@ -53,16 +53,19 @@ description: Getting Friday onto your Mac and getting started.
 <h2 id="ai">Connecting an AI</h2>
 <p>In Settings → Integrations → AI, choose the AI you use: Claude, OpenAI or Gemini (through their own command on
   your Mac, such as <code>claude</code>, or an API key), Grok, Muse, another service that speaks OpenAI's API, or a
-  model running on your Mac. If Claude Code is on your Mac, Friday uses it until you choose another. Google's
-  <code>agy</code> command isn't given your mail, because other programs on your Mac could see its text: for mail, ask
-  Gemini through an API key, or choose another AI. Asking in words and
+  model running on your Mac. Friday asks none, not even Claude Code on your Mac, until you choose one, and you can go back
+  to None any time. Google's <code>agy</code> command isn't given your mail, because other programs on your Mac could see
+  its text: for mail, ask Gemini through an API key, or choose another AI. Asking in words and
   reading your mail, syllabi and Slack messages need an AI, and on its own it sorts your events by their names; planning
   and everything else work without one. <a href="/privacy.html#ai">What your AI gets, and when</a>.</p>
 
 <h2 id="data">Where your data is</h2>
 <p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
-  every day in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
+  every night in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
   service (<a href="/privacy.html">Privacy</a>).</p>
+<p>To go back to one, press Restore in Settings → Integrations, under your boxes, and choose a night, or a backup you
+  downloaded. Friday says what you've done since then and would lose, keeps a backup of how things are now so you can
+  come back, and doesn't touch your calendars.</p>
 
 <h2 id="updating">Updating</h2>
 <p>Friday tells you itself when there's a new version, and what's new in it: press Update, and it updates and opens

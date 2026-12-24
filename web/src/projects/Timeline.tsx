@@ -89,7 +89,7 @@ function Due({ at, text }: { at: number; text: string }) {
   const left = at > 50
   return (
     <>
-      <span style={{ position: "absolute", zIndex: 2, top: HEAD - 20, bottom: 0, left: `${at}%`, width: 2, marginLeft: at >= 100 ? -2 : -1, background: "var(--fr-due)" }} />
+      <span style={{ position: "absolute", zIndex: 2, top: HEAD - 20, bottom: 0, left: `${at}%`, width: 2, marginLeft: at >= 100 ? -2 : -1, background: "var(--fr-now)" }} />
       <span
         className="tnum"
         style={{
@@ -103,7 +103,7 @@ function Due({ at, text }: { at: number; text: string }) {
           fontWeight: 500,
           whiteSpace: "nowrap",
           color: "var(--fr-due)",
-          background: "color-mix(in srgb, var(--fr-due) 14%, var(--color-bg))",
+          background: "color-mix(in srgb, var(--fr-now) 14%, var(--color-bg))",
         }}
       >
         {text}

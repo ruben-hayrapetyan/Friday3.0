@@ -18,7 +18,7 @@ const ASKS = /\b(linux|onLinux|useOnLinux|inMacApp|onMac|onAMac|here)\b/i
 
 // file: the words' beginnings, and why Linux never shows them
 const ONLY_A_MACS: Record<string, [string[], string]> = {
-  "lib/shortcuts.ts": [["⌘", "⌥", "⌃", "⇧"], "the caps themselves, which asCaps names"],
+  "lib/shortcuts.ts": [["⌘", "⌥", "⌃", "⇧", "in Friday's Mac app"], "the caps themselves, which asCaps names; the Go menu's row, which a Linux list leaves out"],
   "settings/AiConnect.tsx": [["Anthropic's. Through Claude Code on this Mac", "On this Mac", "Claude Code on this Mac"], "said through computerWords where they're drawn"],
   "settings/Calendars.tsx": [["These appear once the Mac app runs", ". For Google's, add your account to the Mac in"], "the Mac's calendars, none yet: Linux shows them only once it has some"],
   "settings/Integrations.tsx": [["The Mac app reads every calendar", "Calendars on this Mac", "Friday reads every calendar in your Mac", "Add an account to this Mac", "In System Settings"], "the Mac's calendars: MacCalendars says Linux's own first"],

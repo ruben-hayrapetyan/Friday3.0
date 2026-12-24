@@ -41,6 +41,7 @@ from friday.core.items import Item
 from friday.core.plain import kept, passing, status_of
 from friday.core.recurrence import local_rule
 from friday.core.time import all_day_dates, format_utc, parse_utc
+from friday.ingest.ics import beside
 from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import event_links, kv_get, load_item, load_settings
 from friday.sync import gcal, google_auth
@@ -741,8 +742,8 @@ def saved(
         return
     known = as_known(raw["content"], event, sent, times)
     text, digest = event_digest(known)
-    if known.get("recurrence"):  # kept with it, not compared (ics.google_event)
-        text = json.dumps(json.loads(text) | {"recurrence": known["recurrence"]}, sort_keys=True)
+    if kept := beside(event, known.get("recurrence")):  # with it, not compared
+        text = json.dumps(json.loads(text) | kept, sort_keys=True)
     conn.execute(
         "UPDATE raw_inputs SET external_id = ?, content = ?, content_hash = ?, title = ?, received_utc = ?, "
         "status = 'extracted' WHERE id = ?",

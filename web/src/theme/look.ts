@@ -85,7 +85,10 @@ export const NEUTRAL = { 100: 92, 200: 84, 300: 74, 400: 66, 500: 60, 600: 46, 7
 
 export const PAPER = { light: ["#eceee9", "#fbfbf8", "#1a1d1c"], dark: ["#0f1113", "#1a1d20", "#e8ebe7"] } as const
 // The reserved red (now and overdue) and the gold mark (attention), per appearance.
-export const NOW = { light: "#c7332a", dark: "#ee6a5e" }
+export const NOW = { light: "#c7332a", dark: "#ee6a5e" } // the now line, bars and marks
+// The red words are written in: a little darker on paper, or they were 3.7 to 1 on the page's own red washes ("2 things
+// will be late"; 24 Dec, the user's answer). The iPhone app's are the same (Look.swift).
+export const DUE = { light: "#a8281f", dark: NOW.dark }
 const MARK = { light: "#b08423", dark: "#d8a94a" }
 // The amber words are written in ("review first", a note that a rule bends): the mark itself is too pale on paper. As
 // dark as it takes to be read on its own wash there too (24 Dec, the audit: 3.8 to 1 on the light page's tags).
@@ -166,7 +169,7 @@ export function applyLook(look: Look): void {
   set("--color-divider", `color-mix(in srgb, ${text} ${light ? 10 : 12}%, transparent)`)
   set("--fr-ink", light ? surface : bg) // text on a filled accent
   set("--fr-now", light ? NOW.light : NOW.dark)
-  set("--fr-due", light ? NOW.light : NOW.dark) // one red: overdue is the same mark as now
+  set("--fr-due", light ? DUE.light : DUE.dark) // words alone: a bar, a dot or a ring is --fr-now
   set("--fr-mark", light ? MARK.light : MARK.dark)
   set("--fr-warn", light ? WARN.light : WARN.dark)
   set("--fr-knob", light ? surface : bg)

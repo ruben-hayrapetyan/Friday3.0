@@ -89,6 +89,7 @@ def test_weekday_breakfasts_at_another_hour_move_the_weekdays_only(app: App, whe
     app.at(when)
     [offer] = app.do("meals")["times"]
     assert (offer["start"], offer["end"], offer["usual_start"]) == ("07:00", "08:30", "09:30")
+    assert offer["days"] == "weekdays"
     said = app.do("meal_use_time", kind="breakfast")["message"]
     assert "on weekdays" in said
     found = windows(app)
@@ -124,10 +125,40 @@ def test_the_length_you_take_on_weekdays_goes_to_the_weekdays(app: App) -> None:
     ate(app, WEEK, "07:15", minutes=60)
     app.at(SATURDAY)
     [change] = app.do("meals")["changes"]
-    assert (change["planned_min"], change["new_min"]) == (30, 60)
+    assert (change["planned_min"], change["new_min"], change["days"]) == (30, 60, "weekdays")
     assert "on weekdays" in app.do("meal_use_length", kind="breakfast")["message"]
     assert lengths(app) == {"weekdays": {60}, "weekends": {30}}
     assert app.do("meals")["changes"] == []
+
+
+# Which it means (24 Dec, the user's answer: with a routine for weekdays and another for weekends, the Inbox's question
+# didn't say which it was about)
+
+
+def test_a_question_about_the_weekends_says_so(app: App) -> None:
+    two_breakfasts(app)
+    ate(app, WEEKEND_DAYS, "13:00", minutes=60)
+    app.at("2026-10-19T09:00")
+    offers = app.do("meals")
+    assert [o["days"] for o in [*offers["times"], *offers["changes"]]] == ["weekends", "weekends"]
+
+
+def test_one_you_skip_on_both_or_have_every_day_names_no_days(app: App) -> None:
+    routine(app, "Breakfast", "07:00", "08:30")
+    ate(app, WEEK, "09:30", minutes=60)
+    app.at(SATURDAY)
+    offers = app.do("meals")
+    assert offers["times"] and offers["changes"]
+    assert {o["days"] for o in [*offers["times"], *offers["changes"]]} == {None}
+
+
+def test_both_skipped_are_one_question(app: App) -> None:
+    two_breakfasts(app)
+    for day in [*WEEKEND_DAYS, *WEEK]:
+        app.at(f"{day}T11:30").do("meal_skip", kind="breakfast")
+    app.at(SATURDAY)
+    assert [(p["kind"], p["plan"], p["days"]) for p in app.do("meals")["plans"]] == [("breakfast", False, None)]
+    assert app.do("meal_plan", kind="breakfast", plan=False)["message"] == "Breakfast is no longer planned"
 
 
 # Planned no longer
@@ -139,7 +170,7 @@ def test_breakfasts_you_skip_on_weekdays_stop_on_weekdays(app: App, decides: boo
     for day in WEEK:
         app.at(f"{day}T11:00").do("meal_skip", kind="breakfast")
     app.at(SATURDAY)
-    assert [(p["kind"], p["plan"]) for p in app.do("meals")["plans"]] == [("breakfast", False)]
+    assert [(p["kind"], p["plan"], p["days"]) for p in app.do("meals")["plans"]] == [("breakfast", False, "weekdays")]
     if decides:
         [said] = let_friday_decide(app)
     else:

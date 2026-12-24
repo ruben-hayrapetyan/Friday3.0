@@ -12,3 +12,9 @@ export function inOrder<T extends { sentence: string; strength: string; enabled:
       a.sentence.localeCompare(b.sentence, undefined, { sensitivity: "base" }),
   )
 }
+
+/** Whether a rule's row says which days this plan doesn't keep it: any rule of yours, at Always too, as a limit or a
+ * lighter day gives way to a deadline (24 Dec, the user's answer); never the built-in ones about work being late. */
+export function showsViolated(rule: { enabled: boolean; strength: string; source: string; violated?: string[] }): boolean {
+  return rule.enabled && (rule.strength !== "Always" || rule.source === "you") && (rule.violated ?? []).length > 0
+}

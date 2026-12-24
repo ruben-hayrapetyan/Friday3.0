@@ -651,6 +651,77 @@
     }
    }
   },
+  "/api/c/backup_restore": {
+   "post": {
+    "summary": "Go back to a backup: Friday is as it was then.",
+    "operationId": "backup_restore",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BackupInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupRestoreResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/batch_accept": {
    "post": {
     "summary": "Accept every pending suggestion of a batch (a syllabus, or a repeating event's instances): events first, so prep can come before them.",
@@ -12975,6 +13046,63 @@
     }
    }
   },
+  "/api/q/backup_look": {
+   "get": {
+    "summary": "What going back to a backup would undo: what you did since it was made.",
+    "operationId": "backup_look",
+    "parameters": [
+     {
+      "name": "file",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "File"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupLook"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/backups": {
+   "get": {
+    "summary": "The backups Friday keeps, newest first: one from each night, and one from just before each time you went back.",
+    "operationId": "backups",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackupsOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/beat_plan": {
    "get": {
     "summary": "Work your plans showed late that you finished on time: how, and what Friday would change.",
@@ -14601,7 +14729,7 @@
   },
   "/api/q/projects_finished": {
    "get": {
-    "summary": "Finished projects, newest first: what each took against its steps' lengths.",
+    "summary": "Every finished project, newest first: what each took against its steps' lengths.",
     "operationId": "projects_finished",
     "responses": {
      "200": {
@@ -15457,6 +15585,44 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/WhatIfReadyOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/whatif_shove": {
+   "post": {
+    "summary": "What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free.",
+    "operationId": "whatif_shove",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WhatIfShoveInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WhatIfShoveOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -16659,7 +16825,7 @@
      "at"
     ],
     "title": "ArchivedOut",
-    "description": "Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks."
+    "description": "Work archived when its due passed, pointless after it, or an exam's prep when the exam began\n(commands/pointless.py): in the Inbox for two weeks."
    },
    "ArchivedRestoreResult": {
     "properties": {
@@ -17334,6 +17500,196 @@
     ],
     "title": "AsksLaterOut",
     "description": "Questions you said \"Not now\" to, each with the evidence it was based on (C75)."
+   },
+   "BackupInput": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file"
+    ],
+    "title": "BackupInput"
+   },
+   "BackupLook": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "nothing": {
+      "type": "boolean",
+      "title": "Nothing"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "name",
+     "said",
+     "nothing"
+    ],
+    "title": "BackupLook",
+    "description": "What going back to a backup would undo."
+   },
+   "BackupOut": {
+    "properties": {
+     "file": {
+      "type": "string",
+      "title": "File"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "At"
+     },
+     "before": {
+      "type": "boolean",
+      "title": "Before"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "file",
+     "name",
+     "at",
+     "before"
+    ],
+    "title": "BackupOut"
+   },
+   "BackupRestoreResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Restored"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "BackupRestoreResult"
+   },
+   "BackupsOut": {
+    "properties": {
+     "backups": {
+      "items": {
+       "$ref": "#/components/schemas/BackupOut"
+      },
+      "type": "array",
+      "title": "Backups"
+     },
+     "restored": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Restored"
+     },
+     "come_back": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Come Back"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "backups"
+    ],
+    "title": "BackupsOut",
+    "description": "The backups Friday keeps, newest first, and the one it went back to today, if it did."
    },
    "BatchAcceptResult": {
     "properties": {
@@ -23497,6 +23853,25 @@
        }
       ],
       "title": "Cut"
+     },
+     "stays_behind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Stays Behind"
+     },
+     "whole_to": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Whole To",
+      "default": []
      }
     },
     "additionalProperties": false,
@@ -23947,6 +24322,17 @@
        }
       ],
       "title": "Series Id"
+     },
+     "occurrence_date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Occurrence Date"
      },
      "done_min": {
       "type": "integer",
@@ -25893,6 +26279,17 @@
       "title": "Declined",
       "default": false
      },
+     "guests": {
+      "type": "integer",
+      "minimum": 0.0,
+      "title": "Guests",
+      "default": 0
+     },
+     "call": {
+      "type": "boolean",
+      "title": "Call",
+      "default": false
+     },
      "location": {
       "type": "string",
       "title": "Location",
@@ -27112,6 +27509,17 @@
      "new_min": {
       "type": "integer",
       "title": "New Min"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -27678,6 +28086,17 @@
        }
       ],
       "title": "Usual Min"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -28074,6 +28493,17 @@
      "new_end": {
       "type": "string",
       "title": "New End"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Days"
      }
     },
     "additionalProperties": false,
@@ -33913,6 +34343,37 @@
     ],
     "title": "ResolveResult"
    },
+   "Restored": {
+    "properties": {
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "come_back": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Come Back"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "message",
+     "name",
+     "come_back"
+    ],
+    "title": "Restored"
+   },
    "ReviewAgainResult": {
     "properties": {
      "command_id": {
@@ -34923,6 +35384,28 @@
      "one": {
       "type": "string",
       "title": "One"
+     },
+     "whole": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Whole"
+     },
+     "whole_said": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Whole Said"
      }
     },
     "additionalProperties": false,
@@ -35094,6 +35577,14 @@
      "effect": {
       "type": "string",
       "title": "Effect"
+     },
+     "holds": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Holds",
+      "default": {}
      },
      "conflicts": {
       "items": {
@@ -44767,6 +45258,64 @@
     ],
     "title": "WhatIfReadyOut",
     "description": "What if's plan without your changes, made ready as What if opens: whether one had to be planned."
+   },
+   "WhatIfShoveInput": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/WhatIfChange"
+      },
+      "type": "array",
+      "title": "Changes"
+     },
+     "range": {
+      "type": "string",
+      "title": "Range"
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "ask",
+       "keep_must_dos"
+      ],
+      "title": "Decision",
+      "default": "ask"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "changes",
+     "range"
+    ],
+    "title": "WhatIfShoveInput",
+    "description": "A shove about to be tried in What if: what it would ask, after the changes tried so far."
+   },
+   "WhatIfShoveOut": {
+    "properties": {
+     "must_do": {
+      "items": {
+       "$ref": "#/components/schemas/MustDo"
+      },
+      "type": "array",
+      "title": "Must Do",
+      "default": []
+     },
+     "nothing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Nothing"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "WhatIfShoveOut"
    },
    "WhatifKeepResult": {
     "properties": {

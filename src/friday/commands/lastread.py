@@ -139,8 +139,8 @@ def same_event(before: str | None, now: str | None) -> bool:
 
 
 def by_moments(content: str | None) -> dict[str, Any] | None:
-    """What a calendar's event says, its times as moments, without its repeat's rule, which isn't compared either
-    (`ics.google_event`); None for anything else."""
+    """What a calendar's event says, its times as moments, without what's only kept with it (`ics.beside`), which isn't
+    compared either; None for anything else."""
     try:
         said = dict(json.loads(content or ""))
         for side in ("start", "end"):
@@ -150,4 +150,23 @@ def by_moments(content: str | None) -> dict[str, Any] | None:
     except (KeyError, TypeError, ValueError):
         return None
     said.pop("recurrence", None)
+    said.pop("has", None)
     return said
+
+
+def what_it_has(content: str | None) -> dict[str, Any]:
+    """The guests, attachments and video call of a calendar's event as last read (`ics.beside`); {} for none."""
+    try:
+        return dict(json.loads(content or "").get("has") or {})
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
+def keep_what_it_has(conn: sqlite3.Connection, seen: dict[str, Any], now: str) -> None:
+    """A guest added there, or a call, isn't a change to it for you: known quietly (24 Dec)."""
+    has = what_it_has(now)
+    if has == what_it_has(seen["content"]):
+        return
+    said = {k: v for k, v in json.loads(seen["content"] or "{}").items() if k != "has"} | ({"has": has} if has else {})
+    seen["content"] = json.dumps(said, sort_keys=True)
+    conn.execute("UPDATE raw_inputs SET content = ? WHERE id = ?", [seen["content"], seen["id"]])

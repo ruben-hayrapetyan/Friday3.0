@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -77,7 +78,16 @@ class Waiter:
 
 
 class Supervisor:
-    def __init__(self, db_path: Path, hub: Hub, clock: Callable[[], int], plugin_dir: Path, user_id: int = 1):
+    def __init__(
+        self,
+        db_path: Path,
+        hub: Hub,
+        clock: Callable[[], int],
+        plugin_dir: Path,
+        user_id: int = 1,
+        beside: Callable[[], AbstractContextManager[None]] = contextlib.nullcontext,  # server/gate.py
+    ):
+        self.beside = beside
         self.db_path, self.hub, self.clock, self.plugin_dir, self.user_id = db_path, hub, clock, plugin_dir, user_id
         self.context = mp.get_context("spawn")
         self.cancel_buffer = self.context.RawArray("q", 1)
@@ -133,11 +143,21 @@ class Supervisor:
         conn = connect(self.db_path)
         while not self.stopping.is_set():
             try:
-                self.step(conn)
+                with self.beside():
+                    self.step(conn)
             except Exception as error:  # the supervisor must outlive any one bad snapshot
                 log.exception("worker supervisor")
                 self.recover(conn, error)
         conn.close()
+
+    def start_over(self, reason: str) -> None:
+        """The database is another one now (24 Dec: you went back to a backup): the plan being made is of to-dos that
+        may be gone, so it isn't saved, whoever waits for it is told so, and one is made from scratch."""
+        with self.lock:
+            if self.job is not None:
+                self.job.cancelled, self.cancel[0] = True, 1
+        self.release(None, sys.maxsize)
+        self.request(0, warm=False, reason=reason)
 
     def recover(self, conn: sqlite3.Connection, error: Exception) -> None:
         """After a step that failed. Saying so on the page needs the database too: held or full, it failed the same way

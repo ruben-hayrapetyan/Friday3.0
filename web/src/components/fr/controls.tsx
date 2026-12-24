@@ -12,6 +12,7 @@ export interface Option<T> {
   value: T
   label: ReactNode
   hint?: ReactNode // under its label, in the open list only (a calendar's account)
+  note?: ReactNode // under that, what picking it would do that you'd want to know first (24 Dec: what stays behind)
 }
 
 /** A segmented control: one of a few options. */
@@ -69,10 +70,11 @@ export function Menu<T extends string>(props: { options: readonly Option<T>[]; v
                 button.current?.focus()
               }}
             >
-              {o.hint ? (
+              {o.hint || o.note ? (
                 <span className="fr-menu-option">
                   <span>{o.label}</span>
-                  <span className="fr-menu-hint">{o.hint}</span>
+                  {o.hint && <span className="fr-menu-hint">{o.hint}</span>}
+                  {o.note && <span className="fr-menu-hint">{o.note}</span>}
                 </span>
               ) : (
                 <span>{o.label}</span>

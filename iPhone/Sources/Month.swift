@@ -155,7 +155,7 @@ struct MonthView: View {
                 Text("\(Words.ymd(day)?.day ?? 0)")
                     .font(.system(size: 16, weight: isChosen ? .semibold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.now : Look.ink)
+                    .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.due : Look.ink)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
                 HStack(spacing: 2) {

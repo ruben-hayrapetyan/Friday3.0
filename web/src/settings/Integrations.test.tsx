@@ -102,11 +102,11 @@ describe("signing in to Google from Terminal", () => {
   })
 })
 
-it("the steps to restore a backup name the folder this Friday keeps its data in", async () => {
-  onePage(TODAY, <Integrations />, { ...base, inbox: { suggestions: [], sources: [] } })
-  const steps = await screen.findByText(/^To restore one: quit Friday, open its data folder/)
-  await vi.waitFor(() => expect(steps.textContent).toContain("open its data folder (~/.local/share/friday), move friday.db"))
-  expect(steps.textContent).not.toContain("Application Support")
+it("restoring a backup is a button, not steps with files in your data folder", async () => {
+  // until 24 Dec it said which files to move out of the data folder and what to name the backup (Restore.test.tsx has the rest)
+  onePage(TODAY, <Integrations />, { ...base, inbox: { suggestions: [], sources: [] }, backups: { backups: [], restored: null, come_back: null } })
+  expect(await screen.findByRole("button", { name: "Restore…" })).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/data folder|friday\.db|quit Friday/)
 })
 
 describe("signing in to Outlook again", () => {

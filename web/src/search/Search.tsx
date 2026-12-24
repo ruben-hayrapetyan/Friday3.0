@@ -108,7 +108,7 @@ export function Search() {
       ...(breaks.again ? [{ key: "meal-again", label: `Having another ${breaks.again.kind}`, icon: "fork-knife", run: go(breaks.again.run) }] : []),
       // The tasks Friday brought in, a message each in the Inbox, to keep or take off your list (29 Oct)
       { key: "again", label: "Go over everything Friday brought in again", icon: "arrow-counter-clockwise", run: go(() => (goOver({}), navigate("/inbox"))) },
-      { key: "ask", label: `Ask ${ai.name}${text ? `: ${text}` : ""}`, icon: "sparkle", run: () => askClaude(text) },
+      { key: "ask", label: `Ask ${ai.name}${text ? `: ${text}` : ""}`, meta: ai.none ? "choose an AI first" : undefined, icon: "sparkle", run: () => askClaude(text) },
     ].filter((a) => has(a.label))
     return [
       ["To-dos", todos],
@@ -117,7 +117,7 @@ export function Search() {
       ["Go to", pages],
       ["Actions", actions],
     ].filter(([, hits]) => (hits as Hit[]).length) as [string, Hit[]][]
-  }, [q, text, items, events, projects, next, today, color, place.view, breaks])
+  }, [q, text, items, events, projects, next, today, color, place.view, breaks, ai.name, ai.none])
   const flat = groups.flatMap(([, hits]) => hits)
   // Only "Ask …" matching (it names whatever you typed) is nothing matching: Enter adds the to-do, and ↓ reaches Ask
   // (12 Nov: Enter always opened Ask, and "Nothing matches" never showed). -1: nothing picked yet.

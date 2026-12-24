@@ -427,7 +427,7 @@ function TimeField({ time }: { time: Timing }) {
         padding: "0 5px",
         border: "none",
         borderRadius: 4,
-        outline: `1.5px solid ${typed ? "var(--color-accent)" : "var(--fr-due)"}`,
+        outline: `1.5px solid ${typed ? "var(--color-accent)" : "var(--fr-now)"}`,
         background: "var(--color-surface)",
         color: "var(--color-text)",
         font: "inherit",

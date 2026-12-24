@@ -29,8 +29,8 @@ from friday.core.time import format_utc
 from friday.ingest import llm
 from friday.ingest.rating import guessed, rate
 from friday.planner.hidden import Hidden, hidden_of
-from friday.planner.snapshot import EVENTS_GOING, EVENTS_YOU_GO_TO, going_ids, gone_to_titles
-from friday.planner.store import kv_get, kv_set, load_settings
+from friday.planner.snapshot import EVENTS_GOING, EVENTS_SKIPPED, EVENTS_YOU_GO_TO, going_ids, gone_to_titles
+from friday.planner.store import another_ai, kv_get, kv_set, load_settings
 
 AHEAD_DAYS = 14
 
@@ -83,6 +83,7 @@ def rate_upcoming(conn: sqlite3.Connection, now_utc: int, user_id: int = 1, clie
         categories,
         told_,
         examples,
+        lambda: another_ai(conn, settings["llm"], user_id),
     )
     keep_ratings(conn, rated, user_id)
     if retry:
@@ -234,8 +235,15 @@ def event_choice(ctx: Ctx, inp: EventChoiceInput) -> Changed:
     if event.when != "fixed":
         raise FieldError("id", f"{event.title} isn't an event")
     # an all-day event that takes no time from work goes on taking none: its whole day isn't what you said (24 Dec, the
-    # audit: a birthday skipped, then gone to, kept the day's work off it)
-    keeps = event.blocks_time or not is_whole_day(ctx, event)
+    # audit: a birthday skipped, then gone to, kept the day's work off it). One that did is remembered while you skip
+    # it: going, it keeps its day again (24 Dec, the user's answer: only Undo could take skipping it back)
+    whole = is_whole_day(ctx, event)
+    skipped = set(kv_get(ctx.conn, EVENTS_SKIPPED, [], ctx.user_id) or [])
+    keeps = event.blocks_time or not whole or event.id in skipped
+    now_skipped = skipped | {event.id} if inp.choice == "skip" and whole and keeps else skipped - {event.id}
+    if now_skipped != skipped:
+        value = {"value": json.dumps(sorted(now_skipped))}
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": EVENTS_SKIPPED}, value)
     through = [e for e in kv_get(ctx.conn, "events_through", [], ctx.user_id) or [] if e != event.id]
     if inp.choice == "through":
         through.append(event.id)

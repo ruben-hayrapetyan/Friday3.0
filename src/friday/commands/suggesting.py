@@ -12,7 +12,15 @@ from typing import Any
 
 from friday.commands import changed_there, copies, duplicates, feeds
 from friday.commands.inbox import record_spend, spend, with_end
-from friday.commands.lastread import input_moment, keep_times, last_read, now_has, same_event, times_kept
+from friday.commands.lastread import (
+    input_moment,
+    keep_times,
+    keep_what_it_has,
+    last_read,
+    now_has,
+    same_event,
+    times_kept,
+)
 from friday.commands.registry import run
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -21,6 +29,7 @@ from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_local, parse_utc, planning_date, to_utc
 from friday.ingest import llm, sort
 from friday.ingest.ics import Found, Proposed, content_hash
+from friday.planner.store import another_ai, load_settings
 
 log = logging.getLogger("friday.sync")
 
@@ -136,9 +145,10 @@ def sort_fresh(
     events = {sort_key(f): f.event for f in fresh if f.event is not None}
     if not events or json.loads(source["config"] or "{}").get("kind"):
         return {}
-    client = client or llm.client(settings["llm"])
+    asked = load_settings(conn, user_id)["llm"]  # the AI as you have it now: reading a calendar takes a while
+    client = client or llm.client(asked)
     budget, today = (
-        settings["llm"],
+        asked,
         planning_date(now_utc, settings["time"].timezone, minutes_of(settings["time"].day_start)),
     )
     kinds = {name: p.when == "fixed" for name, p in settings["presets"].items()}
@@ -147,6 +157,8 @@ def sort_fresh(
     for at in range(0, len(items), SORT_BATCH):
         used = spend(conn, user_id, today.isoformat())
         if client is None or used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
+            break
+        if another_ai(conn, asked, user_id):
             break
         try:
             found, tokens = sort.sort_events(
@@ -371,6 +383,8 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         "SELECT id, content_hash, content, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
         [source_id, f.external_id],
     )
+    if seen and f.event is not None:
+        keep_what_it_has(conn, seen, f.text)
     if seen and seen["content_hash"] == f.content_hash and seen["status"] != "ignored":
         return int(seen["id"]) if seen["status"] == "new" else None
     if seen and seen["status"] == "extracted" and only_restamped(conn, seen, f):

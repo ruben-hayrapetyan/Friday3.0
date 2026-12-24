@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 // The Projects & exams page with no server (24 Dec, the audit): why a project is behind, an exam's popup read as New
 // exam reads and keeping what was typed, choices Friday would refuse not offered, your own week, and a narrow window.
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -10,6 +8,7 @@ import type { Item, Schemas } from "@/api/client"
 import { setDayStart } from "@/lib/dayStart"
 import { never, onePage, refused } from "@/test/onePage"
 import { flagAt, FLAG_CLEAR } from "./Deadlines"
+import { Finished } from "./Finished"
 import { ProjectsV2Page } from "./ProjectsV2Page"
 
 const TODAY = "2026-12-23" // a Wednesday
@@ -273,21 +272,68 @@ describe("hours a week over the most Friday takes", () => {
 })
 
 describe("the Finished shelf", () => {
+  const some = (n: number) => Array.from({ length: n }, (_, i) => done(i + 100)) // the last one first: Old 100
+  const heading = () => screen.findByRole("button", { name: /^Finished/ })
+  const rows = () => screen.queryAllByRole("button", { name: /^Delete Old/ }).length
   const shelf = async (n: number) => {
-    page({ projects_finished: Array.from({ length: n }, (_, i) => done(i + 100)) })
-    return (await screen.findByRole("button", { name: /^Finished/ })).textContent
+    page({ projects_finished: some(n) })
+    return (await heading()).textContent
   }
-  // Friday sends the last 30: "30 projects" was said however many there were
-  it("says the last 30 when it's all Friday sends", async () => {
-    expect(await shelf(30)).toContain("the last 30 projects")
+  const older = () => screen.queryByRole("button", { name: "Show older" })
+  // "30 projects" was said however many there were; and Friday sent the last 30, with no way to the ones before them
+  // (24 Dec, the user's answer)
+  it("says the last 30 of how many", async () => {
+    expect(await shelf(47)).toContain("the last 30 of 47 projects")
     cleanup()
-    expect(await shelf(29)).toContain("29 projects")
+    expect(await shelf(31)).toContain("the last 30 of 31 projects")
+    cleanup()
+    expect(await shelf(30)).toContain("Finished30 projects")
     cleanup()
     expect(await shelf(1)).toContain("1 project ·")
   })
-  it("and 30 is what Friday sends", () => {
-    const server = readFileSync(join(__dirname, "../../../src/friday/commands/archive.py"), "utf8")
-    expect(/^FINISHED_SHOWN = (\d+)/m.exec(server)?.[1]).toBe("30")
+  it("opens with the last 30, and Show older adds 30 more until all are there", async () => {
+    const { user } = page({ projects_finished: some(71) })
+    expect(older()).toBeNull()
+    await user.click(await heading())
+    expect(rows()).toBe(30)
+    expect(screen.queryByText("Old 130")).toBeNull()
+    await user.click(older() as HTMLElement)
+    expect(rows()).toBe(60)
+    expect((await heading()).textContent).toContain("the last 60 of 71 projects")
+    // the keyboard goes on at the first of those it brought, though the button moved or went
+    expect(document.activeElement?.closest("[data-finished]")?.textContent).toContain("Old 130")
+    await user.click(older() as HTMLElement)
+    expect(rows()).toBe(71)
+    expect((await heading()).textContent).toContain("Finished71 projects")
+    expect(older()).toBeNull()
+    expect(document.activeElement?.closest("[data-finished]")?.textContent).toContain("Old 160")
+    await user.click(await heading()) // folded, and opened again: the last 30, as it opens
+    await user.click(await heading())
+    expect(rows()).toBe(30)
+  })
+  it("one opened again or deleted lets the next one in", async () => {
+    const { user, sent } = page({ projects_finished: some(32), project_unarchive: never, project_delete: never })
+    await user.click(await heading())
+    await user.click(within(screen.getByText("Old 100").closest("[data-finished]") as HTMLElement).getByRole("button", { name: /Open again/ }))
+    await waitFor(() => expect(screen.queryByText("Old 100")).toBeNull())
+    expect(sent("project_unarchive")).toEqual([{ id: 100 }])
+    expect((await heading()).textContent).toContain("the last 30 of 31 projects")
+    expect(screen.getByText("Old 130")).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Delete Old 130" }))
+    await user.click(screen.getByRole("button", { name: "Delete it" }))
+    await waitFor(() => expect((screen.queryByText("Old 130"))).toBeNull())
+    expect(rows()).toBe(30)
+    expect(older()).toBeNull()
+  })
+  it("a link to an old one unfolds as far as it", async () => {
+    onePage(TODAY, <Finished today={TODAY} asked={165} />, { projects_finished: some(90) })
+    expect((await screen.findByText("Old 165")).closest("[aria-current]")).toBeTruthy()
+    expect(rows()).toBe(90)
+    cleanup()
+    onePage(TODAY, <Finished today={TODAY} asked={130} />, { projects_finished: some(90) })
+    expect((await screen.findByText("Old 130")).closest("[aria-current]")).toBeTruthy()
+    expect(rows()).toBe(60) // as far as it, no further
+    expect(older()).toBeTruthy()
   })
 })
 

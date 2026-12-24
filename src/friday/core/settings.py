@@ -30,7 +30,7 @@ from friday.core.calendars import (
     CategorySettings,
     check_colors,
 )
-from friday.core.integrations import INTEGRATION_DEFAULTS, INTEGRATION_TYPES
+from friday.core.integrations import DEFAULT_MODELS, INTEGRATION_DEFAULTS, INTEGRATION_TYPES
 from friday.core.pace import DEFAULT_PACES, Dials
 from friday.core.presets import DEFAULT_PRESETS, Preset
 from friday.core.textnorm import TextRules, same_rules
@@ -204,24 +204,45 @@ def rule(type: str, name: str, weight: float = 1.0, **params: Any) -> RuleSpec:
     return RuleSpec(type=type, name=name, weight=weight, params=params)
 
 
+def in_quarters(value: Any) -> int:
+    """An amount of time a rule keeps ("10m", "1h"; a bare number is quarter hours), in minutes as the plan goes by it:
+    whole quarter hours, up, as the engine reads it (engine/rules.parse_units)."""
+    from friday.core.dates import parse_duration  # noqa: PLC0415 (dates reads no settings, but keep this light)
+
+    if isinstance(value, int | float):
+        return int(value) * 15
+    return -(-(parse_duration(str(value)) or 0) // 15) * 15 if value else 0
+
+
+# The hours Setup's "All of it" saves in the two rules that keep free time, the most either question offers
+# (web/src/dialogs/setupWeek.ts): as many or more are all of it.
+ALL_OF_IT = {"weekday_evenings": 5.0, "weekends": 13.0}
+
+
+def all_of_it(rule: Any) -> bool:
+    """Whether a rule keeps the whole of a weekday evening, or of a weekend day, free: to your bedtime, from when the
+    evening starts or from getting up, by your own hours (24 Dec, the user's answer: it kept 10am to 11pm, and an
+    evening until 11pm). One saved before then says the same, so it's all of it too. Not one whose hours were given
+    another way (friday.toml, Settings → Advanced): those are its hours."""
+    most = ALL_OF_IT.get(rule.name)
+    if most is None or rule.type != "reserve":
+        return False
+    own = next(r.params for r in REFERENCE_RULES if r.name == rule.name)
+    told = ["end"] if rule.name == "weekday_evenings" else ["start", "end"]  # Setup asks when an evening starts
+    return in_quarters(rule.params.get("free")) >= most * 60 and all(rule.params.get(k) == own[k] for k in told)
+
+
 def breathing_room(rules: list[RuleSpec]) -> Any:
     """A to-do's breathing room between blocks in minutes, by its area's name and its kind (the `buffer` rule: its
     own, its area's or its kind's, whichever is most, in whole quarter hours); 0 with the rule off."""
     found = next((r for r in rules if r.type == "buffer" and r.enabled), None)
     params = found.params if found else {}
 
-    def minutes(value: Any) -> int:
-        from friday.core.dates import parse_duration  # noqa: PLC0415 (dates reads no settings, but keep this light)
-
-        if isinstance(value, int | float):
-            return int(value) * 15  # a bare number is quarter hours, as the engine reads it
-        return -(-(parse_duration(str(value)) or 0) // 15) * 15 if value else 0
-
     def room(area: str | None, preset: str | None) -> int:
         return max(
-            minutes(params.get("minutes")),
-            minutes((params.get("by_area") or {}).get(area or "")),
-            minutes((params.get("by_preset") or {}).get(preset or "")),
+            in_quarters(params.get("minutes")),
+            in_quarters((params.get("by_area") or {}).get(area or "")),
+            in_quarters((params.get("by_preset") or {}).get(preset or "")),
         )
 
     return room
@@ -370,7 +391,8 @@ class FadingLate(Model):
 
 
 class PointlessLate(Model):
-    """Work that's pointless once its deadline has passed: never planned after it."""
+    """Work that's pointless once its deadline has passed: never planned after it (exam prep due before its exam: never
+    once the exam starts, planner/prep.py)."""
 
     kinds: tuple[str, ...] = ("Exam prep",)  # prep for an exam is no use after the exam
     titles: tuple[str, ...] = ()  # patterns (regular expressions, any case), from rules like "no point … after …"
@@ -802,6 +824,11 @@ def changed_in_part(key: str, now: Any, given: Any) -> Any:
         # isn't at the last one's address (23 Dec, the audit: it was asked there, with its key).
         kept = {k: v for k, v in fields_of(now).items() if k not in ("model", "small_model", "base_url")}
         return kept | given
+    if key == "llm" and isinstance(given, dict) and now.provider == "none" and "provider" not in given:
+        # A model of a provider's own, named while none is chosen, chooses it: friday.toml's [llm] with only
+        # `model = "claude-…"` meant Claude before there was a None (24 Dec)
+        named = next((p for p, own in DEFAULT_MODELS.items() if given.get("model") in own), None)
+        return laid_over(now, given) | ({"provider": named} if named else {})
     return laid_over(now, given) if isinstance(now, BaseModel | dict) else given
 
 

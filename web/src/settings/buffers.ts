@@ -19,8 +19,16 @@ export interface Buffers {
 
 export const BUFFER_OPTIONS = ["0m", "15m", "30m", "45m"]
 
-/** The buffers to pick from, with the one saved among them when it's another: Rules sets any five minutes (23 Dec, the
- * audit: Schedule marked none of its choices). */
+/** A saved buffer as the plan uses it (core/settings.in_quarters): whole quarter hours, up; a bare number is quarter
+ * hours already (24 Dec, the user's answer: "10 min" was offered and shown, and the plan kept 15). */
+export function inQuarters(saved: string | number | undefined): string {
+  if (typeof saved === "number") return `${saved * 15}m`
+  const [, h, m] = /^(?:(\d+(?:\.\d+)?)h)?(?:(\d+(?:\.\d+)?)m)?$/.exec(saved ?? "") ?? []
+  return `${Math.ceil((Number(h ?? 0) * 60 + Number(m ?? 0)) / 15) * 15}m`
+}
+
+/** The buffers to pick from, with the one saved among them when it's another, an hour (23 Dec, the audit: Schedule
+ * marked none of its choices). */
 export function bufferChoices(saved: string | undefined, from = BUFFER_OPTIONS): string[] {
   if (!saved || from.includes(saved)) return from
   return [...from, saved].sort((a, b) => parseInt(a) - parseInt(b))
@@ -37,7 +45,8 @@ export function useBuffers(): { buffers: Buffers; set: (change: Partial<Buffers>
   // pick (23 Dec, the audit: "Buffer saved", and the plan had none)
   const off = rule?.enabled === false
   const p = (off ? {} : (rule?.params ?? {})) as Partial<Buffers>
-  const buffers = { minutes: String(p.minutes ?? "0m"), by_area: p.by_area ?? {}, by_preset: p.by_preset ?? {} }
+  const each = (own: Record<string, string> | undefined) => Object.fromEntries(Object.entries(own ?? {}).map(([name, v]) => [name, inQuarters(v)]))
+  const buffers = { minutes: inQuarters(p.minutes), by_area: each(p.by_area), by_preset: each(p.by_preset) }
   const set = (change: Partial<Buffers>) => {
     const params = { ...buffers, ...change }
     const next = rule

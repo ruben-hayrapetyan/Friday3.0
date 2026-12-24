@@ -4,7 +4,7 @@
 // The weeks scroll on past the month's end under the weekday names (monthScroll.ts, 22 Dec); the title, the arrows and
 // the small month follow the month reached, and the days of the others are dimmed.
 
-import { memo, useCallback, useMemo, useRef } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useShownPlan } from "@/plan/shown"
 import { useDragging } from "@/components/calendar/useDrag"
 import { useCalendar, useSettings } from "@/hooks/queries"
@@ -16,6 +16,7 @@ import { useLook } from "@/theme/LookProvider"
 import { type CalendarPlace, useShell } from "@/shell/ShellContext"
 import { DueCount, dueBlock } from "./DueCount"
 import { monthOfWeek, monthStart, near, useMonthScroll, useSettled, weekStart } from "./monthScroll"
+import { Reading, SoonInDay } from "./Loading"
 import { useDrawn } from "./drawn"
 import { isOff } from "./layers"
 import { OFF, TRIED, type TriedLook } from "./Pieces"
@@ -51,8 +52,11 @@ export function MonthView({ at, first, onPlace, onDay }: { at: CalendarPlace; fi
   const day = useCallback((date: string) => open.current(date), [])
   const dows = [...DOWS.slice(offset), ...DOWS.slice(0, offset)]
   const gutter = { scrollbarGutter: "stable" } as const // the names stay over their days beside a scroll bar
+  // the month shown, while it's read: its days have their dates, and shapes where things will be (Loading.tsx)
+  const [reading, setReading] = useState<string | null>(null)
+  const onReading = useCallback((m: string, loading: boolean) => setReading((was) => (loading ? m : was === m ? null : was)), [])
   return (
-    <div className="fr-panel" style={{ display: "grid", gridTemplateRows: "max-content minmax(0, 1fr)", overflow: "hidden" }}>
+    <div className="fr-panel" aria-busy={reading === month} style={{ display: "grid", gridTemplateRows: "max-content minmax(0, 1fr)", overflow: "hidden" }}>
       <div style={{ ...COLUMNS, ...gutter, overflow: "hidden" }}>
         {dows.map((d) => (
           <div key={d} style={{ padding: "10px 12px 8px", fontSize: 12, color: "var(--color-neutral-500)" }}>
@@ -63,10 +67,11 @@ export function MonthView({ at, first, onPlace, onDay }: { at: CalendarPlace; fi
       <div ref={box} data-month-scroll="" className="fr-month-scroll" style={{ ...gutter, position: "relative", overflowY: "auto", overscrollBehavior: "contain", paddingBottom: dockRoom(116) }}>
         <div ref={list}>
           {months.map(([m, its]) =>
-            !shown.includes(m) ? <Empty key={m} weeks={its} /> : read.includes(m) ? <Filled key={m} month={m} offset={offset} weeks={its} shown={month} onDay={day} /> : <Weeks key={m} weeks={its} shown={month} onDay={day} />,
+            !shown.includes(m) ? <Empty key={m} weeks={its} /> : read.includes(m) ? <Filled key={m} month={m} offset={offset} weeks={its} shown={month} onDay={day} onReading={m === month ? onReading : undefined} /> : <Weeks key={m} weeks={its} shown={month} onDay={day} />,
           )}
         </div>
       </div>
+      {reading === month && <Reading key={month} what="month" />}
     </div>
   )
 }
@@ -85,15 +90,22 @@ interface Shown {
 }
 
 /** A month's weeks with what's on them, read for the six weeks its page holds. */
-const Filled = memo(function Filled({ month, offset, ...rest }: Shown & { month: string; offset: number }) {
+const Filled = memo(function Filled({ month, offset, onReading, ...rest }: Shown & { month: string; offset: number; onReading?: (month: string, loading: boolean) => void }) {
   const from = weekStart(month, offset)
-  const calendar = useCalendar(from, 42).data // the most it answers at once (api/commands.py CalendarInput)
+  const days = useCalendar(from, 42)
+  const calendar = days.data // the most it answers at once (api/commands.py CalendarInput)
   const eve = useCalendar(addDays(from, -1), 1).data // the day before too: its night is on the first (plan/drawn.ts)
-  const plan = useShownPlan(`${from}T00:00`, `${addDays(from, 42)}T00:00`).data
-  return <Weeks {...rest} calendar={calendar} eve={eve} plan={plan} />
+  const planned = useShownPlan(`${from}T00:00`, `${addDays(from, 42)}T00:00`)
+  const plan = planned.data
+  const loading = (!calendar && !days.isError) || (!plan && !planned.isError)
+  useEffect(() => {
+    onReading?.(month, loading)
+    return () => onReading?.(month, false)
+  }, [onReading, month, loading])
+  return <Weeks {...rest} calendar={calendar} eve={eve} plan={plan} loading={loading} />
 })
 
-const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: Shown & { calendar?: Schemas["CalendarOut"]; eve?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"] }) {
+const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan, loading = false }: Shown & { calendar?: Schemas["CalendarOut"]; eve?: Schemas["CalendarOut"]; plan?: Schemas["PlanOut"]; loading?: boolean }) {
   const { select } = useShell()
   const { lookOf, openEvent } = useTried(plan) // What if's changes, as in the week
   const today = useDate() // the calendar's date, turning at midnight (15 Nov)
@@ -119,7 +131,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: 
     <>
       {weeks.map((start) => (
         <div key={start} className="fr-row fr-month-week" style={COLUMNS}>
-          {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date) => {
+          {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((date, column) => {
             const hrs = plan?.day_hours[date] ?? 0
             const cap = caps.get(date) ?? 8
             const away = breaks.get(date) // a break day: its list, not times (breaks/)
@@ -186,6 +198,7 @@ const Weeks = memo(function Weeks({ weeks, shown, onDay, calendar, eve, plan }: 
                 <div style={{ height: 2, borderRadius: 1, background: "color-mix(in srgb, var(--color-text) 8%, transparent)" }}>
                   <div style={{ height: "100%", width: `${Math.min(100, (hrs / cap) * 100)}%`, borderRadius: 1, background: hrs > cap ? "var(--fr-warn)" : "var(--color-neutral-400)" }} />
                 </div>
+                {loading && <SoonInDay column={column} />}
                 {away && <MonthBreak date={date} away={away} />}
                 {items.slice(0, SHOWN).map((it) => (
                   <div
