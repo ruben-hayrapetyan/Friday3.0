@@ -85,7 +85,8 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
   )
 }
 
-export function UpdateDialogs() {
+/** `onShown`: told as one of its windows opens and closes, for what opens after it (shell/opening.ts). */
+export function UpdateDialogs({ onShown }: { onShown?: (open: boolean) => void }) {
   const { dialog, setDialog, tour } = useShell()
   const status = useUpdates().data
   const setup = useSetup()
@@ -97,11 +98,11 @@ export function UpdateDialogs() {
   useLookWhenOpened(status?.checks)
   useBegan(status?.state)
   const asked = dialog === "update"
-  // Setup covers the page: what comes meanwhile waits until it closes (23 Dec, the audit: it opened under Setup, out of
-  // sight, and took the keys). So does the first tour, and one that's showing (24 Dec, the audit: just after Setup the two
-  // opened together); asked for, it's shown.
+  // One window at a time: with another open, what comes meanwhile waits until it closes (23 Dec, the audit: it opened
+  // under Setup, out of sight, and took the keys; 24 Dec: and over the morning's brief). So does the first tour, and one
+  // that's showing (24 Dec, the audit: just after Setup the two opened together); asked for, it's shown.
   const touring = tour || setup.isPending || (!!setup.data?.done && setup.data.toured === false)
-  const waits = dialog === "setup" || (touring && !asked)
+  const waits = (dialog !== null || touring) && !asked
   const open = !!status && !waits && popupOpen(status, asked, closedFor)
   // closed while it downloads, one that fails is said (23 Dec, the audit: it went quiet, and seemed on its way)
   const was = useRef(status?.state)
@@ -111,9 +112,12 @@ export function UpdateDialogs() {
     if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: dialog === "setup" ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.state])
+  const news = !!status?.whats_new?.length
+  const shown = !!status && !waits && ((open && !!newest(status)) || (!open && news))
+  useEffect(() => onShown?.(shown), [onShown, shown])
   if (!status || waits) return null
   const working = status.state === "downloading" || status.state === "ready"
-  if (status.whats_new?.length && !open) return <WhatsNew status={status} onSeen={() => act("whats_new_seen")} />
+  if (news && !open) return <WhatsNew status={status} onSeen={() => act("whats_new_seen")} />
   if (!open || !newest(status)) return null
   const close = () => {
     setClosedFor(newest(status)?.version ?? null)

@@ -239,7 +239,8 @@ body {
   padding-left: 16px !important;
   padding-right: 16px !important;
 }
-[data-tight] .fr-stack {
+[data-tight] .fr-stack,
+[data-stacked] .fr-stack {
   grid-template-columns: minmax(0, 1fr) !important;
   gap: 8px !important;
 }
@@ -990,6 +991,65 @@ kbd.fr-kbd {
   }
   .fr-cal-head > * {
     grid-row: 1 !important;
+  }
+}
+
+/* A category in Settings → Calendars: its name, its words, its color and its buttons; the filter alike, with Remove. By
+   the row's own width (24 Dec, the audit: the menus and buttons took a narrow row, and the two boxes got 5px each):
+   narrow, the name and color, then the words, then the buttons. */
+.fr-cat {
+  container-type: inline-size;
+}
+.fr-cat-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) auto auto;
+  gap: 8px;
+  align-items: center;
+}
+@container (max-width: 480px) {
+  .fr-cat-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fr-cat-row > :nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .fr-cat-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .fr-cat-row > :nth-child(4) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+
+/* A repeating event found in your calendars (settings/RepeatImport.tsx): its box, name, tag, kind and count; narrow, the
+   two menus under the name (24 Dec, the audit: on a phone they left the name nothing). */
+.fr-import {
+  container-type: inline-size;
+}
+.fr-import-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto 56px;
+  gap: 12px;
+  align-items: center;
+}
+.fr-import-menus {
+  display: contents;
+}
+@container (max-width: 520px) {
+  .fr-import-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .fr-import-menus {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    grid-column: 2 / -1;
+    grid-row: 2;
   }
 }
 

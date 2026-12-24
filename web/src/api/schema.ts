@@ -489,7 +489,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** You go to this event: Friday stops offering to skip it. */
+        /** You go to this event: Friday only offers to skip it again for work that can't be done late. */
         post: operations["event_going"];
         delete?: never;
         options?: never;
@@ -6737,6 +6737,11 @@ export interface components {
             account?: string | null;
             /** Client File */
             client_file: boolean;
+            /**
+             * Terminal
+             * @default false
+             */
+            terminal?: boolean;
             /** Calendar */
             calendar: boolean;
             /** Gmail */
@@ -12609,6 +12614,11 @@ export interface components {
              * @default false
              */
             server_orphan?: boolean;
+            /**
+             * Data Dir
+             * @default
+             */
+            data_dir?: string;
             /** Generation */
             generation: number;
             /** Plan Id */

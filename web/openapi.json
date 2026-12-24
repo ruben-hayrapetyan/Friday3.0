@@ -2009,7 +2009,7 @@
   },
   "/api/c/event_going": {
    "post": {
-    "summary": "You go to this event: Friday stops offering to skip it.",
+    "summary": "You go to this event: Friday only offers to skip it again for work that can't be done late.",
     "operationId": "event_going",
     "parameters": [
      {
@@ -22259,6 +22259,11 @@
       "type": "boolean",
       "title": "Client File"
      },
+     "terminal": {
+      "type": "boolean",
+      "title": "Terminal",
+      "default": false
+     },
      "calendar": {
       "type": "boolean",
       "title": "Calendar"
@@ -39639,6 +39644,11 @@
       "type": "boolean",
       "title": "Server Orphan",
       "default": false
+     },
+     "data_dir": {
+      "type": "string",
+      "title": "Data Dir",
+      "default": ""
      },
      "generation": {
       "type": "integer",

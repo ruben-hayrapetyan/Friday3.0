@@ -153,6 +153,7 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
+    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
     generation: int
     plan_id: int | None
     plan_generation: int | None
@@ -597,6 +598,7 @@ class GoogleConnectOut(Model):
     url: str | None = None  # while waiting: Google's page, to open again
     account: str | None = None  # the sign-in's account: the one asked for (None: any), the one it connected after
     client_file: bool  # the OAuth client JSON Friday signs in with is there
+    terminal: bool = False  # `fridayd` is a command on this computer, so `fridayd google-login` can be offered
     calendar: bool  # some Google account is connected
     gmail: bool  # and one lets Friday read its mail
     events: bool  # and one lets Friday save changes to its events

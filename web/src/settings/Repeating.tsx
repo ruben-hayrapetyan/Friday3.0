@@ -3,11 +3,13 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useRef } from "react"
-import { query, type Schemas } from "@/api/client"
+import { errorWords, query, type Schemas } from "@/api/client"
+import { Unread } from "@/components/fr/Unread"
+import { useToast } from "@/components/Toasts"
 import { H, Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useAreas } from "@/hooks/queries"
-import { startWhen as when } from "@/lib/format"
+import { startWhen, when } from "@/lib/format"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { useNavigate } from "react-router"
@@ -20,7 +22,8 @@ import { SectionHead } from "./SettingsPage"
 type Row = Schemas["SeriesRow"]
 
 export function Repeating() {
-  const series = useQuery({ queryKey: ["series_list"], queryFn: () => query("series_list") }).data ?? []
+  const read = useQuery({ queryKey: ["series_list"], queryFn: () => query("series_list") })
+  const series = read.data ?? []
   const groups: [string, string, Row[]][] = [
     ["Classes and commitments", "At set times; Friday plans around them", series.filter((s) => s.fixed && s.source === "you" && !s.external)],
     ["Habits and routines", "Flexible; Friday finds the time", series.filter((s) => !s.fixed && s.source === "you" && !s.external)],
@@ -43,7 +46,9 @@ export function Repeating() {
             ))}
           </div>
         ))}
-      {!series.length && <span className="fr-kicker">Nothing repeats yet.</span>}
+      {/* only once it's known (24 Dec, the audit: said while they were read, and when they couldn't be) */}
+      {read.data?.length === 0 && <span className="fr-kicker">Nothing repeats yet.</span>}
+      {read.isError && !read.data && <Unread of="what repeats" error={read.error} />}
     </>
   )
 }
@@ -60,12 +65,17 @@ function SeriesLine({ row }: { row: Row }) {
   const tags = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
   // Everything about a repeat is in its editor (8 Nov): an event's opens over the calendar, a task's in the to-do.
   const navigate = useNavigate()
+  const toast = useToast()
   const open = async (r: Row) => {
     if (r.next_id == null) return
     if (!r.fixed) return navigate(foundHref(r.next_id))
-    const found = await query("item", { id: r.next_id })
-    navigate("/")
-    setEvent(draftOf(found.item))
+    try {
+      const found = await query("item", { id: r.next_id })
+      navigate("/")
+      setEvent(draftOf(found.item))
+    } catch (error) {
+      toast({ message: errorWords(error), tone: "error" }) // 24 Dec, the audit: the click did nothing and said nothing
+    }
   }
   return (
     <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "36px 10px minmax(0,1fr) minmax(0,max-content) 28px", gap: 12, alignItems: "center", padding: "10px 0", opacity: row.active ? 1 : 0.5 }}>
@@ -110,7 +120,11 @@ function SeriesLine({ row }: { row: Row }) {
       {/* at most a third of a phone's width: the repeat and its menus keep the rest (4 Dec, 390px: "From Cornell Classes;
           times follow the calendar" took the row, the menus squeezed to empty boxes) */}
       <span className="tnum" style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, fontSize: 12, textAlign: "right", maxWidth: "max(120px, 32vw)" }}>
-        <span style={{ color: "var(--color-neutral-300)" }}>{row.next ? `Next ${when(row.next, today)}` : row.active ? "None coming up" : "Stopped"}</span>
+        <span style={{ color: "var(--color-neutral-300)" }}>
+          {/* an event's next is its start, a habit's its due: the end of its day, which is 4am of the next (24 Dec, the
+            audit: Monday's gym was "Next Tue 4am") */}
+          {row.next ? `Next ${row.fixed ? startWhen(row.next, today) : when(row.next, today)}` : row.active ? "None coming up" : "Stopped"}
+        </span>
         <span style={{ color: "var(--color-neutral-500)" }}>{row.source === "you" ? "Added by you" : row.external ? `From ${row.source}; times follow the calendar` : `From ${row.source}`}</span>
       </span>
       {row.external ? (

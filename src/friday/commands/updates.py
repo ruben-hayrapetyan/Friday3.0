@@ -292,6 +292,16 @@ def offered(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     return newer
 
 
+def shown_state(run: Run) -> Literal["idle", "checking", "downloading", "ready", "failed"]:
+    """How it's going, as the page shows it. The daily look that failed is "failed" too, as one you asked for is (24
+    Dec, the audit: left "idle", Settings said "Friday is up to date" over why it couldn't look)."""
+    if run.state in ("downloading", "ready"):
+        return run.state
+    if run.looking:
+        return "checking"
+    return "failed" if run.state == "idle" and run.message is None and run.look_failed else run.state
+
+
 def status(ctx: Ctx) -> UpdateStatusOut:
     run = run_for(ctx.conn)
     mine = have()
@@ -304,7 +314,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         have_shown=net.shown(mine) if mine else None,
         # with its zone (19 Nov: without it, a Mac in another zone than Friday's read it hours off: "just now" always)
         last_checked=to_zoned(checked, ctx.tz).isoformat(timespec="minutes") if checked is not None else None,
-        state="checking" if run.looking and run.state not in ("downloading", "ready") else run.state,
+        state=shown_state(run),
         progress=run.progress,
         message=run.message or (run.look_failed if run.state != "downloading" else None),
         versions=[entry_out(e) for e in newer],

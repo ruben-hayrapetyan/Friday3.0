@@ -7,6 +7,7 @@ import { random } from "./textures"
 const BOX = { x: 44, y: 22, z: 44 } // meters round the camera
 const COUNT = 1800
 const FALL = 1.1 // meters a second, as light snow falls
+const where = new THREE.Vector2()
 
 export class Snowfall {
   readonly points: THREE.Points
@@ -30,8 +31,9 @@ export class Snowfall {
     this.points.userData.noAO = true
   }
 
-  /** Move the flakes on by `dt` seconds and keep the box round `camera`. */
-  update(dt: number, seconds: number, camera: THREE.Vector3): void {
+  /** Move the flakes on by `dt` seconds and keep the box round `camera`. None falls into `room`, the one they're in:
+   * each that would starts again from the top, as if it had landed on the roof. */
+  update(dt: number, seconds: number, camera: THREE.Vector3, room: { box: THREE.Box2; ceiling: number } | null = null): void {
     this.points.position.set(camera.x, 0, camera.z)
     const pos = this.points.geometry.attributes.position as THREE.BufferAttribute
     const at = pos.array as Float32Array
@@ -42,6 +44,7 @@ export class Snowfall {
       if (at[i * 3 + 1] < 0) at[i * 3 + 1] += BOX.y
       if (at[i * 3] > BOX.x / 2) at[i * 3] -= BOX.x
       if (at[i * 3] < -BOX.x / 2) at[i * 3] += BOX.x
+      if (room && at[i * 3 + 1] < room.ceiling && room.box.containsPoint(where.set(at[i * 3] + camera.x, at[i * 3 + 2] + camera.z))) at[i * 3 + 1] += BOX.y
     }
     pos.needsUpdate = true
   }

@@ -59,6 +59,9 @@ let current: Asking | null = null
 let controller: AbortController | null = null
 let windowOpen = false
 const listeners = new Set<() => void>()
+const takingBack = new WeakMap<Applied, Promise<boolean>>()
+const takenBack = new WeakSet<Applied>()
+const listen = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 const set = (next: Asking | null) => {
   current = next
   for (const l of listeners) l()
@@ -84,13 +87,24 @@ export const asking = {
   },
   /** Seen: the window showed it, so it isn't kept to show again. */
   clear: () => set(current && current.state === "asking" ? current : null),
+  /** What ran by itself undone, by `undo`, once however often and wherever it's pressed; whether it was. One kept for a
+   * window not opened yet is shown there as still to apply. */
+  async takeBack(done: Applied, undo: () => Promise<boolean>): Promise<boolean> {
+    const under = takingBack.get(done) ?? undo()
+    takingBack.set(done, under)
+    const out = await under
+    if (!out) takingBack.delete(done) // refused: it can be tried again
+    else takenBack.add(done)
+    set(out && current?.applied === done ? { ...current, applied: undefined } : current)
+    return out
+  },
   open: (on: boolean) => (windowOpen = on),
   isOpen: () => windowOpen,
 }
 
 export function useAsking(): Asking | null {
-  return useSyncExternalStore(
-    (l) => (listeners.add(l), () => listeners.delete(l)),
-    () => current,
-  )
+  return useSyncExternalStore(listen, () => current)
 }
+
+/** Whether what ran by itself has been undone since, from the toast or the window. */
+export const useTakenBack = (done: Applied | null): boolean => useSyncExternalStore(listen, () => !!done && takenBack.has(done))

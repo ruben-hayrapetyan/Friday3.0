@@ -110,6 +110,15 @@ interface Trip {
   delta: number
 }
 
+/** The hours gliding to a time you changed, on their own, whether they're walking or not (24 Dec, the audit: they were
+ * the walk's, so a time changed on the way in went by in one frame as they got there). */
+interface Hours {
+  from: number
+  delta: number
+  t: number
+}
+const HOURS = 1.1 // seconds the light takes to a new time
+
 /** The way between places (30 Oct: "the walking as a transition takes too long - please come up with a new way"):
  * instead of the whole way up the street, a few steps toward the door while an iris closes on them, as a game moves
  * between scenes, then it opens on them stepping in at the next place. About two seconds instead of five or six. */
@@ -118,6 +127,7 @@ interface Wipe {
   exitLength: number
   enter: THREE.Vector3[] // the way in, from the next place's door to the spot
   jumped: boolean
+  iris: number // how open the circle was as it began: one begun before it opened carries on closing from there
 }
 
 const EXIT = 0.95 // seconds stepping out while the iris closes
@@ -155,6 +165,16 @@ export function paceFor(length: number): number {
  * 11:30pm went the long way, through a whole day, and the sky flashed white). */
 export function shortest(d: number): number {
   return ((((d + 720) % 1440) + 1440) % 1440) - 720
+}
+
+/** How far the hours go from one stop to the next, it being `now` at the first and `to` at the second: on through the
+ * days (back when `back`), but between two the card calls the same day only the time between them, whichever is first
+ * (24 Dec, the audit: up at 4:30, the way from the start at 6:40 ran through noon and midnight). A bedtime after
+ * midnight is that night's. */
+export function hoursBetween(was: string, step: string, now: number, to: number, back: boolean): number {
+  if (!STOPS[was] || STOPS[was].day !== STOPS[step]?.day) return timeStep(now, to, back)
+  const that = (id: string, m: number) => (id === "bed" && m < 12 * 60 ? m + 24 * 60 : m)
+  return that(step, to) - that(was, ((now % 1440) + 1440) % 1440)
 }
 
 /** What they do when an answer changes, where it's asked, and only what it means (30 Oct: "why do the arms randomly
@@ -227,6 +247,7 @@ export class World {
   private last = performance.now()
   private started = performance.now()
   private trip: Trip | null = null
+  private hours: Hours | null = null
   private script: Script | null = null // into bed, now
   private release: { pose: Pose; t: number } | null = null // easing from a scene's last pose into the action
   private answers: Answers | null = null
@@ -442,6 +463,7 @@ export class World {
   /** Go to a step's place (back through the week when going back), and show your answers there. */
   go(step: string, a: Answers, back = false): void {
     if (step !== this.step) this.posted = false
+    const was = this.step
     this.step = step
     this.answers = { ...a }
     this.show(a)
@@ -449,6 +471,7 @@ export class World {
     const act = this.actFor(stop.place, stop.spot, a)
     if (!act) return
     const minutes = stop.at(a)
+    this.hours = null
     // out of bed first, if they're in one (getting in, past standing beside it), or still getting out
     let out: Script | null = null
     const running = this.trip?.out
@@ -465,7 +488,7 @@ export class World {
     // to another place: the wipe; within this one, the few steps across it
     const here = this.trip?.wipe?.jumped ? this.trip.to.site : (this.act?.site ?? this.siteAt(from) ?? (this.trip ? this.trip.from.act?.site : null))
     const crossing = here !== act.site
-    const wipe: Wipe | null = crossing ? { exit: curve, exitLength: curve?.getLength() ?? 0, enter: this.entry(act), jumped: false } : null
+    const wipe: Wipe | null = crossing ? { exit: curve, exitLength: curve?.getLength() ?? 0, enter: this.entry(act), jumped: false, iris: this.iris } : null
     if (out && crossing) out.fast = 1.4 // getting out of bed a little briskly on the way somewhere
     const path = crossing ? null : curve
     const length = path ? path.getLength() : 0
@@ -486,8 +509,11 @@ export class World {
       from: { minutes: this.minutes, cam: { pos: this.cam.pos.clone(), look: this.cam.look.clone() }, act: this.act },
       to: act,
       minutes,
-      delta: timeStep(this.minutes, minutes, back),
+      delta: hoursBetween(was, step, this.minutes, minutes, back),
     }
+    // back to the bed they were still getting out of: they get in again once they're up (24 Dec, the audit: they dropped
+    // onto it, and lay there with the covers thrown back)
+    if (out && !crossing && act.bed) this.act = null
     if (!walking && !out && !crossing) this.change(act)
   }
 
@@ -518,8 +544,14 @@ export class World {
     const act = this.actFor(stop.place, stop.spot, a)
     const trip = this.trip
     if (trip) {
-      trip.delta += shortest(minutes - trip.minutes)
+      const changed = Math.abs(shortest(minutes - trip.minutes)) > 0.5
       trip.minutes = minutes
+      // on the way out, the next place opens at the new time; there or walking in, the light glides to it
+      if (changed && (!trip.wipe || trip.wipe.jumped)) {
+        this.glideTo(minutes)
+        trip.from.minutes = minutes
+        trip.delta = 0
+      }
       if (!act) return
       // elsewhere in the place than they're on the way to (the bench, not the blanket): they walk there, rather than to
       // the old one and be at the new the next moment (23 Dec, the audit)
@@ -533,10 +565,16 @@ export class World {
     if (act && this.act && act.at.distanceTo(this.act.at) > 0.1) return this.go(this.step, a) // elsewhere in the same place now (the park: the blanket, or the bench)
     if (act && !this.script) this.change(act) // the same place, done another way (the TV or the laptop)
     else if (act && this.script) this.act = act
+    if (this.hours) return this.glideTo(minutes) // again before the light was there
     const d = shortest(minutes - this.minutes)
     if (Math.abs(d) > 0.5 && this.act) {
       this.trip = { path: null, length: 0, clock: 0, fast: this.options.still ? 1000 : 1, rise: 0, stand: null, out: null, walk: 0, glide: 1.1, wipe: null, fixed: false, cruise: 1, from: { minutes: this.minutes, cam: { pos: this.cam.pos.clone(), look: this.cam.look.clone() }, act: this.act }, to: this.act, minutes, delta: d }
     }
+  }
+
+  /** The light to another time, the near way round the clock, from wherever it is now. */
+  private glideTo(minutes: number): void {
+    this.hours = { from: this.minutes, delta: shortest(minutes - this.minutes), t: 0 }
   }
 
   /** What setup knows besides the answers: the AI you chose (on the post office's screen), and whether something
@@ -891,6 +929,12 @@ export class World {
     const dt = Math.max(0, Math.min(0.05, (time - this.last) / 1000)) // never backward, never a big leap
     this.last = time
     const seconds = (time - this.started) / 1000
+    if (this.hours) {
+      const h = this.hours
+      h.t += this.options.still ? HOURS : dt
+      this.minutes = h.from + h.delta * ease(h.t / HOURS)
+      if (h.t >= HOURS) this.hours = null
+    }
     const trip = this.trip
     let walking = false
     let follow: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null
@@ -900,7 +944,7 @@ export class World {
       const step = dt * trip.fast
       // first out of bed, or up off a seat
       if (trip.out && trip.out.t < trip.out.keys[trip.out.keys.length - 1].at) {
-        trip.out.t += step
+        trip.out.t += step * trip.out.fast
         scripted = this.play(trip.out, seconds).pose
         follow = trip.from.cam
       } else {
@@ -915,7 +959,7 @@ export class World {
         const before = trip.clock - trip.rise
         trip.clock += step * slow
         const going = trip.rise + trip.walk
-        if (!trip.wipe) this.minutes = trip.from.minutes + trip.delta * ease(going ? trip.clock / going : trip.clock / trip.glide)
+        if (!trip.wipe && !this.hours) this.minutes = trip.from.minutes + trip.delta * ease(going ? trip.clock / going : trip.clock / trip.glide)
         // staying where they are: the camera glides to the new view, as slowly as the distance needs
         if (!trip.path && !trip.wipe && trip.clock >= trip.rise) {
           const k = ease(trip.clock / trip.glide)
@@ -944,7 +988,7 @@ export class World {
             const most = 6 * dt * trip.fast
             this.yaw += Math.max(-most, Math.min(most, off * (1 - Math.pow(0.0005, dt))))
           }
-          this.iris = 1 - ease((t - 0.2) / (EXIT - 0.2))
+          this.iris = Math.min(w.iris, 1 - ease((t - 0.2) / (EXIT - 0.2)))
           this.minutes = trip.from.minutes + trip.delta * ease(t / EXIT)
           follow = { pos: trip.from.cam.pos, look: V(this.pos.x, this.ground + 0.9, this.pos.z) }
           if (t >= EXIT) this.jump(trip)
@@ -980,7 +1024,7 @@ export class World {
           // there: into bed, or into what they came to do. Arrived at the path's end (a walk skipped in one frame
           // never moved them along it), or, with reduced motion, straight into place
           this.trip = null
-          this.minutes = trip.minutes
+          if (!this.hours) this.minutes = trip.minutes
           this.speed = 0
           if (trip.path) {
             const end = trip.path.getPointAt(1)
@@ -1110,7 +1154,8 @@ export class World {
     this.camera.position.copy(this.cam.pos)
     this.camera.lookAt(this.view)
     this.camera.updateMatrixWorld()
-    this.snow?.update(dt, seconds, this.camera.position)
+    const room = this.cutaway?.room // with its ceiling cut away, it snowed in it (24 Dec, the audit)
+    this.snow?.update(dt, seconds, this.camera.position, room ? { box: room, ceiling: this.cutaway?.built?.ceiling ?? 0 } : null)
     const middle = this.hero.headAt().add(V(0, -0.5, 0)).project(this.camera)
     this.out.iris.value = this.iris
     this.out.irisAt.value.set(Math.max(0.08, Math.min(0.92, (middle.x + 1) / 2)), Math.max(0.08, Math.min(0.92, (middle.y + 1) / 2)))
@@ -1174,7 +1219,7 @@ export class World {
     this.moon.lookAt(this.camera.position)
     this.moon.visible = moonDir.y > -0.03
     ;(this.moon.material as THREE.MeshBasicMaterial).opacity = 0.3 + 0.7 * (1 - l.day)
-    if (!this.env || this.forceEnv || (sunDir.angleTo(this.envSun) > 0.05 && time - this.envAt > 700) || (!this.trip && sunDir.angleTo(this.envSun) > 0.004)) {
+    if (!this.env || this.forceEnv || (sunDir.angleTo(this.envSun) > 0.05 && time - this.envAt > 700) || (!this.trip && !this.hours && sunDir.angleTo(this.envSun) > 0.004)) {
       this.forceEnv = false
       this.envSun.copy(sunDir)
       this.envAt = time

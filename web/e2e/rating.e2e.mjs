@@ -166,7 +166,7 @@ export default [
         await open("/?triage")
         await has("E2E Salsa club", "[role=dialog]", 60_000)
         await tap(until, `[aria-label="Going to E2E Salsa club?"] button`, "Going on E2E Salsa club's row")
-        await has("Friday won’t suggest skipping it again", "[role=dialog]")
+        await has("only suggested again for work that can’t be done late", "[role=dialog]")
         await server(async () => !(await offered()), "Salsa club no longer offered", 60_000)
       } finally {
         for (const id of [club, busy, report]) await c("drop", { id })

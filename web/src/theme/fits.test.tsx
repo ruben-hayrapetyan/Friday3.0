@@ -186,3 +186,35 @@ describe("a block's one-line rows", () => {
     for (const row of rows) expect(row).toMatch(/overflow: "hidden".*textOverflow: "ellipsis"|textOverflow: "ellipsis".*overflow: "hidden"/)
   })
 })
+
+// 24 Dec, the audit: on a phone or in a half-screen window the menus of a row took all of it, and the boxes to type in,
+// or the event's name, were left a few pixels or none. By the row's own width: Settings is one column or two.
+describe("rows whose menus go under their names when there's no room beside (glass box)", () => {
+  it("a category's name and color, then its words, then its buttons; the filter alike", () => {
+    const source = read("settings/CalendarsSection.tsx")
+    expect(source.match(/className="fr-cat(-row|)"/g)).not.toBeNull()
+    expect(source.match(/<div className="fr-cat-row">/g)).toHaveLength(2) // each category's, and the filter's
+    expect(rule(".fr-cat")["container-type"]).toBe("inline-size")
+    expect(rule(".fr-cat-row")["grid-template-columns"]).toBe("minmax(0, 0.8fr) minmax(0, 1.2fr) auto auto")
+    const narrow = container("@container (max-width: 480px)")
+    expect(rule(".fr-cat-row", narrow)["grid-template-columns"]).toBe("minmax(0, 1fr) auto")
+    expect(rule(".fr-cat-row > :nth-child(2)", narrow)).toEqual({ "grid-column": "1 / -1", "grid-row": "2" })
+    expect(rule(".fr-cat-row > :nth-child(3)", narrow)).toEqual({ "grid-column": "2", "grid-row": "1" })
+    expect(rule(".fr-cat-row > :nth-child(4)", narrow)).toEqual({ "grid-column": "1 / -1", "grid-row": "3" })
+  })
+
+  it("an event found in your calendars: its name and count, then its tag and kind", () => {
+    const source = read("settings/RepeatImport.tsx")
+    expect(source).not.toMatch(/gridTemplateColumns/)
+    expect(rule(".fr-import")["container-type"]).toBe("inline-size")
+    expect(rule(".fr-import-row")["grid-template-columns"]).toBe("18px minmax(0, 1fr) auto auto 56px")
+    expect(rule(".fr-import-menus").display).toBe("contents")
+    const narrow = container("@container (max-width: 520px)")
+    expect(rule(".fr-import-row", narrow)["grid-template-columns"]).toBe("18px minmax(0, 1fr) auto")
+    expect(rule(".fr-import-menus", narrow)).toMatchObject({ display: "flex", "grid-column": "2 / -1", "grid-row": "2" })
+  })
+
+  it("a setting's controls under its name when Settings says there's no room beside", () => {
+    expect(css).toMatch(/\[data-tight\] \.fr-stack,\s*\[data-stacked\] \.fr-stack \{\s*grid-template-columns: minmax\(0, 1fr\) !important;/)
+  })
+})

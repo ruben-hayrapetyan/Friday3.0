@@ -139,7 +139,9 @@ def source_remove(ctx: Ctx, inp: SourceRemoveInput) -> Changed:
                     ctx.db.delete("suggestions", {"id": s["id"]})
             ctx.db.delete("raw_inputs", {"id": r["id"]})
         ctx.db.delete("sources", {"id": inp.id})
-        what = f"; the {kept} you accepted stay" if kept > 1 else "; the one you accepted stays" if kept else ""
+        # what came straight in you accepted nothing of (24 Dec, the audit: a job's shifts, by its own link)
+        yours = "already in your plan" if found["trusted"] else "you accepted"
+        what = f"; the {kept} {yours} stay" if kept > 1 else f"; the one {yours} stays" if kept else ""
         return Changed(message=f"Removed {found['name']} and what it brought in{what}")
     ctx.db.update("sources", {"id": inp.id}, {"enabled": 0})
     return Changed(message=f"Stopped reading {found['name']}")

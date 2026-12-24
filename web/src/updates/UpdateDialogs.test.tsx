@@ -28,6 +28,7 @@ function Page() {
       <button onClick={() => setDialog("update")}>Updates</button>
       <button onClick={() => setDialog("setup")}>Open Setup</button>
       <button onClick={() => setDialog(null)}>Close Setup</button>
+      <button onClick={() => setDialog("brief")}>Open the brief</button>
       {dialog === "setup" && <input aria-label="An answer" autoFocus />}
       <UpdateDialogs />
     </>
@@ -133,6 +134,31 @@ describe("while Setup is open", () => {
     expect(screen.queryByRole("dialog", { name: /^What's new/ })).toBeNull()
     await press(user, "Close Setup")
     expect(screen.getByRole("dialog", { name: /^What's new/ })).toBeTruthy()
+  })
+})
+
+// 24 Dec, the audit
+describe("while another window is open", () => {
+  it("a new version, and what's new, wait until it closes", async () => {
+    const { user, says } = page(status({ versions: [] }))
+    await press(user, "Open the brief")
+    await says(status({ popup: true }))
+    expect(popup()).toBeNull()
+    await says(status({ versions: [], whats_new: [version("0.8.2")] }))
+    expect(screen.queryByRole("dialog", { name: /^What's new/ })).toBeNull()
+    await press(user, "Close Setup")
+    expect(screen.getByRole("dialog", { name: /^What's new/ })).toBeTruthy()
+  })
+
+  it("a download that fails says so there, with a way to see why, but none that would close Setup", async () => {
+    for (const [open, see] of [["Open the brief", true], ["Open Setup", false]] as const) {
+      const { user, says, unmount } = page(status({ state: "downloading", progress: 0.4 }))
+      await press(user, open)
+      await says(status({ state: "failed", message: "The download came out wrong", popup: true }))
+      expect(await screen.findByText("Friday 0.8.3 couldn't be downloaded")).toBeTruthy()
+      expect(!!screen.queryByRole("button", { name: "See it" }), open).toBe(see)
+      unmount()
+    }
   })
 })
 

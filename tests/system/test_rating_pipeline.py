@@ -257,7 +257,8 @@ def test_triage_offers_to_skip_an_event_until_you_say_you_go(friday: Friday) -> 
     offered = [o["skip_title"] for o in friday.q("triage")["options"]]
     assert "Salsa club" in offered
     said = friday.c("event_going", title="Salsa club")["message"]
-    assert said == "Won't suggest skipping Salsa club"
+    # 24 Dec, the audit: it said "Won't suggest skipping", and is offered again for work that's pointless late (19 Nov)
+    assert said == "You're going to Salsa club: only suggested again for work that can't be done late"
     assert "Salsa club" not in [o["skip_title"] for o in friday.q("triage")["options"]]
     friday.c("event_going", title="salsa club ")  # said again, the same title: no change, no error
     assert "Salsa club" not in [o["skip_title"] for o in friday.q("triage")["options"]]

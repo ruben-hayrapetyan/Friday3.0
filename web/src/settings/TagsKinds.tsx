@@ -44,7 +44,7 @@ export function TagsKinds() {
             <span style={{ width: 28, height: 28, borderRadius: 8, background: paintOf(hue, light) }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, gridColumn: "2" }}>
               <NameInput key={a.name} name={a.name} archived={archived} onSave={(name) => edit({ id: a.id, name })} onBringBack={bringBack} />
-              <span className="tnum fr-kicker">{hours.get(a.name) ?? 0} h this week</span>
+              {week && <span className="tnum fr-kicker">{hours.get(a.name) ?? 0} h this week</span>}
             </div>
             <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
               {SWATCHES.map((p) => (
@@ -185,7 +185,8 @@ function AddKind({ presets }: { presets: string[] }) {
   const [name, setName] = useState("")
   const [picked, setPicked] = useState<string | null>(null)
   // of the kinds you have: out of school there are no assignments (23 Dec, the audit)
-  const like = picked ?? (presets.includes("Assignment") ? "Assignment" : presets.includes("Task") ? "Task" : (presets[0] ?? ""))
+  // and still there: one picked, then deleted, was sent and refused (24 Dec, the audit)
+  const like = picked && presets.includes(picked) ? picked : (presets.includes("Assignment") ? "Assignment" : presets.includes("Task") ? "Task" : (presets[0] ?? ""))
   return (
     <div className="fr-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 0", flexWrap: "wrap" }}>
       <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New kind, e.g. Lab report" aria-label="New kind" ref={fitHint} style={{ width: 200, padding: "5px 8px", minHeight: 0 }} />
@@ -201,7 +202,8 @@ function AddKind({ presets }: { presets: string[] }) {
 function Kinds() {
   const presets = usePresets()
   const settings = useSettings().data as Record<string, unknown> | undefined
-  const order = (settings?.kind_order as string[]) ?? []
+  const order = (settings?.kind_order as string[] | undefined) ?? []
+  const all = Object.keys((settings?.presets as Record<string, unknown> | undefined) ?? {})
   const save = useCommand("settings_set", { label: () => "Order saved" })
   const saveShort = useCommand("settings_set", { label: () => "Saved" })
   const { buffers, set } = useBuffers()
@@ -211,10 +213,13 @@ function Kinds() {
   const kinds = (settings?.presets ?? {}) as Record<string, { when?: string }>
   const timed = (kind: string) => kinds[kind]?.when === "fixed"
   const move = (i: number, by: number) => {
-    const next = [...ranked]
     const j = i + by
-    if (j < 0 || j >= next.length) return
-    ;[next[i], next[j]] = [next[j], next[i]]
+    if (j < 0 || j >= ranked.length) return
+    // the two swapped in the whole order, so out of school its kinds, out of sight here, keep their places (24 Dec, the
+    // audit: a move there dropped them, and back in school they came after everything)
+    const next = [...order, ...all.filter((k) => !order.includes(k))]
+    const [a, b] = [next.indexOf(ranked[i]), next.indexOf(ranked[j])]
+    ;[next[a], next[b]] = [next[b], next[a]]
     save({ key: "kind_order", value: next })
   }
   return (
@@ -223,6 +228,8 @@ function Kinds() {
         <H size={22}>Kinds, in priority order</H>
         <span className="fr-kicker" style={{ textWrap: "pretty" }}>
           When not everything fits before its deadline, kinds higher on the list get time first.
+          {/* 24 Dec, the audit: numbered 1 to 18 before any order was set, when the plan counts them all alike */}
+          {settings && !order.length && " All count the same until you move one."}
         </span>
       </div>
       <div className="fr-row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 0" }}>
@@ -243,7 +250,7 @@ function Kinds() {
         <Fragment key={k}>
         <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "24px 22px minmax(0,1fr) auto 28px", gap: 14, alignItems: "center", padding: "12px 0" }}>
           <span className="fr-h tnum" style={{ fontSize: 18, color: "var(--color-neutral-400)" }}>
-            {i + 1}
+            {order.includes(k) ? i + 1 : ""}
           </span>
           <span style={{ display: "flex", flexDirection: "column" }}>
             <button className="fr-plain" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" style={{ height: 13, color: "var(--color-neutral-300)", opacity: i === 0 ? 0.3 : 1 }}>
@@ -280,7 +287,7 @@ function Kinds() {
       ))}
       <AddKind presets={presets} />
       <span className="fr-kicker" style={{ paddingTop: 10 }}>
-        If a tag and kind both set a buffer, the larger one wins. “Default” uses Schedule’s buffer.
+        The largest of Schedule’s buffer, the tag’s and the kind’s is used. “Default” uses Schedule’s.
       </span>
     </>
   )

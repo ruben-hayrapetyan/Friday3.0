@@ -164,7 +164,7 @@ describe("a mail box's filters", () => {
   // 23 Dec, the audit: with only iCloud or Outlook its box sent you to the Gmail box for the words and senders, which
   // didn't show them, so mail skipped by the first words couldn't be found or read
   it("are in the box itself once a mailbox is read, with what it read and when", async () => {
-    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com" }, { provider: "outlook", name: "Outlook", address: "alex@outlook.com" }] })))
+    undo.push(answer("mail_app_accounts", () => ({ json: [{ provider: "icloud", name: "iCloud Mail", address: "alex@icloud.com", last_sync: "2026-11-11T08:15:00" }, { provider: "outlook", name: "Outlook", address: "alex@outlook.com" }] })))
     const real = await inbox()
     await withSources([...real.sources.filter((s) => s.kind !== "gmail"), source({ kind: "mail", name: "iCloud Mail", account: "alex@icloud.com", last_sync: "2026-11-11T08:15:00" })])
     const icloud = await openBox("iCloud Mail, Connected")

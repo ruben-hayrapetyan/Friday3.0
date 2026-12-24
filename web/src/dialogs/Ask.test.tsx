@@ -39,7 +39,9 @@ function Page() {
     <>
       <button onClick={() => askClaude()}>Open Ask</button>
       <button onClick={() => askClaude("free up friday")}>Ask from search</button>
+      <button onClick={() => setDialog("brief")}>Open another window</button>
       {dialog === "ask" && <AskClaudeDialog onClose={() => setDialog(null)} />}
+      {dialog === "brief" && <p>The other window</p>}
     </>
   )
 }
@@ -249,4 +251,100 @@ describe("in What if", () => {
     expect(whatIf.get().changes).toEqual([])
     expect(await screen.findByRole("button", { name: "Apply 1" })).toBeTruthy()
   })
+})
+
+// 24 Dec, the audit
+describe("the switch, turned while the answer is on its way", () => {
+  const COFFEE = [{ command: "add", sentence: "Add Coffee", event: true }]
+  async function turned(from: boolean) {
+    const slow = later<unknown>()
+    let claude = { events_without_asking: from }
+    const { user, sent } = page({ ask_claude: () => slow.promise, settings: () => ({ claude }), settings_set: ({ body }: { body: { value: typeof claude } }) => ((claude = body.value), { command_id: 90, result: {}, generation: 1 }) }, from)
+    await ask(user, "coffee friday")
+    await user.click(screen.getByRole("switch", { name: "Change calendar events without asking" }))
+    await act(async () => slow.give(reply("", COFFEE)))
+    expect(await screen.findByRole("button", { name: "Apply 1" })).toBeTruthy()
+    return sent("add")
+  }
+
+  it("off: the event is proposed, not changed", async () => {
+    expect(await turned(true)).toEqual([])
+  })
+
+  it("on: it's asked about too, as it was when you asked", async () => {
+    expect(await turned(false)).toEqual([])
+  })
+})
+
+describe("⌘↩ with an answer there and nothing ticked", () => {
+  const keys = (user: User) => user.keyboard("{Meta>}{Enter}{/Meta}")
+
+  it("does nothing, once it applied by itself: asked again, it made the change twice", async () => {
+    const { user, sent } = page({ ask_claude: reply("", [{ command: "add", sentence: "Add Coffee", event: true }]) }, true)
+    await ask(user, "coffee friday")
+    await screen.findByText("Done: a change to your calendar")
+    await keys(user)
+    expect([sent("ask_claude").length, sent("add").length]).toEqual([1, 1])
+    expect(screen.getByText("Done: a change to your calendar")).toBeTruthy()
+  })
+
+  it("does nothing with all of it unticked, and asks again once the words change", async () => {
+    const { user, sent } = page({ ask_claude: reply("", [{ command: "add", sentence: "Add Coffee" }]) })
+    await ask(user, "coffee friday")
+    await user.click(await screen.findByRole("button", { name: /Add Coffee/ }))
+    await keys(user)
+    expect(sent("ask_claude")).toHaveLength(1)
+    await user.type(box(), " 3pm")
+    await keys(user)
+    await waitFor(() => expect(sent("ask_claude").map((a) => a.body.text)).toEqual(["coffee friday", "coffee friday 3pm"]))
+  })
+})
+
+describe("the toast's Undo of what applied by itself", () => {
+  const COFFEE = [{ command: "add", sentence: "Add Coffee", event: true }]
+
+  it("is the window's too: the change is there to apply again, and undone once", async () => {
+    const { user, sent } = page({ ask_claude: reply("", COFFEE) }, true)
+    await ask(user, "coffee friday")
+    await screen.findByText("Done: a change to your calendar")
+    await press(user, "Undo")
+    expect(await screen.findByRole("button", { name: "Apply 1" })).toBeTruthy()
+    expect(screen.queryByText("Done: a change to your calendar")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Undo the change made" })).toBeNull()
+    expect(sent("undo")).toHaveLength(1)
+  })
+
+  it("with the window closed, it opens on the change to apply, not made", async () => {
+    const slow = later<unknown>()
+    const { user } = page({ ask_claude: () => slow.promise }, true)
+    await ask(user, "coffee friday")
+    await press(user, "Close")
+    await act(async () => slow.give(reply("", COFFEE)))
+    await user.click(await screen.findByRole("button", { name: "Undo" }))
+    await waitFor(() => expect(asking.get()?.applied).toBeUndefined())
+    await press(user, "Open Ask")
+    expect(await screen.findByRole("button", { name: "Apply 1" })).toBeTruthy()
+    expect(screen.queryByText("Done: a change to your calendar")).toBeNull()
+  })
+
+  it("refused, the window still says it's made", async () => {
+    const { user } = page({ ask_claude: reply("", COFFEE), undo: refused("That can't be undone now") }, true)
+    await ask(user, "coffee friday")
+    await screen.findByText("Done: a change to your calendar")
+    await press(user, "Undo")
+    expect(await screen.findByText("That can't be undone now")).toBeTruthy()
+    expect(screen.getByText("Done: a change to your calendar")).toBeTruthy()
+  })
+})
+
+it("applied after it was closed, it leaves the window you opened since", async () => {
+  const slow = later<unknown>()
+  const { user } = page({ ask_claude: reply("", [{ command: "add", sentence: "Add Coffee" }]), add: () => slow.promise })
+  await ask(user, "coffee friday")
+  await user.click(await screen.findByRole("button", { name: "Apply 1" }))
+  await user.keyboard("{Escape}")
+  await press(user, "Open another window")
+  await act(async () => slow.give({ command_id: 41, result: {}, generation: 1 }))
+  expect(await screen.findByText("Applied 1 change")).toBeTruthy() // still said, with its Undo
+  expect(screen.getByText("The other window")).toBeTruthy()
 })

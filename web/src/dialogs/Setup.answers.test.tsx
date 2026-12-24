@@ -108,6 +108,17 @@ describe("a heavy day's limit and a normal day", () => {
   })
 })
 
+describe("an amount past the end of its bar", () => {
+  // 24 Dec, the audit: 14h typed for a normal day, and the right arrow lowered it to 12
+  it.each([["{ArrowRight}", 14], ["{PageUp}", 14], ["{End}", 14], ["{ArrowLeft}", 13.5], ["{PageDown}", 13], ["{Home}", 1]])("%s: %s", async (key, to) => {
+    const { user } = setup({ only: "work", answers: { normal_hours: 14, most_hours: 14 } })
+    await title("How much work fits in a normal day?")
+    slider("On a normal day").focus()
+    await user.keyboard(key)
+    expect(amount("On a normal day")).toBe(to)
+  })
+})
+
 describe("an amount you type counts when it's finished", () => {
   const box = (name: string) => screen.getByRole("textbox", { name }) as HTMLInputElement
   /** Typed over what's in the box. */

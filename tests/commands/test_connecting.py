@@ -478,3 +478,24 @@ def test_any_other_failure_says_its_kind_and_to_try_again() -> None:
 def test_a_file_too_big_to_be_googles_key_file_is_refused(app: App) -> None:
     with pytest.raises(FieldError, match="too big"):
         app.do("google_client_save", content="x" * 64_001)
+
+
+def test_the_terminal_way_is_offered_only_where_the_command_is_installed(
+    app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """24 Dec, the audit: the Mac app's own copy has no `fridayd` a terminal finds, and the card gave one to paste. The
+    program's own folder doesn't count: its command is beside its Python, on no terminal's PATH."""
+    places = [tmp_path / "bin", tmp_path / "own"]
+    for place in places:
+        place.mkdir()
+    monkeypatch.setenv("PATH", str(places[1]))
+    monkeypatch.setattr(connecting, "COMMAND_PLACES", [str(places[0])])
+    monkeypatch.setattr(connecting, "OWN_BIN", places[1])
+    assert app.do("google_connect_status")["terminal"] is False
+    (places[1] / "fridayd").write_text("#!/bin/sh\n")
+    (places[1] / "fridayd").chmod(0o755)
+    assert app.do("google_connect_status")["terminal"] is False
+    (places[0] / "fridayd").write_text("#!/bin/sh\n")
+    assert app.do("google_connect_status")["terminal"] is False  # not a program
+    (places[0] / "fridayd").chmod(0o755)
+    assert app.do("google_connect_status")["terminal"] is True

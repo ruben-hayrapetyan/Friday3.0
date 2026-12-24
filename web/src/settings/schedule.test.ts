@@ -2,7 +2,7 @@
 // boxes, saved only when they read as a number in range.
 import { describe, expect, it } from "vitest"
 import { heldNumber } from "./Held"
-import { timesWith } from "./Schedule"
+import { marginChoices, timesWith } from "./Schedule"
 
 describe("the day's start and bedtime", () => {
   it("offers the half-hours, and a time saved between them in its place", () => {
@@ -22,5 +22,15 @@ describe("a number box", () => {
     expect(heldNumber("8", 0, 16)).toBe(8)
     expect(heldNumber("0", 0, 16)).toBe(0)
     expect(heldNumber("6.5", 0, 16)).toBe(6.5)
+  })
+})
+
+// 24 Dec, the audit: By day sets any quarter hour up to four, and "Past bedtime" then marked none of its choices
+describe("how far past bedtime", () => {
+  it("offers its four, and the one saved among them, 0 as None", () => {
+    expect(marginChoices(45).map((o) => o.value)).toEqual([30, 45, 60, 90])
+    expect(marginChoices(0)[0]).toEqual({ value: 0, label: "None" })
+    expect(marginChoices(75).map((o) => o.value)).toEqual([30, 45, 60, 75, 90])
+    expect(marginChoices(120).at(-1)!.value).toBe(120)
   })
 })
