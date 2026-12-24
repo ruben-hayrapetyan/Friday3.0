@@ -143,6 +143,41 @@ describe("What if, pressed and typed as people do", () => {
     expect(within(bar()).getByText("· 2 changes")).toBeTruthy()
   })
 
+  // 24 Dec, the user's answer: Friday's guess was only in the button's word, with no way to say it guessed wrong
+  it("“Read as” says Friday's guess as you type, and yours stays until the box is emptied", async () => {
+    lands()
+    const { user } = await startWhatIf()
+    const readAs = () => screen.queryByRole("group", { name: "Read as" })
+    const picked = () => within(readAs() as HTMLElement).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)
+    expect(readAs()).toBeNull() // only while there's text
+    await user.type(tryBox(), "no dinner after 9")
+    expect(picked()).toEqual(["A rule"])
+    expect(screen.getByRole("button", { name: "Try rule" })).toBeTruthy()
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A to-do" }))
+    expect(picked()).toEqual(["A to-do"])
+    await user.type(tryBox(), "pm") // still words a rule starts with: yours stays
+    expect(picked()).toEqual(["A to-do"])
+    expect(screen.queryByRole("button", { name: "Try rule" })).toBeNull()
+    await user.type(tryBox(), "{Enter}")
+    expect(await screen.findByText("Add no dinner after 9pm")).toBeTruthy()
+    expect(whatIf.get().changes).toEqual([{ command: "add", input: { text: "no dinner after 9pm" } }])
+    await waitFor(() => expect(readAs()).toBeNull())
+    // emptied, it's Friday's guess again; and the other way round
+    await user.type(tryBox(), "never on sundays")
+    expect(picked()).toEqual(["A rule"])
+    await user.clear(tryBox())
+    await user.type(tryBox(), "laundry")
+    expect(picked()).toEqual(["A to-do"])
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A rule" }))
+    await user.click(screen.getByRole("button", { name: "Try rule" }))
+    await waitFor(() => expect(whatIf.get().changes.map((c) => c.command)).toEqual(["add", "rule_add"]))
+    // pressed for words since replaced by an example: those are read afresh
+    await user.type(tryBox(), "laundry")
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A rule" }))
+    await user.click(screen.getByRole("button", { name: "essay ~3h due thu 5pm" }))
+    expect(picked()).toEqual(["A to-do"])
+  })
+
   it("Keep pressed twice keeps once, and says it's keeping", async () => {
     lands(async (asked) => {
       const { start, end } = asked as { start: string; end: string }

@@ -5,19 +5,23 @@
 // try something new in your words. While Friday plans, a bar runs and the last answer stays.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ApiError, type Schemas } from "@/api/client"
 import { LOOK } from "@/components/Fit"
-import { Icon } from "@/components/fr/controls"
+import { Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runCommand } from "@/hooks/useCommand"
 import { clockTime, dayLabel } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { draftOf } from "@/shell/EventPane"
-import { asked, kindSaid } from "./kind"
+import { asked, type Kind, kindSaid } from "./kind"
 import { pastDue } from "./pastDue"
 import { type Change, placeholder, useSettled, useTrial, useWhatIf, whatIf } from "./store"
 
+const READ_AS: { value: Kind; label: string }[] = [
+  { value: "todo", label: "A to-do" },
+  { value: "rule", label: "A rule" },
+]
 const EXAMPLES = ["dinner with Sam fri 7–10pm", "essay ~3h due thu 5pm", "No work after 10pm"]
 const SHORT: Record<Schemas["WhatIfOut"]["verdict"], string> = { fits: "Fits", tight: "Tight", late: "Late" }
 
@@ -106,13 +110,20 @@ export function WhatIfPanel() {
   const said = kindSaid(typed)
   const settled = useSettled(typed, 200)
   const read = useQuery({ ...asked(settled), enabled: !!settled && kindSaid(settled) === null })
-  const rule = (said ?? (settled === typed ? read.data : undefined)) === "rule"
+  const guess = said ?? (settled === typed ? read.data : undefined) ?? "todo"
+  // The one you pressed under "Read as" stays while you type on, till the box is emptied (24 Dec, the user's answer: a
+  // guess gone wrong had no way to be put right)
+  const [yours, setYours] = useState<Kind | null>(null)
+  useEffect(() => {
+    if (!typed) setYours(null)
+  }, [typed])
+  const kind = yours ?? guess
   const trying = useRef(false) // Enter pressed again while the words are read tries them once
   const tryIt = async () => {
     if (!typed || trying.current) return
     trying.current = true
     try {
-      const kind = said ?? (await client.fetchQuery(asked(typed)).catch(() => "todo" as const))
+      const kind = yours ?? said ?? (await client.fetchQuery(asked(typed)).catch(() => "todo" as const))
       whatIf.stage(kind === "rule" ? "rule_add" : "add", { text: typed })
       setText((now) => (now.trim() === typed ? "" : now)) // what you typed meanwhile stays
     } finally {
@@ -225,12 +236,18 @@ export function WhatIfPanel() {
           <div style={{ display: "flex", gap: 6 }}>
             <input className="input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && tryIt()} placeholder="An event, a to-do or a rule" aria-label="Something to try" style={{ flex: 1, minWidth: 0, fontSize: 13 }} />
             <button className="btn btn-secondary" onClick={tryIt} disabled={!typed} style={{ fontSize: 12 }}>
-              {rule ? "Try rule" : "Try"}
+              {kind === "rule" ? "Try rule" : "Try"}
             </button>
           </div>
+          {typed && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="fr-kicker">Read as</span>
+              <Seg options={READ_AS} value={kind} onPick={setYours} label="Read as" />
+            </div>
+          )}
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {EXAMPLES.map((x) => (
-              <button key={x} className="fr-chip" onClick={() => setText(x)} style={{ fontSize: 11.5, color: "var(--color-neutral-300)" }}>
+              <button key={x} className="fr-chip" onClick={() => (setText(x), setYours(null))} style={{ fontSize: 11.5, color: "var(--color-neutral-300)" }}>
                 {x}
               </button>
             ))}
