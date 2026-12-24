@@ -42,6 +42,27 @@ def test_the_same_week_gets_the_same_plan_with_one_core_three_or_eight(warm: boo
     assert planned(1) == planned(3) == planned(8)
 
 
+@pytest.mark.parametrize("name", ["overload-100", "chains-103", "broken-104", "sittings-102", "tight-102"])
+def test_nor_do_the_cores_decide_a_week_that_can_not_all_fit(name: str) -> None:
+    # where several starts are repaired side by side, and a search ends once nothing could be less late
+    from dataclasses import replace
+
+    from friday.engine.scheduler import StepBudget, schedule
+    from tests.bench.yardstick import weeks
+
+    made = dict(weeks([int(name.split("-")[1])]))[name]
+
+    def planned(threads: int) -> tuple[dict[str, tuple[int, ...]], tuple[int, ...]]:
+        config = scheduler_config(DEFAULTS, threads=threads)
+        few = (StepBudget(10**6, 15_000, 15_000),)
+        result = schedule(made(), replace(config, use_fallback=False, step_budgets=few, repair_steps=20_000))
+        return result.plan, tuple(result.evaluation.stage_values)
+
+    alone = planned(1)
+    assert planned(3) == alone
+    assert planned(8) == alone
+
+
 def test_a_number_in_your_settings_still_wins(tmp_path: Path) -> None:
     app = new_app(tmp_path)  # its engine settings say 2
     assert scheduler_config(load_settings(app.conn)).sampler.chains == 2
