@@ -29,11 +29,15 @@ import { mailboxesSay, MailIntegration, useMailAccounts } from "./MailIntegratio
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { useDialogKeys } from "@/dialogs/Dialogs"
-import { keyWords, leftOut, useOnLinux } from "@/host"
+import { keyWords, leftOut, useHere, useOnLinux } from "@/host"
 import { useUnsaved } from "@/dialogs/unsaved"
 
 export function Integrations() {
   const folder = useStatus().data?.data_dir
+  const linux = useOnLinux()
+  const here = useHere()
+  // On Linux Friday goes on in the background: closing its window, or its tab, doesn't quit it
+  const quit = !linux ? "quit Friday" : here ? "quit Friday with Ctrl+Q (closing its window leaves it running)" : "stop Friday by typing systemctl --user stop friday in a terminal"
   return (
     <>
       <SectionHead title="Integrations" note="Bring in your calendars, to-dos, deadlines and mail. Open a box to connect it." />
@@ -46,7 +50,7 @@ export function Integrations() {
           {/* the steps that do it (23 Dec, the audit: "copy it into Friday's data folder", where a file of that name is never read) */}
           <span className="fr-kicker" style={{ textWrap: "pretty" }}>
             {/* where this one keeps it (24 Dec, the audit: a data folder of your own, or Linux's, isn't in Application Support) */}
-            To restore one: quit Friday, open its data folder{folder ? ` (${folder})` : ""}, move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday.
+            To restore one: {quit}, open its data folder{folder ? ` (${folder})` : ""}, move friday.db, friday.db-wal and friday.db-shm out of it, put the backup there, named friday.db, then open Friday{linux ? " from your apps" : ""}.
           </span>
         </span>
         <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>
