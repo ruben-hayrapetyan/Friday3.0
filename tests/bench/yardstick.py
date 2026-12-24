@@ -46,7 +46,7 @@ from tests.bench.generator import (
     tight_deadlines,
 )
 
-KEPT = Path(__file__).with_name("yardstick.json")
+KEPT = Path(os.environ.get("YARDSTICK") or Path(__file__).with_name("yardstick.json"))
 HIDDEN, OPEN = range(9000, 9010), range(100, 105)  # seeds: ten hidden weeks of each kind, five to tune on
 KINDS = ("student", "worker", "parent", "shift", "shift")  # sim/people.py's; the second shift worker freelances
 
@@ -139,10 +139,15 @@ def values_of(result: Schedule) -> Values:
 
 
 def patient(threads: int) -> SchedulerConfig:
-    """The planner of 24 Dec with four times its tries and a minute of CP-SAT."""
+    """The planner as it was on 24 Dec, before change 6 (11 chains, as on the user's Mac, three starts, no big
+    move), with four times its tries and a minute of CP-SAT. Written out, so it stays that planner."""
     config = scheduler_config(DEFAULTS, threads)
-    budgets = tuple(StepBudget(b.max_items, b.cold * 4, b.warm * 4) for b in config.step_budgets)
-    return replace(config, step_budgets=budgets, fallback_s=60.0, fallback_overload_s=60.0, fallback_workers=threads)
+    sampler = replace(config.sampler, chains=11, move_weights=config.sampler.move_weights | {"remake": 0.0})
+    tries = ((20, 300_000), (60, 800_000), (150, 2_000_000))
+    budgets = tuple(StepBudget(most, 4 * cold, 2 * cold) for most, cold in tries)
+    return replace(config, sampler=sampler, repair_weights=None, starts=3, repair_steps=400_000, step_budgets=budgets,
+                   use_fallback=True, fallback_threshold=60, fallback_s=60.0, fallback_overload_s=60.0,
+                   fallback_workers=threads)  # fmt: skip
 
 
 def longest(problem: Problem, seconds: float, threads: int) -> tuple[Schedule, int]:

@@ -48,3 +48,10 @@ def test_a_kept_plan_is_scored_again_and_one_that_cant_stand_says_why() -> None:
 
 def test_runs_are_first_and_last_slots() -> None:
     assert yardstick.runs([4, 2, 3, 9]) == [[2, 4], [9, 9]] and yardstick.runs([]) == []
+
+
+def test_the_planner_it_measures_stays_the_one_of_24_dec() -> None:
+    made = yardstick.patient(2)
+    assert (made.sampler.chains, made.starts, made.repair_steps, made.repair_weights) == (11, 3, 400_000, None)
+    assert made.sampler.move_weights["remake"] == 0 and made.use_fallback and made.fallback_threshold == 60
+    assert [b.cold for b in made.step_budgets] == [1_200_000, 3_200_000, 8_000_000]
