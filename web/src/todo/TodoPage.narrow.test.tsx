@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The To-do page in a window that isn't a whole screen (24 Dec, the audit): with a to-do open in half of one, its
 // details took 400px and every title in the list beside them was left none.
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Item } from "@/api/client"
 import { setDayStart } from "@/lib/dayStart"
@@ -25,14 +25,14 @@ afterEach(() => {
 const todo = (id: number, title: string) =>
   ({ id, title, status: "todo", when: "anytime", preset: "Errand", area: null, amount: "fixed", duration_min: 60, remaining_min: 60, done_min: 0, due: null, start: null, firmness: "soft", certainty: "certain", long_term: false, series_id: null, parent_id: null, tags: [], notes: "", length_by: "you", expires: null, pointless_late: false }) as unknown as Item
 
-function page(width: number, copies = 0) {
+function page(width: number, copies = 0, solving = false) {
   window.innerWidth = width
   const items = [todo(1, "Wash the car"), todo(2, "Post the parcel")]
   onePage(TODAY, <TodoPage />, {
     items: () => items,
     item: ({ params }: { params: URLSearchParams }) => ({ item: items.find((i) => i.id === Number(params.get("id"))), blocks: [], guess: null, note: null, progress: [] }),
     settings: { presets: { Errand: {} }, school: true },
-    status: { ready: true, timer: null, alongside: [], generation: 1, plan_generation: 1, late_items: [], slipping: [] },
+    status: { ready: true, timer: null, alongside: [], generation: solving ? 2 : 1, plan_generation: 1, solving, late_items: [], slipping: [] },
     now: { current: null, alerts: [] },
     plan: { plan_id: 1, blocks: [], fixed: [] },
     areas: [],
@@ -86,6 +86,26 @@ describe("the page's head in a window of 720px", () => {
     cleanup()
     page(1440, 2)
     expect((await screen.findByRole("link", { name: /with copies/ })).textContent).toMatch(/^\d+ with copies · In your Inbox$/)
+  })
+  // 25 Dec, on a Mac at 390px: View options stood 13px out of the window, 122 with Replanning beside it, 179 with copies
+  // too, and nothing showed it was there (its measured half: scripts/overflow-detect.js, rule 12)
+  it.each([360, 390, 430, 600])("on a phone, %ipx, keeps room for View options: short names, a dot, and copies left to the Inbox", async (width) => {
+    page(width, 2, true)
+    const lists = await screen.findByRole("group", { name: "List" })
+    expect(within(lists).getAllByRole("button").map((b) => b.textContent)).toEqual(["Short", "Long", "Due"])
+    expect(within(lists).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Short term", "Long term", "Due"])
+    const busy = await screen.findByRole("status", { name: "Replanning…" })
+    expect(busy.querySelector(".sr-only")?.textContent, "the dot alone").toBe("Replanning…")
+    expect(screen.queryByRole("link", { name: /with copies/ })).toBeNull()
+    const head = document.querySelector(".fr-page-head") as HTMLElement
+    expect(head.contains(screen.getByRole("button", { name: "View options" }))).toBe(true)
+  })
+  it("in a wide one they're said in full", async () => {
+    page(1440, 2, true)
+    const lists = await screen.findByRole("group", { name: "List" })
+    expect(within(lists).getAllByRole("button").map((b) => b.textContent)).toEqual(["Short term", "Long term", "Due"])
+    expect((await screen.findByRole("status", { name: "Replanning…" })).querySelector(".sr-only")).toBeNull()
+    expect(await screen.findByRole("link", { name: /with copies/ })).toBeTruthy()
   })
   it("its count of what's to do gives way first, in one line", async () => {
     page(720)

@@ -12,6 +12,7 @@ import { useEffect, useState } from "react"
 import { NavLink, useSearchParams } from "react-router"
 import { type Item, query } from "@/api/client"
 import { Check, Chip, Icon, Seg } from "@/components/fr/controls"
+import { Replanning } from "@/components/fr/Replanning"
 import { Unread } from "@/components/fr/Unread"
 import { useToast } from "@/components/Toasts"
 import { asOne, runCommand, undoAll, useCommand } from "@/hooks/useCommand"
@@ -78,6 +79,7 @@ export function useAllItems(done: boolean) {
 }
 
 const LISTS = ["Short term", "Long term", "Due"] as const
+const SHORT_LISTS = LISTS.map((l) => ({ value: l, label: l.replace(" term", ""), name: l }))
 type List = (typeof LISTS)[number]
 
 export function TodoPage() {
@@ -186,25 +188,21 @@ export function TodoPage() {
       <div className="fr-page-head" style={{ gap: 12 }}>
         <span className="fr-h fr-title">To-do</span>
         <span data-tour="todo-lists" style={{ flex: "none", display: "flex" }}>
-          <Seg options={LISTS} value={list} onPick={pickList} label="List" />
+          <Seg options={layout.tight ? SHORT_LISTS : LISTS} value={list} onPick={pickList} label="List" />
         </span>
         <span className="tnum fr-head-note" style={{ color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
           {loaded && summary(items)}
         </span>
-        {copies > 0 && (
+        {/* on a phone the Inbox says it: the row keeps its room for View options (25 Dec) */}
+        {copies > 0 && !layout.tight && (
           <NavLink to="/inbox" className="fr-pill fr-hover" aria-label={`${copies} with copies · In your Inbox`} style={{ fontSize: 12, color: "var(--fr-warn)", textDecoration: "none" }} title="The same task more than once: a message each in your Inbox">
             <Icon name="copy" size={12} />
             {/* its number alone where the whole pushed View options out of the window (24 Dec, the audit) */}
             {layout.main < 800 ? copies : `${copies} with copies · In your Inbox`}
           </NavLink>
         )}
-        {solving && (
-          <div className="fr-pill" style={{ background: "color-mix(in srgb, var(--color-accent) 14%, transparent)", color: "var(--color-accent-200)" }}>
-            <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--color-accent)" }} />
-            Replanning
-          </div>
-        )}
-        <div style={{ flex: 1 }} />
+        {solving && <Replanning tight={layout.tight} />}
+        <div style={{ flex: 1, marginLeft: layout.tight ? -8 : 0 }} /* no gap of its own on a phone */ />
         <Dropdown icon="sliders-horizontal" label="View options">
           {() => (
             <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "10px 12px", width: 250 }}>

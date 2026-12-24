@@ -10,6 +10,7 @@ import type { Block } from "@/api/client"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
+import { DOT, Replanning } from "@/components/fr/Replanning"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
 import { nowMin, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
@@ -492,19 +493,6 @@ function Attention({ first, days }: { first: string; days: number }) {
 
 /** Friday working out a new plan: the dot, and the word when there's room (3 Nov: "add the full replanning to the
  * blue dot if there is space for it"); a narrow window keeps just the dot. */
-function Replanning({ tight }: { tight: boolean }) {
-  // in a full row (What if on, a lateness note) the word gives way, down to the dot, after the note's words have: it
-  // was drawn over Day and 3 days (20 Nov, the user's screenshot)
-  return (
-    <span role="status" title="Replanning…" style={{ flex: "0 1 auto", minWidth: 7, overflow: "hidden", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--color-accent-200)", whiteSpace: "nowrap" }}>
-      <span aria-hidden style={DOT} />
-      {tight ? <span className="sr-only">Replanning…</span> : <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>Replanning…</span>}
-    </span>
-  )
-}
-
-const DOT = { width: 7, height: 7, flex: "none", borderRadius: "50%", background: "var(--color-accent)", animation: "fr-pulse 1.2s ease-in-out infinite" } as const
-
 const FULL_DAY: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" }
 
 function paceLabel(p: { now_label: string; period_end: string | null }): string {
