@@ -59,6 +59,24 @@ describe("blocks drawn without a fill, whatever the block style", () => {
   })
 })
 
+describe("a block's state, for a screen reader", () => {
+  const heard = (extra: Partial<Block>, props: Partial<Parameters<typeof BlockBox>[0]> = {}) => {
+    const el = draw(block({ title: "Essay", ...extra }), props)
+    const words = [...el.querySelectorAll(".sr-only")].map((w) => w.textContent).join(" ")
+    cleanup()
+    return words
+  }
+  it("says locked, pinned or done, and nothing of a plain one", () => {
+    expect(heard({ pinned: "locked" })).toBe("Locked")
+    expect(heard({ pinned: "preferred" })).toBe("Pinned")
+    expect(heard({}, { done: true })).toBe("Done")
+    expect(heard({})).toBe("")
+  })
+  it("in a quarter hour too", () => {
+    expect(heard({ pinned: "locked", end: `${DAY}T14:15` })).toBe("Locked")
+  })
+})
+
 describe("the \"Skip?\" on an optional event", () => {
   const badge = (color: string | null) => {
     const event = { id: 20, title: "Gym", start: `${DAY}T14:00`, end: `${DAY}T15:00`, status: "todo", tags: [], gives_way_to: "Essay", color } as unknown as Item & { start: string; end: string }

@@ -142,6 +142,8 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
         <span ref={lines.title} data-title-lines={tall ? lines.titleMost : undefined} style={tall ? { ...clamped(lines.titleMost), minWidth: 0 } : ONE_LINE_TITLE}>
           {b.title}
         </span>
+        {/* what the icons before it say, for a screen reader (24 Dec, the audit: a locked block read as any other) */}
+        {(done || (!look && !!b.pinned)) && <span className="sr-only">{done ? "Done" : b.pinned === "locked" ? "Locked" : "Pinned"}</span>}
         {!tall && <Inline at={b.start} color={missed ? "var(--color-neutral-500)" : s.sub} time={look ? undefined : time} />}
       </div>
       {tall && (
