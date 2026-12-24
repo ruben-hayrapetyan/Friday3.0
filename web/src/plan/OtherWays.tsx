@@ -4,6 +4,7 @@
 // plan, so each card shows as it comes, with its progress, and the window can close meanwhile (./finding.ts).
 
 import { useEffect, useState } from "react"
+import { useLocation, useNavigate } from "react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import type { Schemas } from "@/api/client"
 import { setGhosts } from "@/api/events"
@@ -23,6 +24,8 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
   const f = useFinding()
   const now = useTicking(f?.state === "planning")
   const { today, setWay, setDialog, place, setPlace } = useShell()
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
   const toast = useToast()
   const pick = usePick(onClose)
   const box = useDialogKeys(onClose)
@@ -82,6 +85,7 @@ export function OtherWaysDialog({ onClose }: { onClose: () => void }) {
                 onPreview={() => {
                   setWay(slot.way!) // the grid draws it for as long as it's set (Grid.tsx)
                   if (place.view === "month") setPlace({ view: 7, first: null }) // the month draws no preview
+                  if (pathname !== "/") navigate("/") // and only the Plan does (24 Dec, the audit: from another page nothing showed)
                   onClose()
                 }}
                 onPick={() => pick(slot.way!)}

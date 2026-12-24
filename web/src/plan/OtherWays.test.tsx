@@ -3,6 +3,7 @@
 // so, whatever replans meanwhile, and shows from the month too; ways found before a pick aren't offered after it; and a
 // card's little week starts early enough for your mornings.
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
+import { useLocation, useNavigate } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Block, Schemas } from "@/api/client"
 import { setGhosts } from "@/api/events"
@@ -33,8 +34,12 @@ afterEach(() => {
 })
 
 const settle = () => act(() => new Promise((r) => setTimeout(r, 30)))
+let path = "" // the page you're on
+let go: (to: string) => void
 function Page() {
   const { dialog, setDialog } = useShell()
+  path = useLocation().pathname
+  go = useNavigate()
   const plan = { plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: {} } as unknown as Schemas["PlanOut"]
   return (
     <>
@@ -96,6 +101,18 @@ describe("a way previewed", () => {
     act(() => shell().setPlace({ view: "month", first: "2027-02-01" }))
     fireEvent.click(button("Preview"))
     expect(shell().place).toEqual({ view: 7, first: null })
+  })
+  it("from another page, goes to the calendar, where it is", async () => {
+    // 24 Dec, the audit: opened from Search or "See them" on To-do, Preview closed the window and nothing else happened
+    const { shell } = await open()
+    for (const page of ["/todo", "/settings/calendars"]) {
+      act(() => (go(page), shell().setDialog("ways")))
+      fireEvent.click(button("Preview"))
+      expect([path, shell().way?.seed]).toEqual(["/", FIRST.seed])
+    }
+    act(() => shell().setDialog("ways"))
+    fireEvent.click(button("Preview", 1)) // on the calendar already: stays
+    expect([path, shell().way?.seed]).toEqual(["/", SECOND.seed])
   })
   it("from a week or a day, stays there", async () => {
     const { shell } = await open()
