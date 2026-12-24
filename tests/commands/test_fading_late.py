@@ -79,12 +79,19 @@ class TestBlackBox:
         app.do("replan")
         assert first(app, "Old reading") < first(app, "Problem set")
 
-    def test_fading_the_work_still_on_time_comes_first(self, app: App) -> None:
-        app.do("settings_set", key="fading_late", value=READINGS)
-        app.do("add", title="Old reading", preset="Reading", duration_min=120, due="2026-10-12T17:00")
-        app.do("add", title="Problem set", preset="Assignment", duration_min=180, due="2026-10-19T14:00")
+    @pytest.mark.parametrize("fades", [False, True])
+    def test_fading_the_work_still_on_time_comes_first(self, app: App, fades: bool) -> None:
+        """Five hours until the problem set is due, and over eight of work: what a week late costs most by the hour
+        is done first, until it fades, and then it waits."""
+        if fades:
+            app.do("settings_set", key="fading_late", value=READINGS)
+        app.do("add", title="Old reading", preset="Reading", duration_min=240, due="2026-10-12T17:00")
+        due = {"due": "2026-10-19T14:00", "firmness": "soft"}
+        app.do("add", title="Problem set", preset="Assignment", duration_min=270, **due)
         app.do("replan")
-        assert first(app, "Problem set") < first(app, "Old reading")
+        blocks = app.do("plan", start="2026-10-19T00:00", end="2026-10-26T00:00")["blocks"]
+        done = {b["title"]: b["end"] for b in sorted(blocks, key=lambda b: b["end"])}
+        assert (done["Problem set"] < done["Old reading"]) == fades
 
     def test_a_faded_reading_is_still_planned_when_there_is_room(self, app: App) -> None:
         app.do("settings_set", key="fading_late", value=READINGS)

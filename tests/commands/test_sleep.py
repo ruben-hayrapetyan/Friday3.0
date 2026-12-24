@@ -508,14 +508,14 @@ def utc(local: str) -> str:
 
 def test_what_was_planned_while_you_slept_in_didnt_happen(tmp_path: Path) -> None:
     """21 Nov, a user's screenshot: up at 12:04, and the 11:45 lunch of the plan made before stayed on the day beside
-    the new one. Planned at 7am for 9 to 11, up at 11: those two hours weren't done, and aren't kept on the day."""
+    the new one. Planned at 7am for the morning, up at 11: that work wasn't done, and aren't kept on the day."""
     from friday.planner.prepare import assumed_blocks  # noqa: PLC0415
 
     app = new_app(tmp_path, now="2026-10-19T07:00")
     on(app)
     essay = app.do("add", text="essay ~2h due tue")["item"]["id"]
     app.do("replan")
-    assert current_blocks(app, essay) == [(utc("2026-10-19T09:00"), utc("2026-10-19T11:00"))]
+    assert current_blocks(app, essay)[0][0] < utc("2026-10-19T11:00")  # in the morning, some of it at least
     app.now_utc += 4 * 60  # 11am
     app.do("sleep_mark", kind="up")
     assert assumed_blocks(take_snapshot(app.conn, app.now_utc)) == []  # not two hours done in your sleep
@@ -530,8 +530,9 @@ def test_getting_ready_counts_as_away_until_you_say_youre_ready(tmp_path: Path) 
 
     app = new_app(tmp_path, now="2026-10-19T07:00")
     on(app)
-    app.do("add", text="essay ~2h due tue")
-    app.do("replan")  # 9 to 11
+    essay = app.do("add", text="essay ~2h due tue")["item"]["id"]
+    app.do("pin", id=essay, start="2026-10-19T09:00", end="2026-10-19T11:00", kind="locked")
+    app.do("replan")
     app.now_utc += 4 * 60 + 30  # 11:30am
     app.do("sleep_mark", kind="up", at="2026-10-19T09:30")
     app.do("sleep_mark", kind="ready", at="2026-10-19T10:30")

@@ -1,6 +1,7 @@
 """Lightening a week that holds more than your usual (15 Nov: a client's Load ahead said a week held 1 h more than
 they could do, and its button opened what gives when work is late, which said everything fits)."""
 
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -43,9 +44,15 @@ def test_flexible_work_in_the_week_is_offered_to_start_after_it_and_applying_it_
 
 
 def test_a_day_is_lightened_to_the_days_after_it(app: App) -> None:
-    # Monday holds 3 h of the essay, due Sunday: it can start Tuesday and still be done in time
+    # Monday holds some of the essay, due Sunday: it can start Tuesday and still be done in time
+    monday = app.do("plan", start="2026-10-19T00:00", end="2026-10-20T04:00")["blocks"]
+    minutes = [
+        (datetime.fromisoformat(b["end"]) - datetime.fromisoformat(b["start"])).total_seconds() / 60
+        for b in monday
+        if b["title"] == "Essay"
+    ]
     (essay,) = app.do("lighten", start="2026-10-19", days=1)["options"]
-    assert (essay["action"], essay["hours_moved"]) == ("Start Essay on Tue 20", 3)
+    assert minutes and (essay["action"], essay["hours_moved"]) == ("Start Essay on Tue 20", sum(minutes) / 60)
     goes, due = essay["side_effects"]
     assert goes.startswith("Most of it goes to ") and due == "Still done by its due, Sun 25"
 

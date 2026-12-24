@@ -85,7 +85,8 @@ def test_a_projects_step_isnt_saved_by_dropping_its_project(app: App) -> None:
 
 def test_dropping_a_plain_to_do_is_offered_as_before(app: App) -> None:
     add(app, "Report", 22 * 60, "2026-10-20T18:00", firmness="hard", importance=5)
-    add(app, "Lab", 360, "2026-10-20T17:00", firmness="hard")
+    lab = add(app, "Lab", 360, "2026-10-20T17:00", firmness="hard")
+    app.do("pin", id=lab, start="2026-10-19T09:00", end="2026-10-19T15:00", kind="locked")  # in the report's way
     replan(app.conn, app.now_utc)
     offered = options(app)["Drop Lab"]
     assert [s["command"] for s in offered["steps"]] == ["drop"]

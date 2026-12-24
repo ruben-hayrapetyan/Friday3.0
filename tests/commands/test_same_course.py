@@ -10,8 +10,9 @@ from friday.planner.service import replan
 from friday.planner.store import load_settings
 from tests.commands.helpers import App, new_app
 
-WORK = {"MATH 1920 HW10": ("math", 90), "Math read 17.3": ("math", 60), "CHEM 2090 PS9": ("chem", 90),
-        "CHEM 2090 PS11": ("chem", 60), "PSYCH 1130 essay": ("psych", 90), "Psych reading": ("psych", 60)}  # fmt: skip
+# The courses added in turn: planned in this order, nearly every stretch would change course.
+WORK = {"MATH 1920 HW10": ("math", 90), "CHEM 2090 PS9": ("chem", 90), "PSYCH 1130 essay": ("psych", 90),
+        "Math read 17.3": ("math", 60), "CHEM 2090 PS11": ("chem", 60), "Psych reading": ("psych", 60)}  # fmt: skip
 
 
 def switches(app: App, on: bool) -> int:

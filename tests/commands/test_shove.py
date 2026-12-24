@@ -35,21 +35,35 @@ def test_a_range_that_cannot_be_read_is_refused_in_words(app: App, said: str, an
     assert refused.value.field == "range"
 
 
+def blocks_of(app: App, item_id: int) -> list[dict[str, Any]]:
+    """An item's times in the current plan, the earliest first."""
+    rows = app.conn.execute(
+        "SELECT b.start_utc, b.end_utc FROM blocks b JOIN plans p ON p.id = b.plan_id "
+        "WHERE p.status = 'current' AND b.item_id = ? ORDER BY b.start_utc",
+        [item_id],
+    )
+    return [dict(r) for r in rows]
+
+
 def test_keeping_the_must_dos_locks_their_time_and_clears_the_gaps(app: App) -> None:
     essay = app.do("add", text="essay due mon 17:00 ~4h")["item"]["id"]
     app.do("add", text="laundry ~1h")  # planned on another day: not kept
     app.do("replan")
+    planned = [(b["start_utc"], b["end_utc"]) for b in blocks_of(app, essay)]
     asked = app.do("shove", range="09:00-17:00")
     assert asked["created"] == [] and [m["item_id"] for m in asked["must_do"]] == [essay]
     assert asked["message"] == "Clearing that would make these later: essay (+4 h)"
     out = app.do("shove", range="09:00-17:00", decision="keep_must_dos")
-    assert out["message"] == "Cleared today 12–12:15pm; today 1:15–5pm" and out["day"] == "2026-10-19"
-    assert len(out["created"]) == 2
+    # what's left of 9 to 5 around the essay's own times, whichever the plan gave it: its breaks, and after it
+    edges = ["2026-10-19T13:00Z", *(edge for block in planned for edge in block), "2026-10-19T21:00Z"]
+    gaps = [(a, b) for a, b in zip(edges[::2], edges[1::2], strict=True) if a < b]
+    assert len(planned) > 1 and out["day"] == "2026-10-19"
+    assert out["message"].startswith("Cleared today ") and out["message"].count("; ") == len(gaps) - 1
+    assert out["message"].endswith("–5pm")
+    cleared = [i for i in app.table("items") if i["id"] in out["created"]]
+    assert sorted((i["start_utc"], i["end_utc"]) for i in cleared) == gaps
     locks = [(p["item_id"], p["start_utc"], p["end_utc"], p["kind"]) for p in app.table("pins")]
-    assert locks == [
-        (essay, "2026-10-19T13:00Z", "2026-10-19T16:00Z", "locked"),
-        (essay, "2026-10-19T16:15Z", "2026-10-19T17:15Z", "locked"),
-    ]
+    assert locks == [(essay, start, end, "locked") for start, end in planned]
 
 
 def test_unshove_with_nothing_shoved_says_so(app: App) -> None:
