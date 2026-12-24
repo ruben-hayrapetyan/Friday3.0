@@ -14,6 +14,7 @@ and so does one moved there in Reminders; switched on again, they come back as R
 
 import dataclasses
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -179,6 +180,9 @@ class Things(Reminders):
         return dataclasses.replace(made, due=str(r["when"])[:16], firm=False)
 
 
+OFFSET = re.compile(r"T.*(Z|[+-]\d\d:\d\d)$")  # a time that says whose it is: read on your clock (sync.local_due)
+
+
 def remote(r: dict[str, Any], where: str = "Reminders") -> Remote:
     due = r.get("due") or None
     notes = str(r.get("notes") or "")
@@ -186,7 +190,7 @@ def remote(r: dict[str, Any], where: str = "Reminders") -> Remote:
     return Remote(
         external_id=str(r["id"]),
         title=str(r.get("title") or "Untitled reminder").strip(),
-        due=due[:16] if due else None,
+        due=(due if OFFSET.search(due) else due[:16]) if due else None,
         notes=(f"{notes}\n\nIn {where}: {place}" if place else notes).strip(),
         url=r.get("url") or None,
         done=bool(r.get("completed")),

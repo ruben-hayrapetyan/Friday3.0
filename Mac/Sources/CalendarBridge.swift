@@ -15,13 +15,25 @@ final class CalendarBridge {
     private var lastPlan: Int?  // the plan the "Friday" calendar holds (C113)
     private var sending = false  // this Mac's calendars go to Friday (read once, as Friday opens)
     private var watching = false
-    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
-    private var refused = false
+    private lazy var access = StoreAccess(
+        status: { EKEventStore.authorizationStatus(for: .event) },
+        ask: { [store] in
+            await withCheckedContinuation { done in
+                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
+            }
+        },
+        reset: { [store] in store.reset() })
     private let turns = InTurn()  // a reading, a change or the plan, one at a time
     static let weeks = 52  // a year: Friday makes its own weeks' events its own, and shows the rest (commands/ahead.py)
     static let denied = "macOS didn't let Friday use your calendars: System Settings → Privacy & Security → Calendars → Friday"
     static let noAccount = "None of this Mac's calendar accounts let Friday add a calendar: in System Settings, switch "
         + "Calendars on for iCloud. Friday tries again by itself."
+
+    /// The plan's calendar is in an account that's gone from this Mac for now.
+    nonisolated static func away(_ account: String?) -> String {
+        "Your “Friday” calendar is in \(account.map { "\($0), which" } ?? "an account that") isn't on this Mac for now. "
+            + "Friday waits for it. To have a new one elsewhere, switch this off and on."
+    }
 
     /// Whether this Mac's calendars go to Friday: as you set it in Friday's settings, else yes in your Friday and no in
     /// Friday Test (23 Nov: Friday Test is a demo to show people, "i don't like how it automatically connects to my
@@ -54,7 +66,7 @@ final class CalendarBridge {
 
     /// Reads and writes your calendars once macOS lets it: from then on, every change of theirs and every ten minutes.
     private func look() async {
-        guard sending, !watching, await allowed(), !watching else { return }
+        guard sending, !watching, await access.allowed(), !watching else { return }
         watching = true
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
             MainActor.assumeIsolated { self.soon() }
@@ -68,26 +80,9 @@ final class CalendarBridge {
         soon()
     }
 
-    /// Whether macOS lets Friday use your calendars now; asks, the first time.
-    private func allowed() async -> Bool {
-        switch CalendarAccess.step(EKEventStore.authorizationStatus(for: .event), asked) {
-        case .go:
-            if refused { store.reset() }  // it was opened without them: what it knows is nothing
-            refused = false
-            return true
-        case .wait:
-            return false
-        case .refused:
-            refused = true
-            return false
-        case .ask:
-            asked = true
-            let granted = await withCheckedContinuation { done in
-                store.requestFullAccessToEvents { granted, _ in done.resume(returning: granted) }
-            }
-            refused = !granted
-            return granted
-        }
+    /// Friday's server is there (again): a reading it wasn't there to take is sent now, not in up to ten minutes.
+    func again() {
+        if watching { soon() }
     }
 
     /// Friday's waiting changes, one at a time; each answer goes back before the next (and before the change's own
@@ -95,7 +90,7 @@ final class CalendarBridge {
     private func write() async {
         await turns.run {
             guard let jobs = await Server.get("api/q/mac_writes") as? [[String: Any]] else { return }
-            for job in jobs {
+            for job in MacWriter.ready(jobs, has: { self.store.calendar(withIdentifier: $0) != nil }) {
                 let answer = TestUser.isTest ? TestCalendars.refuse(job) : MacWriter.apply(job, in: self.store)
                 if let id = answer["id"] as? Int, await Server.took("mac_written", answer) { Made.shared.forget(id) }
             }
@@ -110,21 +105,22 @@ final class CalendarBridge {
             guard let said = await Server.get("api/q/mac_plan") as? [String: Any] else { return }
             let wanted = said["wanted"] as? Bool == true
             guard wanted || PlanCalendar.identifier != nil else { return }
-            guard await self.allowed() else {
-                if wanted, self.refused { await self.tell(Self.denied, known: said["problem"]) }
+            guard await self.access.allowed() else {
+                if wanted, self.access.refused { await self.tell(Self.denied, known: said["problem"]) }
                 return
             }
+            let name = said["name"] as? String ?? "Friday"
             guard wanted else {
-                PlanCalendar.remove(in: self.store)
+                PlanCalendar.remove(in: self.store, name: name)
                 self.lastPlan = nil
                 return
             }
             guard let plan = said["plan"] as? Int, plan != self.lastPlan || said["problem"] is String else { return }
-            let name = said["name"] as? String ?? "Friday"
             switch PlanCalendar.sync(said["blocks"] as? [[String: Any]] ?? [], name: name, in: self.store) {
             case .held:
                 self.lastPlan = plan
                 await self.tell(nil, known: said["problem"])
+            case .away(let account): await self.tell(Self.away(account), known: said["problem"])
             case .noPlace: await self.tell(Self.noAccount, known: said["problem"])
             case .failed: break  // tried again in a minute
             }
@@ -201,6 +197,41 @@ enum CalendarAccess {
     }
 }
 
+/// macOS's say over your calendars, or your reminders. A store opened while it refused them knows of none, so it reads
+/// them afresh once they're allowed (24 Dec, the audit: Reminders allowed later could come in empty until Friday was
+/// opened again, as the calendars had).
+@MainActor
+final class StoreAccess {
+    private let status: () -> EKAuthorizationStatus
+    private let ask: () async -> Bool
+    private let reset: () -> Void
+    private var asked = false  // macOS asked this launch: it answers once, from System Settings after that
+    private(set) var refused = false
+
+    init(status: @escaping () -> EKAuthorizationStatus, ask: @escaping () async -> Bool, reset: @escaping () -> Void) {
+        (self.status, self.ask, self.reset) = (status, ask, reset)
+    }
+
+    /// Whether macOS lets Friday use them now; asks, the first time.
+    func allowed() async -> Bool {
+        switch CalendarAccess.step(status(), asked) {
+        case .go:
+            if refused { reset() }
+            refused = false
+            return true
+        case .wait:
+            return false
+        case .refused:
+            refused = true
+            return false
+        case .ask:
+            asked = true
+            refused = !(await ask())
+            return !refused
+        }
+    }
+}
+
 /// Work done in turn, each once the one before has ended (23 Dec, the audit: a reading taken before Friday's new event
 /// was made could reach the server after it, which then took the event for deleted).
 @MainActor
@@ -234,6 +265,13 @@ extension Calendar {
 /// which Friday reads through the Mac, so the event reaches Google through the Mac's own sync). Or a one-off event made
 /// to repeat (30 Oct: "the friday night salsa that's on this week should be a weekly event").
 enum MacWriter {
+    /// The changes that can be made now. One to a calendar that isn't on this Mac for now (its account signed out, or
+    /// macOS keeping the calendars back) waits, unanswered, until it's there: its event can't be seen, which isn't the
+    /// same as gone (24 Dec, the audit: a delete was answered "gone already", and the event stayed there for good).
+    static func ready(_ jobs: [[String: Any]], has: (String) -> Bool) -> [[String: Any]] {
+        jobs.filter { ($0["calendar"] as? String).map(has) ?? true }
+    }
+
     /// Makes one change; the answer for `mac_written`, with the event as it now is.
     static func apply(_ job: [String: Any], in store: EKEventStore, made: Made = .shared) -> [String: Any] {
         guard let id = job["id"] as? Int else { return [:] }
