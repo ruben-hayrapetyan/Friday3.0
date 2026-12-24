@@ -292,7 +292,7 @@ struct NowSheet: View {
 
     /// Its kind in its paint, and when it's due: "Assignment · due Wed 11pm"; short, the day alone ("due Wed").
     private func kindLine(_ preset: String?, due: String?, area: String?, today: String, short: Bool = false) -> some View {
-        let when = due.map { "due " + s.words.when(short ? String($0.prefix(10)) : $0, today: today) }
+        let when = due.map { "due " + (short ? s.words.dueDay($0, today: today) : s.words.when($0, today: today)) }
         return HStack(spacing: 6) {
             Circle().fill(Paint.color(s.shade(area: area, preset: preset))).frame(width: 8, height: 8)
             Text([preset, when].compactMap { $0 }.joined(separator: " · "))

@@ -4266,5 +4266,14 @@ await test("what starts at your day start is said by its own day and time (24 De
     check(cost == "Wed 4am costs 0.9 points more:", cost)
 }
 
+await test("a due said by its day alone is the day it's due (24 Dec, the audit)") {
+    let words = Words(), today = "2026-10-19"
+    check(words.dueDay("2026-10-20T04:00", today: today) == "Mon", "as Monday ends: \(words.dueDay("2026-10-20T04:00", today: today))")
+    check(words.dueDay("2026-10-20T02:00", today: today) == "Tue", "2am is that day's")
+    check(words.dueDay("2026-10-21T23:00", today: today) == "Wed", "\(words.dueDay("2026-10-21T23:00", today: today))")
+    check(words.dueDay("2026-11-06T04:00", today: today) == "Thu, Nov 5", words.dueDay("2026-11-06T04:00", today: today))
+    check(words.dueDay("2026-11-06", today: today) == "Fri, Nov 6", "a bare date")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

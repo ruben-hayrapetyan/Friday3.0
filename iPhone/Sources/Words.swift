@@ -78,6 +78,10 @@ struct Words {
         return time.isEmpty ? Words.dayLabel(date) : "\(Words.dayLabel(date)), \(time)"
     }
 
+    /// The day something's due, alone, where there's no room for its time: at your day start the day before, as `when` says
+    /// it (24 Dec, the audit: "due Tue" for one due as Monday ends).
+    func dueDay(_ due: String, today: String) -> String { startWhen(dayEnded(by: due) ?? String(due.prefix(10)), today: today) }
+
     /// "2:30–3pm", "2pm–3:30pm"'s short form "2–3:30pm" when both are pm, or "14:30–15:00".
     func span(_ start: String, _ end: String) -> String {
         let a = clockTime(start), b = clockTime(end)
