@@ -110,3 +110,15 @@ test("one that came while Friday can't start says why, and pressing that brings 
   const [asked] = await until("the page asked", () => w.did.heard.length && w.did.heard)
   assert.deepEqual([asked.action, asked.argument, asked.why], ["newTodo", "due fri", said.body])
 })
+
+// ---- opening at login
+
+test("switched off in the desktop's own startup settings, Settings says so", async (t) => {
+  // 24 Dec, the audit: GNOME's Startup Applications leaves Hidden alone and writes a line of its own
+  const w = await opened(t, { args: ["--hidden"] })
+  await until("on from its first opening", () => w.exists(w.login))
+  const says = async (...lines) => (writeFileSync(w.login, ["[Desktop Entry]", "Type=Application", "Name=Friday", ...lines, ""].join("\n")), (await w.here()).login)
+  assert.equal(await says(), true)
+  for (const off of ["X-GNOME-Autostart-enabled=false", "X-GNOME-Autostart-enabled = false", "X-MATE-Autostart-enabled=false", "Hidden=true", "Hidden = true"]) assert.equal(await says(off), false, off)
+  for (const on of ["X-GNOME-Autostart-enabled=true", "Hidden=false", "X-GNOME-Autostart-Delay=5"]) assert.equal(await says(on), true, on)
+})

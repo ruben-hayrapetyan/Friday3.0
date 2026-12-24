@@ -442,9 +442,11 @@ async function keysHere() {
 
 // ---- what the page asks of the app (preload.cjs)
 
+/** Whether it's on, however it was switched: a desktop's own startup settings leave the file and write in it, GNOME's
+ * and MATE's a line of their own (24 Dec, the audit: Settings went on saying it was on). */
 function loginOpens() {
   try {
-    return !/^Hidden=true$/m.test(readFileSync(LOGIN, "utf8"))
+    return !/^(Hidden *= *true|X-(GNOME|MATE)-Autostart-enabled *= *false) *$/m.test(readFileSync(LOGIN, "utf8"))
   } catch {
     return false
   }

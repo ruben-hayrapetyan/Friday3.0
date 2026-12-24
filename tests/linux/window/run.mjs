@@ -344,6 +344,8 @@ await check("keys", "what this desktop has, and opening at login, for Settings",
   // after a restart nothing told you of an event)
   assert.deepEqual(await inPage("fridayHere()"), { keys: true, asks: false, tray: true, login: true })
   assert.match(readFileSync(AT_LOGIN, "utf8"), new RegExp(`^Exec="${ROOT}/friday-open" --hidden$`, "m"))
+  writeFileSync(AT_LOGIN, `${readFileSync(AT_LOGIN, "utf8")}X-GNOME-Autostart-enabled=false\n`) // as Startup Applications does
+  assert.equal((await inPage("fridayHere()")).login, false)
   await inPage("webkit.messageHandlers.friday.postMessage({ login: false })")
   await until("taken off", () => !existsSync(AT_LOGIN))
   assert.equal((await inPage("fridayHere()")).login, false)
