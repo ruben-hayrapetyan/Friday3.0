@@ -4,7 +4,7 @@ rule about something else. With the tables: the words Friday writes for a rule, 
 
 import pytest
 
-from friday.core.rule_text import Reading, read, scope_of, sentence, spec, with_singulars
+from friday.core.rule_text import Reading, read, scope_of, sentence, spec, with_overrides, with_singulars
 
 WEEKENDS = ("sat", "sun")
 KINDS = ["Assignment", "Reading", "Chore", "Errand", "Exam prep", "Routine", "Gaming"]
@@ -800,6 +800,19 @@ def test_the_day_before_has_an_afternoon(text: str, want: str | None) -> None:
 def test_events_named_together_are_events_too(text: str) -> None:
     """Friday never moves your calendar's events: the rule was saved and did nothing."""
     assert read(text)[0] is None
+
+
+@pytest.mark.parametrize("text", ["keep saturday mornings free", "keep sundays free", "make friday evenings lighter"])
+def test_time_kept_free_is_free_of_all_work(text: str) -> None:
+    """Typing "reading" as what the rule is about kept only readings out, and its words stayed "Keep Sat 8am–12pm
+    free". A rule about readings alone is said so: "no reading on saturday mornings"."""
+    found = read(text)[0]
+    assert found is not None
+    assert found.kind == "free"
+    changed = with_overrides(found, {"subject": "reading", "days": ["sun"]})
+    assert changed.subject == "work"
+    assert changed.days == ("sun",)  # the other boxes still count
+    assert spec(changed, "Prefer", "x", [], KINDS)["scope"] == spec(found, "Prefer", "x", [], KINDS)["scope"]
 
 
 def test_right_before_a_class_is_not_close_to_a_due() -> None:

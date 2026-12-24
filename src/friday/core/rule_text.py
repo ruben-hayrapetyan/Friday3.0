@@ -2151,6 +2151,8 @@ def with_overrides(r: Reading, overrides: dict[str, Any]) -> Reading:
         if key == "days" or given not in (None, ""):
             known[key] = given or None if key == "days" else given
     out = replace(r, **known)
+    if out.kind == "free":  # free of all work (24 Dec, the audit: "reading" as what changed the rule, not its words)
+        out = replace(out, subject=r.subject)
     needs_end = out.kind == "free" or (out.kind == "window" and out.rel in ("between", "not_between"))
     if needs_end and not out.until and is_time(out.at):
         at = minutes_in(out.at or "") + BETWEEN_MIN
