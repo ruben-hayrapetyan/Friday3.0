@@ -241,13 +241,15 @@ def takes_time(ctx: Ctx, event: dict[str, Any]) -> bool:
 
 
 def fixed_events(ctx: Ctx) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Today's classes and events still to end, that take your time; and apart, those of calendars you hid that you
-    count as busy: never named, but no free time runs over them."""
+    """Classes and events still to end, as far as the plan goes (24 Dec, the audit: read a day ahead, "Free until Mon
+    9am, then Essay" walked past Sunday's brunch); and apart, those of calendars you hid, or that your filter hides,
+    that you count as busy: never named, but no free time runs over them."""
+    until = ctx.now_utc + ctx.settings["time"].horizon_days * 1440
     found = rows(
         ctx.conn,
         "SELECT * FROM items WHERE user_id = ? AND when_kind = 'fixed' AND status = 'todo' AND blocks_time = 1 "
         "AND end_utc > ? AND start_utc < ? ORDER BY start_utc",
-        [ctx.user_id, format_utc(ctx.now_utc), format_utc(ctx.now_utc + 1440)],
+        [ctx.user_id, format_utc(ctx.now_utc), format_utc(until)],
     )
     away = ctx.hidden
     walls = [

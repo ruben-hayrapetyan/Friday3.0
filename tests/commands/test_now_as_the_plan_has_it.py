@@ -197,3 +197,20 @@ def test_an_event_during_what_youre_timing_is_next(app: App) -> None:
     call = event(app, "Call", "2026-10-19T10:30", "2026-10-19T11:00")
     app.do("start", id=essay)
     assert app.at("2026-10-19T09:10").do("now")["next"]["item_id"] == call
+
+
+def test_an_event_days_away_comes_before_work_planned_after_it(app: App) -> None:
+    """Friday 6pm, Brunch on Sunday, Essay on Monday: the bar said "Free until Mon 9am, then Essay", as events were
+    read for a day only and work for as far as the plan goes."""
+    app.at("2026-10-23T18:00")
+    brunch = event(app, "Brunch", "2026-10-25T10:00", "2026-10-25T12:00")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")  # with no work at all
+    assert (now["next"]["item_id"], now["free_until"]) == (brunch, "2026-10-25T10:00")
+    item = app.do("add", title="Essay", duration_min=60, due="2026-10-27T17:00")["item"]["id"]
+    app.do("pin", id=item, start="2026-10-26T09:00", end="2026-10-26T10:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    now = app.do("now")
+    assert (now["next"]["item_id"], now["free_until"]) == (brunch, "2026-10-25T10:00")
+    app.do("edit", id=brunch, free=True, blocks_time=False)  # worked through: your free time goes on to the essay
+    assert app.do("now")["next"]["item_id"] == item
