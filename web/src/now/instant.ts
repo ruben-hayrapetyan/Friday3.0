@@ -175,6 +175,7 @@ const EDITED = ["title", "due", "notes", "certainty", "firmness", "long_term", "
 export function itemEdited(client: QueryClient, input: Record<string, unknown> | null): void {
   const id = input?.id
   if (typeof id !== "number") return
+  if (typeof input?.from_date === "string") laterEdited(client, id, input, input.from_date)
   const said = Object.fromEntries(EDITED.filter((k) => k in (input ?? {})).map((k) => [k, input?.[k]])) as Partial<Item>
   if (typeof said.expires === "boolean") said.pointless_late = said.expires // as you say, whatever its kind does
   const length = lengthSaid(client, id, input?.duration_min)
@@ -185,6 +186,17 @@ export function itemEdited(client: QueryClient, input: Record<string, unknown> |
   // the ones you're going over in the Inbox (24 Dec, the audit: another kind picked there showed the old one a while)
   client.setQueryData<Schemas["ToReviewOut"]>(["to_review"], (r) => r && { ...r, items: r.items.map(set) })
   onProjects(client, id, set)
+}
+
+/** A repeating to-do changed "from this one on" (24 Dec): the later ones in the list too, but for their due, which moves
+ * on each one's own day: Friday says when. */
+function laterEdited(client: QueryClient, id: number, input: Record<string, unknown>, from: string): void {
+  const lists = client.getQueriesData<Item[]>({ queryKey: ["items"] }).flatMap(([, list]) => (Array.isArray(list) ? list : []))
+  const item = client.getQueryData<Schemas["ItemDetail"]>(["item", id])?.item ?? lists.find((i) => i.id === id)
+  if (item?.series_id == null) return
+  const { from_date: _from, due: _due, release: _release, ...given } = input
+  const later = new Set(lists.filter((i) => i.id !== id && i.series_id === item.series_id && i.status === "todo" && (i.occurrence_date ?? "") >= from).map((i) => i.id))
+  for (const its of later) itemEdited(client, { ...given, id: its })
 }
 
 /** The same on the Projects page, where a step is its project's and prep its exam's (23 Dec, the audit: a step ticked

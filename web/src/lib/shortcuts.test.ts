@@ -100,14 +100,38 @@ describe("caps", () => {
   })
 })
 
+// 24 Dec, the user's answer: in the Mac app ⌥⌘1 to 6 were both the Go menu's pages and the plan's calendars. The
+// calendars keep them; the pages are ⌃⌘1 to 6, which the page around them must not read as ⌘1.
+describe("⌃ and ⌘ held together", () => {
+  it("is neither's own: ⌃⌘1 isn't ⌘1, nor ⌃⌥⌘1 a calendar's ⌥⌘1", () => {
+    expect(pressed({ key: "1", ctrlKey: true, metaKey: true })).toBe("ctrl+cmd+1")
+    expect(pressed({ key: "¡", ctrlKey: true, altKey: true, metaKey: true, keyCode: 49 })).toBe("ctrl+alt+cmd+1")
+    expect(actionOf(keymap({ day: "cmd+1" }), pressed({ key: "1", ctrlKey: true, metaKey: true }))).toBeNull()
+    expect(actionOf(keymap({ day: "cmd+1" }), pressed({ key: "1", metaKey: true }))).toBe("day")
+    expect(said("ctrl+cmd+1")).toBe("⌃⌘1")
+  })
+
+  it("with 1 to 6 opens the Mac app's pages: listed, and nobody else's, from any app or in Friday", () => {
+    const pages = "Plan, To-do, Projects, Inbox, Insights, Rules"
+    expect(FIXED.find((f) => f.label === pages)?.keys).toEqual(["⌃", "⌘", "1–6"])
+    for (const n of ["1", "2", "3", "4", "5", "6"]) {
+      expect(stays("shove", `ctrl+cmd+${n}`)).toBe(pages)
+      expect(asInApp(`ctrl+cmd+Digit${n}`)).toBe(`ctrl+cmd+${n}`)
+      expect(stays("palette", `alt+cmd+${n}`)).toBe("Show or hide a hidden calendar")
+    }
+    expect(stays("shove", "ctrl+cmd+7")).toBeNull()
+  })
+})
+
 describe("one from any app, as the same press is in Friday (22 Dec: the two were never compared)", () => {
-  it("on a Mac: with ⌘ or ⌥, never with ⌃ or ⇧, which Friday's own don't tell apart", () => {
+  it("on a Mac: with ⌘ or ⌥, and ⌃ beside ⌘; never with ⌃ alone or ⇧, which Friday's own don't tell apart", () => {
     expect(asInApp("cmd+KeyK")).toBe("cmd+k")
     expect(asInApp("alt+cmd+Digit1")).toBe("alt+cmd+1")
     expect(asInApp("alt+cmd+Space")).toBe("alt+cmd+space")
     expect(asInApp("cmd+BracketLeft")).toBe("cmd+[")
     expect(asInApp("cmd+ArrowUp")).toBe("cmd+arrowup")
-    for (const key of ["ctrl+alt+cmd+KeyF", "ctrl+KeyK", "shift+cmd+KeyK", "cmd+F5"]) expect(asInApp(key), key).toBeNull()
+    expect(asInApp("ctrl+alt+cmd+KeyF")).toBe("ctrl+alt+cmd+f") // told from ⌥⌘F since ⌃⌘1–6 are the pages' (24 Dec)
+    for (const key of ["ctrl+KeyK", "ctrl+alt+KeyK", "shift+cmd+KeyK", "ctrl+shift+cmd+KeyK", "cmd+F5"]) expect(asInApp(key), key).toBeNull()
   })
 
   it("every one of Friday's own is free of every in-app key", () => {

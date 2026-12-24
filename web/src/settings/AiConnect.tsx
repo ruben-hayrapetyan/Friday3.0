@@ -641,7 +641,7 @@ export function AiCheck() {
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {checks?.map((c) => (
         <span key={c.model + c.job} style={{ display: "flex", gap: 8, fontSize: 12, alignItems: "baseline" }}>
-          <Icon name={c.ok ? "check-circle" : "x-circle"} size={14} style={{ color: c.ok ? "var(--color-accent-300)" : "var(--fr-due)", flex: "none" }} />
+          <Icon name={c.ok ? "check-circle" : "x-circle"} size={14} style={{ color: c.ok ? "var(--color-accent-300)" : "var(--fr-now)", flex: "none" }} />
           <span>
             <b style={{ fontWeight: 500 }}>{c.model}</b> <span className="fr-kicker">({c.job.toLowerCase()})</span>: {c.ok ? "works" : c.said}
           </span>

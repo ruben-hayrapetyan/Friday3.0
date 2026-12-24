@@ -479,6 +479,28 @@ describe("a task's detail", () => {
     await user.click(options.find((o) => /at least/.test(o.textContent ?? "")) as HTMLElement)
     expect((await waitForSent("series_spacing")).body).toMatchObject({ days: expect.any(Number) })
   })
+
+  // 24 Dec, the user's answer: whether a change goes for this one or every later one was asked nowhere
+  it("changes one time of a repeat at once, and From this one on changes the later ones; Undo takes them back", async () => {
+    const { user, aside, item } = await detailOf("Laundry")
+    const laundry = async () => (await items()).filter((i) => i.series_id === item.series_id && i.status === "todo").sort((a, b) => (a.occurrence_date ?? "").localeCompare(b.occurrence_date ?? ""))
+    const firm = async () => (await laundry()).map((i) => i.firmness)
+    const before = await firm()
+    const [to, name] = item.firmness === "hard" ? (["soft", "Soft"] as const) : (["hard", "Hard"] as const)
+    await user.click(await within(aside).findByRole("button", { name }))
+    const row = () => within(aside.querySelector('[data-how-far="firmness"]') as HTMLElement)
+    expect(row().getByRole("status").textContent).toMatch(/^Laundry, /)
+    expect(row().getByRole("button", { name: "Just this one" }).getAttribute("aria-pressed")).toBe("true")
+    const at = (await laundry()).findIndex((i) => i.id === item.id)
+    const with_ = (n: (i: number) => boolean) => before.map((f, i) => (n(i) ? to : f))
+    await waitFor(async () => expect(await firm()).toEqual(with_((i) => i === at)))
+    await user.click(row().getByRole("button", { name: "From this one on" }))
+    expect(row().getByRole("status").textContent).toMatch(/^Every Laundry from /)
+    await waitFor(async () => expect(await firm()).toEqual(with_((i) => i >= at)))
+    await user.click(row().getByRole("button", { name: "Just this one" }))
+    await waitFor(async () => expect(await firm()).toEqual(with_((i) => i === at)))
+    expect(row().getByRole("status").textContent).toMatch(/^Laundry, /)
+  })
 })
 
 // 27 Nov, a user's notes ("Friday Notes-3", reported in 0.6.4 too): a step with no due of its own read "Mon 14 Dec

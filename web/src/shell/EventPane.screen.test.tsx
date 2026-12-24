@@ -451,6 +451,27 @@ describe("an event's calendar, changed as Calendar changes it", () => {
   })
 })
 
+// 24 Dec, the user's answer: moved to another service's calendar, an event left its guests and its call behind unsaid
+describe("what stays behind of an event, said in its Calendar menu before you pick", () => {
+  it("under a calendar of another account and Only Friday, not under one of its own", async () => {
+    const day = dayOn(3)
+    const offset = (d: string) => `${d}T00:00:00-05:00`
+    const on = (id: string, name: string, account: string, type: string) => ({ id, name, account, type, color: "#3a5a8c", writable: true })
+    const dinner = { id: "guests-1", calendar: "g-home", title: "Reunion dinner", start: `${day}T18:00:00-05:00`, end: `${day}T20:00:00-05:00`, guests: 3, call: true }
+    const calendars = [on("g-home", "Reunions", "iCloud", "caldav"), on("g-family", "Cousins", "iCloud", "caldav"), on("g-work", "Coursework", "Exchange", "exchange")]
+    await friday.c("mac_sync", { calendars, events: [dinner], since: offset(dayOn(-1)), until: offset(dayOn(14)) })
+    await friday.c("calendar_set", { id: "g-home", mac: true, on: true, trusted: true })
+    await waitFor(async () => expect(await events("Reunion dinner")).toHaveLength(1), { timeout: 80_000, interval: 1000 }) // the next minute's sync reads it
+    const { user } = await openFriday("/")
+    await openEvent(user, "Reunion dinner")
+    await user.click(await screen.findByRole("button", { name: "Calendar" }))
+    const behind = "Its 3 guests and video call stay behind"
+    await waitFor(() => expect(screen.getByRole("option", { name: /^Only Friday/ }).textContent).toContain(behind))
+    expect(screen.getByRole("option", { name: /^Coursework/ }).textContent).toContain(behind)
+    for (const its of [/^Reunions/, /^Cousins/]) expect(screen.getByRole("option", { name: its }).textContent).not.toContain("behind")
+  }, 120_000)
+})
+
 describe("an event's Alert (21 Dec, approved: UI/goals-4-2/notifications.html)", () => {
   const alert = () => screen.getByRole("group", { name: "Alert" })
   const pressed = () => within(alert()).getAllByRole("button").find((b) => b.getAttribute("aria-pressed") === "true")?.textContent

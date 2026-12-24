@@ -7,6 +7,8 @@ rule) tried together on a copy of your plan, and kept only when you say so.
   itself, run on the trial plan written in a second rolled-back transaction) and what the changes cost together:
   work that would end later past its due, days whose work ends later, optional events given up, blocks that move.
   Each change also gets the quick deadline check on top of the ones before it, so you can see which one does it.
+- `whatif_shove` is what a shove asks before it's tried, the changes tried so far counted; your answer is what is
+  tried, said on its line, and kept.
 - `whatif_keep` makes them all, in order, as one command: one Undo takes them all back.
 
 An item a staged change makes has no id until it's made, so a later change naming it (moving the event you just
@@ -23,7 +25,16 @@ from typing import Any
 
 import numpy as np
 
-from friday.api.commands import RangeInput, WhatIfChange, WhatIfInput, WhatIfKeepInput, WhatIfKept
+from friday.api.commands import (
+    MustDo,
+    RangeInput,
+    WhatIfChange,
+    WhatIfInput,
+    WhatIfKeepInput,
+    WhatIfKept,
+    WhatIfShoveInput,
+    WhatIfShoveOut,
+)
 from friday.api.types import Empty
 from friday.api.views import FitLate, PlanOut, WhatIfChangeOut, WhatIfDay, WhatIfOut, WhatIfReadyOut
 from friday.commands.fitting import (
@@ -40,7 +51,7 @@ from friday.commands.fitting import (
 )
 from friday.commands.registry import REGISTRY, Ctx, Tried, as_tried, command, query, tried_many
 from friday.commands.series import is_external, rule_from
-from friday.commands.shove import listed, parse_range, spoken
+from friday.commands.shove import clearing, listed, parse_range, spans_of, spoken
 from friday.commands.writer import Writer
 from friday.core.dates import day_words, moment_words
 from friday.core.db import rows
@@ -69,6 +80,9 @@ LATEST: dict[tuple[str, int], int] = {}
 STOPS: dict[tuple[str, int], np.ndarray] = {}
 SOLVING = threading.Lock()
 COUNTING = threading.Lock()
+# what each shove would make late, as its question said it, by the changes before it: its line in What if says the same
+LATE: dict[str, list[MustDo]] = {}
+LATE_KEPT = 50
 KEPT_MIN = 10  # how long the plan without the changes stays good for the same generation
 SAVED_FRESH_MIN = 30  # your saved plan stands for the plan without the changes while it's this fresh
 
@@ -142,7 +156,8 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
     titles = {i.id: i for i in before.items} | {i.id: i for i in after.items}
     outs = []
     # each change beside things as they were just before it, and just after
-    states = [{i.id: i for i in s.items} for s in ([before, *steps] if steps else [before, after])]
+    snapshots = [before, *steps] if steps else [before, after]
+    states = [{i.id: i for i in s.items} for s in snapshots]
     for n, ((name, payload), t) in enumerate(zip(changes, done, strict=True)):
         try:
             given = resolved(payload, [d.created for d in done[:n]])
@@ -150,6 +165,9 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
             given = payload
         earlier, now = states[n : n + 2] if steps else states
         words = said(ctx, name, given, t, titles, earlier, now)
+        if name == "shove" and not t.error:
+            nth = n if steps else 0
+            words += shove_said(ctx, before.generation, changes[:n], given, snapshots[nth], snapshots[nth + 1])
         repeat = first_time(ctx, t, now, rules) if name in ("add", "series_add") else {}
         outs.append(WhatIfChangeOut(said=words, error=t.error, created=t.created, changed=t.changed, **repeat))
     if steps:
@@ -370,6 +388,57 @@ def said(
     if name == "day_override":
         return f"Change {day_said(ctx, str(payload.get('date', '')))}'s limits"
     return name.replace("_", " ").capitalize()
+
+
+@query("whatif_shove")
+def whatif_shove(ctx: Ctx, inp: WhatIfShoveInput) -> WhatIfShoveOut:
+    """What a shove would ask in What if (24 Dec): what it would make late, with the changes being tried counted; or,
+    with its must-dos kept, why nothing would be kept free. Nothing is made."""
+    changes = staged(inp.changes)
+    before = snapshot = take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
+    if changes:  # read in the try, worked out after it: seconds on a full week, with the database free
+        look = lambda conn, done: read_snapshot(conn, ctx.now_utc, ctx.user_id)  # noqa: ARG005, E731
+        snapshot = tried_many(ctx.conn, changes, look, now_utc=ctx.now_utc, user_id=ctx.user_id, resolve=resolver)[0]
+    if inp.decision == "ask":
+        return WhatIfShoveOut(must_do=made_late(ctx, before.generation, changes, snapshot, inp.range))
+    kept = clearing(ctx, snapshot, inp.range, inp.decision)
+    return WhatIfShoveOut(must_do=kept.must_do, nothing=None if kept.spans else kept.message)
+
+
+def made_late(
+    ctx: Ctx, generation: int, earlier: list[tuple[str, dict[str, Any]]], snapshot: Snapshot, given: str
+) -> list[MustDo]:
+    """What a shove would make late after the changes `earlier`, as `snapshot` has them: worked out once per plan."""
+    database = str(ctx.conn.execute("PRAGMA database_list").fetchone()[2])
+    key = json.dumps([database, ctx.user_id, generation, earlier, given], sort_keys=True)
+    if key not in LATE:
+        found = clearing(ctx, snapshot, given, "ask").must_do
+        if len(LATE) >= LATE_KEPT:
+            LATE.clear()
+        LATE[key] = found
+    return LATE[key]
+
+
+def shove_said(
+    ctx: Ctx,
+    generation: int,
+    earlier: list[tuple[str, dict[str, Any]]],
+    payload: dict[str, Any],
+    was: Snapshot,
+    now: Snapshot,
+) -> str:
+    """What was chosen of the must-dos in a shove tried: ", Essay kept there", ", Essay 2 h late" (24 Dec, the user's
+    answer: What if didn't ask, and said nothing of them)."""
+    given, titles = str(payload.get("range", "")), {i.id: i.title for i in now.items}
+    if as_tried("shove", payload)["decision"] == "keep_must_dos":
+        there = [p for a, b in spans_of(ctx, given) for p in now.pins if p.start_utc < b and p.end_utc > a]
+        kept = sorted((p.start_utc, titles.get(p.item_id, "")) for p in there if p.kind == "locked")
+        names = list(dict.fromkeys(title for _, title in kept if title))
+        return f", {listed(names)} kept there" if names else ""
+    late = made_late(ctx, generation, earlier, was, given)
+    names = [f"{m.title} {hours(m.extra_late_hours * 60)}" for m in late[:2]]
+    more = [f"{len(late) - 2} more"] if len(late) > 2 else []
+    return f", {listed([*names, *more])} late" if names else ""
 
 
 def edit_said(ctx: Ctx, title: str, was: Item | None, now: Item | None) -> str:

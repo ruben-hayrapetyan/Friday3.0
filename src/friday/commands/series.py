@@ -46,7 +46,7 @@ from friday.commands.timer import stop_timer
 from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
-from friday.core.items import FieldError, amount_units, validate, with_defaults, with_its_most
+from friday.core.items import ITEM_FIELDS, FieldError, Item, amount_units, validate, with_defaults, with_its_most
 from friday.core.recurrence import (
     OWN_DAY,
     counted_on,
@@ -412,6 +412,13 @@ def materialize_series(ctx: Ctx, series_id: int) -> int:
         if not row["external_id"]:  # a calendar's own repeat is that calendar's already
             queue_event_write(ctx, require_item(ctx, item_id), "save", target=calendar)
     return len(made)
+
+
+def as_made(row: dict[str, Any], item: Item) -> Item:
+    """One time of a repeat as its repeat makes it, whatever you changed on it; which it is and its days are its own."""
+    template = {k: v for k, v in json.loads(row["template"]).items() if k in ITEM_FIELDS}
+    own = {k: getattr(item, k) for k in (*NOT_REPEATED, *TIME_KEYS)}
+    return with_defaults(Item(**template | own))
 
 
 def remove_future_occurrences(

@@ -12,7 +12,15 @@ from typing import Any
 
 from friday.commands import changed_there, copies, duplicates, feeds
 from friday.commands.inbox import record_spend, spend, with_end
-from friday.commands.lastread import input_moment, keep_times, last_read, now_has, same_event, times_kept
+from friday.commands.lastread import (
+    input_moment,
+    keep_times,
+    keep_what_it_has,
+    last_read,
+    now_has,
+    same_event,
+    times_kept,
+)
 from friday.commands.registry import run
 from friday.core.db import one, rows
 from friday.core.items import FieldError
@@ -375,6 +383,8 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         "SELECT id, content_hash, content, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
         [source_id, f.external_id],
     )
+    if seen and f.event is not None:
+        keep_what_it_has(conn, seen, f.text)
     if seen and seen["content_hash"] == f.content_hash and seen["status"] != "ignored":
         return int(seen["id"]) if seen["status"] == "new" else None
     if seen and seen["status"] == "extracted" and only_restamped(conn, seen, f):

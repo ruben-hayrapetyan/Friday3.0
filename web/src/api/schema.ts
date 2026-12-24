@@ -3992,7 +3992,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finished projects, newest first: what each took against its steps' lengths. */
+        /** Every finished project, newest first: what each took against its steps' lengths. */
         get: operations["projects_finished"];
         put?: never;
         post?: never;
@@ -4472,6 +4472,23 @@ export interface paths {
         get: operations["whatif_ready"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/whatif_shove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free. */
+        post: operations["whatif_shove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7249,6 +7266,13 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+            /** Stays Behind */
+            stays_behind?: string | null;
+            /**
+             * Whole To
+             * @default []
+             */
+            whole_to?: string[];
         };
         /** ItemDone */
         ItemDone: {
@@ -7394,6 +7418,8 @@ export interface components {
             status: string;
             /** Series Id */
             series_id: number | null;
+            /** Occurrence Date */
+            occurrence_date?: string | null;
             /** Done Min */
             done_min: number;
             /** Remaining Min */
@@ -8085,6 +8111,16 @@ export interface components {
              * @default false
              */
             declined?: boolean;
+            /**
+             * Guests
+             * @default 0
+             */
+            guests?: number;
+            /**
+             * Call
+             * @default false
+             */
+            call?: boolean;
             /**
              * Location
              * @default
@@ -14504,6 +14540,32 @@ export interface components {
         WhatIfReadyOut: {
             /** Planned */
             planned: boolean;
+        };
+        /**
+         * WhatIfShoveInput
+         * @description A shove about to be tried in What if: what it would ask, after the changes tried so far.
+         */
+        WhatIfShoveInput: {
+            /** Changes */
+            changes: components["schemas"]["WhatIfChange"][];
+            /** Range */
+            range: string;
+            /**
+             * Decision
+             * @default ask
+             * @enum {string}
+             */
+            decision?: "ask" | "keep_must_dos";
+        };
+        /** WhatIfShoveOut */
+        WhatIfShoveOut: {
+            /**
+             * Must Do
+             * @default []
+             */
+            must_do?: components["schemas"]["MustDo"][];
+            /** Nothing */
+            nothing?: string | null;
         };
         /** WhatifKeepResult */
         WhatifKeepResult: {
@@ -23279,6 +23341,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WhatIfReadyOut"];
+                };
+            };
+        };
+    };
+    whatif_shove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhatIfShoveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatIfShoveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

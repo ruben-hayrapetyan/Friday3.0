@@ -37,6 +37,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
+from friday.commands.moving import stays_behind
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -695,8 +696,11 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
     note = None if ahead else step_notes(ctx, behind).get(str(inp.id))
     cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
+    behind, whole_to = stays_behind(ctx, found)
     return ItemDetail(
         item=item_out(ctx, found, done),
+        stays_behind=behind,
+        whole_to=whole_to,
         blocks=blocks,
         progress=progress,
         depends_on=deps,

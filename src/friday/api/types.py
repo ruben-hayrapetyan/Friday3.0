@@ -108,6 +108,8 @@ class ItemOut(Model):
     event_kind: str | None = None
     status: str
     series_id: int | None
+    # The day its repeat has it on, whatever day you moved it to: "from this one on" starts there (24 Dec)
+    occurrence_date: str | None = None
     done_min: int  # recorded progress
     remaining_min: int | None  # None for open items
     estimate: dict[str, Any] | None = None

@@ -135,7 +135,7 @@ function Row({ date, thing }: { date: string; thing: Thing }) {
               aria-label={running ? `Stop timing ${thing.title}` : `${starting.alongside ? "Switch to" : "Time"} ${thing.title}`}
               title={running ? "Stop the timer" : starting.alongside ? starting.hint : "Time it: it shows on the calendar where you worked"}
               onClick={() => (running ? stop({ id: thing.item_id }) : start({ id: thing.item_id, alongside: false }))}
-              style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5, ...(running ? { color: "var(--fr-now)", boxShadow: "inset 0 0 0 1px var(--fr-now)" } : {}) }}
+              style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5, ...(running ? { color: "var(--fr-due)", boxShadow: "inset 0 0 0 1px var(--fr-now)" } : {}) }}
             >
               <Icon name={running ? "stop" : "play"} fill size={11} />
               {running ? hms(elapsed) : starting.label}

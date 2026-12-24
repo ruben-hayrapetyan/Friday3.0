@@ -420,6 +420,15 @@ async function undo(client: QueryClient, toast: (toast: Toast) => void, id: numb
   await undoAll(client, toast, [id])
 }
 
+const undoneHeard = new Set<(id: number) => void>()
+
+/** `heard` each command taken back, from a toast, ⌘Z or a press: what's shown of it goes with it (todo/HowFar.tsx).
+ * Returns what stops it. */
+export function onUndone(heard: (id: number) => void): () => void {
+  undoneHeard.add(heard)
+  return () => void undoneHeard.delete(heard)
+}
+
 /** Undo several commands, newest first, as one action. One refused is said, and the rest still go; once the server
  * doesn't answer, those left are kept for Try again and ⌘Z (23 Dec, the audit: both were forgotten, and an undo that
  * never reached Friday couldn't be made again). */
@@ -431,8 +440,10 @@ export async function undoAll(client: QueryClient, toast: (toast: Toast) => void
   let why: string | null = null
   while (left.length) {
     try {
-      await command("undo", { command_id: left[left.length - 1] })
+      const id = left[left.length - 1]
+      await command("undo", { command_id: id })
       undone++
+      undoneHeard.forEach((heard) => heard(id))
     } catch (error) {
       why = errorWords(error)
       if (!(error instanceof ApiError && error.status < 500)) break // it never got there, or broke on the way

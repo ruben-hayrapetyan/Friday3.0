@@ -143,6 +143,72 @@ describe("What if, pressed and typed as people do", () => {
     expect(within(bar()).getByText("· 2 changes")).toBeTruthy()
   })
 
+  // 24 Dec, the user's answer: Friday's guess was only in the button's word, with no way to say it guessed wrong
+  it("“Read as” says Friday's guess as you type, and yours stays until the box is emptied", async () => {
+    lands()
+    const { user } = await startWhatIf()
+    const readAs = () => screen.queryByRole("group", { name: "Read as" })
+    const picked = () => within(readAs() as HTMLElement).getAllByRole("button").filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)
+    expect(readAs()).toBeNull() // only while there's text
+    await user.type(tryBox(), "no dinner after 9")
+    expect(picked()).toEqual(["A rule"])
+    expect(screen.getByRole("button", { name: "Try rule" })).toBeTruthy()
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A to-do" }))
+    expect(picked()).toEqual(["A to-do"])
+    await user.type(tryBox(), "pm") // still words a rule starts with: yours stays
+    expect(picked()).toEqual(["A to-do"])
+    expect(screen.queryByRole("button", { name: "Try rule" })).toBeNull()
+    await user.type(tryBox(), "{Enter}")
+    expect(await screen.findByText("Add no dinner after 9pm")).toBeTruthy()
+    expect(whatIf.get().changes).toEqual([{ command: "add", input: { text: "no dinner after 9pm" } }])
+    await waitFor(() => expect(readAs()).toBeNull())
+    // emptied, it's Friday's guess again; and the other way round
+    await user.type(tryBox(), "never on sundays")
+    expect(picked()).toEqual(["A rule"])
+    await user.clear(tryBox())
+    await user.type(tryBox(), "laundry")
+    expect(picked()).toEqual(["A to-do"])
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A rule" }))
+    await user.click(screen.getByRole("button", { name: "Try rule" }))
+    await waitFor(() => expect(whatIf.get().changes.map((c) => c.command)).toEqual(["add", "rule_add"]))
+    // pressed for words since replaced by an example: those are read afresh
+    await user.type(tryBox(), "laundry")
+    await user.click(within(readAs() as HTMLElement).getByRole("button", { name: "A rule" }))
+    await user.click(screen.getByRole("button", { name: "essay ~3h due thu 5pm" }))
+    expect(picked()).toEqual(["A to-do"])
+  })
+
+  // 24 Dec, the user's answer: a shove was tried as "Shove anyway", asking nothing
+  it("a shove asks first, and what you choose is what's tried", async () => {
+    const { today } = await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })
+    const day = addDays(today, 1)
+    const made = await friday.c<{ result: { item: { id: number } } }>("add", { title: "Grant report", duration_min: 240, firmness: "hard", release: `${day}T04:00`, due: `${day}T23:00` })
+    const { user } = await startWhatIf()
+    const shove = async () => {
+      await user.click(await screen.findByRole("button", { name: "Plan" }))
+      await user.click(await screen.findByRole("button", { name: /^Shove/ }))
+      const pop = within(await screen.findByRole("group", { name: "Shove" }))
+      await user.click(pop.getByRole("button", { name: "All day" }))
+      await pop.findByText(/This time holds work that would then be late/, {}, { timeout: 60_000 })
+      expect(pop.getByText(/Grant report/)).toBeTruthy()
+      return pop
+    }
+    let pop = await shove()
+    expect(whatIf.get().changes, "asked before anything is tried").toEqual([])
+    await user.click(pop.getByRole("button", { name: "Back" }))
+    expect(whatIf.get().changes).toEqual([])
+    await user.click(pop.getByRole("button", { name: "All day" }))
+    await user.click(await pop.findByRole("button", { name: "Keep must-dos" }, { timeout: 60_000 }))
+    await waitFor(() => expect(whatIf.get().changes.map((c) => [c.command, (c.input as { decision: string }).decision])).toEqual([["shove", "keep_must_dos"]]), { timeout: 60_000 })
+    expect(screen.queryByRole("group", { name: "Shove" })).toBeNull()
+    act(() => whatIf.remove(0))
+    pop = await shove()
+    await user.click(pop.getByRole("button", { name: "Shove anyway" }))
+    await waitFor(() => expect(whatIf.get().changes.map((c) => (c.input as { decision: string }).decision)).toEqual(["shove_anyway"]))
+    expect(sent.some((s) => s.name === "shove"), "nothing is shoved").toBe(false)
+    await friday.c("drop", { id: made.result.item.id })
+  }, 180_000)
+
   it("Keep pressed twice keeps once, and says it's keeping", async () => {
     lands(async (asked) => {
       const { start, end } = asked as { start: string; end: string }

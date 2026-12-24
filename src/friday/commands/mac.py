@@ -541,6 +541,10 @@ def google_shape(e: MacEvent) -> dict[str, Any]:
         shaped["transparency"] = "transparent"
     if e.declined:
         shaped["attendees"] = [{"self": True, "responseStatus": "declined"}]
+    if e.guests:  # counted, not named: only that it has them is said (ics.beside)
+        shaped["attendees"] = [*shaped.get("attendees", []), *({} for _ in range(e.guests))]
+    if e.call:
+        shaped["conferenceData"] = {"entryPoints": [{"entryPointType": "video"}]}
     if e.location.strip():
         shaped["location"] = e.location.strip()
     # its alarm, as Google says its own reminder (none: none); only a whole day's may come after its start, its

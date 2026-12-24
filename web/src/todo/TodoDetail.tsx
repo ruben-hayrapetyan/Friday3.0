@@ -17,6 +17,7 @@ import { useShell } from "@/shell/ShellContext"
 import { StepOf, useProjectOf } from "@/projects/StepOf"
 import { TimesApart, useSeriesRow } from "@/settings/Repeating"
 import { usePresets } from "./AddBox"
+import { useHowFar } from "./HowFar"
 import { progress } from "./groups"
 import { fadingSaid, whyLate } from "./fading"
 import { lengthWords } from "./lengthWords"
@@ -91,7 +92,9 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const firstKey = ahead[0]?.key ?? null
   const why = useWhy(firstKey).data
   const edit = useCommand("edit", { label: () => "Saved" })
-  const saveLength = useCallback((min: number) => edit({ id, duration_min: min }), [edit, id])
+  // what one time of a repeat can have of its own: changed for this one, and the row under it asks how far it goes
+  const { change, row: howFar } = useHowFar(detail?.item, today)
+  const saveLength = useCallback((min: number) => change({ duration_min: min }), [change])
   const done = useCommand("done", { label: () => "Done" })
   const reopen = useCommand("reopen", { label: () => "Open again" })
   const start = useCommand("start", { label: () => "Started" })
@@ -176,7 +179,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             <span style={{ width: 10, height: 10, borderRadius: 3, background: color(item.area, item.preset) }} />
             {item.area ?? "No tag"}
           </span>
-          <BigTitle title={item.title} onRename={(title) => edit({ id, title })} />
+          <BigTitle title={item.title} onRename={(title) => change({ title })} />
+          {howFar("title")}
           <StepOf item={item} />
         </div>
         <Close onClose={onClose} />
@@ -238,7 +242,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </>
         ))}
         {pick === "area" &&
-          panel(<ListPicker options={[{ value: null as string | null, label: "No tag" }, ...areas.map((a) => ({ value: a as string | null, label: a, swatch: color(a) }))]} value={item.area} onPick={(v) => (edit({ id, area: v }), setPick(null))} />)}
+          panel(<ListPicker options={[{ value: null as string | null, label: "No tag" }, ...areas.map((a) => ({ value: a as string | null, label: a, swatch: color(a) }))]} value={item.area} onPick={(v) => (change({ area: v }), setPick(null))} />)}
+        {howFar("area")}
         <span className="fr-kicker">Kind</span>
         {button("preset", (
           <>
@@ -246,7 +251,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             {item.preset ?? "To-do"}
           </>
         ))}
-        {pick === "preset" && panel(<ListPicker options={presets.map((p) => ({ value: p as string | null, label: p }))} value={item.preset} onPick={(v) => (edit({ id, preset: v }), setPick(null))} />)}
+        {pick === "preset" && panel(<ListPicker options={presets.map((p) => ({ value: p as string | null, label: p }))} value={item.preset} onPick={(v) => (change({ preset: v }), setPick(null))} />)}
+        {howFar("preset")}
         <span className="fr-kicker">Due</span>
         {button("due", (
           <>
@@ -258,19 +264,21 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           panel(
             // it stays open after a pick; Escape from its box, empty, closes it
             <div onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setPick(null))}>
-              <DuePicker value={item.due} inherited={projectDue?.due ?? null} today={today} onPick={(v) => edit({ id, due: v })} stacked />
+              <DuePicker value={item.due} inherited={projectDue?.due ?? null} today={today} onPick={(v) => change({ due: v })} stacked />
             </div>,
           )}
+        {howFar("due")}
         <span className="fr-kicker">Deadline</span>
         {projectDue ? (
           // a step with no due of its own is planned to its project's due and deadline, until it has one
           <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <Seg options={FIRMNESS} value={item.firmness} onPick={(v) => edit({ id, firmness: v as "hard" | "soft" | "none" })} />
+            <Seg options={FIRMNESS} value={item.firmness} onPick={(v) => change({ firmness: v as "hard" | "soft" | "none" })} />
             <span className="fr-kicker">Its project's for now: {FIRMNESS.find((f) => f.value === projectDue.firmness)?.label.toLowerCase()}, until it has a due of its own.</span>
           </span>
         ) : (
-          <Seg options={FIRMNESS} value={item.firmness} onPick={(v) => edit({ id, firmness: v as "hard" | "soft" | "none" })} />
+          <Seg options={FIRMNESS} value={item.firmness} onPick={(v) => change({ firmness: v as "hard" | "soft" | "none" })} />
         )}
+        {howFar("firmness")}
         <span className="fr-kicker" title="Whether it's still worth doing once it's due">After it's due</span>
         <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <Seg
@@ -279,23 +287,25 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
               { value: "late", label: "Still worth doing" },
             ]}
             value={item.pointless_late ? "pointless" : "late"}
-            onPick={(v) => edit({ id, expires: v === "pointless" })}
+            onPick={(v) => change({ expires: v === "pointless" })}
             size="small"
           />
           <span className="fr-kicker">
-            {item.expires != null ? "Your choice for this one. " : item.pointless_late && late ? `${whyLate(item.preset, late.pointless_late)}. ` : ""}
+            {item.expires != null ? item.series_id == null ? "Your choice for this one. " : "Your choice. " : item.pointless_late && late ? `${whyLate(item.preset, late.pointless_late)}. ` : ""}
             {item.pointless_late ? (item.preset === "Exam prep" ? "Never planned once it's due, or once its exam starts if that's later." : "Never planned after it's due.") : item.fading_late ? fadingSaid(item.preset, halfLife, whyLate(item.preset, late?.fading_late)) : "Planned late if it can't be on time."}
           </span>
         </span>
+        {howFar("expires")}
         <span className="fr-kicker" title="Laundry, a long simulation, a download: you start it, then it runs while you do other work">
           Runs by itself
         </span>
         <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <Switch on={!!item.background} onToggle={() => edit({ id, background: !item.background })} label="Runs by itself" />
+          <Switch on={!!item.background} onToggle={() => change({ background: !item.background })} label="Runs by itself" />
           <span className="fr-kicker">
             {item.background ? "Friday holds 15 minutes to start it, then plans other work on top while it runs." : "Off: you work on it the whole time."}
           </span>
         </span>
+        {howFar("background")}
         <span className="fr-kicker">Estimate</span>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <LengthStepper key={id} value={length} onSave={saveLength} />
@@ -310,7 +320,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </span>
         )}
         {/* null is "Friday decides": the length it says, from what you timed (22 Dec: the button did nothing) */}
-        {pick === "length" && panel(<LengthPicker value={length} decided={item.length_by === "friday"} onPick={(v) => edit({ id, duration_min: v })} />)}
+        {pick === "length" && panel(<LengthPicker value={length} decided={item.length_by === "friday"} onPick={(v) => change({ duration_min: v })} />)}
+        {howFar("duration_min")}
         {(item.cushion ?? 1) > 1 && length && (
           <span className="fr-kicker" style={{ gridColumn: "2" }} title="Settings → Advanced → estimate.cushion turns this off">
             Friday plans {dur(Math.ceil((length * (item.cushion ?? 1)) / 15) * 15)}: you run about {(item.cushion ?? 1).toFixed(1)}× on{" "}

@@ -1180,7 +1180,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Finished projects, newest first: what each took against its steps' lengths.",
+        "Every finished project, newest first: what each took against its steps' lengths.",
     ),
     "proposal_answer": Verb(
         "POST",
@@ -1889,6 +1889,14 @@ VERBS = {
         False,
         False,
         "The plan without your changes, made as What if opens: the first change tried then plans once, not twice.",
+    ),
+    "whatif_shove": Verb(
+        "POST",
+        "/api/q/whatif_shove",
+        commands.WhatIfShoveInput,
+        False,
+        False,
+        "What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free.",
     ),
     "whats_new_seen": Verb(
         "POST",
