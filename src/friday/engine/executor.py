@@ -186,7 +186,8 @@ def remaining_minutes(item: EngineItem, problem: Problem, day: int = 0) -> int:
 def is_candidate(item: EngineItem, problem: Problem, now: int, slot: int) -> bool:
     released = item.starts_utc is None or item.starts_utc <= now
     dependencies_done = all(dep.required == 0 for dep in item.depends_on)
-    return released and dependencies_done and slot in item.allowed_set and remaining_minutes(item, problem) > 0
+    left = remaining_minutes(item, problem, problem.grid.slots[slot].day)
+    return released and dependencies_done and slot in item.allowed_set and left > 0
 
 
 def price_now(problem: Problem, item: EngineItem, slot: int) -> int:
@@ -195,12 +196,15 @@ def price_now(problem: Problem, item: EngineItem, slot: int) -> int:
 
 
 def is_safe(inp: ExecutorInput, key: str, run: int, before: EdfResult, at: int | None = None) -> bool:
-    """Doing `key` for `run` minutes from now, or from `at`, keeps every deadline that could be met."""
+    """Doing `key` for `run` minutes from now, or from `at`, keeps every deadline that could be met, and makes none
+    that can't be later still: each by itself (24 Dec, the audit: with a report two days overdue, the worst lateness
+    stayed the report's, and a novel was offered in the last two hours the lab due at 5pm had)."""
     start = inp.now if at is None else at
     taken = subtract(inp.free, [(start, start + run)])
     jobs = [replace(j, minutes=j.minutes - run) if j.key == key else j for j in inp.jobs]
-    after = edf([j for j in jobs if j.minutes > 0], taken)
-    return after.l_max <= max(0, before.l_max)
+    left = [j for j in jobs if j.minutes > 0]
+    after = edf(left, taken).finish
+    return all(after[j.key] - j.due <= max(0, before.finish[j.key] - j.due) for j in left)
 
 
 def due_before(item: EngineItem, now: int, end: int) -> bool:
@@ -223,14 +227,15 @@ def safe_items(problem: Problem, plan: Plan, inp: ExecutorInput, run_limit: int,
     for item in problem.items.values():
         if not is_candidate(item, problem, start, slot):
             continue
-        run = min(remaining_minutes(item, problem), run_limit)
+        left = remaining_minutes(item, problem, problem.grid.slots[slot].day)
+        run = min(left, run_limit)
         if start > inp.now and due_before(item, inp.now, start + run):
             continue
         if not is_safe(inp, item.key, run, before, start):
             continue
         starts = [int(problem.grid.start[s]) for s in plan.get(item.key, ()) if problem.grid.end[s] > inp.now]
         item_slack = slacks[item.key].minutes if item.key in slacks else NEVER
-        chunk = remaining_minutes(item, problem) if item.shape == "one_sitting" else item.min_chunk * UNIT_MIN
+        chunk = left if item.shape == "one_sitting" else item.min_chunk * UNIT_MIN
         out.append(Swap(item.key, run, price_now(problem, item, slot), min(starts, default=NEVER), item_slack, chunk))
     return sorted(out, key=lambda w: (w.price, w.next_start, w.slack_minutes, w.key))
 

@@ -66,9 +66,12 @@ def now_view(snapshot: Snapshot) -> tuple[Current, Now]:
 
 
 def fits_view(snapshot: Snapshot, minutes: int | None, at: int | None = None) -> tuple[Current, list]:
-    """What fits a gap of so many minutes, now or from the minute `at` on."""
+    """What fits a gap of so many minutes, now or from the minute `at` on; of one that has begun, what's left of it (24
+    Dec, the audit: at 10:07 nothing fitted 10 to 11, "without something going late")."""
     state, shown = now_view(snapshot)
     gap = minutes if minutes is not None else shown.gap_minutes
+    if at is not None and at < snapshot.now_utc:
+        gap, at = gap - (snapshot.now_utc - at), None
     settings: NowSettings = now_settings(snapshot.settings)
     found = [w for w in safe_items(state.problem, state.plan, state.executor, gap, at) if w.chunk_minutes <= gap]
     return state, found[: settings.swap_count * 3]

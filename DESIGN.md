@@ -1128,7 +1128,7 @@ This latest start is conservative: it assumes every other job is also left as la
 - have their dependencies satisfied by recorded progress;
 - are not forbidden at the current slot by pruning (fixed items, sleep core, `FORBID` rules).
 
-For each candidate c, take Δ = `min(remaining_c, swap_run_min (30), time until the next blocking fixed item)`. Remove [now, now + Δ] from free time, and reduce c's remaining if c is itself a job. Re-run EDF. c is **safe** if `L_max_after ≤ max(0, L_max_before)`.
+For each candidate c, take Δ = `min(remaining_c, swap_run_min (30), time until the next blocking fixed item)`. Remove [now, now + Δ] from free time, and reduce c's remaining if c is itself a job. Re-run EDF. c is **safe** if every job j left keeps its deadline or ends no later past it than before: `finish_after(j) − due(j) ≤ max(0, finish_before(j) − due(j))`. (24 Dec: it was the worst lateness, `L_max`, which work already overdue decides, so any other job could be made late.)
 
 **Ranking:**
 1. The sum of c's wellbeing and preferences prices at the current slot, using the same rule objects. Cheapest first.
