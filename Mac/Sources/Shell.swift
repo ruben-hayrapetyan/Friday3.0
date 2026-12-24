@@ -164,13 +164,14 @@ struct FridayMenus: Commands {
             Button("Reload") { Page.shared.reload() }.keyboardShortcut("r")
         }
         CommandMenu("Go") {
-            Button("Plan") { ask(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .option])
-            Button("To-do") { ask(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Projects & Exams") { ask(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .option])
+            // ⌃⌘1–6: ⌥⌘1–9 show or hide a hidden calendar (24 Dec, the user's answer: ⌥⌘1–6 were both, whichever page was up)
+            Button("Plan") { ask(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .control])
+            Button("To-do") { ask(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .control])
+            Button("Projects & Exams") { ask(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .control])
             // No Review (29 Oct): how your day went is in the Inbox
-            Button("Inbox") { ask(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .option])
-            Button("Insights") { ask(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .option])
-            Button("Rules") { ask(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .option])
+            Button("Inbox") { ask(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .control])
+            Button("Insights") { ask(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .control])
+            Button("Rules") { ask(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .control])
             Button("Friday Settings") { ask(.go("/settings")) }.keyboardShortcut(",", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {

@@ -321,7 +321,7 @@ function ShowMenu() {
   useEffect(() => {
     // ⌥⌘1–9 show or hide the first nine calendars with buttons, in order, as in personal; the rest only here.
     const press = (e: KeyboardEvent) => {
-      if (!(e.altKey && (e.metaKey || e.ctrlKey))) return
+      if (!e.altKey || e.metaKey === e.ctrlKey) return // ⌘, or Ctrl elsewhere, not both: ⌃⌘1–6 are the Mac app's pages
       const name = toolbar[Number(e.code.replace("Digit", "")) - 1]
       if (!name) return
       e.preventDefault()

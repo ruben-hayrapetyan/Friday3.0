@@ -99,7 +99,8 @@ Settings and keys live beside each other: `friday.toml` (see [`friday.example.to
 | ⌘1, ⌘2, ⌘3 | Day, week, month |
 | ⌘T | Today |
 | ⌃⌘T | The to-do drawer |
-| ⌥⌘1 … ⌥⌘6 | Plan, To-do, Projects, Inbox, Insights, Rules |
+| ⌃⌘1 … ⌃⌘6 | Plan, To-do, Projects, Inbox, Insights, Rules |
+| ⌥⌘1 … ⌥⌘9 | A hidden calendar, shown or hidden on the plan |
 | ⌥⌘, | Friday's settings |
 | ⌘J | Ask Claude |
 

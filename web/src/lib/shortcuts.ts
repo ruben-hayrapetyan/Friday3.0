@@ -52,6 +52,8 @@ export const FIXED: { label: string; keys: string[]; note?: string; holds: strin
   { label: "The next or previous message in the Inbox", keys: ["↑", "↓"], note: "J and K too", holds: ["j", "k"], inbox: true },
   { label: "Answer how much of a task you did, in the Inbox", keys: ["1", "2", "3", "4"], holds: DIGITS.slice(0, 4), inbox: true },
   { label: "Show or hide a hidden calendar", keys: ["⌥", "⌘", "1–9"], note: "in the order of the title row's buttons", holds: DIGITS.map((d) => `alt+cmd+${d}`) },
+  // the Go menu's (24 Dec, the user's answer: they were ⌥⌘1–6, the calendars' own)
+  { label: "Plan, To-do, Projects, Inbox, Insights, Rules", keys: ["⌃", "⌘", "1–6"], note: "in Friday's Mac app", holds: DIGITS.slice(0, 6).map((d) => `ctrl+cmd+${d}`) },
 ]
 
 // The calendar's own: they do nothing in the Inbox, so its keys don't get in their way.
@@ -86,10 +88,11 @@ function typed(e: Press): string {
   return e.key === " " ? "space" : e.key === "+" ? "plus" : e.key.toLowerCase()
 }
 
-/** An in-app press as kept: ⌘ on a Mac and Ctrl elsewhere the same, then the key. */
+/** An in-app press as kept: ⌘ on a Mac and Ctrl elsewhere the same, then the key. Held together they're a shortcut of
+ * their own (24 Dec, the user's answer: ⌃⌘1 opens Plan in the Mac app, and isn't ⌘1). */
 export function pressed(e: Press): string {
   const key = typed(e)
-  return `${e.altKey ? "alt+" : ""}${e.metaKey || e.ctrlKey ? "cmd+" : ""}${key}`
+  return `${e.metaKey && e.ctrlKey ? "ctrl+" : ""}${e.altKey ? "alt+" : ""}${e.metaKey || e.ctrlKey ? "cmd+" : ""}${key}`
 }
 
 /** A press for a key from any app: every modifier, and the key's place on the keyboard (KeyboardEvent.code). */
@@ -99,11 +102,11 @@ export function placed(e: Press): string {
 }
 
 /** A key from any app as the same press is in Friday ("alt+cmd+KeyG": "alt+cmd+g"); null when Friday's own can't be it:
- * those don't tell ⌃ from ⌘ and don't look at ⇧, so ⌘K still works beside one with either. */
+ * those don't tell ⌃ alone from ⌘ and don't look at ⇧, so ⌘K still works beside one with either. */
 export function asInApp(key: string): string | null {
   const mods = key.split("+")
   const code = mods.pop() ?? ""
-  if (mods.includes("ctrl") || mods.includes("shift")) return null
+  if ((mods.includes("ctrl") && !mods.includes("cmd")) || mods.includes("shift")) return null
   const typed = /^(?:Key|Digit)(.)$/.exec(code)?.[1] ?? (/^(Arrow\w+|Enter|Tab|Space)$/.test(code) ? code : NAMED[code])
   return typed ? `${mods.map((m) => `${m}+`).join("")}${typed.toLowerCase()}` : null
 }
