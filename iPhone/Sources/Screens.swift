@@ -414,7 +414,7 @@ struct Banners: View {
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
-                if old { Text("As your Mac planned it at \(s.words.when(s.made, today: Words.calendarDay(now))).") }
+                if old { Text("As your Mac planned it at \(s.words.startWhen(s.made, today: Words.calendarDay(now))).") }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

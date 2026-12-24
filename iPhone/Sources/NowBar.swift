@@ -161,7 +161,7 @@ struct NowBar: View {
         switch state {
         case .timing(_, let title, _, _): return title
         case .on(let block): return block.title
-        case .free(let next): return next.map { "Free until \(s.words.when($0.start, today: today))" } ?? "Free for the rest of today"
+        case .free(let next): return next.map { "Free until \(s.words.startWhen($0.start, today: today))" } ?? "Free for the rest of today"
         }
     }
 

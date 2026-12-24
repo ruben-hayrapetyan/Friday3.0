@@ -97,6 +97,7 @@ struct Snapshot: Decodable, Equatable {
         var days: Int
         var workMin: Int
         var keepSleep: Bool? = nil
+        var planMeals: Bool? = nil  // none from an older Mac
         var things: Int? = nil
         var ticked: Int? = nil
     }

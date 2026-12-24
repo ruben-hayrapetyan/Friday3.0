@@ -58,11 +58,20 @@ struct Words {
     /// "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off (US order, the user's choice 13 Dec); a
     /// bare date has no time. A time at your day start is the end of the day before.
     func when(_ local: String, today: String) -> String {
+        dayEnded(by: local).map { "\(startWhen($0, today: today)), end of day" } ?? startWhen(local, today: today)
+    }
+
+    /// The day that ends at a time at your day start; none for any other time.
+    private func dayEnded(by local: String) -> String? {
+        guard local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart else { return nil }
+        return Words.adding(-1, to: String(local.prefix(10)))
+    }
+
+    /// When something starts, in the same words, as the Mac's (web/src/lib/format.ts startWhen): at your day start too, a
+    /// flight on Wednesday at 4am is "Wed 4am" (24 Dec, the audit: "Tue, end of day").
+    func startWhen(_ local: String, today: String) -> String {
         let date = String(local.prefix(10))
         let time = local.count > 10 ? clockTime(local) : ""
-        if local.count >= 16, String(local.dropFirst(11).prefix(5)) == dayStart, let before = Words.adding(-1, to: date) {
-            return "\(when(before, today: today)), end of day"
-        }
         if local.hasPrefix(today), !time.isEmpty { return time }
         let days = Words.days(from: today, to: date) ?? -1
         if days >= 0 && days < 7 { return time.isEmpty ? Words.weekday(date) : "\(Words.weekday(date)) \(time)" }

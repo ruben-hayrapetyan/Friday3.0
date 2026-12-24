@@ -227,7 +227,7 @@ struct NowSheet: View {
                      await phone.stop(itemId, done: true)
                  })
         case .free(let next):
-            head("Free", since: next.map { "until \(s.words.when($0.start, today: today))" }, share: 0)
+            head("Free", since: next.map { "until \(s.words.startWhen($0.start, today: today))" }, share: 0)
             Text(next.map { "Next: \($0.title)" } ?? "Nothing needs this time. It's yours.")
                 .font(Look.head(.title)).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12).accessibilityIdentifier("now.sheet.title")
@@ -306,7 +306,7 @@ struct NowSheet: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("then").foregroundStyle(.secondary)
                 Text(next.title).foregroundStyle(Look.ink).lineLimit(1)
-                Text(s.words.when(next.start, today: today)).font(Look.printed(.subheadline)).foregroundStyle(.secondary)
+                Text(s.words.startWhen(next.start, today: today)).font(Look.printed(.subheadline)).foregroundStyle(.secondary)
                     .fixedSize()
             }
             .font(.subheadline)

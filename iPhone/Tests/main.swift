@@ -4234,5 +4234,37 @@ await test("widgets are drawn again only when what they'd show changes (24 Dec, 
     check(!GlanceFeed.make(snapshotOf(fixture), from: later).redraws(timing, at: later), "a timer running on: iOS counts it by itself")
 }
 
+// MARK: - the second audit, 24 Dec: the screens
+
+/// The fixture with a day of it on a break.
+func onBreak(_ dates: [String], mode: String = "light", keepSleep: Bool = false, _ edit: @escaping (inout [String: Any]) -> Void = { _ in }) -> Snapshot {
+    snapshotOf(changed { json in
+        json["timer"] = NSNull()
+        json["days"] = (json["days"] as! [[String: Any]]).map { given -> [String: Any] in
+            var d = given
+            if dates.contains(d["date"] as! String) {
+                d["vacation"] = ["id": 1, "name": "Fall break", "mode": mode, "day_n": 1, "days": 3, "work_min": 120,
+                                 "keep_sleep": keepSleep, "things": 2, "ticked": 0] as [String: Any]
+            }
+            return d
+        }
+        edit(&json)
+    })
+}
+
+await test("what starts at your day start is said by its own day and time (24 Dec, the audit)") {
+    // a flight on Wednesday at 4am was "Tue, end of day": that's how a due then is said
+    let words = Words(), today = "2026-10-20"
+    check(words.startWhen("2026-10-21T04:00", today: today) == "Wed 4am", words.startWhen("2026-10-21T04:00", today: today))
+    check(words.startWhen("2026-10-20T04:00", today: today) == "4am", words.startWhen("2026-10-20T04:00", today: today))
+    check(words.startWhen("2026-11-06T04:00", today: today) == "Fri, Nov 6, 4am", words.startWhen("2026-11-06T04:00", today: today))
+    for at in ["2026-10-20T14:30", "2026-10-22T14:00", "2026-10-26T23:00", "2026-11-06T17:00", "2026-10-12T09:00", "2026-10-22"] {
+        check(words.startWhen(at, today: today) == words.when(at, today: today), "the rest as `when` has it: \(words.startWhen(at, today: today))")
+    }
+    check(words.when("2026-10-21T04:00", today: today) == "Tue, end of day", "a due: still")
+    let cost = Elsewhere.cost(.init(key: "T1", toStart: "2026-10-21T04:00", wall: nil, difference: [:], total: 90), words, today: today)
+    check(cost == "Wed 4am costs 0.9 points more:", cost)
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
