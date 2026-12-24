@@ -1171,14 +1171,15 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
 
-def attach_to_series(ctx: Ctx, item_id: int, batch: str) -> None:
+def attach_to_series(ctx: Ctx, item_id: int, batch: str, no_tag: bool = False) -> None:
     """An accepted instance of a repeating calendar event joins the series mirroring it (made with the first one),
-    so the event is one repeating item in To-do and Repeating, while its times still come from the calendar."""
+    so the event is one repeating item in To-do and Repeating, while its times still come from the calendar. `no_tag`:
+    "No tag" was picked for it, which its repeat keeps for the weeks to come (`imported_fields`)."""
     external = "gcal:" + batch.removeprefix("repeat:")
     series = one(ctx.conn, "SELECT id FROM series WHERE user_id = ? AND external_id = ?", [ctx.user_id, external])
     item = ctx.db.fetch("items", {"id": item_id})
     assert item is not None
-    series_id = series["id"] if series else mirror(ctx, item, batch, external)
+    series_id = series["id"] if series else mirror(ctx, item, batch, external, no_tag=no_tag)
     on = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))[:10]
     taken = one(
         ctx.conn,
@@ -1259,14 +1260,18 @@ def weekdays_rule(starts: list[str]) -> str:
     return "FREQ=WEEKLY;BYDAY=" + ",".join(DAYS[d] for d in days)
 
 
-def mirror(ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str | None = None) -> int:
+def mirror(
+    ctx: Ctx, item: dict[str, Any], batch: str, external: str, rule: str | None = None, no_tag: bool = False
+) -> int:
     """The series for a calendar event: its first item's fields and the event's repeat (`rule`, when Friday made it
-    repeat), for describing."""
+    repeat), for describing. No tag picked (`no_tag`) is kept as said, a null; one nobody chose isn't there at all."""
     starts = [
         json.loads(r[0]).get("start") or json.loads(r[0]).get("due")
         for r in ctx.conn.execute("SELECT input FROM suggestions WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
+    if no_tag:
+        template["area_id"] = None
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
         template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
@@ -1324,7 +1329,8 @@ def reread_repeat(ctx: Ctx, external_id: str) -> None:
 
 
 def imported_fields(ctx: Ctx, batch: str, fields: dict[str, Any]) -> dict[str, Any]:
-    """A later instance of an imported repeat gets the tag and kind you picked (its exam prep stays exam prep)."""
+    """A later instance of an imported repeat gets the tag and kind you picked (its exam prep stays exam prep); No tag
+    picked, none (24 Dec, the audit: each new week of the class came in under its course's tag again)."""
     found = one(
         ctx.conn,
         "SELECT template FROM series WHERE user_id = ? AND external_id = ?",
@@ -1334,8 +1340,8 @@ def imported_fields(ctx: Ctx, batch: str, fields: dict[str, Any]) -> dict[str, A
         return {}
     template = json.loads(found["template"])
     out: dict[str, Any] = {}
-    if template.get("area_id") is not None:
-        out["area"] = area_names(ctx.conn, ctx.user_id).get(template["area_id"])
+    if "area_id" in template:
+        out["area"] = area_names(ctx.conn, ctx.user_id).get(template["area_id"]) or ""
     if template.get("preset") and fields.get("preset") != "Exam prep":
         out["preset"] = template["preset"]
     return out
