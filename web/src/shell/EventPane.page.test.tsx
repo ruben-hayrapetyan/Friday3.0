@@ -107,3 +107,60 @@ describe("an event that repeats already", () => {
     expect(sent("series_edit")).toEqual([])
   })
 })
+
+describe("an event What if made", () => {
+  const answered = (created: number[], more: object = {}) =>
+    whatIf.learned(whatIf.get().changes, { plan: { blocks: [], fixed: [], day_hours: {}, sessions: [] }, changes: [{ said: "", created, changed: [], ...more }], verdict: "fits", said: "Fits" } as unknown as Schemas["WhatIfOut"])
+  function trying(command: string, input: Record<string, unknown>, more: object = {}) {
+    act(() => {
+      whatIf.start()
+      whatIf.here(true)
+      whatIf.stage(command, input)
+      answered([501, 502, 503], more)
+    })
+  }
+  const later = (more: object = {}) => gym({ id: 503, title: "Yoga", start: "2026-11-25T10:00", end: "2026-11-25T11:00", series_id: 9, ...more })
+  const inputs = () => whatIf.get().changes.map((c) => c.input)
+
+  it("tried in words, a later time of its repeat moved an hour moves them all, from the first", async () => {
+    trying("add", { text: "yoga every wed 10am" }, { start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
+    const { user, shell } = open(later())
+    act(() => shell().setEvent((e) => e && { ...e, start: "2026-11-25T11:00", end: "2026-11-25T12:00" }))
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(inputs()).toEqual([{ text: "yoga every wed 10am", start: "2026-11-11T11:00", end: "2026-11-11T12:00", when: "fixed" }])
+    expect(shell().event).toBeNull()
+  })
+
+  it("is taken out without asking which times, and doesn't say it asks", async () => {
+    trying("add", { title: "Yoga", when: "fixed", start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
+    const { user, shell } = open(later())
+    expect(screen.getByText("Tried event")).toBeTruthy()
+    expect(screen.queryByText(/^Saving asks/)).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Take out" }))
+    expect(inputs()).toEqual([])
+    expect(shell().event).toBeNull()
+  })
+
+  it("by a repeat of an event you have is changed as any event is: the repeat goes on, with a change of its own", async () => {
+    trying("repeat", { id: 7, every: "tue" })
+    const { user } = open(later({ title: "Gym" }))
+    expect(screen.queryByText("Tried event")).toBeNull()
+    await user.type(screen.getByRole("textbox", { name: "Title" }), " with Sam")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await user.click(screen.getByRole("button", { name: "This time only" }))
+    expect(whatIf.get().changes.map((c) => c.command)).toEqual(["repeat", "edit"])
+    expect(inputs()).toEqual([{ id: 7, every: "tue" }, { id: -3, title: "Gym with Sam" }])
+  })
+  it("and deleted, just that one is skipped, or the repeat isn't tried any more", async () => {
+    trying("repeat", { id: 7, every: "tue" })
+    const { user, shell } = open(later({ title: "Gym" }))
+    await user.click(screen.getByRole("button", { name: "Delete" }))
+    expect(screen.queryByRole("button", { name: "From this one on" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "The whole change" }))
+    expect(inputs()).toEqual([]) // never the repeat's number, which only the try knows
+    act(() => (trying("repeat", { id: 7, every: "tue" }), shell().setEvent(later({ title: "Gym" }))))
+    await user.click(screen.getByRole("button", { name: "Delete" }))
+    await user.click(screen.getByRole("button", { name: "Just this one" }))
+    expect(whatIf.get().changes.map((c) => [c.command, c.input])).toEqual([["repeat", { id: 7, every: "tue" }], ["skip", { id: -3 }]])
+  })
+})

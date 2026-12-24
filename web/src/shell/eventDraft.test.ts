@@ -118,8 +118,33 @@ describe("a tried event saved again (a weekly one changed once was then tried, a
     expect(restaged(input, { ...draft, start: "2026-11-12T10:00", end: "2026-11-12T11:00" })).toMatchObject({ start: "2026-11-12T10:00", every: "rrule:FREQ=WEEKLY;BYDAY=TH" })
   })
 
-  it("is said in fields once it was tried in words", () => {
-    expect(restaged({ text: "yoga wed 10am" }, { ...draft, title: "Hot yoga" })).toEqual({ title: "Hot yoga", when: "fixed", start: input.start, end: input.end, color: null, notes: "", location: null })
+  // 24 Dec, the audit: the words went and only what they made that day was kept, so "yoga every wed" renamed was one event
+  it("keeps the words it was tried in, with what you changed beside them, which wins", () => {
+    expect(restaged({ text: "yoga wed 10am" }, { ...draft, title: "Hot yoga" })).toEqual({ text: "yoga wed 10am", title: "Hot yoga", when: "fixed" })
+    expect(restaged({ text: "yoga wed 10am" }, { ...draft, start: "2026-11-12T10:00", end: "2026-11-12T11:30" })).toEqual({ text: "yoga wed 10am", start: "2026-11-12T10:00", end: "2026-11-12T11:30", when: "fixed" })
+  })
+
+  // 24 Dec, the audit: a later time of it moved took the whole repeat to that day, and the ones before it went
+  it("moves every time of a repeat by as much as the one you moved, from its own first day", () => {
+    const later = draftOf({ id: 503, title: "Yoga", start: "2026-11-25T10:00", end: "2026-11-25T11:00", series_id: 1, color: null, notes: "" } as never)
+    expect(restaged(input, { ...later, start: "2026-11-25T11:00", end: "2026-11-25T12:00" })).toMatchObject({ start: "2026-11-11T11:00", end: "2026-11-11T12:00", every: input.every })
+    expect(restaged(input, { ...later, end: "2026-11-25T12:30" })).toMatchObject({ start: input.start, end: "2026-11-11T12:30", every: input.every }) // longer
+    expect(restaged(input, { ...later, start: "2026-11-26T10:00", end: "2026-11-26T11:00" })).toMatchObject({ start: "2026-11-12T10:00", end: "2026-11-12T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=TH" })
+    expect(restaged(input, { ...later, allDay: true, start: "2026-11-25T00:00", end: "2026-11-26T00:00" })).toMatchObject({ start: "2026-11-11T00:00", end: "2026-11-12T00:00", blocks_time: false })
+    expect(restaged(input, { ...later, title: "Hot yoga" })).toMatchObject({ start: input.start, end: input.end, every: input.every, title: "Hot yoga" })
+  })
+
+  it("one tried in words too: its first time and its rule are the answer's", () => {
+    const words = { text: "yoga every wed 10am" }
+    const made = { created: [501, 502, 503], start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" }
+    const later = draftOf({ id: 503, title: "Yoga", start: "2026-11-25T10:00", end: "2026-11-25T11:00", series_id: 1, color: null, notes: "" } as never)
+    expect(restaged(words, { ...later, title: "Hot yoga" }, made)).toEqual({ ...words, title: "Hot yoga", when: "fixed" })
+    expect(restaged(words, { ...later, start: "2026-11-25T11:00", end: "2026-11-25T12:00" }, made)).toEqual({ ...words, start: "2026-11-11T11:00", end: "2026-11-11T12:00", when: "fixed" })
+    const thursdays = restaged(words, { ...later, start: "2026-11-26T10:00", end: "2026-11-26T11:00" }, made)
+    expect(thursdays).toEqual({ ...words, start: "2026-11-12T10:00", end: "2026-11-12T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=TH", when: "fixed" })
+    // changed once more, from what's beside the words by then
+    const thursday = draftOf({ id: 603, title: "Yoga", start: "2026-11-26T10:00", end: "2026-11-26T11:00", series_id: 1, color: null, notes: "" } as never)
+    expect(restaged(thursdays, { ...thursday, start: "2026-11-27T10:00", end: "2026-11-27T11:00" }, made)).toMatchObject({ start: "2026-11-13T10:00", every: "rrule:FREQ=WEEKLY;BYDAY=FR" })
   })
 })
 

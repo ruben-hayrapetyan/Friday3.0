@@ -20,6 +20,7 @@ type Fixed = Plan["fixed"][number]
 type Block = Plan["blocks"][number]
 
 const STAGED = new Set<string>(["add", "edit", "series_add", "series_edit", "series_delete", "shove", "rule_add", "pin", "unpin", "day_override", "skip", "drop", "repeat", "event_choice", "event_keep"])
+const ADDS = new Set<string>(["add", "series_add"])
 // What you'll do in one event's time: one answer each, so a new one takes the last one's place.
 const CHOICES = new Set(["event_choice", "event_keep"])
 const ID_KEYS = new Set(["id", "item_id", "depends_on_id", "ids"])
@@ -212,6 +213,12 @@ export const whatIf = {
     if (id < 0) return placed(id)[0] < state.changes.length ? placed(id)[0] : null
     const at = state.made.findIndex((ids) => ids.includes(id))
     return at >= 0 ? at : null
+  },
+  /** That change, if what it says is an event of its own, so the drawer can put it another way: not a repeat or Shove,
+   * which say something else (24 Dec, the audit: Update wrote a title and times into one, and it couldn't be done). */
+  wrote(id: number | null | undefined): number | null {
+    const at = whatIf.madeBy(id)
+    return at !== null && ADDS.has(state.changes[at].command) ? at : null
   },
   learned(changes: Change[], out: Schemas["WhatIfOut"]) {
     if (!state.on) return

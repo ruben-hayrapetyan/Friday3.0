@@ -189,7 +189,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   : (picks.clear(),
                     lookOf(p.item.id) === "gone"
                       ? bringBack(p.item.id)
-                      : tried && whatIf.madeBy(p.item.id) !== null
+                      : tried && whatIf.madeBy(p.item.id) !== null && p.item.event_kind !== "shove" // time kept free has its card
                         ? (select(null), setEvent(draftOf(p.item)))
                         : select(asBlock(p.item)))
               }

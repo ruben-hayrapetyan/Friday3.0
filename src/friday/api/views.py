@@ -965,6 +965,11 @@ class WhatIfChangeOut(Model):
     late: list[str] = []  # the quick check, on top of the changes before it: what it leaves short ("Essay 2 h")
     created: list[int] = []  # items it makes, as the trial calendar shows them
     changed: list[int] = []  # items it moves, skips or drops
+    # of an event it adds that repeats: its first time and its rule, as `add` takes them (24 Dec, the audit: the page
+    # knew neither of one tried in words, and a change to it in the drawer made it a single event)
+    start: str | None = None
+    end: str | None = None
+    every: str | None = None
 
 
 class WhatIfDay(Model):

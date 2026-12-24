@@ -90,12 +90,28 @@ export function refreshedDraft(draft: EventDraft, item: Parameters<typeof asSave
   return { ...draft, ...now, ...Object.fromEntries(kept.map((k) => [k, draft[k]])), ...times, was: now }
 }
 
-/** A tried event (What if) saved again: the change that made it, with what you changed here; its repeat too, which
- * the drawer doesn't show (23 Dec, the audit: a weekly event changed once became a single one). */
-export function restaged(input: Record<string, unknown>, draft: EventDraft): Record<string, unknown> {
-  const { text: _, ...was } = input // tried as words: what they made is the draft
-  const every = draft.every ?? movedRule((was.every as string | undefined) ?? null, draft.was?.start ?? draft.start, draft.start)
-  return { ...allOf(draft), ...was, ...changedOf(draft), ...(every ? { every } : {}), when: "fixed" }
+/** What What if answered of the change that made an event: of one that repeats, its first time and its rule. */
+export interface TriedMade {
+  created?: number[]
+  start?: string | null
+  end?: string | null
+  every?: string | null
+}
+
+/** A tried event (What if) saved again: the change that made it, its words too, with what you changed here laid over it
+ * (23 Dec, the audit: a weekly event changed once became a single one; 24 Dec: so did one tried in words). The change is
+ * the whole repeat's, so another of its times moved moves them all by as much, from its own first one: the day only
+ * where its rule moves with it ("every Wed" to "every Thu"; every day stays every day). */
+export function restaged(input: Record<string, unknown>, draft: EventDraft, made: TriedMade = {}): Record<string, unknown> {
+  const { start, end: _, ...changed } = changedOf(draft)
+  const was = draft.was ?? draft
+  const rule = (input.every ?? made.every ?? null) as string | null
+  const every = draft.every ?? movedRule(rule, was.start, draft.start)
+  const kept = { ...input, ...changed, ...(every && every !== rule ? { every } : {}), when: "fixed" }
+  if (start === undefined) return kept
+  const to = rule && every === rule ? was.start.slice(0, 11) + draft.start.slice(11) : draft.start
+  const first = toMin((input.start ?? made.start ?? was.start) as string) + toMin(to) - toMin(was.start)
+  return { ...kept, start: fromMin(first), end: fromMin(first + toMin(draft.end) - toMin(draft.start)) }
 }
 
 /** Its end at another time of day: for an event of a day or more, on the day it ends now; for a shorter one, the next

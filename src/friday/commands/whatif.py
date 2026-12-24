@@ -47,7 +47,7 @@ from friday.core.items import FieldError, Item
 from friday.core.recurrence import describe
 from friday.core.rule_text import read, sentence
 from friday.core.settings import minutes_of
-from friday.core.time import clock_time, clock_times, parse_utc, planning_date, to_local
+from friday.core.time import clock_time, clock_times, format_local, parse_utc, planning_date, to_local
 from friday.planner.assemble import AssembledPlan, PlannedBlock
 from friday.planner.build import id_of
 from friday.planner.service import plan_snapshot, trying, write_plan
@@ -116,10 +116,10 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
             STOPS[who][0] = 1
     changes = staged(inp.changes)
     before = take_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
-    look = lambda conn, done: (done, read_snapshot(conn, ctx.now_utc, ctx.user_id))  # noqa: E731
+    look = lambda conn, done: (done, read_snapshot(conn, ctx.now_utc, ctx.user_id), rules_of(conn, done))  # noqa: E731
     each = (lambda conn: read_snapshot(conn, ctx.now_utc, ctx.user_id)) if len(changes) <= EACH_UP_TO else None
-    (done, after), steps = tried_many(ctx.conn, changes, look, now_utc=ctx.now_utc, user_id=ctx.user_id,
-                                      each=each, resolve=resolver)  # fmt: skip
+    (done, after, rules), steps = tried_many(ctx.conn, changes, look, now_utc=ctx.now_utc, user_id=ctx.user_id,
+                                             each=each, resolve=resolver)  # fmt: skip
     with SOLVING, trying():
         stop = np.zeros(1, dtype=np.int64)
         with COUNTING:
@@ -147,7 +147,8 @@ def whatif(ctx: Ctx, inp: WhatIfInput) -> WhatIfOut:
         except FieldError:
             given = payload
         words = said(ctx, name, given, t, titles, now)
-        outs.append(WhatIfChangeOut(said=words, error=t.error, created=t.created, changed=t.changed))
+        repeat = first_time(ctx, t, now, rules) if name in ("add", "series_add") else {}
+        outs.append(WhatIfChangeOut(said=words, error=t.error, created=t.created, changed=t.changed, **repeat))
     if steps:
         for out, earlier, now, t in zip(outs, [before, *steps[:-1]], steps, done, strict=True):
             out.late = [] if t.error else newly_short(earlier, now, titles)
@@ -253,6 +254,24 @@ def newly_short(earlier: Snapshot, now: Snapshot, titles: dict[int | None, Item]
             item = titles.get(id_of(key))
             out.append(f"{item.title if item else key} {hours(minutes - was_short.get(key, 0))}")
     return out
+
+
+def rules_of(conn: sqlite3.Connection, done: list[Tried]) -> dict[int, str]:
+    """How the items these changes made repeat, by item: "FREQ=WEEKLY;BYDAY=WE"."""
+    made = [i for t in done for i in t.created]
+    marks = ",".join("?" * len(made))
+    asked = f"SELECT i.id, s.rrule FROM items i JOIN series s ON s.id = i.series_id WHERE i.id IN ({marks})"
+    return {r["id"]: r["rrule"] for r in rows(conn, asked, made)} if made else {}
+
+
+def first_time(ctx: Ctx, t: Tried, now: dict[int | None, Item], rules: dict[int, str]) -> dict[str, str]:
+    """An added event that repeats: its first time and its rule, as `add` takes them; nothing for anything else."""
+    its = [now[i] for i in t.created if i in rules and i in now and now[i].when == "fixed" and now[i].start_utc]
+    if not its:
+        return {}
+    first = min(its, key=lambda i: str(i.start_utc))
+    start, end = (format_local(to_local(parse_utc(str(at)), ctx.tz)) for at in (first.start_utc, first.end_utc))
+    return {"start": start, "end": end, "every": f"rrule:{rules[first.id]}"}
 
 
 def when(ctx: Ctx, stored: str | None) -> str:

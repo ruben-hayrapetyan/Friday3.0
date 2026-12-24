@@ -86,9 +86,11 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const title = useRef<HTMLInputElement>(null)
   const set = (change: Partial<EventDraft>) => setEvent({ ...draft, ...change })
   const isNew = draft.id === null
-  // An event a change in What if made: saving puts that change another way, and Delete takes it out.
+  // An event a change in What if made: saving puts that change another way, and Delete takes it out. One made by a
+  // repeat you try is changed as any event is, by a change of its own; all of it goes with the change.
   const w = useWhatIf()
-  const staged = w.on ? whatIf.madeBy(draft.id) : null
+  const staged = w.on ? whatIf.wrote(draft.id) : null
+  const triedBy = w.on && staged === null ? whatIf.madeBy(draft.id) : null
   useEffect(() => {
     if (isNew) title.current?.focus()
   }, [isNew])
@@ -140,7 +142,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     sending.current = true
     try {
       if (staged !== null) {
-        whatIf.replace(staged, restaged(w.changes[staged].input as Record<string, unknown>, draft))
+        const made = w.answer?.out.changes.find((c) => c.created?.includes(draft.id as number))
+        whatIf.replace(staged, restaged(w.changes[staged].input as Record<string, unknown>, draft, made))
         return close()
       }
       // An event you made once can be made to repeat here too, from its own date and time (`repeat`).
@@ -167,6 +170,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const remove = async (how: "one" | "all" | "calendar") => {
     if (draft.id === null) return
     if (staged !== null) return (whatIf.remove(staged), close())
+    // never `series_delete`: the number a tried repeat has is only the try's
+    if (triedBy !== null && how !== "one") return (whatIf.remove(triedBy), close())
     // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user); "calendar": on its
     // calendar too, for a calendar's own repeat (6 Dec, "Ask each time")
     const done = how !== "one" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id, ...(how === "calendar" ? { from_calendar: true } : {}) }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
@@ -419,11 +424,11 @@ export function EventPane({ draft }: { draft: EventDraft }) {
                 Just this one
               </button>
               <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }}>
-                From this one on
+                {triedBy !== null ? "The whole change" : "From this one on"}
               </button>
             </span>
           ) : (
-            <button className="btn btn-ghost" onClick={() => (draft.seriesId !== null ? setAsking(true) : remove("one"))} style={{ marginLeft: "auto", color: "var(--fr-due)" }}>
+            <button className="btn btn-ghost" onClick={() => (draft.seriesId !== null && staged === null ? setAsking(true) : remove("one"))} style={{ marginLeft: "auto", color: "var(--fr-due)" }}>
               <Icon name={staged !== null ? "x" : "trash"} />
               {staged !== null ? "Take out" : "Delete"}
             </button>
