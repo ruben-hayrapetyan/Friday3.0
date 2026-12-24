@@ -187,10 +187,12 @@ def check_reading_again_with_nothing_changed_makes_nothing_and_sends_nothing(w: 
         w.h.add(w.fake, f"Task {n}", THU)
     w.connect()
     w.sync()
-    before = len(w.items())
+    before, kept = len(w.items()), len(w.app.table("raw_inputs"))
     assert w.sync() == 0
     assert w.sync() == 0
     assert len(w.items()) == before == 5, f"{before} then {len(w.items())}: duplicated on reading again"
+    again = len(w.app.table("raw_inputs"))
+    assert again == kept, f"{kept} kept then {again}: taken for others on reading again"
     assert w.writes() == [], f"reading sent changes: {w.writes()}"
 
 
