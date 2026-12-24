@@ -415,3 +415,66 @@ def test_a_whole_day_made_in_friday_has_its_alert_on_the_day(world: World) -> No
     answer = world.apply("create", event="", alerts=[-540], **day)
     assert answer is not None and answer["event"]["alert_min"] == -540
     assert answer["event"]["start"] == "2026-12-30"
+
+
+# To another of the desktop's calendars
+
+
+def test_a_move_takes_all_of_the_event_and_leaves_none_behind(world: World) -> None:
+    world.has(trip("-PT45M", description=LINK))
+    answer = world.apply("move", to="home")
+    assert answer is not None and answer["ok"] and answer["event"]["calendar"] == "home"
+    assert answer["event"]["alert_min"] == 45 and world.calendars["work"].kept == {}
+    assert world.calendars["home"].kept["trip"].get_description() == LINK
+
+
+def not_listed(world: World) -> None:
+    world.off.add("home")
+
+
+def not_opened(world: World) -> None:
+    world.unopened.add("home")
+
+
+def offline_and_closed(world: World) -> None:
+    world.calendars["home"].online, world.calendars["home"].readonly = False, True
+
+
+def offline_as_its_put_there(world: World) -> None:
+    world.calendars["home"].online, world.calendars["home"].refuses = False, "Couldn't connect to the server"
+
+
+@pytest.mark.parametrize("away", [not_listed, not_opened, offline_and_closed, offline_as_its_put_there])
+def test_a_move_waits_for_a_calendar_out_of_reach(world: World, away: Any) -> None:
+    """24 Dec, the audit: with the other calendar's account still coming up after login, or its server down, a move was
+    refused each try and given up in under two minutes; every other change waits."""
+    world.has(trip(description=LINK))
+    away(world)
+    for _ in range(8):
+        assert world.apply("move", to="home") is None
+    assert list(world.calendars["work"].kept) == ["trip"] and world.calendars["home"].kept == {}
+    world.off.clear()
+    world.unopened.clear()
+    world.calendars["home"] = Client()
+    world.desk.clients.clear()
+    answer = world.apply("move", to="home")
+    assert answer is not None and answer["ok"] and list(world.calendars["home"].kept) == ["trip"]
+    assert world.calendars["work"].kept == {}
+
+
+def test_a_move_that_never_can_be_is_refused(world: World) -> None:
+    world.has(trip())
+    there = "That calendar isn't on this computer, or doesn't take changes"
+    assert world.apply("move", to="gone") == {"id": 5, "ok": False, "error": there}
+    world.calendars["home"].readonly = True
+    assert world.apply("move", to="home") == {"id": 5, "ok": False, "error": there}
+    world.calendars["home"].readonly, world.calendars["home"].refuses = False, "Quota exceeded"
+    assert world.apply("move", to="home") == {"id": 5, "ok": False, "error": "Quota exceeded"}
+    assert list(world.calendars["work"].kept) == ["trip"]
+
+
+def test_a_move_from_a_calendar_out_of_reach_waits_as_before(world: World) -> None:
+    world.calendars["work"].online = False
+    assert world.apply("move", to="home") is None  # not found there: it may well be
+    world.off.add("work")
+    assert world.apply("move", to="home") is None

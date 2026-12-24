@@ -513,6 +513,11 @@ class Desktop:
             return False
         return not client.is_online() or not self.Gio.NetworkMonitor.get_default().get_network_available()
 
+    def away(self, uid: str) -> bool:
+        """A calendar out of reach now: gone from the desktop's list, not to be opened, or offline."""
+        source, client = self.registry.ref_source(uid), self.clients.get(uid)
+        return source is None or client is None or self.offline(source, client)
+
     def events(self, source: Any, client: Any, since: int, until: int, far: int) -> list[Event]:
         _, repeating = client.get_object_list_sync("(has-recurrences?)", None)
         masters, changed = {}, {}  # each repeat, and its times changed on their own, by when they were to be
@@ -695,8 +700,8 @@ class Desktop:
 
     def apply(self, job: dict[str, Any], memory: Memory) -> dict[str, Any] | None:
         """One of Friday's changes (api/views.py MacWriteOut) made on the desktop's calendar: the answer for
-        `mac_written`, with the event as it now is. None for one it can't make now and will: its calendar is offline
-        or not up yet."""
+        `mac_written`, with the event as it now is. None for one it can't make now and will: its calendar, or the one
+        it's moving to, is offline or not up yet."""
         source = self.registry.ref_source(job["calendar"])
         if source is None or not self.registry.check_enabled(source):
             return None if job["calendar"] in memory.seen else no(job, "That calendar isn't on this computer any more")
@@ -719,7 +724,7 @@ class Desktop:
                 return self.send_off(job, client, found, memory)
             return getattr(self, "do_" + job["op"])(job, source, client, found)
         except self.GLib.Error as error:
-            if client is None or self.offline(source, client):
+            if client is None or self.offline(source, client) or (job["op"] == "move" and self.away(job["to"])):
                 log(f"{source.get_display_name()} can't take a change now: {error.message}")
                 return None
             return no(job, error.message)
@@ -828,11 +833,13 @@ class Desktop:
 
     def move(self, job: dict[str, Any], source: Any, client: Any, memory: Memory) -> dict[str, Any] | None:
         """To another of the desktop's calendars: made there whole, its alarms and notes kept, then taken off this
-        one; asked for again halfway, it goes on from where it was."""
-        target = self.registry.ref_source(job.get("to") or "")
+        one; asked for again halfway, it goes on from where it was. The other calendar offline or not up yet, it waits,
+        as any change does for its own (24 Dec, the audit: refused five times in two minutes, the move was given up)."""
+        target = self.registry.ref_source(job["to"])
         there = self.client(target) if target is not None and self.registry.check_enabled(target) else None
         if there is None or there.is_readonly():
-            return no(job, "That calendar isn't on this computer, or doesn't take changes")
+            waits = job["to"] in memory.seen if there is None else self.offline(target, there)
+            return None if waits else no(job, "That calendar isn't on this computer, or doesn't take changes")
         before = memory.made(job["id"])
         found = self.find(client, job["event"])
         if found is not None and found.master is not None:

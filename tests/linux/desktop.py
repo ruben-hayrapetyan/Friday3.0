@@ -609,6 +609,9 @@ def test_offline_and_back(me: Person) -> None:
         memory = reader.Memory(HOME / "offline.json")
         elsewhere = {"op": "save", "calendar": "work", "event": "elsewhere@1"}
         held("what isn't there now", jobs(me, memory, elsewhere, fine=False), [None])
+        (lunch,) = me.called("system-calendar", "Lunch out")
+        there = {"op": "move", "calendar": "system-calendar", "event": lunch["id"], "to": "work"}
+        held("a move there", jobs(me, memory, there, fine=False), [None])
         made = friday(
             "add",
             title="Made offline",
