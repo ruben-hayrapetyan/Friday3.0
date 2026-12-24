@@ -22,14 +22,15 @@ import { DueCount, dueBlock } from "./DueCount"
 import { DueRow } from "./DueRow"
 import { foundHref } from "@/todo/found"
 import { useGlide } from "./glide"
-import { type TrialPlan, useWhatIf, whatIf } from "@/whatif/store"
-import { asBlock, BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand, type TriedLook } from "./Pieces"
+import { useWhatIf } from "@/whatif/store"
+import { BlockBox, DraftBox, DropPreview, FixedBox, GhostBox, NowLine, PX, SleepBand } from "./Pieces"
 import { type Over, roomAbove } from "./lines"
 import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks } from "./picks"
 import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
 import { useDrawn } from "./drawn"
+import { useTried } from "./tried"
 import { laneBox, LEAST_MIN, type Running, runningSpans, timerLanes } from "./timerLanes"
 import { isWholeDay } from "./wholeDay"
 import { dockRoom } from "@/now/dockRoom"
@@ -75,14 +76,8 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const open = new Set((useItems().data ?? []).map((i) => i.id))
   const moved = useMoved(plan, dates.join())
   // What if: what the tried changes made, changed or deleted, and blocks' moves against your real plan.
-  const tried = (plan as TrialPlan).tried
+  const { tried, lookOf, bringBack, openEvent } = useTried(plan)
   const trying = useWhatIf().on
-  const lookOf = (id: number): TriedLook | undefined =>
-    !tried ? undefined : tried.gone.has(id) ? "gone" : tried.made.has(id) ? "made" : tried.changed.has(id) ? "changed" : undefined
-  const bringBack = (id: number) => {
-    const at = tried?.goneBy.get(id)
-    if (at !== undefined) whatIf.remove(at)
-  }
   const retime = useRetime()
   // The block whose card is open, as the plan has it now: what you do in the card leaves it open, showing what changed
   // (12 Nov: "when i hit skip it, the sidebar shouldn't close")
@@ -163,7 +158,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
         {dates.map((date) => (
           <DayHead key={date} date={date} day={days.get(date)} hours={hours[date] ?? 0} isToday={date === dated} dues={lanes ? [] : calendar.dues} />
         ))}
-        <WholeDays events={allDay} dates={dates} />
+        <WholeDays events={allDay} dates={dates} plan={plan} />
         <BreakRow days={calendar.days} dates={dates} />
         {lanes && <DueRow dues={calendar.dues} dates={dates} cols={cols} />}
       </div>
@@ -191,12 +186,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   ? undefined
                   : multi(e) && !tried && p.item.event_kind !== "shove"
                   ? (picks.toggle(pickOfEvent(p.item), selectedPick()), select(null))
-                  : (picks.clear(),
-                    lookOf(p.item.id) === "gone"
-                      ? bringBack(p.item.id)
-                      : tried && whatIf.madeBy(p.item.id) !== null
-                        ? (select(null), setEvent(draftOf(p.item)))
-                        : select(asBlock(p.item)))
+                  : (picks.clear(), openEvent(p.item))
               }
               onEdit={p.item.event_kind === "shove" ? undefined : () => (select(null), setEvent(draftOf(p.item)))}
               retime={{ begin: () => select(null), save: (span) => retime.event(p.item, span) }}
@@ -278,6 +268,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                     const pickable = p.item.key.startsWith("T") && p.item.state !== "missed" && p.item.state !== "done"
                     if (multi(e) && pickable) return (picks.toggle(pickOfBlock(p.item), selectedPick()), select(null))
                     picks.clear()
+                    if (lookOf(p.item.item_id) === "gone") return bringBack(p.item.item_id) // as a deleted event's press does
                     select(p.item)
                   }}
                   // A selected block let go of, as retyping its time does: its popover would act on where it was. A

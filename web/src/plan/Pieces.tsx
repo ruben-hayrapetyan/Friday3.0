@@ -18,7 +18,7 @@ import { clamped, detailLines, TITLE_LINE, titleLines, oneLine } from "./lines"
 /** What if, as calendar apps draw tentative changes: an item a tried change makes is dashed, one it changes is
  * outlined, and one it deletes stays where it was, faded and struck through. */
 export type TriedLook = "made" | "changed" | "gone"
-const TRIED: Record<TriedLook, React.CSSProperties> = {
+export const TRIED: Record<TriedLook, React.CSSProperties> = {
   made: { outline: "2px dashed var(--color-accent-300)", outlineOffset: -1 },
   changed: { outline: "2px solid color-mix(in srgb, var(--color-accent-300) 75%, transparent)", outlineOffset: -1 },
   gone: { opacity: 0.4, textDecoration: "line-through", background: "transparent", border: "1px dashed var(--color-neutral-500)" },
@@ -124,10 +124,10 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
             ? `repeating-linear-gradient(135deg, color-mix(in srgb, ${s.stripe} 14%, transparent) 0 6px, transparent 6px 12px)`
             : s.bg,
         border: missed || running ? `1px dashed color-mix(in srgb, ${s.stripe} 55%, transparent)` : s.bd,
-        ...(tried ? TRIED[tried] : {}),
         color: missed ? "var(--color-neutral-500)" : s.fg,
         opacity: missed ? 0.75 : running ? 0.85 : s.op,
         boxShadow: missed ? "none" : s.shadow,
+        ...(tried ? TRIED[tried] : {}), // after its own fill and fading (24 Dec: a deleted to-do's block wasn't faded)
         overflow: typing ? "visible" : "hidden",
         cursor: "pointer",
         zIndex: typing ? 5 : 1,
