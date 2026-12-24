@@ -22188,6 +22188,11 @@
       "type": "boolean",
       "title": "Client File"
      },
+     "terminal": {
+      "type": "boolean",
+      "title": "Terminal",
+      "default": false
+     },
      "calendar": {
       "type": "boolean",
       "title": "Calendar"

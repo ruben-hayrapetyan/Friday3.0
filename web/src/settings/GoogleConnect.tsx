@@ -108,11 +108,14 @@ export function ConnectGoogle(props: { need?: Need; account?: string; again?: bo
   const [started, setStarted] = useState(false) // this button began the latest sign-in
   const [problem, setProblem] = useState<string | null>(null)
   if (!access) return null
+  // only where `fridayd` is a command here (24 Dec, the audit: the Mac app doesn't put one, and Terminal said "command
+  // not found")
+  const terminal = !!(access as { terminal?: boolean }).terminal
   if (!access.client_file)
     return (
       <>
         <KeyFile />
-        <TerminalWay />
+        {terminal && <TerminalWay />}
       </>
     )
   const first = !access.calendar
@@ -163,7 +166,7 @@ export function ConnectGoogle(props: { need?: Need; account?: string; again?: bo
       </span>
       {note && <span style={{ fontSize: 12, color: failed ? "var(--fr-due)" : worked ? "var(--color-accent-300)" : "var(--color-neutral-300)", textWrap: "pretty" }}>{note}</span>}
       {!first && ((!again && need === "calendar" && !small) || (waiting && mine)) && <Blocked open={waiting && mine && !again} />}
-      {first && !small && <TerminalWay />}
+      {first && !small && terminal && <TerminalWay />}
     </div>
   )
 }

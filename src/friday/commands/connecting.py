@@ -15,7 +15,10 @@ it where `google.client_file` points, as `fridayd google-login` expects.
 
 import json
 import logging
+import os
+import shutil
 import sqlite3
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,6 +45,9 @@ from friday.sync import google_auth
 
 log = logging.getLogger("friday.google")
 WAIT_S = 300  # how long Google's page may stay open before the sign-in gives up
+# Where a terminal finds commands beside its PATH, which an app the system opened doesn't have.
+COMMAND_PLACES = [str(Path.home() / ".local" / "bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+OWN_BIN = Path(sys.executable).parent  # this program's own commands, on no terminal's PATH
 
 
 @dataclass
@@ -68,6 +74,13 @@ def data_file(conn: sqlite3.Connection) -> Path:
     if not found:
         raise FieldError("google", "Friday's database isn't in a folder, so there's nowhere to keep Google's token")
     return Path(found)
+
+
+def in_terminal() -> bool:
+    """Whether typing `fridayd` in a terminal runs it: not in the Mac app's own copy (24 Dec, the audit: its card gave
+    `fridayd google-login` to paste, and Terminal said "command not found")."""
+    places = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and Path(p) != OWN_BIN]
+    return shutil.which("fridayd", path=os.pathsep.join([*places, *COMMAND_PLACES])) is not None
 
 
 def demo(ctx: Ctx) -> bool:
@@ -105,6 +118,7 @@ def google_connect_status(ctx: Ctx, inp: Empty) -> GoogleConnectOut:
         url=sign_in.url if sign_in and sign_in.state == "waiting" else None,
         account=sign_in.account if sign_in else None,
         client_file=google_auth.client_to_use(ctx.settings["google"].client_file).exists(),
+        terminal=in_terminal(),
         calendar=bool(accounts),
         gmail=any(a.gmail for a in accounts),
         events=any(a.events for a in accounts),
