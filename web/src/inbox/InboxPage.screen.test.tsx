@@ -6,21 +6,20 @@ import { afterEach, describe, expect, it } from "vitest"
 import { fromMin, toMin } from "@/lib/time"
 import { answer } from "@/settings/screen.test.helpers"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
+import { inboxRows } from "@/test/inboxRows"
 
 type Suggestion = { id: number; command: string; input: Record<string, unknown> }
 type Inbox = { suggestions: Suggestion[]; set_aside: { id: number; title: string }[] }
 
-const list = () => screen.getByRole("list", { name: "Waiting for you" })
 /** The message in the list whose row says `text`. */
 const row = (text: string | RegExp) => {
-  const found = within(list())
-    .getAllByRole("listitem")
+  const found = inboxRows()
     .find((r) => (typeof text === "string" ? r.textContent?.includes(text) : text.test(r.textContent ?? "")))
-  if (!found) throw new Error(`no message says ${text}; the list: ${within(list()).getAllByRole("listitem").map((r) => r.textContent).join(" | ")}`)
+  if (!found) throw new Error(`no message says ${text}; the list: ${inboxRows().map((r) => r.textContent).join(" | ")}`)
   return found
 }
 const findRow = (text: string | RegExp) => waitFor(() => row(text), { timeout: 10_000 })
-const current = () => within(list()).getAllByRole("listitem").find((r) => r.getAttribute("aria-current") === "true")
+const current = () => inboxRows().find((r) => r.getAttribute("aria-current") === "true")
 
 
 /** The Inbox, reached from the sidebar once Friday's status is in, the way a user comes to it (opening it straight
@@ -61,17 +60,17 @@ describe("the Inbox", () => {
     await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 15_000 })
     /** The message `by` rows from the one open now: the same message even if the list fills in meanwhile. */
     const step = (by: number) => {
-      const all = within(list()).getAllByRole("listitem")
+      const all = inboxRows()
       return all[Math.max(0, Math.min(all.length - 1, all.indexOf(current() as HTMLElement) + by))]
     }
-    const top = within(list()).getAllByRole("listitem")[0]
+    const top = inboxRows()[0]
     expect(current()).toBe(top)
     for (const [key, by] of [["j", 1], ["{ArrowDown}", 1], ["k", -1], ["{ArrowUp}", -1]] as const) {
       const next = step(by)
-      const all = within(list()).getAllByRole("listitem")
+      const all = inboxRows()
       const from = all.indexOf(current() as HTMLElement)
       await user.keyboard(key)
-      await waitFor(() => expect(current(), `${key} from ${from} of ${all.length}: now ${within(list()).getAllByRole("listitem").indexOf(current() as HTMLElement)} of ${within(list()).getAllByRole("listitem").length}, focus ${document.activeElement?.tagName}`).toBe(next))
+      await waitFor(() => expect(current(), `${key} from ${from} of ${all.length}: now ${inboxRows().indexOf(current() as HTMLElement)} of ${inboxRows().length}, focus ${document.activeElement?.tagName}`).toBe(next))
     }
   })
 
@@ -249,7 +248,7 @@ describe("going over what Friday brought in", () => {
     await user.click(screen.getByRole("button", { name: "Keep it" }))
     const kept = await waitForSent("reviewed")
     expect(kept.body).toMatchObject({ keep: true })
-    await waitFor(() => expect(within(list()).queryAllByRole("listitem").some((r) => r.textContent?.startsWith(title) && r.textContent.includes("Go over"))).toBe(false))
+    await waitFor(() => expect(inboxRows().some((r) => r.textContent?.startsWith(title) && r.textContent.includes("Go over"))).toBe(false))
     // the next go-over opened by itself: change its kind from the menu
     const kind = await screen.findByRole("button", { name: /^Kind of / })
     await user.click(kind)
@@ -270,7 +269,7 @@ describe("going over what Friday brought in", () => {
     await user.click(all)
     const sent = await waitForSent("reviewed")
     expect((sent.body as { ids: number[] }).ids).toHaveLength(n)
-    await waitFor(() => expect(within(list()).queryAllByRole("listitem").some((r) => r.textContent?.includes("Go over"))).toBe(false))
+    await waitFor(() => expect(inboxRows().some((r) => r.textContent?.includes("Go over"))).toBe(false))
     await waitFor(async () => expect((await friday.q<{ items: unknown[] }>("to_review")).items).toHaveLength(0))
   })
 })

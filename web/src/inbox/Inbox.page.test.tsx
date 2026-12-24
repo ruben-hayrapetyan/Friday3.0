@@ -5,6 +5,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLayoutEffect } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { inboxRows } from "@/test/inboxRows"
 import { never, onePage, refused } from "@/test/onePage"
 import { forgetEdits, forgetTaken } from "./answers"
 import { InboxPage } from "./InboxPage"
@@ -50,7 +51,7 @@ async function open(given: Given) {
   await waitFor(() => expect(page.client.isFetching()).toBe(0))
   return { ...page, user: userEvent.setup() }
 }
-const rows = () => within(screen.getByRole("list", { name: "Waiting for you" })).queryAllByRole("listitem")
+const rows = inboxRows
 const row = (title: string) => rows().find((r) => r.textContent?.includes(title)) as HTMLElement
 const current = () => rows().find((r) => r.getAttribute("aria-current") === "true")?.textContent ?? ""
 const accept = () => screen.getByRole("button", { name: /^Accept(?! all)/ }) // the open one's, not its whole source's
@@ -314,6 +315,75 @@ describe("what the Inbox says", () => {
     await screen.findByText("Too long")
     expect(screen.queryByText(/Friday will remember that/)).toBeNull()
     expect((screen.getByRole("textbox") as HTMLInputElement).value).toBe("I left the club")
+  })
+})
+
+describe("a message in the list", () => {
+  // 24 Dec, the audit: VoiceOver read each as a list item, with no sign that it opens
+  it("is a button in an item of the list, and says which is open", async () => {
+    const { user } = await open(inbox([suggestion(1, "Lab report"), suggestion(2, "Quiz 4")]))
+    const items = within(screen.getByRole("list", { name: "Waiting for you" })).getAllByRole("listitem")
+    expect(items).toHaveLength(2)
+    for (const item of items) expect(within(item).getAllByRole("button")).toHaveLength(1)
+    await user.click(row("Quiz 4"))
+    expect(rows().map((r) => r.getAttribute("aria-current"))).toEqual([null, "true"])
+  })
+
+  // 24 Dec, the audit: the arrows meant for an open Kind or Tag list moved to the next message, and what had been picked
+  // on the repeating event went with it
+  it.each(["{ArrowDown}", "j"])("%s stays with a list open in it", async (key) => {
+    const found = (batch: string, title: string) => ({ batch, title, kind: "Meeting", calendar: "School", pattern: "Every Wed, 5pm–6pm", count: 9, first: `${TODAY}T17:00`, tag: null, location: null })
+    const { user } = await open({ calendar_repeats: [found("repeat:a", "Theory club"), found("repeat:b", "Choir")], areas: [{ id: 1, name: "Clubs", color: null, archived: false }] })
+    await user.click(row("Theory club"))
+    await user.click(screen.getByRole("button", { name: /Tag for Theory club/ }))
+    await user.click(screen.getByRole("option", { name: "Clubs" }))
+    await user.click(screen.getByRole("button", { name: /Kind for Theory club/ }))
+    await user.keyboard(key)
+    expect(current()).toContain("Theory club")
+    await user.keyboard("{Escape}")
+    expect(screen.getByRole("button", { name: /Tag for Theory club/ }).textContent).toContain("Clubs")
+    await user.keyboard(key) // closed, the keys move again
+    expect(current()).toContain("Choir")
+  })
+})
+
+// 24 Dec, the audit: a tag Friday read wrongly could only be changed for another
+describe("a suggestion's tag", () => {
+  it("can be taken off, and says so", async () => {
+    const page = await open({ ...inbox([suggestion(1, "Lab report", { input: { title: "Lab report", preset: "Assignment", area: "CHEM 2080" } })]), areas: [{ id: 1, name: "CHEM 2080", color: null, archived: false }] })
+    const chip = (name: string) => screen.getByRole("button", { name })
+    await page.user.click(screen.getByRole("button", { name: /^Edit/ }))
+    expect([chip("CHEM 2080").getAttribute("aria-pressed"), chip("No tag").getAttribute("aria-pressed")]).toEqual(["true", "false"])
+    await page.user.click(chip("No tag"))
+    expect([chip("CHEM 2080").getAttribute("aria-pressed"), chip("No tag").getAttribute("aria-pressed")]).toEqual(["false", "true"])
+    expect(screen.getAllByText("No tag").length).toBeGreaterThan(1) // the field itself too, not a blank
+    await page.user.click(accept())
+    await waitFor(() => expect(sent(page, "suggestion_accept")).toEqual([{ id: 1, edits: { area: "" } }]))
+  })
+})
+
+describe("going over a task again", () => {
+  const going = () => ({ to_review: { items: [task(7, "Read ch. 4")], sources: { 7: "Canvas" } }, settings: { ...(quiet().settings as Given), presets: { Assignment: {}, Reading: {} }, kind_order: ["Assignment", "Reading"] } })
+  // 24 Dec, the audit: another kind picked, the menu, the line and the row said the old one until the list was read again
+  it("another kind picked shows at once, and is as it was when Friday refuses", async () => {
+    let answer!: (x: unknown) => void
+    const { user } = await open({ ...going(), edit: () => new Promise((go) => (answer = go)) })
+    await user.click(screen.getByRole("button", { name: /Kind of Read ch. 4/ }))
+    await user.click(screen.getByRole("option", { name: "Reading" }))
+    await waitFor(() => expect(row("Read ch. 4").textContent).toContain("Reading"))
+    expect(screen.getByRole("button", { name: /Kind of Read ch. 4/ }).textContent).toContain("Reading")
+    await act(async () => answer(refused("Friday is busy", 500)))
+    await waitFor(() => expect(row("Read ch. 4").textContent).toContain("Assignment"))
+  })
+
+  // 24 Dec, the audit: "· from Google Calendar", which tells two copies apart, ran off a narrow message
+  it("its line breaks between its parts, not off the message", async () => {
+    await open({ to_review: { items: [{ ...task(7, "Read ch. 4"), due: "2099-11-12T23:59" }], sources: { 7: "Google Calendar" } } }) // by the real clock, never late
+    const line = screen.getAllByText((_, el) => !!el?.classList.contains("fr-mono") && !!el.textContent?.includes("from Google Calendar"))[0]
+    expect(line.style.whiteSpace).not.toBe("nowrap")
+    const parts = [...line.children] as HTMLElement[]
+    expect(parts.map((x) => x.textContent?.replace(/^\s*· /, ""))).toEqual(["Assignment", expect.stringMatching(/^due /), "1h", "from Google Calendar"])
+    expect(parts.every((x) => x.style.whiteSpace === "nowrap")).toBe(true)
   })
 })
 

@@ -15,7 +15,7 @@ const group = async (q, title) => (await q("duplicates")).groups.find((g) => g.i
 const p = (n) => String(n).padStart(2, "0")
 /** Opens the Inbox's go-over message for `title` (the same task can also be another message: a gap to account for). */
 const goOver = (until, title) =>
-  until(`(() => { const r = [...document.querySelectorAll("[role=list] [role=listitem]")].find((x) => x.innerText.includes(${JSON.stringify(title)}) && x.innerText.includes("Go over")); return r ? (r.click(), true) : false })()`, 10_000, `the go-over of ${title}`)
+  until(`(() => { const r = [...document.querySelectorAll("[role=list] [role=listitem] > button")].find((x) => x.innerText.includes(${JSON.stringify(title)}) && x.innerText.includes("Go over")); return r ? (r.click(), true) : false })()`, 10_000, `the go-over of ${title}`)
 const local = (ms) => {
   const d = new Date(ms)
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`

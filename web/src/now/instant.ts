@@ -182,6 +182,8 @@ export function itemEdited(client: QueryClient, input: Record<string, unknown> |
   const set = (item: Item): Item => (item.id === id ? { ...item, ...said, ...(length && relengthened(item, length)) } : item)
   client.setQueriesData<{ item: Item | null }>({ queryKey: ["item", id] }, (d) => (d?.item ? { ...d, item: set(d.item) } : d))
   client.setQueriesData<Item[]>({ queryKey: ["items"] }, (list) => (Array.isArray(list) ? list.map(set) : list))
+  // the ones you're going over in the Inbox (24 Dec, the audit: another kind picked there showed the old one a while)
+  client.setQueryData<Schemas["ToReviewOut"]>(["to_review"], (r) => r && { ...r, items: r.items.map(set) })
   onProjects(client, id, set)
 }
 

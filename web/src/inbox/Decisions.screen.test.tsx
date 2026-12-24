@@ -4,6 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
+import { inboxRows } from "@/test/inboxRows"
 
 type Decision = { key: string; kind: string; title: string; items?: { item_id: number; waiting?: { id: number; title: string; why?: string }[] }[] }
 const decisions = async () => ((await friday.q("status")) as { decisions: Decision[] }).decisions
@@ -12,8 +13,7 @@ const day = (offset: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
 }
 
-const list = () => screen.getByRole("list", { name: "Waiting for you" })
-const rows = () => within(list()).queryAllByRole("listitem")
+const rows = inboxRows
 const row = (text: string | RegExp) => {
   const found = rows().find((r) => (typeof text === "string" ? r.textContent?.includes(text) : text.test(r.textContent ?? "")))
   if (!found) throw new Error(`no message says ${text}; the list: ${rows().map((r) => r.textContent).join(" | ")}`)

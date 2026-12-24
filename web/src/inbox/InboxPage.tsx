@@ -44,9 +44,10 @@ type Resolved = Answer
 type Done = (sent?: Promise<unknown>) => void
 
 // Not while you type, nor while a dialog is open over the Inbox (audit, 8 Nov: "r" behind the update dialog rejected
-// the suggestion under it).
+// the suggestion under it) or a list is open in the message (24 Dec, the audit: the arrows meant for it moved to the next
+// message, and what you'd picked went).
 const typing = (e: KeyboardEvent) =>
-  (e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]")) || !!document.querySelector('[aria-modal="true"]')
+  (e.target instanceof HTMLElement && !!e.target.closest("input, textarea, select, [contenteditable]")) || !!document.querySelector('[aria-modal="true"], [data-list-open]')
 
 export function InboxPage() {
   // kept outside the page: answered stays answered while Friday saves it, and until the server lists it waiting again
@@ -220,37 +221,39 @@ function Row({ m, on, answered, onClick }: { m: Message; on: boolean; answered?:
   useEffect(() => {
     if (on) box.current?.scrollIntoView({ block: "nearest" })
   }, [on])
+  // a button in an item of the list (24 Dec, the audit: itself the item, a screen reader didn't say that it opens)
   return (
-    <button
-      ref={box}
-      role="listitem"
-      aria-current={on || undefined}
-      className="fr-plain fr-hover"
-      onClick={onClick}
-      style={{
-        display: "grid",
-        gridTemplateColumns: "18px minmax(0,1fr) auto",
-        gap: 10,
-        alignItems: "start",
-        padding: "9px 10px",
-        borderRadius: "var(--radius-md)",
-        textAlign: "left",
-        background: on ? "color-mix(in srgb, var(--color-accent) 13%, transparent)" : undefined,
-        boxShadow: r.warn ? "inset 2px 0 0 var(--fr-warn)" : undefined,
-        opacity: answered ? 0.5 : 1,
-      }}
-    >
-      <Icon name={r.icon} size={15} style={{ color: r.warn ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
-      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: answered && !answered.accepted ? "line-through" : undefined }}>{r.title}</span>
-        <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {r.line}
+    <div role="listitem" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr)" }}>
+      <button
+        ref={box}
+        aria-current={on || undefined}
+        className="fr-plain fr-hover"
+        onClick={onClick}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "18px minmax(0,1fr) auto",
+          gap: 10,
+          alignItems: "start",
+          padding: "9px 10px",
+          borderRadius: "var(--radius-md)",
+          textAlign: "left",
+          background: on ? "color-mix(in srgb, var(--color-accent) 13%, transparent)" : undefined,
+          boxShadow: r.warn ? "inset 2px 0 0 var(--fr-warn)" : undefined,
+          opacity: answered ? 0.5 : 1,
+        }}
+      >
+        <Icon name={r.icon} size={15} style={{ color: r.warn ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+          <span style={{ fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textDecoration: answered && !answered.accepted ? "line-through" : undefined }}>{r.title}</span>
+          <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-500)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {r.line}
+          </span>
         </span>
-      </span>
-      <span style={{ fontSize: 11, color: answered ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", paddingTop: 2 }}>
-        {answered ? (answered.accepted ? taken(answered.s).word : "Rejected") : r.meta}
-      </span>
-    </button>
+        <span style={{ fontSize: 11, color: answered ? "var(--color-accent-300)" : "var(--color-neutral-500)", whiteSpace: "nowrap", maxWidth: 96, overflow: "hidden", textOverflow: "ellipsis", paddingTop: 2 }}>
+          {answered ? (answered.accepted ? taken(answered.s).word : "Rejected") : r.meta}
+        </span>
+      </button>
+    </div>
   )
 }
 
@@ -465,6 +468,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
     if (v == null) return key === "duration_min" ? (s.guess_min ? `${dur(s.guess_min)}, Friday’s guess` : "Friday’s guess") : "—"
     if (key === "duration_min") return dur(Number(v))
     if (key === "every") return s.repeat ?? String(v)
+    if (key === "area" && !v) return "No tag"
     if (typeof v === "string" && /^\d{4}-\d\d-\d\dT/.test(v)) return when(v, today)
     return String(v)
   }
@@ -504,7 +508,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
                 </span>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                   <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    {k === "area" && fields.area != null && <span className="fr-swatch" style={{ background: color(String(fields.area)) }} />}
+                    {k === "area" && !!fields.area && <span className="fr-swatch" style={{ background: color(String(fields.area)) }} />}
                     <span className="tnum" style={{ fontWeight: 500 }}>
                       {value(k, fields[k])}
                     </span>
@@ -658,7 +662,7 @@ function TellWhy({ title }: { title: string }) {
 
 function EditField({ k, value, presets, areas, onChange }: { k: string; value: unknown; presets: string[]; areas: string[]; onChange: (v: unknown) => void }) {
   if (k === "preset") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{presets.map((p) => <Chip key={p} on={value === p} onClick={() => onChange(p)}>{p}</Chip>)}</div>
-  if (k === "area") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{areas.map((a) => <Chip key={a} on={value === a} onClick={() => onChange(a)}>{a}</Chip>)}</div>
+  if (k === "area") return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}><Chip on={!value} onClick={() => onChange("")}>No tag</Chip>{areas.map((a) => <Chip key={a} on={value === a} onClick={() => onChange(a)}>{a}</Chip>)}</div>
   if (k === "duration_min") return <LengthInput value={value == null ? null : Number(value)} onPick={onChange} width={130} />
   if (k === "every") return null
   if (["due", "start", "end", "release"].includes(k)) return <DateTimeInput value={value == null ? null : String(value)} onChange={onChange} time={k === "due" ? "23:59" : "09:00"} label={k} />

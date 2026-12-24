@@ -3,13 +3,12 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
+import { inboxRows } from "@/test/inboxRows"
 
 type Inbox = { suggestions: { id: number }[] }
 
-const list = () => screen.getByRole("list", { name: "Waiting for you" })
 const row = (text: string) => {
-  const found = within(list())
-    .getAllByRole("listitem")
+  const found = inboxRows()
     .find((r) => r.textContent?.includes(text))
   if (!found) throw new Error(`no row ${text}`)
   return found

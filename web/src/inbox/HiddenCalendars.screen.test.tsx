@@ -5,11 +5,11 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
+import { inboxRows } from "@/test/inboxRows"
 
 type Inbox = { suggestions: { id: number; source: string; source_kind: string; input: Record<string, unknown> }[] }
 
-const list = () => screen.getByRole("list", { name: "Waiting for you" })
-const titles = () => within(list()).getAllByRole("listitem").map((r) => r.textContent ?? "")
+const titles = () => inboxRows().map((r) => r.textContent ?? "")
 const counted = () => Number(/^(\d+) to deal with$/.exec(screen.getByText(/^\d+ to deal with$/).textContent ?? "")?.[1])
 /** The sidebar's Inbox link says how many wait, as the list's heading does. */
 const badge = () => Number((screen.queryAllByRole("link", { name: /^Inbox/ })[0]?.textContent ?? "").replace(/\D/g, "") || 0)
