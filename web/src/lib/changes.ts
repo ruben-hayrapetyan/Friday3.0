@@ -19,7 +19,7 @@ export function summary(changes: Changes): string {
   const late = changes.late?.length ? changes.late : Object.entries(changes.late_hours ?? {}).map(([title, hours]) => ({ title, hours, before: byName ? (byName[title] ?? 0) : null }))
   const later = late.filter((x) => x.before == null || x.hours - x.before >= LATER_H)
   const parts = [
-    ids.size ? `${ids.size} ${ids.size === 1 ? "item" : "items"} change` : "Nothing moves",
+    ids.size ? `${ids.size} ${ids.size === 1 ? "item changes" : "items change"}` : "Nothing moves",
     // how late in the words every other place uses (lateBy; 23 Nov, the agreement check: "11.02 h late" here, "11h late"
     // on the To-do row and the Plan page's note)
     later.length ? later.map((x) => `${x.title} ${lateBy(x.hours)} late`).join(", ") : late.length ? "nothing new is late" : "all deadlines met",

@@ -126,7 +126,8 @@ export function WhatIfPanel() {
     const id = w.made[i]?.[0] ?? placeholder(i)
     const found = plan?.fixed.find((f) => f.id === id)
     const input = w.changes[i].input as Record<string, unknown>
-    if (found) setEvent(draftOf(found))
+    // the change itself, by its place: a repeat's first time by its own number would be that one time (store.ts ownOf)
+    if (found) setEvent({ ...draftOf(found), id: placeholder(i) })
     else if (typeof input.start === "string" && typeof input.end === "string")
       setEvent(draftOf({ id: placeholder(i), title: String(input.title ?? ""), start: input.start, end: input.end, color: null, notes: "" } as never))
   }

@@ -67,7 +67,7 @@ export function InsightsPage() {
         {/* one period for every tab's figures (30 Nov, the user: "from the period selected above") */}
         {tab !== "week" && <Seg options={RANGES} value={weeks} onPick={setWeeks} />}
         <div style={{ flex: 1 }} />
-        <span className="fr-kicker fr-head-note" style={{ whiteSpace: "nowrap" }}>
+        <span className="fr-kicker fr-head-note" style={{ whiteSpace: "nowrap", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
           {tab === "week" ? "Choices apply when you finish" : tab === "trends" && data ? `Based on ${data.done} finished ${data.done === 1 ? "thing" : "things"}` : ""}
         </span>
       </div>

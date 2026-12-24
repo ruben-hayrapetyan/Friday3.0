@@ -9,8 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from friday.api.commands import MacCalendar
 from friday.commands.eventwrites import write_events
-from friday.commands.fetching import sync
+from friday.commands.fetching import named, sync
+from friday.commands.mac import source_names
 from friday.commands.moving import targets_of
 from friday.commands.registry import run
 from friday.core.items import FieldError
@@ -434,6 +436,42 @@ def test_two_calendars_with_one_name_are_both_listed() -> None:
     assert ids([("G", "Work", "you@gmail.com", False)], [("M", "Work", "You@gmail.com", True)]) == ["M"]  # one calendar
     family = [("M1", "Family (Google)", "Google", True), ("M2", "Family (Google) 2", "Google", True)]
     assert ids([("G", "Family", "you@gmail.com", True)], family) == ["G", "M2"]  # one stands for one, not for two
+
+
+@pytest.mark.parametrize("a_on", ["mac", "google", None])
+@pytest.mark.parametrize("b_on", ["mac", "google", None])
+def test_two_google_accounts_with_one_name_are_each_listed_once(a_on: str | None, b_on: str | None) -> None:
+    """24 Dec, the audit: with a "Work" in two Google accounts, both on the Mac too, the menu had three entries for the
+    two. Named as Friday names them, by `named` and `source_names`; the web's own case is lib/calendars.test.ts."""
+    listed = [{"name": "Work", "account": "a@x.com"}, {"name": "Work", "account": "b@x.com"}]
+    names = [c["source_name"] for c in named(listed)]
+    assert names == ["Work", "Work (b@x.com)"]
+    macs = [MacCalendar(id=i, name="Work", type="caldav", account=a, writable=True) for i, a in
+            (("Ma", "a@x.com"), ("Mb", "b@x.com"))]  # fmt: skip
+    said = source_names(macs)
+
+    def c(cid: str, name: str, account: str, on: bool) -> SimpleNamespace:
+        return SimpleNamespace(id=cid, name=name, account=account, on=on, writable=True, color=None)
+
+    google = [c("Ga", names[0], "a@x.com", a_on == "google"), c("Gb", names[1], "b@x.com", b_on == "google")]
+    mac = [c("Ma", said["Ma"], "a@x.com", a_on == "mac"), c("Mb", said["Mb"], "b@x.com", b_on == "mac")]
+    want = ["Ma" if a_on == "mac" else "Ga", "Mb" if b_on == "mac" else "Gb"]
+    assert [t.id for t in targets_of(google, mac)] == want
+    assert [t.id for t in targets_of(google, mac[::-1])] == want
+
+
+def test_a_mac_that_says_only_google_leaves_both_accounts_calendars_listed() -> None:
+    """24 Dec: "Work (Google)" may be either account's Work, so neither is guessed away; with one Work in Google it's
+    that one."""
+
+    def c(cid: str, name: str, account: str, on: bool) -> SimpleNamespace:
+        return SimpleNamespace(id=cid, name=name, account=account, on=on, writable=True, color=None)
+
+    google = [c("Ga", "Work", "a@x.com", False), c("Gb", "Work (b@x.com)", "b@x.com", True)]
+    mac = [c("M1", "Work (Google)", "Google", True), c("M2", "Work (Google) 2", "Google", False)]
+    assert [t.id for t in targets_of(google, mac)] == ["Ga", "Gb", "M1", "M2"]
+    assert [t.id for t in targets_of(google[:1], mac[:1])] == ["M1"]
+    assert [t.id for t in targets_of(google, [c("Mb", "Work", "b@x.com", False)])] == ["Ga", "Gb"]
 
 
 def test_the_phone_is_sent_the_calendars_and_where_new_events_go(app: App) -> None:

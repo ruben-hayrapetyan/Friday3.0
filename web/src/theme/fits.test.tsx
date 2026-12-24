@@ -243,3 +243,42 @@ describe("the toasts beside what's open at the right (glass box)", () => {
     for (const what of ['body:has(.fr-todo-split[data-open="alone"])', "body:has(.fr-drawer[data-over])", "body:has(.fr-block-card)"]) expect(foot(what)).toContain("var(--fr-dock")
   })
 })
+
+// 24 Dec, the audit: the 14 Nov fix for tabs squeezed into each other held only in a window under 620px, and from
+// there to about 800px Insights' "This week" and "2 weeks" still broke in two
+describe("a page's title row in a window of middle width", () => {
+  it("keeps its tabs whole at every width, and scrolls sideways when even they don't fit", () => {
+    expect(rule(".fr-page-head .fr-seg")).toMatchObject({ "flex-shrink": "0", "max-width": "none" })
+    expect(rule(".fr-page-head")).toMatchObject({ "overflow-x": "auto", "scrollbar-width": "none" })
+  })
+  it("a note beside Insights' tabs gives way first, ending in an ellipsis", () => {
+    const note = read("insights/InsightsPage.tsx").match(/className="fr-kicker fr-head-note" style=\{\{([^}]*)\}\}/)?.[1]
+    expect(note).toMatch(/minWidth: 0/)
+    expect(note).toMatch(/overflow: "hidden"/)
+    expect(note).toMatch(/textOverflow: "ellipsis"/)
+  })
+})
+
+// 24 Dec, the audit: "What Friday learned" kept up to 190px for each name, so on a phone its sentence had 70 to 100
+describe("what Friday learned, on a phone", () => {
+  it("has its sentence on a line of its own, as wide as the row", () => {
+    expect(rule("[data-tight] .fr-learned-row")).toEqual({ "grid-template-columns": "20px minmax(0, 1fr) auto !important" })
+    expect(rule("[data-tight] .fr-learned-row > .fr-learned-said")).toEqual({ "grid-column": "2 / -1", "grid-row": "2" })
+    const page = read("insights/Learned.tsx")
+    expect(page).toContain('className="fr-row fr-learned-row"')
+    expect(page).toContain('className="fr-learned-said"')
+  })
+})
+
+// 24 Dec, the audit: with a timer going, each row of a break day's list has Switch and Alongside (191px), and beside
+// the hours in a 720px window the thing's name was left 15px: a column of letters
+describe("a break day's row with both its buttons", () => {
+  const row = read("breaks/BreakDay.tsx").split("function Row(")[1]
+  it("keeps 120px for the name, the buttons under it when they don't fit beside", () => {
+    expect(row).toContain('gridTemplateColumns: "16px 3px minmax(0,1fr)"') // no column of the buttons' own
+    expect(row).toMatch(/display: "flex", flexWrap: "wrap"[^}]*\}\}>\s*<span style=\{\{[^}]*flex: "1 1 120px"[^}]*minWidth: 0/)
+  })
+  it("in the narrowest list, the buttons go one under the other, not past the edge", () => {
+    expect(row).toMatch(/\{!thing\.ticked && !thing\.done \? \(\s*<span style=\{\{ display: "flex", flexWrap: "wrap", gap: 4 \}\}>/)
+  })
+})

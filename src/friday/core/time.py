@@ -211,6 +211,14 @@ def event_local(start_utc: int, end_utc: int, tz: str) -> tuple[str, str]:
     return format_local(to_local(start_utc, tz)), format_local(to_local(end_utc, tz))
 
 
+def starts_local(start_utc: int, end_utc: int | None, tz: str) -> str:
+    """When an event starts, for a list that says only that: an all-day one's date alone, with no time to say (24 Dec,
+    the audit: a holiday was "Fri 12am" in the weekly review and under Repeating). A timed one at midnight keeps it."""
+    if (dates := all_day_dates(start_utc, end_utc, tz)) is not None:
+        return dates[0].isoformat()
+    return format_local(to_local(start_utc, tz))
+
+
 def lasts(start_utc: int, end_utc: int, tz: str) -> int:
     """An event's length in minutes for a repeat's other times: whole days are 24 hours each, whichever day the clocks
     change (23 Dec: a whole-day repeat begun on 1 Nov lasted 25 hours every week)."""

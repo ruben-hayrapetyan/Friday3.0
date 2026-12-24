@@ -89,6 +89,22 @@ def test_another_kind_of_rule_takes_its_place_as_a_new_rule_and_says_so_first(ap
     assert json.loads(next(r["value"] for r in app.table("kv") if r["key"] == "rule_wins")) == []
 
 
+@pytest.mark.parametrize("words", ["easy on saturdays", "gym at least 2 days apart", "deadlines come first"])
+def test_an_edit_into_what_is_said_elsewhere_is_refused_as_you_type_it(app: App, words: str) -> None:
+    """24 Dec, the audit: the box said "it takes its place as a new rule", with Save on, and Save then refused it."""
+    name = added(app, "no work after 10pm")
+    read = app.do("rule_read", text=words, editing=name)
+    assert (read["sentence"], read["starts_over"], read["replaces"]) == ("", False, "")
+    assert read["reading"] is not None  # it was read; it's only not a rule of its own
+    with pytest.raises(FieldError) as refused:
+        app.do("rule_edit", name=name, text=words)
+    said = str(refused.value).split(": ", 1)[1]
+    assert read["effect"] == said[:1].upper() + said[1:]  # the box says what Save would
+    as_new = app.do("rule_read", text=words)
+    assert as_new["sentence"] and as_new["effect"] != read["effect"]  # typed as a new rule it still reads
+    assert find(app, name)["sentence"] == "No work after 10pm"
+
+
 def test_an_edit_isnt_compared_with_the_rule_it_replaces(app: App) -> None:
     name = added(app, "at most 6 hours a day")
     others = [c["other"] for c in app.do("rule_read", text="at most 5 hours a day", editing=name)["conflicts"]]

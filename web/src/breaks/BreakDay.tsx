@@ -116,43 +116,45 @@ function Row({ date, thing }: { date: string; thing: Thing }) {
   // Alongside goes beside it
   const starting = startWords(otherTimed(status, thing.item_id), false)
   return (
-    <div className="fr-hover" style={{ display: "grid", gridTemplateColumns: "16px 3px minmax(0,1fr) auto", gap: 9, alignItems: "center", padding: "7px 4px", borderRadius: "var(--radius-md)" }}>
+    <div className="fr-hover" style={{ display: "grid", gridTemplateColumns: "16px 3px minmax(0,1fr)", gap: 9, alignItems: "center", padding: "7px 4px", borderRadius: "var(--radius-md)" }}>
       <Check small done={thing.ticked} onToggle={() => tick({ date, item_id: thing.item_id, ticked: !thing.ticked })} />
       <span style={{ alignSelf: "stretch", borderRadius: 2, background: color(thing.area, thing.preset) }} />
-      <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <span style={{ fontWeight: 500, overflowWrap: "anywhere", ...(thing.ticked ? { textDecoration: "line-through", color: "var(--color-neutral-500)" } : {}) }}>{thing.title}</span>
-        <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
-          {[thing.area, worked && !running ? `worked ${dur(worked)}` : ""].filter(Boolean).join(" · ") || (thing.ticked ? "done" : "")}
+      {/* its buttons beside its name, or under it when the name would have less than 120px (24 Dec, the audit: with a timer
+          going, two buttons left it 15px beside the hours in a 720px window) */}
+      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 9px", minWidth: 0 }}>
+        <span style={{ display: "flex", flexDirection: "column", flex: "1 1 120px", minWidth: 0 }}>
+          <span style={{ fontWeight: 500, overflowWrap: "anywhere", ...(thing.ticked ? { textDecoration: "line-through", color: "var(--color-neutral-500)" } : {}) }}>{thing.title}</span>
+          <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
+            {[thing.area, worked && !running ? `worked ${dur(worked)}` : ""].filter(Boolean).join(" · ") || (thing.ticked ? "done" : "")}
+          </span>
         </span>
-      </span>
-      {!thing.ticked && !thing.done ? (
-        <span style={{ display: "flex", gap: 4 }}>
-          <button
-            className="btn btn-secondary tnum"
-            aria-label={running ? `Stop timing ${thing.title}` : `${starting.alongside ? "Switch to" : "Time"} ${thing.title}`}
-            title={running ? "Stop the timer" : starting.alongside ? starting.hint : "Time it: it shows on the calendar where you worked"}
-            onClick={() => (running ? stop({ id: thing.item_id }) : start({ id: thing.item_id, alongside: false }))}
-            style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5, ...(running ? { color: "var(--fr-now)", boxShadow: "inset 0 0 0 1px var(--fr-now)" } : {}) }}
-          >
-            <Icon name={running ? "stop" : "play"} fill size={11} />
-            {running ? hms(elapsed) : starting.label}
-          </button>
-          {!running && starting.alongside && (
+        {!thing.ticked && !thing.done ? (
+          <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
             <button
-              className="btn btn-secondary"
-              aria-label={`Time ${thing.title} alongside`}
-              title={`Times this too: ${otherTimed(status, thing.item_id)} keeps going`}
-              onClick={() => start({ id: thing.item_id, alongside: true })}
-              style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5 }}
+              className="btn btn-secondary tnum"
+              aria-label={running ? `Stop timing ${thing.title}` : `${starting.alongside ? "Switch to" : "Time"} ${thing.title}`}
+              title={running ? "Stop the timer" : starting.alongside ? starting.hint : "Time it: it shows on the calendar where you worked"}
+              onClick={() => (running ? stop({ id: thing.item_id }) : start({ id: thing.item_id, alongside: false }))}
+              style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5, ...(running ? { color: "var(--fr-now)", boxShadow: "inset 0 0 0 1px var(--fr-now)" } : {}) }}
             >
-              <Icon name="plus" size={11} />
-              Alongside
+              <Icon name={running ? "stop" : "play"} fill size={11} />
+              {running ? hms(elapsed) : starting.label}
             </button>
-          )}
-        </span>
-      ) : (
-        <span />
-      )}
+            {!running && starting.alongside && (
+              <button
+                className="btn btn-secondary"
+                aria-label={`Time ${thing.title} alongside`}
+                title={`Times this too: ${otherTimed(status, thing.item_id)} keeps going`}
+                onClick={() => start({ id: thing.item_id, alongside: true })}
+                style={{ height: 26, padding: "0 10px", fontSize: 12, gap: 5 }}
+              >
+                <Icon name="plus" size={11} />
+                Alongside
+              </button>
+            )}
+          </span>
+        ) : null}
+      </span>
     </div>
   )
 }

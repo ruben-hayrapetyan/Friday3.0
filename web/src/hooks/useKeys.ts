@@ -32,14 +32,16 @@ export interface KeyPress {
   keyCode?: number // the key itself where ⌥ types another character
   meta: boolean // ⌘ on a Mac, Ctrl elsewhere
   alt: boolean
+  shift?: boolean
   busy: boolean // focus is in a text field, a dialog or a control that uses the key itself
   modal?: boolean // something is open over the page (setup, a dialog): even ⌘K waits
   searching?: boolean // and it's Search alone: its own key closes it (the user, 27 Oct)
   keys?: Partial<Record<string, string>> // the in-app keys you changed (settings.shortcuts.keys)
 }
 
-export function keyAction({ key, keyCode, meta, alt, busy, modal, searching, keys }: KeyPress): KeyAction | null {
+export function keyAction({ key, keyCode, meta, alt, shift, busy, modal, searching, keys }: KeyPress): KeyAction | null {
   if (modal && !searching) return null // the audit (31 Oct): under setup, Space ran the timer and ⌘K swapped setup for search
+  if (meta && shift && key.toLowerCase() === "z") return null // Redo, which Friday hasn't: it undid one more (24 Dec, the audit)
   const action = actionOf(keymap(keys), pressed({ key, keyCode, metaKey: meta, altKey: alt }))
   if (action === "palette" || (meta && !alt && key.toLowerCase() === "f")) return "palette" // one search, ⌘F as on a Mac
   if (busy || modal) return null
@@ -83,7 +85,7 @@ export function useKeys(handlers: Partial<Record<KeyAction, () => void>>): void 
   keys.current = useKeymap()
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      const action = keyAction({ key: e.key, keyCode: e.keyCode, meta: e.metaKey || e.ctrlKey, alt: e.altKey, busy: busy(e.target, e.key), ...over(), keys: keys.current })
+      const action = keyAction({ key: e.key, keyCode: e.keyCode, meta: e.metaKey || e.ctrlKey, alt: e.altKey, shift: e.shiftKey, busy: busy(e.target, e.key), ...over(), keys: keys.current })
       const handler = action && current.current[action]
       if (!handler) return
       e.preventDefault()

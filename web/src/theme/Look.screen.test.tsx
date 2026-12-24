@@ -52,6 +52,54 @@ describe("a look that can't be saved", () => {
   })
 })
 
+// 24 Dec, the audit: with none kept yet (a new Friday), ⌘Z after choosing Light said "Undone" and the page stayed light
+describe("the first change ever made, undone", () => {
+  const undo = async (user: Awaited<ReturnType<typeof openFriday>>["user"]) => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await user.keyboard("{Meta>}z{/Meta}")
+  }
+  const pressed = (name: string) => theme().getByRole("button", { name }).getAttribute("aria-pressed")
+
+  it("goes back to the look before it, and isn't sent again", async () => {
+    const { user } = await openFriday("/settings/appearance")
+    expect(pressed("Match system")).toBe("true")
+    await user.click(theme().getByRole("button", { name: "Light" }))
+    await waitFor(async () => expect((await kept())?.theme).toBe("Light"))
+    await undo(user)
+    await waitFor(async () => expect(await kept()).toBeNull())
+    await waitFor(() => expect(pressed("Match system")).toBe("true"))
+    expect(look().theme).not.toBe("Light") // nor the next time it opens
+    sent.length = 0
+    await rest(600)
+    expect(looks()).toHaveLength(0)
+    expect(pressed("Match system")).toBe("true")
+  })
+
+  it("and the ink dragged as the first change goes back to where the drag began", async () => {
+    await openFriday("/settings/appearance").then(async ({ user }) => {
+      const slider = screen.getByRole("slider", { name: "Accent hue" }) as HTMLInputElement
+      const was = slider.value
+      for (const hue of ["120", "130", "140"]) fireEvent.change(slider, { target: { value: hue } })
+      await waitFor(async () => expect((await kept())?.accent_hue).toBe(140), { timeout: 3000 })
+      await undo(user)
+      await waitFor(() => expect(slider.value).toBe(was))
+    })
+  })
+
+  it("and with more changed since, only the last goes back (⌘Z is one step)", async () => {
+    const { user } = await openFriday("/settings/appearance")
+    await user.click(theme().getByRole("button", { name: "Light" }))
+    await waitFor(async () => expect((await kept())?.theme).toBe("Light"))
+    await user.click(theme().getByRole("button", { name: "Dark" }))
+    await waitFor(async () => expect((await kept())?.theme).toBe("Dark"))
+    await undo(user)
+    await waitFor(() => expect(pressed("Light")).toBe("true"))
+    await undo(user)
+    expect(await screen.findByText("Nothing to undo")).toBeTruthy()
+    expect([pressed("Light"), (await kept())?.theme]).toEqual(["true", "Light"])
+  })
+})
+
 describe("dragging the ink slider", () => {
   it("paints as it goes and saves once, where you let go: one Undo takes it all back", async () => {
     await friday.c("settings_set", { key: "look", value: { theme: "Dark", accent_hue: 200 } })

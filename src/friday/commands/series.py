@@ -77,6 +77,7 @@ from friday.core.time import (
     parse_local,
     parse_utc,
     planning_date,
+    starts_local,
     to_local,
     to_utc,
 )
@@ -1283,7 +1284,8 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
         ends = ends_of(ctx, row)
         nxt = one(
             ctx.conn,
-            "SELECT id, COALESCE(start_utc, due_utc, release_utc) AS at FROM items WHERE series_id = ? "
+            "SELECT id, start_utc, end_utc, COALESCE(start_utc, due_utc, release_utc) AS at FROM items "
+            "WHERE series_id = ? "
             "AND status = 'todo' AND (when_kind != 'fixed' OR end_utc > ?) ORDER BY at LIMIT 1",
             [row["id"], ctx.now_text],
         )
@@ -1303,7 +1305,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 area=areas.get(template.get("area_id")),
                 fixed=template.get("when_kind", template.get("when")) == "fixed",  # `add` keeps it as "when"
                 pattern=goes(ctx, row) + (imported_times(row) if row["external_id"] else ""),
-                next=ctx.local(nxt["at"]) if nxt and nxt["at"] else None,
+                next=next_said(ctx, nxt) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),
                 source=source["name"] if source else "you",
@@ -1327,6 +1329,12 @@ def once_each(found: list[SeriesRow]) -> list[SeriesRow]:
         for r in found
         if not r.external or r.next or ((r.title, r.pattern) not in live and last[r.title, r.pattern] == r.id)
     ]
+
+
+def next_said(ctx: Ctx, nxt: dict[str, Any]) -> str | None:
+    if nxt["start_utc"] and nxt["end_utc"]:
+        return starts_local(parse_utc(nxt["start_utc"]), parse_utc(nxt["end_utc"]), ctx.tz)
+    return ctx.local(nxt["at"])
 
 
 DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")

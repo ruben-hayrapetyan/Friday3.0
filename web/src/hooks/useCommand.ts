@@ -14,9 +14,10 @@ import { type Change as Tried, whatIf } from "@/whatif/store"
 import { expectPlan } from "@/lib/replan"
 
 // settings too: a look flipped on the calendar goes back when the server refuses it (audit, 8 Nov); projects and
-// exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2); what
-// leaves the Inbox as you answer it (24 Dec, the audit: refused, it stayed gone until something else was changed)
-const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "series_list", "event_mode", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day", "inbox", "to_review", "learning", "questions", "rule_clashes"]
+// exams, a tag picked on a project's page or an exam's card (15 Nov); ongoing and finished projects (projects-v2); how
+// the week felt, and what leaves the Inbox as you answer it (24 Dec, the audit: refused, it stayed gone until something
+// else was changed)
+const OPTIMISTIC = ["items", "item", "plan", "now", "status", "meals", "sleep", "settings", "rules", "areas", "paces", "google_calendars", "mac_calendars", "series_list", "event_mode", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "calendar", "vacations", "vacation_day", "week_review", "inbox", "to_review", "learning", "questions", "rule_clashes"]
 
 // What these change in the Now bar and the timer, shown before the server answers wherever they're made from: the
 // bar, a block's card, a to-do, Space (now/instant.ts).

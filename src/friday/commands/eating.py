@@ -62,6 +62,7 @@ from friday.learn.meals import (
     learn,
     length_changes,
     meal_name,
+    most_days,
     nths,
     planned_length,
     usual_of,
@@ -764,7 +765,8 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
     days, eating, now = as_days(shown)
     away = not_counted(ctx, "meals")  # a break's meals only when it counts them (30 Nov), as `learned` does
     since = ctx.today - timedelta(days=LEARN_DAYS)
-    found = learn([m for m in every if m.date >= since and not away(m.date)], settings.min_days)  # what Friday plans by
+    counted = [m for m in every if m.date >= since and not away(m.date)]
+    found = learn(counted, settings.min_days)  # what Friday plans by
     usual = learn([m for m in shown if not away(m.date)], settings.min_days)  # the card's: the days listed
     planned = planned_routines(ctx)
     changes = {kind: change for kind in planned if (change := length_change(found, kind, planned[kind]))}
@@ -775,6 +777,8 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
         again=None if now else again(ctx, shown),
         days=days,
         learned=[MealLearnedOut(**vars(x)) for x in usual],
+        known=[MealLearnedOut(**vars(x)) for x in found],
+        known_days=most_days(counted),
         weeks=inp.weeks,
         changes=[
             MealChangeOut(kind=kind, planned_min=routine.minutes, usual_min=took, new_min=planned_length(took))

@@ -88,11 +88,14 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const title = useRef<HTMLInputElement>(null)
   const set = (change: Partial<EventDraft>) => setEvent({ ...draft, ...change })
   const isNew = draft.id === null
-  // An event a change in What if made: saving puts that change another way, and Delete takes it out. One made by a
-  // repeat you try is changed as any event is, by a change of its own; all of it goes with the change.
+  // An event a change in What if made. When it's all that change made, or the panel's pencil opened it, saving puts the
+  // change another way and Take out takes it out (`staged`). One time of a repeat it made is asked about like any other
+  // repeat's, and what you choose is tried as a change of its own (24 Dec, the audit).
   const w = useWhatIf()
-  const staged = w.on ? whatIf.wrote(draft.id) : null
-  const triedBy = w.on && staged === null ? whatIf.madeBy(draft.id) : null
+  const known = useSeriesRow(draft.seriesId) // a repeat that's saved; one only being tried isn't listed
+  const madeIt = w.on ? (whatIf.madeBy(draft.id) ?? (draft.seriesId !== null && !known ? whatIf.touchedBy(draft.id) : null)) : null
+  const staged = w.on ? whatIf.ownOf(draft.id) : null
+  const whole = staged !== null && (draft.seriesId !== null || !!(w.changes[staged].input as { every?: string }).every)
   useEffect(() => {
     if (isNew) title.current?.focus()
   }, [isNew])
@@ -133,7 +136,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const close = () => closeEvent(draft.opened)
   // A calendar's own repeat changes there: this time only, never asked (review, 8 Nov)
   const repeating = !isNew && draft.seriesId !== null && staged === null && !external
-  const movable = !isNew && draft.id != null && staged === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
+  const movable = !isNew && draft.id != null && madeIt === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
   // `scope`: for a repeat, this time only or this one and every later one (8 Nov: "ask on save"); asked first.
   const save = async (scope?: "one" | "later") => {
     if (!valid || sending.current) return
@@ -144,7 +147,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     sending.current = true
     try {
       if (staged !== null) {
-        const made = w.answer?.out.changes.find((c) => c.created?.includes(draft.id as number))
+        const first = w.made[staged]?.[0] // the pencil opens it by the change's place, not by its number
+        const made = first === undefined ? undefined : w.answer?.out.changes.find((c) => c.created?.includes(first))
         whatIf.replace(staged, restaged(w.changes[staged].input as Record<string, unknown>, draft, made))
         return close()
       }
@@ -172,8 +176,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const remove = async (how: "one" | "all" | "calendar") => {
     if (draft.id === null || sending.current) return
     if (staged !== null) return (whatIf.remove(staged), close())
-    // never `series_delete`: the number a tried repeat has is only the try's
-    if (triedBy !== null && how !== "one") return (whatIf.remove(triedBy), close())
+    // never `series_delete`: the number a tried repeat has is only the try's, so the change that made it goes instead
+    if (how !== "one" && madeIt !== null) return (whatIf.remove(madeIt), close())
     // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user); "calendar": on its
     // calendar too, for a calendar's own repeat (6 Dec, "Ask each time")
     sending.current = true // two clicks delete it once
@@ -284,6 +288,11 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             </Row>
           )}
         </>
+      ) : whole ? (
+        <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
+          <Icon name="repeat" size={13} />
+          Changes every time of it.
+        </span>
       ) : draft.seriesId !== null ? (
         <>
           {!draft.calendar && seriesRule && (
@@ -293,18 +302,16 @@ export function EventPane({ draft }: { draft: EventDraft }) {
           )}
           {/* a new pattern picked and not saved yet ends then too: it was saved with the end from before (24 Dec, the audit) */}
           <SeriesEnds seriesId={draft.seriesId} calendar={draft.calendar} saves={draft.savesToCalendar} onPick={(e) => mine((now) => (now.every ? { ...now, every: withCount(splitCount(now.every).base, e.times, e.last) } : now))} />
-          {staged === null && (
-            <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
-              <Icon name="repeat" size={13} />
-              {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
-            </span>
-          )}
+          <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
+            <Icon name="repeat" size={13} />
+            {external ? `${pattern ? `Repeats ${pattern.replace(/^Every/, "every")} in` : "Repeats in"} ${draft.calendar ?? "your calendar"}: changes here are to this time only.` : "Saving asks: this time, or this and later."}
+          </span>
         </>
       ) : draft.calendar ? (
         <span style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>To repeat it, make it repeat in {draft.calendar}.</span>
       ) : null}
       <EventFit draft={draft} onTime={(start, end) => set({ start, end, every: movedRule(draft.every, draft.start, start) })} />
-      {!isNew && staged === null && <WorkMayTake title={(draft.was?.title ?? draft.title).trim()} allDay={draft.allDay} />}
+      {!isNew && madeIt === null && <WorkMayTake title={(draft.was?.title ?? draft.title).trim()} allDay={draft.allDay} />}
       <Row label="Where">
         {/* Where it is (27 Oct): the calendar's, read with it, and saved back with it when it saves there. */}
         <input className="input" value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place" aria-label="Where" style={{ ...field, maxWidth: 260 }} />
@@ -429,8 +436,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               <button className="btn btn-ghost" onClick={() => remove("one")}>
                 Just this one
               </button>
-              <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }}>
-                {triedBy !== null ? "The whole change" : "From this one on"}
+              <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }} title={madeIt !== null ? "Takes what you tried out of What if, every time of it" : undefined}>
+                {madeIt !== null ? "The whole change" : "From this one on"}
               </button>
             </span>
           ) : (

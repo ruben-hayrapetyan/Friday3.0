@@ -67,6 +67,26 @@ describe("dates in US order", () => {
   })
 })
 
+// 24 Dec, the audit: "problem set every friday" is due as Saturday starts (4am), and said "Fri, end of day", but the
+// To-do drawer, the sections by when and a break's "Due in it" had it on Saturday
+describe("dueDay", () => {
+  it("one due as your day starts belongs to the day before; any other to its own", () => {
+    expect(dueDay("2026-10-24T04:00")).toBe("2026-10-23")
+    expect(["2026-10-24T03:45", "2026-10-24T04:15", "2026-10-24T23:59", "2026-10-24T00:00", "2026-10-24"].map(dueDay)).toEqual(Array(5).fill("2026-10-24"))
+    expect(dueDay("2026-11-01T04:00")).toBe("2026-10-31")
+  })
+  it("goes by your own day start, and says the day `when` says", () => {
+    setDayStart("06:30")
+    try {
+      expect(dueDay("2026-10-24T06:30")).toBe("2026-10-23")
+      expect(dueDay("2026-10-24T04:00")).toBe("2026-10-24")
+      expect(when("2026-10-24T06:30", "2026-10-21")).toBe("Fri, end of day")
+    } finally {
+      setDayStart("04:00")
+    }
+  })
+})
+
 describe("typed lengths", () => {
   it("reads minutes and hours the way people type them", () => {
     // personal's reading: a bare number is hours up to 8, minutes above.
@@ -120,6 +140,18 @@ describe("a task said with whose it is", () => {
     expect(named("Prep: cs final", "CS Final")).toBe("Prep: cs final")
     expect(named("Laundry", null)).toBe("Laundry")
     expect(named("Laundry", undefined)).toBe("Laundry")
+  })
+  // 24 Dec, the audit: "Email the TA" for the project "AI" was shown with no project, as "Email" has "ai" in it
+  it("a short name inside another word isn't said already", () => {
+    expect(named("Email the TA", "AI")).toBe("Email the TA: AI")
+    expect(named("Start outline", "Art")).toBe("Start outline: Art")
+    expect(named("Kapitel überarbeiten", "Über")).toBe("Kapitel überarbeiten: Über")
+    expect(named("Unit 12 notes", "Unit 1")).toBe("Unit 12 notes: Unit 1")
+  })
+  it("as words of its own it is, wherever it stands and whatever is around it", () => {
+    for (const title of ["AI: outline", "Read about ai", "Slides (AI)", "AI", "pre-AI survey"]) expect(named(title, " AI ")).toBe(title)
+    expect(named("Homework for C++ (draft)", "C++")).toBe("Homework for C++ (draft)") // not read as a pattern
+    expect(named("Homework", "C++")).toBe("Homework: C++")
   })
   // 24 Dec, the audit: "Email Sam", a step of "AI", was shown without it
   it("isn't said by letters inside another word", () => {

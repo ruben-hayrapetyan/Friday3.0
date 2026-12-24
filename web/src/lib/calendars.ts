@@ -22,19 +22,32 @@ export interface Target {
   color: string | null
 }
 
-/** "Family (Google)", as Friday names one of two Mac calendars called Family, is the calendar "Family". */
-const bare = (name: string) => name.replace(/\s*\((?:Google|iCloud|Exchange|On My Mac|Other|CalDAV|Local)\)\s*\d*$/i, "").trim().toLowerCase()
+const KINDS = ["google", "icloud", "exchange", "on my mac", "other", "caldav", "local"]
+const lower = (text?: string | null) => (text ?? "").toLowerCase()
+
+/** A calendar's own name: "Family (Google)", as Friday names one of two called Family, is "Family", and so is
+ * "Family (you@gmail.com)" in that account; "Family (Google) 2" is its second. */
+function bare({ name, account }: Listed): string {
+  const [, own, its, number] = /^(.*?)\s*\(([^()]*)\)(\s*\d*)$/.exec(name) ?? [name, name, null, ""]
+  return lower(its !== null && [lower(account), ...KINDS].includes(lower(its)) ? own + number : name).trim()
+}
 
 export function newEventTargets(google: Listed[], mac: Listed[]): Target[] {
-  const addresses = new Set(google.map((c) => c.account?.toLowerCase()).filter(Boolean))
-  /** Whether a calendar of the Mac's is in a Google account; one with no account said may be. */
-  const googles = (c: Listed) => !c.account || c.account.toLowerCase() === "google" || addresses.has(c.account.toLowerCase())
   const target = (c: Listed, via: Target["via"]): Target => ({ id: c.id, name: c.name, via, account: c.account ?? null, color: c.color ?? null })
   const listed = google.filter((c) => c.writable).map((c) => ({ from: c, target: target(c, "google"), both: false }))
+  const googles = [...listed]
+  /** Google's calendar that this one of the Mac's is: the one of its name in its account. Where the Mac doesn't say
+   * whose it is, only the one there is by that name; of two, neither is guessed (24 Dec, the audit: with a Work in two
+   * accounts, both on the Mac too, there were three). */
+  const googlesOf = (c: Listed) => {
+    const alike = googles.filter((l) => bare(l.from) === bare(c))
+    if (c.account && lower(c.account) !== "google") return alike.find((l) => lower(l.from.account) === lower(c.account))
+    return alike.length === 1 ? alike[0] : undefined
+  }
   for (const c of mac) {
     if (!c.writable) continue
-    const same = googles(c) ? listed.find((l) => l.target.via === "google" && !l.both && bare(l.from.name) === bare(c.name)) : undefined
-    if (!same) {
+    const same = googlesOf(c)
+    if (!same || same.both) {
       listed.push({ from: c, target: target(c, "mac"), both: false })
       continue
     }

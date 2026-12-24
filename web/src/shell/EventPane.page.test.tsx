@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Schemas } from "@/api/client"
 import { onePage, refused } from "@/test/onePage"
-import { whatIf } from "@/whatif/store"
+import { placeholder, whatIf } from "@/whatif/store"
 import { draftAt, draftOf } from "./eventDraft"
 import { EventPane } from "./EventPane"
 import { type EventDraft, useShell } from "./ShellContext"
@@ -175,20 +175,38 @@ describe("an event What if made", () => {
     })
   }
   const later = (more: object = {}) => gym({ id: 503, title: "Yoga", start: "2026-11-25T10:00", end: "2026-11-25T11:00", series_id: 9, ...more })
+  /** The change itself, as the panel's pencil opens it: by its place, at its first time. */
+  const change = () => later({ id: placeholder(0), start: "2026-11-11T10:00", end: "2026-11-11T11:00" })
   const inputs = () => whatIf.get().changes.map((c) => c.input)
 
-  it("tried in words, a later time of its repeat moved an hour moves them all, from the first", async () => {
+  it("tried in words, its change moved an hour moves every time of it", async () => {
+    trying("add", { text: "yoga every wed 10am" }, { start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
+    const { user, shell } = open(change())
+    act(() => shell().setEvent((e) => e && { ...e, start: "2026-11-11T11:00", end: "2026-11-11T12:00" }))
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(inputs()).toEqual([{ text: "yoga every wed 10am", start: "2026-11-11T11:00", end: "2026-11-11T12:00", when: "fixed" }])
+    expect(shell().event).toBeNull()
+  })
+  it("and moved to another day, its rule moves with it, which only the answer knew", async () => {
+    trying("add", { text: "yoga every wed 10am" }, { start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
+    const { user } = open(change())
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2026-11-12" } })
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(inputs()).toEqual([{ text: "yoga every wed 10am", start: "2026-11-12T10:00", end: "2026-11-12T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=TH", when: "fixed" }])
+  })
+  it("one time of it pressed on the calendar is that time: moved, it asks which", async () => {
     trying("add", { text: "yoga every wed 10am" }, { start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
     const { user, shell } = open(later())
     act(() => shell().setEvent((e) => e && { ...e, start: "2026-11-25T11:00", end: "2026-11-25T12:00" }))
-    await user.click(screen.getByRole("button", { name: "Update" }))
-    expect(inputs()).toEqual([{ text: "yoga every wed 10am", start: "2026-11-11T11:00", end: "2026-11-11T12:00", when: "fixed" }])
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await user.click(screen.getByRole("button", { name: "This time only" }))
+    expect(whatIf.get().changes.map((c) => [c.command, c.input])).toEqual([["add", { text: "yoga every wed 10am" }], ["edit", { id: placeholder(0, 2), start: "2026-11-25T11:00", end: "2026-11-25T12:00" }]])
     expect(shell().event).toBeNull()
   })
 
   it("is taken out without asking which times, and doesn't say it asks", async () => {
     trying("add", { title: "Yoga", when: "fixed", start: "2026-11-11T10:00", end: "2026-11-11T11:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE" })
-    const { user, shell } = open(later())
+    const { user, shell } = open(change())
     expect(screen.getByText("Tried event")).toBeTruthy()
     expect(screen.queryByText(/^Saving asks/)).toBeNull()
     await user.click(screen.getByRole("button", { name: "Take out" }))

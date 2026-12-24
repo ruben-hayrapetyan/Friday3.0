@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, onTestFinished } from "vitest"
 import { runCommand } from "@/hooks/useCommand"
 import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
 import { stub } from "@/test/stub"
-import { whatIf } from "./store"
+import { addDays } from "@/lib/time"
+import { placeholder, whatIf } from "./store"
 
 afterEach(() => whatIf.stop())
 
@@ -170,6 +171,7 @@ describe("What if, pressed and typed as people do", () => {
   }, 90_000)
 
   it("a break isn't saved for real under “Nothing is saved”: it's held back, and says so", async () => {
+    lands()
     const { client } = await startWhatIf()
     const said: string[] = []
     const out = await runCommand(client, (t) => said.push(t.message), "vacation_add", { start: "2027-03-01", end: "2027-03-03" } as never)
@@ -188,4 +190,87 @@ describe("What if, pressed and typed as people do", () => {
     expect(screen.getByText("Delete a repeat, from one time on")).toBeTruthy()
     expect(screen.getByText("Change a repeat")).toBeTruthy()
   })
+})
+
+// 24 Dec, the audit: a time of a repeat you're trying, clicked and saved, rewrote the whole change (its other times
+// moved or gone, or "7 validation errors for RepeatInput"), and "Just this one" took out all of it. The drawer says
+// "Saving asks: this time, or this and later.", so it asks.
+describe("one time of a repeat you're trying", () => {
+  const TIMES = [990001, 990002]
+  type Fixed = Record<string, unknown> & { start: string }
+  /** `command` tried, its answer a Yoga at 1pm yesterday and today; the drawer opened on today's by `open`. */
+  async function yoga(command: string, input: Record<string, unknown>, open: "calendar" | "pencil" = "calendar") {
+    lands(async (asked) => {
+      const { start, end, changes } = asked as { start: string; end: string; changes: unknown[] }
+      const real = await friday.q<{ fixed: Fixed[] }>("plan", { start, end })
+      const day = (n: number) => addDays(start.slice(0, 10), n) // from yesterday on
+      const times = TIMES.map((id, n) => ({ ...real.fixed[0], id, title: "Yoga", series_id: 77_777, start: `${day(n)}T13:00`, end: `${day(n)}T14:00`, calendar: null, calendar_repeat: false, saves_to_calendar: false, notes: "", location: null, color: null, status: "todo", event_kind: "other" }))
+      return { plan: { ...real, fixed: [...real.fixed, ...times] }, changes: changes.map((_, n) => ({ said: "Yoga", created: n ? [] : TIMES, changed: [] })), verdict: "fits", said: "It fits" }
+    })
+    const view = await startWhatIf()
+    act(() => void whatIf.stage(command, input))
+    const shown = await waitFor(() => {
+      const box = document.querySelector<HTMLElement>(`[data-block-key="F${TIMES[1]}"]`)
+      if (!box) throw new Error("today's Yoga isn't on the calendar yet")
+      return box
+    }, { timeout: 60_000 }) // the sample may still be planning what the tests before this one kept
+    await view.user.click(open === "calendar" ? shown : screen.getByRole("button", { name: "Edit" }))
+    const title = (await screen.findByRole("textbox", { name: "Title" })) as HTMLInputElement
+    expect(title.value).toBe("Yoga")
+    return { ...view, title }
+  }
+  const tried = () => whatIf.get().changes.map((c) => [c.command, c.input])
+  const WEEKLY = { title: "Yoga", when: "fixed", start: "2027-01-06T13:00", end: "2027-01-06T14:00", every: "rrule:FREQ=WEEKLY;BYDAY=WE,TH" }
+  const today = async () => (await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })).today
+
+  it.each([
+    ["a repeat you added", "add", WEEKLY],
+    ["one said in words", "add", { text: "yoga every wed and thu 1pm" }],
+    ["a repeat you changed from a day on", "series_edit", { id: 4, every: "wed,thu", from_date: "2026-10-21" }],
+    ["an event you made repeat", "repeat", { id: 12, every: "rrule:FREQ=DAILY" }],
+  ])("%s: saving asks which times, and this time only changes just that one", async (_, command, input) => {
+    const { user, title } = await yoga(command, input)
+    await user.type(title, " with Sam")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    const which = await screen.findByRole("group", { name: "Change which times" })
+    expect(tried()).toEqual([[command, input]]) // nothing yet: it asks
+    await user.click(within(which).getByRole("button", { name: "This time only" }))
+    await waitFor(() => expect(tried()).toEqual([[command, input], ["edit", { id: placeholder(0, 1), title: "Yoga with Sam" }]]))
+  }, 90_000)
+
+  it("this and later times are changed from that one on, the change before it as it was", async () => {
+    const { user, title } = await yoga("add", WEEKLY)
+    await user.type(title, " with Sam")
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await user.click(await screen.findByRole("button", { name: "This and later times" }))
+    const edit = { id: placeholder(0, 1), title: "Yoga with Sam", from_date: await today() }
+    await waitFor(() => expect(tried()).toEqual([["add", WEEKLY], ["edit", edit]]))
+  }, 90_000)
+
+  it("deleted, it's just this one or the whole change, as you say", async () => {
+    const { user } = await yoga("add", WEEKLY)
+    await user.click(screen.getByRole("button", { name: "Delete" }))
+    expect(tried()).toEqual([["add", WEEKLY]])
+    expect(screen.queryByRole("button", { name: "From this one on" })).toBeNull() // the repeat isn't saved: it has no number to end it by
+    await user.click(screen.getByRole("button", { name: "Just this one" }))
+    await waitFor(() => expect(tried()).toEqual([["add", WEEKLY], ["skip", { id: placeholder(0, 1) }]]))
+    act(() => void whatIf.undoLast())
+    await user.click(document.querySelector<HTMLElement>(`[data-block-key="F${TIMES[1]}"]`) as HTMLElement)
+    await user.click(await screen.findByRole("button", { name: "Delete" }))
+    await user.click(screen.getByRole("button", { name: "The whole change" }))
+    expect(tried()).toEqual([])
+  }, 90_000)
+
+  it("the panel's pencil opens the change itself: saved or taken out whole, with nothing asked", async () => {
+    const { user, title } = await yoga("add", WEEKLY, "pencil")
+    expect(screen.queryByText(/Saving asks/)).toBeNull()
+    expect(screen.getByText("Changes every time of it.")).toBeTruthy()
+    await user.type(title, " with Sam")
+    await user.click(screen.getByRole("button", { name: "Update" }))
+    expect(screen.queryByRole("group", { name: "Change which times" })).toBeNull()
+    expect(tried()).toEqual([["add", expect.objectContaining({ title: "Yoga with Sam", every: WEEKLY.every, start: WEEKLY.start })]])
+    await user.click(await screen.findByRole("button", { name: "Edit" }))
+    await user.click(await screen.findByRole("button", { name: "Take out" }))
+    expect(tried()).toEqual([])
+  }, 90_000)
 })
