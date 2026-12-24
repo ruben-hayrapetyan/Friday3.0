@@ -1,6 +1,6 @@
-"""Two readings the user chose on 24 Dec: "party fri 10pm-1" ends at 1am, and "lab every Thursday 1-4" is 1 to 4pm. Black
-box: the add box's reading, on Thursday 24 Dec 2026, 2pm; glass box on the range reader in core/dates.py. What each must
-leave alone is here too."""
+"""Three readings the user chose on 24 Dec: "party fri 10pm-1" ends at 1am, "lab every Thursday 1-4" is 1 to 4pm, and
+"essay 10h Mon 3pm" is ten hours of work due then. Black box: the add box's reading, on Thursday 24 Dec 2026, 2pm;
+glass box on the range reader in core/dates.py. What each must leave alone is here too."""
 
 from datetime import datetime, timedelta
 
@@ -12,6 +12,7 @@ from friday.core.quickadd import CLASSLIKE, format_line, parse
 from friday.core.time import clock_set
 
 THURSDAY = datetime(2026, 12, 24, 14, 0)
+SCHOOL = ["Assignment", "Reading", "Exam prep", "Class", "Exam"]
 
 
 def fields(text: str) -> dict:
@@ -245,3 +246,101 @@ def test_on_a_24_hour_clock_the_hours_go_on_past_12() -> None:
         assert hours("lab every thursday 14-16") == ("lab", "FREQ=WEEKLY;BYDAY=TH", "14:00-16:00")
         assert hours("work every weekday 9-17")[2] == "09:00-17:00"
         assert hours("lab every thursday 1-4")[2] == "13:00-16:00"
+
+
+# 3. "essay 10h Mon 3pm": work (what the title says it is) longer than the 3 hours Friday plans in a row is no sitting
+# at that time: the time is when it's due. Anything else with a length is an event that long.
+
+
+@pytest.mark.parametrize(
+    ("text", "title", "kind"),
+    [
+        ("essay 10h Mon 3pm", "essay", "Assignment"),
+        ("essay Mon 3pm 10h", "essay", "Assignment"),
+        ("10h essay mon 3pm", "essay", "Assignment"),
+        ("essay 10 hours mon 3pm", "essay", "Assignment"),
+        ("essay ~10h 3pm mon", "essay", "Assignment"),
+        ("essay 10h monday at 3pm", "essay", "Assignment"),
+        ("essay mon 10h 3pm", "essay", "Assignment"),
+        ("essay 10h 3pm for class mon", "essay for class", "Assignment"),
+        ("history paper 10h mon 3pm", "history paper", "Assignment"),
+        ("lab report 10h mon 3pm", "lab report", "Assignment"),
+        ("pset 5 10h mon 3pm", "pset 5", "Assignment"),
+        ("CS 2110 assignment 5 10h mon 3pm", "CS 2110 assignment 5", "Assignment"),
+        ("group project 10h mon 3pm", "group project", "Project"),
+        ("read ch 4 10h mon 3pm", "read ch 4", "Reading"),
+        ("robotics project 10h mon 3pm", "robotics project", "Project"),
+        ("study for chem exam 10h mon 3pm", "study for chem exam", "Exam prep"),
+        ("exam prep 10h mon 3pm", "exam prep", "Exam prep"),
+        ("chem 10h mon 3pm /assignment", "chem", "Assignment"),
+    ],
+)
+def test_long_work_beside_a_time_is_due_then(text: str, title: str, kind: str) -> None:
+    """ "Essay 10h Mon 3pm" was an event from 3pm Monday to 1am."""
+    result = parse(text, THURSDAY, presets=DEFAULT_PRESETS)
+    said = result.fields
+    assert (said["title"], said["due_local"], said["duration_units"]) == (title, "2026-12-28T15:00", 40)
+    assert said["preset"] == kind and not {"start_local", "end_local", "release_local"} & set(said)
+    assert result.warnings == []
+    assert fields(format_line(said)) == said
+
+
+def test_it_is_the_same_as_saying_due() -> None:
+    for text in ("essay 10h mon 3pm", "essay 10h every mon 3pm", "essay 10h 3pm", "essay 10h tonight 11:59",
+                 "essay ~8h-10h mon 3pm", "essay 10h every other friday 5pm"):  # fmt: skip
+        words = text.split()
+        at = next(i for i, w in enumerate(words) if w in ("mon", "every", "3pm", "tonight"))
+        assert fields(text) == fields(" ".join([*words[:at], "due", *words[at:]])), text
+
+
+def test_when_it_may_start_stays_and_never_after_its_due() -> None:
+    said = fields("essay from sat 10h mon 3pm")
+    assert (said["release_local"], said["due_local"]) == ("2026-12-26T04:00", "2026-12-28T15:00")
+    late = fields("essay from tue 10h mon 3pm")
+    assert late.get("due_local", late["release_local"]) >= late["release_local"]
+
+
+def test_and_for_someone_out_of_school() -> None:
+    presets = {k: v for k, v in DEFAULT_PRESETS.items() if k not in SCHOOL}
+    said = parse("essay 10h mon 3pm", THURSDAY, presets=presets).fields
+    assert (said["due_local"], said["duration_units"], said["preset"]) == ("2026-12-28T15:00", 40, "Task")
+
+
+@pytest.mark.parametrize(
+    ("text", "end"),
+    [
+        ("exam 3h mon 9am", "28T12:00"),
+        ("exam 10h mon 9am", "28T19:00"),  # sat, not worked on
+        ("chem prelim 4h mon 9am", "28T13:00"),
+        ("practice exam 4h mon 9am", "28T13:00"),
+        ("chem lab 4h mon 9am", "28T13:00"),
+        ("project meeting 4h mon 9am", "28T13:00"),
+        ("essay workshop 4h mon 9am", "28T13:00"),
+        ("thesis 4h mon 9am", "28T13:00"),  # no kind Friday knows by its name
+        ("flight 10h mon 9am", "28T19:00"),
+        ("shift 10h mon 9am", "28T19:00"),
+        ("work 8h mon 9am", "28T17:00"),
+        ("essay 2h mon 9am", "28T11:00"),  # a sitting of it, then
+        ("essay 3h mon 9am", "28T12:00"),
+        ("essay mon 9am 90m", "28T10:30"),
+        ("essay mon 9am for 10h", "28T19:00"),  # "for" says it lasts that long
+        ("essay for 10h mon 9am", "28T19:00"),
+        ("essay mon 9am-7pm", "28T19:00"),  # and so does an end
+        ("essay 10h mon 9am /event", "28T19:00"),
+    ],
+)
+def test_what_you_sit_through_and_a_shorter_length_are_an_event_that_long(text: str, end: str) -> None:
+    said = fields(text)
+    assert (said["start_local"], said["end_local"]) == ("2026-12-28T09:00", f"2026-12-{end}")
+    assert "duration_units" not in said and "due_local" not in said
+
+
+def test_dinner_two_hours_long_is_at_that_time() -> None:
+    dinner = fields("dinner 2h fri 7pm")
+    assert (dinner["release_local"], dinner["due_local"]) == ("2026-12-25T19:00", "2026-12-25T21:00")
+    assert event("dinner with Sam 2h fri 7pm") == ("dinner with Sam", "2026-12-25T19:00", "2026-12-25T21:00")
+
+
+def test_a_range_you_typed_is_when_the_work_may_go() -> None:
+    said = fields("essay 10h mon 9am-9pm")
+    assert (said["release_local"], said["due_local"]) == ("2026-12-28T09:00", "2026-12-28T21:00")

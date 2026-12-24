@@ -78,6 +78,22 @@ def test_a_kind_said_with_a_slash_is_that_kind(friday: Friday) -> None:
     assert spans(text, read)["preset"] == "/exam-prep"
 
 
+def test_hours_with_no_am_or_pm_and_long_work_as_the_user_chose(friday: Friday) -> None:
+    """24 Dec, the user's answers: "lab every Thursday 1-4" is 1 to 4pm, "essay 10h Mon 3pm" ten hours due then, and
+    "party fri 10pm-1" ends at 1am."""
+    text = "Lab every Thursday 1-4"
+    lab = friday.q("parse", text=text)
+    assert (lab["fields"]["title"], lab["fields"]["rrule"]) == ("Lab", "FREQ=WEEKLY;BYDAY=TH")
+    assert (lab["fields"]["start_local"][11:], lab["fields"]["end_local"][11:]) == ("13:00", "16:00")
+    assert spans(text, lab) == {"repeat": "every Thursday", "at": "1-4"}
+    text = "essay 10h Mon 3pm"
+    essay = friday.q("parse", text=text)
+    assert essay["fields"]["due_local"][11:] == "15:00" and essay["fields"]["duration_units"] == 40
+    assert spans(text, essay) == {"length": "10h", "due_local": "Mon 3pm"}
+    party = friday.q("parse", text="party fri 10pm-1")["fields"]
+    assert (party["start_local"][11:], party["end_local"][11:]) == ("22:00", "01:00")
+
+
 def test_something_at_a_time_reads_as_an_event_an_hour_long_unless_said(friday: Friday) -> None:
     read = friday.q("parse", text="dinner with sam fri 7pm")
     fields = read["fields"]

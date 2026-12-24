@@ -27,7 +27,7 @@ from friday.core.dates import (
     time_start,
     word_said,
 )
-from friday.core.guess import fallback_kind, guess_preset, kind_there
+from friday.core.guess import HANDED_IN, fallback_kind, guess_preset, kind_there
 from friday.core.presets import kind_called
 from friday.core.recurrence import (
     ORDINALS,
@@ -179,6 +179,20 @@ BARE_HOURS = re.compile(r"^([1-9]|1\d|2[0-3])-([1-9]|1\d|2[0-3])$")
 IN_THE_MORNING = {"morning", "mornings"}
 AT_NIGHT = {"evening", "evenings", "night", "nights"}
 PART_OF_DAY = IN_THE_MORNING | AT_NIGHT | {"afternoon", "afternoons"}
+# Longer than this no work is done in one go: "No more than 3h of focused work in a row", the rule everyone starts with.
+ONE_SITTING_MIN = 180
+# What you go to, whatever it's about: an "essay workshop" isn't the essay, a "group project" is a project. What a thing
+# is comes last in English, before "for", "with" and their like.
+GONE_TO = frozenset(
+    "meeting meetings session sessions workshop workshops presentation presentations seminar conference symposium "
+    "hackathon contest competition tournament group club class lab lecture discussion recitation section trip party "
+    "talk panel fair demo showcase defense kickoff retreat camp marathon rehearsal shift hours day night".split()
+)
+BEFORE_WHAT_IT_IS_FOR = re.compile(
+    r"\b(?:for|with|in|on|at|about|to|of|by|from|and|before|after|this|next)\b|[^\w\s'’&-]"
+)
+# An exam is sat for its length; these say it's being got ready for.
+GETTING_READY = re.compile(r"\b(prep\w*|stud(y|ying)|review\w*|cram\w*|revis(e|ing|ion))\b", re.IGNORECASE)
 # After "due" these are words of a title, not a day misspelt: "review due dates 3pm", "due diligence".
 DUE_AND = frozenset("date dates item items work diligence".split())
 
@@ -311,10 +325,14 @@ def parse(
 
     tokens = [Token(m[0], m.start(), m.end()) for m in TOKEN.finditer(text)]
     parser = read(joined(joined(tokens, time_said), range_said))
-    # Only the whole line says that "1-4" is its hours (24 Dec, the user's answer). Read again with that said, so it
-    # means just what "1:00-4:00" does.
+    # Two things only the whole line says (24 Dec, the user's answers): that "1-4" is its hours, and that its time is
+    # when long work is due. Read again with that said, so both mean just what "1:00-4:00" and "due" do.
     if with_hours := parser.with_bare_hours():
         parser = read(with_hours)
+    if with_due := parser.with_work_due():
+        again = read(with_due)
+        if again.is_work_due(parser.fields["title"]):
+            parser = again
     return parser.result
 
 
@@ -348,6 +366,9 @@ class Parser:
         self.first_day: date | None = None  # a repeat's first day, when it isn't today
         self.last_day: date | None = None  # a repeat's end, said before the repeat
         self.for_so_long = False  # a length said with "for": an event's is all of it
+        self.length_said = 0  # the length typed, at its longest
+        self.length_at: tuple[int, int] | None = None  # the words of one said straight after the time, and how many
+        self.ends_as_said = False  # the event's time was a range
         self.release_word = ""  # the word that named the day after "from"
 
     def run(self) -> None:
@@ -788,16 +809,20 @@ class Parser:
         with it."""
         if when.minute is None:
             return 0
-        length = timed_length = None
+        length = timed_length = length_at = None
         if span := parse_time_range(self.words[i + used - 1]):
             length = span[1] - span[0]
         elif said := self.length_after(i + used):
             length = timed_length = said[0]
+            length_at = (i + used, said[1])
             used += said[1]
         if self.timed:
             self.title_at += range(i, i + used)
             return used
-        self.timed_length = timed_length
+        self.timed_length, self.ends_as_said = timed_length, span is not None
+        if timed_length and length_at:
+            self.length_said, self.length_at = timed_length, length_at
+            self.for_so_long = self.for_so_long or self.words[length_at[0]] == "for"
         if length is None:
             length = DEFAULT_FIXED_LENGTH_MIN
             self.result.warnings.append(NO_LENGTH)
@@ -984,6 +1009,7 @@ class Parser:
         # The last length typed wins, so a fixed and an elastic length never both survive.
         self.fields.pop("length_min", None)
         self.fields.pop("elastic_min", None)
+        self.length_said = high or low
         if high is None:
             self.fields["length_min"] = low
             return self.span(i, used, "length", low)
@@ -1353,6 +1379,47 @@ class Parser:
             if not (5 if words & AT_NIGHT else 4) <= int(low) <= 11:
                 return ""
         return hours if parse_time_range(hours) else ""
+
+    def with_work_due(self) -> list[Token]:
+        """The words with "due" before their day and time, when what they say is long work; none when it isn't (24 Dec,
+        the user's answer: "essay 10h Mon 3pm" is ten hours of work due then; it was an event from 3pm to 1am).
+
+        Work is what Friday would guess is an assignment, a project, reading or getting ready for an exam (or a kind you
+        typed that is one), and not something you go to. It's long when it's more than one sitting. With "for", an end
+        of its own, or anything else, the length is the event's."""
+        as_an_event = self.for_so_long or self.ends_as_said or self.week_days or not self.timed
+        if as_an_event or self.length_said <= ONE_SITTING_MIN or not self.is_work():
+            return []
+        at = {t.start: n for n, t in enumerate(self.tokens)}
+        days = {at[s.start] for s in self.result.spans if s.kind in ("at", "on", "due_local")}
+        days -= {n + 1 for n in days if self.words[n] == "on"}  # "on mon 3pm" is one day, not two
+        length, used = self.length_at or (-1, 0)
+        out: list[Token] = []
+        for i, token in enumerate(self.tokens):
+            if i in days:
+                out.append(Token("", token.start, token.start, "due"))
+            if i == length:  # "15:00 10 hours": a length wherever it's said
+                out.append(Token(token.text, token.start, self.tokens[i + used - 1].end, f"~{self.length_said}m"))
+            elif not length < i < length + used:
+                out.append(token)
+        return out
+
+    def is_work(self) -> bool:
+        """Whether the title, or the kind typed, says work to do rather than something at a time."""
+        if any(s.kind == "preset" for s in self.result.spans):
+            return self.fields["preset"] in SCHOOLWORK
+        title = self.fields["title"]
+        kind = guess_preset(title, SCHOOLWORK) or ("Assignment" if HANDED_IN.search(title) else None)
+        words = [w for w in BEFORE_WHAT_IT_IS_FOR.split(title.lower())[0].split() if w.isalpha()]
+        if kind is None or (words and (words[-1] in GONE_TO or words[0] in ("go", "attend"))):
+            return False
+        return kind != "Exam prep" or bool(GETTING_READY.search(title))
+
+    def is_work_due(self, title: str) -> bool:
+        """Whether the line reads as work with a length, this title and a due it can be done by."""
+        sized = "duration_units" in self.fields or "min_units" in self.fields
+        in_time = self.fields.get("release_local", "") < self.fields.get("due_local", "")
+        return sized and in_time and not self.timed and self.fields["title"] == title
 
     def set_amount(self) -> None:
         length = self.fields.pop("length_min", None)

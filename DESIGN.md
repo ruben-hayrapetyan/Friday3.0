@@ -654,6 +654,7 @@ One line becomes an `add` input. Tokens may appear in any order, and what remain
 | a bare `D` with no time | due that day, as an errand | `groceries sat` |
 | `from D` | release | `from mon` |
 | `at D` [`for DUR`] | fixed time; a date with a time needs no `at`, and a bare length after it needs no `for` | `at fri 3pm for 1h`, `sat 3pm 30m` |
+| a time beside long work | the time is when it's due: schoolwork by its title (or its typed kind) with a length over 3 hours, one sitting, and no `for` or end; what you go to and anything shorter stays an event that long | `essay 10h mon 3pm`; `exam 3h mon 9am` is an event |
 | `~DUR` / `~DUR-DUR` | length / elastic range (a bare `2h` is a length too) | `~3h`, `~20m-45m`, `2h` |
 | `open` (last word) | an open item, preset Side project | `read dune open` |
 | `every R` [`Nx`] | series; count per window. `until D` ends it wherever it's said; an `every` Friday can't read stays in the title, and the add box says it won't repeat | `every week 3x`, `every mon, wed and fri`, `every wed 7pm-9pm until dec 10` |

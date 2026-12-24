@@ -206,3 +206,16 @@ def test_a_lab_every_thursday_is_on_the_calendar_from_one_to_four(app: App) -> N
         ("Thu 12-24 13:00", "Thu 12-24 16:00"),
         ("Thu 12-31 13:00", "Thu 12-31 16:00"),
     ]
+
+
+def test_ten_hours_of_an_essay_are_work_due_then(app: App) -> None:
+    item = app.do("add", text="essay 10h Mon 3pm")["item"]
+    assert (item["title"], item["preset"], item["due"], item["start"]) == (
+        "essay",
+        "Assignment",
+        "2026-12-28T15:00",
+        None,
+    )
+    assert app.table("items")[0]["duration_units"] == 40
+    exam = app.do("add", text="exam 3h mon 9am")["item"]
+    assert (exam["start"], exam["end"]) == ("2026-12-28T09:00", "2026-12-28T12:00")

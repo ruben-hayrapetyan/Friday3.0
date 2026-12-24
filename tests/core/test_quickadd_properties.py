@@ -271,7 +271,7 @@ def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str,
         assert not (s1 == "pm" and s2 == "")
 
 
-# 24 Dec, the user's answer: "lab every Thursday 1-4" is 1 to 4pm.
+# 24 Dec, the user's answers: "lab every Thursday 1-4" is 1 to 4pm, "essay 10h Mon 3pm" ten hours due then.
 DAYS_SAID = ["every thursday", "thursdays", "every mon and wed", "every day", "daily", "weekdays", "mwf", "fri",
              "tomorrow", "next friday", "dec 1"]  # fmt: skip
 COUNTING = ["ch", "chapters", "pages", "problems", "questions", "sets", "hw", "unit", "sections", "slides", "act"]
@@ -297,6 +297,19 @@ def test_two_numbers_after_a_day_read_as_the_same_hours_with_their_minutes(
 def test_two_numbers_after_a_word_they_number_never_do(word: str, day: str, low: int, high: int) -> None:
     said = quick(f"do {word} {low}-{high} {day}")
     assert not {"start_local", "release_local"} & set(said)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.sampled_from(["essay", "history paper", "pset", "read ch 4", "robotics project", "meeting", "exam", "trip"]),
+    st.integers(5, 48).map(lambda quarters: quarters * 15),
+    st.sampled_from(["fri 3pm", "tomorrow 9am", "3pm fri", "monday at 5pm"]),
+    st.booleans(),
+)
+def test_a_length_beside_a_time_is_the_works_or_the_events(title: str, minutes: int, when: str, first: bool) -> None:
+    said = quick(f"{title} {minutes}m {when}" if first else f"{title} {when} {minutes}m")
+    work = title not in ("meeting", "exam", "trip") and minutes > 180
+    assert said == quick(f"{title} ~{minutes}m due {when}" if work else f"{title} {when} for {minutes}m")
 
 
 @settings(max_examples=200, deadline=None)
