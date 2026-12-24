@@ -127,6 +127,29 @@ describe("Delete, clicked twice before Friday answers", () => {
   })
 })
 
+describe("a new event, with the to-do list opened before Friday answers", () => {
+  const dentist = () => ({ ...draftAt("2026-11-12T14:00"), title: "Dentist" })
+  async function adding(answer: unknown) {
+    let give!: (out: unknown) => void
+    const { user, sent, shell } = open(dentist(), { add: () => new Promise((go) => (give = go)) })
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    await waitFor(() => expect(sent("add")).toHaveLength(1))
+    act(() => shell().setDrawer(true))
+    await act(async () => give(answer))
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    act(() => shell().setDrawer(false))
+    return shell
+  }
+  it("isn't back as a draft once it's added, to be added twice", async () => {
+    const shell = await adding(done)
+    expect(shell().event).toBeNull()
+  })
+  it("is, refused", async () => {
+    const shell = await adding(refused("Friday couldn't add it"))
+    expect(shell().event).toMatchObject({ id: null, title: "Dentist" })
+  })
+})
+
 describe("an all-day event's days", () => {
   it("say why it can't be saved with its last day before its first", () => {
     open(gym({ start: "2026-11-06T00:00", end: "2026-11-08T00:00" }))

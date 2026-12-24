@@ -35,6 +35,7 @@ import { Search } from "@/search/Search"
 import { Drawer, DrawerFrame } from "@/todo/Drawer"
 import { useWhatIf, whatIf } from "@/whatif/store"
 import { WhatIfPanel } from "@/whatif/WhatIfPanel"
+import { unsaved } from "./eventDraft"
 import { draftAt, EventPane } from "./EventPane"
 import { TodoPage } from "@/todo/TodoPage"
 import { nextHour, placeAfter, useHost } from "./host"
@@ -209,7 +210,7 @@ function useShellKeys() {
 }
 
 /** The Mac app's menus and hotkeys. The calendar's actions bring you to the calendar first. */
-function useHostActions() {
+export function useHostActions() {
   const { today, place, setPlace, setPop, setDialog, setDrawer, drawer, setEvent, askClaude, setTour, pop, dialog, event } = useShell()
   // A menu's shortcut or a hotkey again closes what it opened, when Friday was already in front (shell/toggles.ts).
   const again = (opener: Opener) => closes(opener, { dialog, pop, newEvent: event?.id === null }, wasInFront())
@@ -224,9 +225,11 @@ function useHostActions() {
     if (moved) return (toPlan(), setPlace(moved))
     switch (request.action) {
       case "newEvent":
-        if (again("newEvent")) return setEvent(null)
+        // from another page it isn't on screen, so there's nothing to close; what you were writing there is kept (24
+        // Dec, the audit: it was thrown away, and nothing showed)
+        if (location.pathname === "/" && again("newEvent")) return setEvent(null)
         toPlan()
-        return setEvent(draftAt(nextHour(nowMin())))
+        return setEvent((now) => (now?.id === null && unsaved(now) ? now : draftAt(nextHour(nowMin()))))
       case "newTodo":
         if (request.why) toast({ message: request.why, tone: "error" })
         return location.pathname === "/" ? setDrawer(true) : navigate("/todo"), focusAdd(request.argument)
@@ -236,7 +239,7 @@ function useHostActions() {
         return again("ask") ? setDialog(null) : askClaude()
       case "drawer":
         toPlan()
-        return setDrawer(request.argument === "open" || !drawer)
+        return setDrawer(request.argument === "open" || location.pathname !== "/" || !drawer) // from another page, to see it
       case "go":
         return navigate(request.argument ?? "/")
       case "ways":

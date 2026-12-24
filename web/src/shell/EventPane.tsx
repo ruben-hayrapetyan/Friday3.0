@@ -65,7 +65,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
 /** The event open in the drawer. Each opening is its own pane (keyed by `draft.opened`): what an earlier one was
  * asking or sending isn't this one's. */
 export function EventPane({ draft }: { draft: EventDraft }) {
-  const { setEvent, today } = useShell()
+  const { setEvent, closeEvent, today } = useShell()
   const { light } = useLook()
   const add = useCommand("add", { label: () => `Added ${draft.title || "the event"}`, optimistic: (c, input) => placeEvent(c, input, standIn()) })
   const edit = useCommand("edit", { label: () => `Saved ${draft.title}`, optimistic: placeEvent })
@@ -128,7 +128,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const standIn = () => ({ category_color: categoryPaint(draft.title, settings?.categories?.categories ?? []), calendar_color: savingTo?.color ?? null })
   const autoName = auto?.color ? `${PIGMENTS.find((p) => p.id === auto?.color)?.name ?? auto.color}, ${auto.from}` : `Unmarked, ${auto?.from ?? "no category matches"}`
   const valid = draft.title.trim() !== "" && (draft.allDay ? lastDay >= day : toMin(draft.end) > toMin(draft.start))
-  const close = () => mine(() => null)
+  const close = () => closeEvent(draft.opened)
   // A calendar's own repeat changes there: this time only, never asked (review, 8 Nov)
   const repeating = !isNew && draft.seriesId !== null && staged === null && !external
   const movable = !isNew && draft.id != null && staged === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
