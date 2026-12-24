@@ -109,6 +109,19 @@ def test_what_you_did_of_it_before_counts_and_a_class_still_stops_it(app: App) -
     assert app.do("now")["current"]["end"] == "2026-10-19T12:45"
 
 
+def test_an_event_you_work_through_doesnt_stop_what_youre_timing(app: App) -> None:
+    """25 Dec, seen on the phone: what you time was said to end at the start of a fair you'd told Friday you work
+    through. Going to it after all, or a hidden calendar's you count as busy, still stops it."""
+    essay = app.do("add", title="Essay", duration_min=120)["item"]["id"]
+    fair = event(app, "Career fair", "2026-10-19T10:00", "2026-10-19T17:00", free=True)
+    app.at("2026-10-19T09:00").do("start", id=essay)
+    assert app.do("now")["current"]["end"] == "2026-10-19T11:00"
+    event(app, "Class", "2026-10-19T10:30", "2026-10-19T11:30")
+    assert app.do("now")["current"]["end"] == "2026-10-19T10:30"
+    app.do("edit", id=fair, free=False)
+    assert app.do("now")["current"]["end"] == "2026-10-19T10:00"
+
+
 def test_what_fits_the_gap_says_how_much_of_it_a_goal_or_a_side_project_would_take(app: App) -> None:
     """The command line's "Fits this gap" said 0 minutes for a goal: only a fixed length was looked at."""
     app.do("series_add", title="Guitar", preset="Goal", amount="target", target_min=240, every="week")

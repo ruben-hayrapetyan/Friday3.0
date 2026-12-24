@@ -189,7 +189,7 @@ describe("Schedule", () => {
     expect(sentAs("settings_set")).toEqual([])
   })
 
-  it("a buffer picked while its rule is off turns it on; off, it reads None; one set in Rules is among the choices", async () => {
+  it("a buffer picked while its rule is off turns it on; off, it reads None; one saved in between reads as the quarter hours the plan keeps", async () => {
     // "Buffer saved", and the plan had none: the rule stayed off
     const { rules } = await settings()
     const others = (rules as Settings[]).filter((r) => r.type !== "buffer")
@@ -207,11 +207,12 @@ describe("Schedule", () => {
     await answered(client)
     await friday.c("settings_set", { key: "rules", value: buffer({ params: { minutes: "10m", by_area: { "CHEM 2090": "20m" }, by_preset: {} } }) })
     await client.invalidateQueries()
-    await waitFor(() => expect(pressed()).toEqual(["10 min"]))
-    expect(within(field("Buffer between blocks")).getAllByRole("button").slice(0, 5).map((b) => b.textContent)).toEqual(["None", "10 min", "15 min", "30 min", "45 min"])
+    // 24 Dec, the user's answer: quarter hours only (this pinned "10 min", and "20 min" for the tag)
+    await waitFor(() => expect(pressed()).toEqual(["15 min"]))
+    expect(within(field("Buffer between blocks")).getAllByRole("button").slice(0, 4).map((b) => b.textContent)).toEqual(["None", "15 min", "30 min", "45 min"])
     await user.click(screen.getByRole("link", { name: "Tags/Kinds" }))
     const chem = await waitFor(() => (screen.getAllByRole("textbox", { name: "Tag name" }) as HTMLInputElement[]).find((t) => t.value === "CHEM 2090")!.closest(".fr-row") as HTMLElement)
-    expect(within(chem).getByRole("button", { name: "20 min" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(chem).getByRole("button", { name: "30 min" }).getAttribute("aria-pressed")).toBe("true")
     await friday.c("settings_set", { key: "rules", value: rules })
   })
 })
@@ -553,7 +554,7 @@ describe("Calendars", () => {
     await user.clear(name)
     expect(save().disabled).toBe(true)
     expect(screen.getByText("A category needs a name.")).toBeTruthy()
-    expect(name.style.boxShadow).toContain("--fr-due")
+    expect(name.style.boxShadow).toContain("--fr-now")
     await user.type(name, "Trips")
     expect(save().disabled).toBe(false)
     expect(name.style.boxShadow).toBe("")
@@ -563,7 +564,7 @@ describe("Calendars", () => {
     await user.type(filter, "(")
     expect(save().disabled).toBe(true)
     expect(screen.getByText("The filter’s pattern can’t be read.")).toBeTruthy()
-    expect(filter.style.boxShadow).toContain("--fr-due")
+    expect(filter.style.boxShadow).toContain("--fr-now")
     await user.type(filter, "x)")
     expect(save().disabled).toBe(false)
     await user.type(screen.getByRole("textbox", { name: "Trips: always when its title has" }), "(")
@@ -623,13 +624,12 @@ describe("Google's own connection", () => {
 })
 
 describe("Back up", () => {
-  it("says how to restore one, step by step", async () => {
-    // "copy it into Friday's data folder", where Friday never looks at a file of that name
+  it("restores one with a button beside it, with no files to move by hand", async () => {
+    // "copy it into Friday's data folder", where Friday never looks at a file of that name; then four steps in Finder,
+    // until 24 Dec, the user's answer: Restore
     await openFriday("/settings/integrations")
     const well = (await screen.findByText("Back up")).closest(".fr-well")!
-    await waitFor(() => expect(well.textContent).toMatch(/open its data folder \((~\/|\/)[^)]+\), move/)) // this server's own (24 Dec, the audit), not the Mac app's
-    const words = well.textContent!
-    for (const said of ["quit Friday", "move friday.db, friday.db-wal and friday.db-shm out", "put the backup there, named friday.db", "open Friday"]) expect(words).toContain(said)
-    expect(words).not.toMatch(/copy it into/)
+    expect(within(well as HTMLElement).getByRole("button", { name: "Restore…" })).toBeTruthy()
+    expect(well.textContent).not.toMatch(/copy it into|friday\.db|quit Friday/)
   })
 })

@@ -179,14 +179,15 @@ def test_a_plain_stop_of_it_and_a_done_that_names_nothing_say_so_as_before(app: 
     assert app.do("item", id=essay)["item"]["status"] == "todo"
 
 
-# 24 Dec, the audit: a Start under a minute late counts from when it came, a Pause over a minute late from its tap,
-# which can be before it: the Pause was refused, and the timer went on until you noticed.
+# 24 Dec, the audit: a Pause can seem to be from just before its Start: the Pause was refused, and the timer went on
+# until you noticed. The Start counted from when it came, up to a minute after its tap; now from its tap (24 Dec, the
+# user's answer), it's one begun on the Mac, whose clock can be ahead of the phone's.
 
 
 @pytest.mark.parametrize("done", [False, True])
 def test_a_pause_tapped_before_its_start_came_in_ends_it_with_nothing_counted(app: App, done: bool) -> None:
     essay = task(app, "essay")
-    app.at("2026-10-19T10:01").do("start", id=essay)  # tapped at 10:00:20
+    app.at("2026-10-19T10:01").do("start", id=essay)  # on the Mac
     out = app.at("2026-10-19T10:03").do("stop", id=essay, at="2026-10-19T10:00:30", done=done)
     assert running(app) == {} and timed(app, essay) == []
     assert "0 s, too short to count" in out["message"]

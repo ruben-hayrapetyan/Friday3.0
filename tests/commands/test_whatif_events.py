@@ -89,3 +89,20 @@ def test_the_page_knows_a_try_another_window_stopped() -> None:
     """It asks again by itself on those words (web/src/whatif/store.ts), so they can't change here alone."""
     page = Path(__file__).parents[2] / "web" / "src" / "whatif" / "store.ts"
     assert f"/{REPLACED}/i" in page.read_text()
+
+
+def test_an_all_day_event_skipped_or_gone_to_is_tried_and_shown_so(app: App) -> None:
+    """24 Dec, the user's answer: its card has the two answers, and What if tries them as a timed event's."""
+    fair = app.do("add", title="Career fair", when="fixed", start="2026-10-20T00:00", end="2026-10-21T00:00",
+                  blocks_time=True)["item"]["id"]  # fmt: skip
+    replan(app.conn, app.now_utc)
+
+    def shown(out: dict) -> tuple:
+        event = next(f for f in out["plan"]["fixed"] if f["id"] == fair)
+        return event["left_out"], event["blocks_time"]
+
+    assert shown(tried(app, ("event_choice", {"id": fair, "choice": "skip"}))) == ("skipped", False)
+    assert shown({"plan": app.do("plan")}) == (None, True), "only tried"
+    app.do("event_choice", id=fair, choice="skip")
+    assert shown(tried(app, ("event_choice", {"id": fair, "choice": "going"}))) == (None, True)
+    assert shown({"plan": app.do("plan")}) == ("skipped", False)

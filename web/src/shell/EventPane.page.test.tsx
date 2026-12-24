@@ -237,3 +237,33 @@ describe("an event What if made", () => {
     expect(whatIf.get().changes.map((c) => [c.command, c.input])).toEqual([["repeat", { id: 7, every: "tue" }], ["skip", { id: -3 }]])
   })
 })
+
+// 24 Dec, the user's answer: guests and a video call were left behind without a word when an event went to another
+// service's calendar (Friday can't take them along: they're the service's own)
+describe("the Calendar menu says what stays behind", () => {
+  const google = (id: string, name: string, more: object = {}) => ({ id, name, writable: true, on: true, account: "you@school.edu", color: null, ...more })
+  const CALENDARS = { calendars: [google("classes", "Classes"), google("research", "Research")], google_calendars: [google("classes", "Classes"), google("research", "Research")], mac_calendars: [{ ...google("home", "Home"), account: "iCloud", type: "caldav" }] }
+  const at = (detail: object) => open(gym({ calendar: "Classes", saves_to_calendar: true }), { ...CALENDARS, item: { item: { id: 7, title: "Gym", start: "2026-11-12T14:00", end: "2026-11-12T15:00" }, blocks: [], ...detail } })
+  const lines = () => screen.getAllByRole("option").map((o) => [...o.querySelectorAll(".fr-menu-hint")].map((h) => h.textContent))
+  const behind = "Its 3 guests and video call stay behind"
+
+  it("under each calendar of another service and Only Friday, before you pick", async () => {
+    const { user } = at({ stays_behind: behind, whole_to: ["classes", "research"] })
+    await user.click(await screen.findByRole("button", { name: "Calendar" }))
+    await waitFor(() => expect(screen.getByRole("option", { name: /^Home/ }).textContent).toContain(behind))
+    expect(lines()).toEqual([["Taken off its calendar, kept here", behind], ["you@school.edu"], ["you@school.edu"], ["iCloud", behind]])
+    // heard with its calendar by someone who can't see it
+    expect(screen.getByRole("option", { name: new RegExp(`Home\\s*iCloud\\s*${behind}`) })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Calendar" }).textContent).not.toContain("stay behind")
+  })
+  it("nothing for an event with none of it, nor before Friday has answered", async () => {
+    const { user } = at({ stays_behind: null, whole_to: [] })
+    await user.click(await screen.findByRole("button", { name: "Calendar" }))
+    expect(lines().flat().join()).not.toContain("behind")
+  })
+  it("nor for a new event, which has nothing to leave", async () => {
+    const { user } = open({ ...draftAt("2026-11-12T14:00"), title: "Shift" }, CALENDARS)
+    await user.click(await screen.findByRole("button", { name: "Calendar" }))
+    expect(lines().flat().join()).not.toContain("behind")
+  })
+})

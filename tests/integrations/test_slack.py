@@ -13,7 +13,7 @@ import pytest
 from friday.integrations import oauth, slack, sync
 from friday.integrations.base import ConnectorError
 from friday.planner.store import load_settings
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 
 ME, NOW = "U0MARIA", 1_792_500_000.0
 TOKEN = json.dumps({"access_token": "xoxp-stand-in"})
@@ -144,11 +144,12 @@ def test_chat_that_asks_nothing_stays_out_of_the_inbox(app: App, fake: FakeSlack
 def test_with_no_ai_mentions_wait_unread_and_the_box_says_why(app: App, fake: FakeSlack) -> None:
     from friday.commands.fetching import extract_pending
 
+    with_claude(app)
     fake.mention("<@U0MARIA> can you send the deck?", now=time.time())
     app.do("integration_connect", kind="slack", token=TOKEN)
     settings = load_settings(app.conn)
     sync.sync_all(app.conn, settings, app.now_utc, asked=True)
-    extract_pending(app.conn, settings, app.now_utc, 1, None)  # no AI connected (the test's settings have none)
+    extract_pending(app.conn, settings, app.now_utc, 1, None)  # Claude was chosen, and there's none here
     assert app.table("suggestions") == []
     (source,) = [s for s in app.table("sources") if s["kind"] == "slack"]
     assert "waits unread" in (source["last_error"] or "")

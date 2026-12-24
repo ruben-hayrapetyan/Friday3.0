@@ -15,11 +15,12 @@ from friday.api.commands import Changed, EventCalendarInput
 from friday.api.types import Empty
 from friday.api.views import CalendarTarget
 from friday.commands.calendars import google_calendars
-from friday.commands.eventwrites import MAX_TRIES, new_event_calendars, writes_to
-from friday.commands.fields import require_item
+from friday.commands.eventwrites import MAX_TRIES, new_event_calendars, reaches_both, writes_to
+from friday.commands.fields import links, require_item
+from friday.commands.lastread import what_it_has
 from friday.commands.registry import Ctx, command
 from friday.commands.series import is_external, keep_calendar
-from friday.core.db import rows
+from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
 from friday.planner.hidden import calendar_named
 from friday.planner.store import event_links, kv_get
@@ -109,6 +110,39 @@ def event_calendar(ctx: Ctx, inp: EventCalendarInput) -> Changed:
 
 # What's still to be written for an event, oldest first; one written. (SQLite reads its words in any case.)
 WAITING = "SELECT id, op, calendar_id, tries, taken_utc FROM event_writes WHERE user_id = ? AND item_id = ? AND done_utc IS NULL AND op IN ('save', 'move') ORDER BY id"  # noqa: E501  # pragma: no mutate
+
+
+def stays_behind(ctx: Ctx, item: Item) -> tuple[str | None, list[str]]:
+    """What an event's calendar has of it that Friday can't take to another service's, in words, and the calendars it
+    goes to whole: Google's that one account of yours may change with it, and the Mac's in its own account (24 Dec, the
+    user's answer: an event's guests and its call were gone without a word)."""
+    link = links(ctx).get(item.id or 0) if item.when == "fixed" else None
+    if link is None or link.calendar_id is None:
+        return None, []
+    raw = one(ctx.conn, "SELECT content FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+              [link.source_id, link.event_id])  # fmt: skip
+    has = what_it_has(raw["content"] if raw else None)
+    if not has:
+        return None, []
+    kept = "google_calendars" if link.kind == "gcal" else "mac_calendars"
+    listed = {c["id"]: c for c in kv_get(ctx.conn, kept, [], ctx.user_id) or []}
+    here = link.calendar_id
+    mine = listed.get(here, {})
+
+    def whole(c: dict[str, Any]) -> bool:
+        if link.kind == "gcal":
+            return c["id"] == here or reaches_both(listed, here, c["id"]) is not None
+        return c["id"] == here or (c.get("account"), c.get("type")) == (mine.get("account"), mine.get("type"))
+
+    return said_to_stay(has), [cid for cid, c in listed.items() if whole(c)]
+
+
+def said_to_stay(has: dict[str, Any]) -> str:
+    """ "Its 3 guests and video call stay behind"."""
+    counted = [(has.get("guests", 0), "guest"), (has.get("files", 0), "attachment"), (has.get("call", 0), "video call")]
+    parts = [word if n == 1 else f"{n} {word}s" for n, word in counted if n]
+    joined = " and ".join(p for p in (", ".join(parts[:-1]), parts[-1]) if p)
+    return f"Its {joined} {'stays' if sum(n for n, _ in counted) == 1 else 'stay'} behind"
 
 
 def queue(ctx: Ctx, item_id: int, op: str, calendar: str, was: str) -> None:

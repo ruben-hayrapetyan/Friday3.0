@@ -17,11 +17,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from friday.server import mac_connections
+
 log = logging.getLogger("friday.phone")
 
 THIS_MAC = {"127.0.0.1", "::1", "localhost"}
 TEST_CLIENT = "testclient"  # Starlette's test client: its requests come from here, to "testserver"
-PROC = Path("/proc")  # Linux's own word on this computer's connections (`net/tcp`); a Mac has no such folder
+PROC = Path("/proc")  # Linux's own word on this computer's connections (`net/tcp`); a Mac has its own list
 
 
 @dataclass
@@ -58,9 +60,10 @@ def from_this_mac(client: str | None) -> bool:
 def another_accounts(client: tuple[str, int] | None, serving: tuple[str, int | None] | None) -> bool:
     """Whether a request from this computer came from another account on it, by each end's port, as Linux lists whose a
     connection is (23 Dec, the audit: with two accounts on a Linux computer, the second person opened the first one's
-    Friday in their own browser, and could change it). The computer's own services (root's) are let in; one closed as
-    soon as it asked is listed as root's whoever's it was, so it isn't. Where nothing says, no, as before."""
-    if client is None or serving is None:
+    Friday in their own browser, and could change it); on a Mac, as it lists them (mac_connections.py, 24 Dec). The
+    computer's own services (root's) are let in; one closed as soon as it asked is listed as root's whoever's it was, so
+    it isn't. Where nothing says, no, as before."""
+    if client is None or serving is None or serving[1] is None:
         return False
     for table in ("tcp", "tcp6"):
         try:
@@ -72,7 +75,7 @@ def another_accounts(client: tuple[str, int] | None, serving: tuple[str, int | N
                 _, here, there, _, _, _, _, uid, _, inode, *_ = row.split()
                 if (port_of(here), port_of(there)) == (client[1], serving[1]):
                     return int(uid) != os.getuid() and (int(uid) != 0 or inode == "0")
-    return False
+    return mac_connections.another_accounts(client, serving[1], os.getuid())
 
 
 def port_of(address: str) -> int:

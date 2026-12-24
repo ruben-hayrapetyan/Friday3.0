@@ -16,6 +16,7 @@ import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
 import { startWhen, when } from "@/lib/format"
+import { NoAi, useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { ADD_BOX } from "./focusAdd"
@@ -73,6 +74,8 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     ...("duration_min" in manual && !manual.duration_min ? { friday_decides: true } : {}), // over a length in the line
   })
   const ai = useAsk(text)
+  const { none } = useAi()
+  const [unasked, setUnasked] = useState<string | null>(null) // the line asked about with no AI chosen: where to choose one
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
@@ -294,9 +297,12 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
                 </button>
               </>
             ) : (
-              <button className="fr-link" onClick={ai.ask}>
-                <Icon name="sparkle" /> Ask AI to read this
-              </button>
+              <>
+                <button className="fr-link" onClick={() => (none ? setUnasked(text) : ai.ask())}>
+                  <Icon name="sparkle" /> Ask AI to read this
+                </button>
+                {unasked === text && <NoAi>No AI is chosen.</NoAi>}
+              </>
             ))
           )}
           {ai.error && <span style={{ color: "var(--fr-due)" }}>{ai.error}</span>}

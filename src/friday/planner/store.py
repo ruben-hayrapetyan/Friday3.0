@@ -21,6 +21,13 @@ def load_settings(conn: sqlite3.Connection, user_id: int = 1) -> dict[str, Any]:
     return settings | {"categories": settings["categories"].model_copy(update={"school": settings["school"]})}
 
 
+def another_ai(conn: sqlite3.Connection, asked: Any, user_id: int = 1) -> bool:
+    """Whether you've chosen another AI, or none, since the AI settings `asked` were read. A document or a list of
+    events takes the AI up to minutes, one after another: with None chosen meanwhile, nothing more goes to it (24 Dec,
+    the user's answer)."""
+    return load_settings(conn, user_id)["llm"].provider != asked.provider
+
+
 def settings_version(conn: sqlite3.Connection, user_id: int = 1) -> int:
     found = one(conn, "SELECT max(version) AS v FROM settings WHERE user_id = ?", [user_id])
     return int(found["v"] or 0) if found else 0

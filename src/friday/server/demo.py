@@ -19,6 +19,9 @@ from friday.sim.profiles import PROFILES
 from friday.sim.sample import SAMPLE_DAY, ZONE, term
 from friday.sim.whole import made_whole
 
+# As the sample student has set it up: Google and mail read, and Claude chosen to read them (a new Friday has no AI)
+CHOSEN = (("gcal", {"read": ["primary"]}), ("gmail", {"enabled": True}), ("llm", {"provider": "claude"}))
+
 
 def run_demo(
     folder: Path,
@@ -49,7 +52,7 @@ def run_demo(
                 with redirect_stdout(None):  # its last line is for your own Friday: "Start it with `fridayd`"
                     initialize(making, ZONE.key, "23:30", "07:30", 60)
                 conn = connect(making)
-                for key, value in (("gcal", {"read": ["primary"]}), ("gmail", {"enabled": True})):
+                for key, value in CHOSEN:
                     run(conn, "settings_set", {"key": key, "value": value}, now_utc=clock(), actor="cli",
                         provisional=False)  # fmt: skip
                 conn.close()
@@ -65,8 +68,9 @@ def run_demo(
     day = date.fromisoformat(made_for)
     sample = cornell.term(student, day) if student else term(day)
     address = cornell.address(student) if student else "student@cornell.edu"  # the stand-in account
-    jobs.SAMPLE_APIS.update(google={address: sample.google}, mail={address: sample.gmail}, client=sample.ai)
-    llm.client = lambda *_: sample.ai  # "Ask AI" too, whichever AI is chosen
+    jobs.SAMPLE_APIS.update(google={address: sample.google}, mail={address: sample.gmail})
+    # whichever AI is chosen, for "Ask AI" and the jobs alike; None asks none, in the demo too (24 Dec)
+    llm.client = lambda settings=None: None if llm.provider_of(settings) == "none" else sample.ai
     who = f"{student.name}: {student.about}" if student else "a sample term"
     print(f"Made-up sample data ({who}; not your calendars or mail) in {folder}, at http://localhost:{port}.")
     serve(db_path, "127.0.0.1", port, clock)

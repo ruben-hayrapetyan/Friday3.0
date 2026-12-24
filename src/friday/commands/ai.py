@@ -26,12 +26,14 @@ def ai_check(ctx: Ctx, inp: Empty) -> list[ModelCheck]:
     """Ask each model Friday uses for a one-word answer, the way Friday asks; say what came back."""
     client = llm.client(ctx.settings["llm"])
     budget = ctx.settings["llm"]
-    jobs = [(budget.model, "Reads mail and documents"), (budget.small_model, "Sorts what comes in")]
+    # what's asked here is Google's agy, which isn't given mail (24 Dec)
+    reads = "Reads documents" if llm.on_show(budget) else "Reads mail and documents"
+    jobs = [(budget.model, reads), (budget.small_model, "Sorts what comes in")]
     out = []
     for model, job in jobs:
         if client is None:
             said = llm.missing(budget)
-            out.append(ModelCheck(model=model, job=job, ok=False, said=said))
+            out.append(ModelCheck(model=model or "None", job=job, ok=False, said=said))
             continue
         try:
             found, _ = extract.call(client, model, "Answer ok: true.", [{"type": "text", "text": "Ping"}], PING)

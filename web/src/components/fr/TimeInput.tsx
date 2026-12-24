@@ -112,7 +112,7 @@ export function TimeInput(props: {
         style={{
           ...style,
           ...(style?.flex ? { flex: 1, width: "100%" } : {}),
-          ...(editing && text.trim() && !read ? { boxShadow: "0 0 0 1px var(--fr-due)" } : {}),
+          ...(editing && text.trim() && !read ? { boxShadow: "0 0 0 1px var(--fr-now)" } : {}),
         }}
       />
       {ghost && (

@@ -5,7 +5,7 @@ import { type AiState, ClaudeSetup } from "./AiConnect"
 
 // The choice between Claude Code and an API key (C95, 10 Nov: "right now it is very hard/impossible for friday users
 // to input an api key for an ai that is using the cli").
-const base: AiState = { provider: "claude", name: "Claude", ready: true, key: false, cli: true, command: "claude", via: "command", why: null, note: null, base_url: null }
+const base: AiState = { provider: "claude", none: false, name: "Claude", ready: true, key: false, cli: true, command: "claude", via: "command", why: null, note: null, base_url: null }
 
 function shown(ai: Partial<AiState>): string {
   return renderToStaticMarkup(

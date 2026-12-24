@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from friday.core.items import FieldError
+from friday.core.settings import in_quarters
+from friday.engine.rules import parse_units
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
 
@@ -87,11 +89,58 @@ def test_a_rule_that_isnt_there_is_said_by_its_name(app: App) -> None:
         app.do("rule_remove", name="nope")
 
 
-def test_breathing_room_once_set_says_how_much(app: App) -> None:
+# 24 Dec, the user's answer: breathing room goes in quarter hours, as the plan does. Rules offered every five minutes,
+# and said 10m where the plan kept 15 (this test pinned "10m").
+@pytest.mark.parametrize(
+    ("saved", "said"),
+    [
+        ("15m", "15m"),
+        ("45m", "45m"),
+        ("1h", "60m"),
+        ("10m", "15m (you set 10m; the plan goes by quarter hours)"),
+        ("50m", "60m (you set 50m; the plan goes by quarter hours)"),
+        (2, "30m"),  # a bare number is quarter hours already
+    ],
+)
+def test_breathing_room_once_set_says_how_much_the_plan_keeps(app: App, saved: str | int, said: str) -> None:
+    set_buffer(app, saved)
+    assert find(app, "buffer")["sentence"] == f"Breathing room between blocks: {said}"
+
+
+def set_buffer(app: App, minutes: str | int) -> None:
     rules = [r.model_dump() for r in app_rules(app)]
-    next(r for r in rules if r["name"] == "buffer")["params"]["minutes"] = "10m"
+    next(r for r in rules if r["name"] == "buffer")["params"]["minutes"] = minutes
     app.do("settings_set", key="rules", value=rules)
-    assert find(app, "buffer")["sentence"] == "Breathing room between blocks: 10m"
+
+
+def test_the_pencil_offers_breathing_room_in_quarter_hours(app: App) -> None:
+    number = find(app, "buffer")["number"]
+    assert (number["value"], number["low"], number["high"], number["step"]) == (0, 0, 60, 15)
+    assert number["said"] == "Breathing room between blocks: {n}m"
+    set_buffer(app, "10m")
+    assert find(app, "buffer")["number"]["value"] == 15  # one saved before in between: what the plan keeps
+
+
+@pytest.mark.parametrize(("typed", "kept"), [(1, 15), (10, 15), (15, 15), (20, 30), (45, 45), (50, 60), (60, 60)])
+def test_an_amount_typed_in_between_is_kept_as_the_next_quarter_hour(app: App, typed: int, kept: int) -> None:
+    out = app.do("rule_edit", name="buffer", number=typed)
+    assert out["message"] == f"Saved: Breathing room between blocks: {kept}m"
+    saved = next(r for r in app_rules(app) if r.name == "buffer")
+    assert saved.params["minutes"] == f"{kept}m"
+    assert parse_units(saved.params["minutes"]) * 15 == kept  # the engine's reading of it
+
+
+def test_none_takes_breathing_room_away_and_more_than_an_hour_is_refused(app: App) -> None:
+    app.do("rule_edit", name="buffer", number=30)
+    app.do("rule_edit", name="buffer", number=0)
+    assert find(app, "buffer")["sentence"] == "Breathing room between blocks"
+    with pytest.raises(FieldError, match="between 0 and 60 min"):
+        app.do("rule_edit", name="buffer", number=61)
+
+
+@pytest.mark.parametrize("saved", ["0m", "1m", "10m", "15m", "16m", "50m", "1h", "1h30m", "1h20m", 0, 1, 3, None])
+def test_in_quarters_reads_an_amount_as_the_engine_does(saved: str | int | None) -> None:
+    assert in_quarters(saved) == (parse_units(saved) * 15 if saved is not None else 0)
 
 
 def test_a_built_in_rule_missing_a_number_still_reads_as_itself(app: App) -> None:

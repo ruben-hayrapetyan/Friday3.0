@@ -109,6 +109,18 @@ def test_rule_read_of_several_stretches_is_a_rule_for_each(friday: Friday) -> No
     ]
 
 
+def test_evenings_and_weekends_are_read_added_and_undone_as_two(friday: Friday) -> None:
+    """24 Dec, the user's answer: Friday had asked what "Keep evenings and weekends free" meant."""
+    both = ["Keep every day 5pm–10pm free", "Keep weekends free"]
+    out = friday.q("rule_read", text="Keep evenings and weekends free")
+    assert [out["sentence"], *(a["sentence"] for a in out["also"])] == both
+    before = friday.q("rules")
+    added = friday.http.post("/api/c/rule_add", json={"text": "Keep evenings and weekends free"}).json()
+    assert added["result"]["message"] == f"Added 2 rules: {both[0]}; {both[1]}" and set(both) <= set(mine(friday))
+    friday.c("undo", command_id=added["command_id"])
+    assert [r["name"] for r in friday.q("rules")] == [r["name"] for r in before]
+
+
 def test_rule_read_refuses_fields_that_arent_json(friday: Friday) -> None:
     said = refused(friday, "rule_read", query=True, text="no work after 6pm", overrides="{at: 6}")
     assert said == {"field": "overrides", "message": "overrides: not JSON"}

@@ -5,19 +5,23 @@
 // try something new in your words. While Friday plans, a bar runs and the last answer stays.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ApiError, type Schemas } from "@/api/client"
 import { LOOK } from "@/components/Fit"
-import { Icon } from "@/components/fr/controls"
+import { Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runCommand } from "@/hooks/useCommand"
 import { clockTime, dayLabel } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { draftOf } from "@/shell/EventPane"
-import { asked, kindSaid } from "./kind"
+import { asked, type Kind, kindSaid } from "./kind"
 import { pastDue } from "./pastDue"
 import { type Change, placeholder, useSettled, useTrial, useWhatIf, whatIf } from "./store"
 
+const READ_AS: { value: Kind; label: string }[] = [
+  { value: "todo", label: "A to-do" },
+  { value: "rule", label: "A rule" },
+]
 const EXAMPLES = ["dinner with Sam fri 7–10pm", "essay ~3h due thu 5pm", "No work after 10pm"]
 const SHORT: Record<Schemas["WhatIfOut"]["verdict"], string> = { fits: "Fits", tight: "Tight", late: "Late" }
 
@@ -106,13 +110,20 @@ export function WhatIfPanel() {
   const said = kindSaid(typed)
   const settled = useSettled(typed, 200)
   const read = useQuery({ ...asked(settled), enabled: !!settled && kindSaid(settled) === null })
-  const rule = (said ?? (settled === typed ? read.data : undefined)) === "rule"
+  const guess = said ?? (settled === typed ? read.data : undefined) ?? "todo"
+  // The one you pressed under "Read as" stays while you type on, till the box is emptied (24 Dec, the user's answer: a
+  // guess gone wrong had no way to be put right)
+  const [yours, setYours] = useState<Kind | null>(null)
+  useEffect(() => {
+    if (!typed) setYours(null)
+  }, [typed])
+  const kind = yours ?? guess
   const trying = useRef(false) // Enter pressed again while the words are read tries them once
   const tryIt = async () => {
     if (!typed || trying.current) return
     trying.current = true
     try {
-      const kind = said ?? (await client.fetchQuery(asked(typed)).catch(() => "todo" as const))
+      const kind = yours ?? said ?? (await client.fetchQuery(asked(typed)).catch(() => "todo" as const))
       whatIf.stage(kind === "rule" ? "rule_add" : "add", { text: typed })
       setText((now) => (now.trim() === typed ? "" : now)) // what you typed meanwhile stays
     } finally {
@@ -173,7 +184,7 @@ export function WhatIfPanel() {
                   <span style={{ textWrap: "pretty" }}>{out.said}.</span>
                 </span>
                 {(out.later ?? []).slice(0, 4).map((x) => (
-                  <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-due)">
+                  <Line key={`l${x.item_id}`} icon="warning" ink="var(--fr-now)">
                     {x.title} <span style={{ color: "var(--color-neutral-500)" }}>{pastDue(x)}</span>
                   </Line>
                 ))}
@@ -203,7 +214,8 @@ export function WhatIfPanel() {
                   <span style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 13, minWidth: 0 }}>
                     <span style={{ textWrap: "pretty", opacity: said ? 1 : 0.7 }}>{said?.said ?? describe(c)}</span>
                     {said?.error && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>Can’t be done: {said.error}</span>}
-                    {!!said?.late?.length && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>On its own: leaves {said.late.join(", ")} short</span>}
+                    {/* a shove's own line says what goes late, as its question did */}
+                    {!!said?.late?.length && !(c.command === "shove" && said.said.endsWith(" late")) && <span style={{ fontSize: 11.5, color: "var(--fr-due)" }}>On its own: leaves {said.late.join(", ")} short</span>}
                   </span>
                   <span style={{ display: "flex", gap: 2 }}>
                     {event && (
@@ -225,12 +237,18 @@ export function WhatIfPanel() {
           <div style={{ display: "flex", gap: 6 }}>
             <input className="input" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && tryIt()} placeholder="An event, a to-do or a rule" aria-label="Something to try" style={{ flex: 1, minWidth: 0, fontSize: 13 }} />
             <button className="btn btn-secondary" onClick={tryIt} disabled={!typed} style={{ fontSize: 12 }}>
-              {rule ? "Try rule" : "Try"}
+              {kind === "rule" ? "Try rule" : "Try"}
             </button>
           </div>
+          {typed && (
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className="fr-kicker">Read as</span>
+              <Seg options={READ_AS} value={kind} onPick={setYours} label="Read as" />
+            </div>
+          )}
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {EXAMPLES.map((x) => (
-              <button key={x} className="fr-chip" onClick={() => setText(x)} style={{ fontSize: 11.5, color: "var(--color-neutral-300)" }}>
+              <button key={x} className="fr-chip" onClick={() => (setText(x), setYours(null))} style={{ fontSize: 11.5, color: "var(--color-neutral-300)" }}>
                 {x}
               </button>
             ))}
@@ -273,6 +291,8 @@ function describe(c: Change): string {
   const when = typeof input.start === "string" ? ` · ${dayLabel(input.start.slice(0, 10))}, ${clockTime(input.start.slice(11, 16))}` : ""
   const verb: Record<string, string> = { add: "Add", series_add: "Add", edit: "Change", pin: "Move a block", unpin: "Let Friday place a block", skip: "Skip an event", drop: "Delete an item", shove: "Keep a stretch free", rule_add: "Rule:", day_override: "Change a day", repeat: "Make an event repeat", series_edit: "Change a repeat", series_delete: input.from_id ? "Delete a repeat, from one time on" : "Delete a repeat" }
   if (c.command === "event_choice") return CHOSEN[String(input.choice)] ?? "Choose what you’ll do in an event’s time"
+  if (c.command === "shove" && input.decision === "keep_must_dos") return "Keep a stretch free, your must-dos kept there"
+  if (c.command === "shove" && input.decision === "shove_anyway") return "Keep a stretch free, whatever goes late"
   if (c.command === "event_keep") return input.going === false ? "Let Friday decide on an event" : CHOSEN.going
   return `${verb[c.command] ?? c.command}${named ? ` ${named}` : ""}${when}`
 }

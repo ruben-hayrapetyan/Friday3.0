@@ -77,7 +77,7 @@ def test_a_plan_says_how_many_it_was_made_with(tmp_path: Path) -> None:
     assert f'"chains": {sampler.CHAINS},' in report
 
 
-# What Setup wrote (core/migrations/059_the_engines_own.sql)
+# What Setup wrote (core/migrations/060_the_engines_own.sql)
 
 SETUPS = json.loads("""{"stage_policy": "lexpolish", "weighted_ratio": 1000.0, "stage_weights": [1000000, 1000,
   1], "seed": 0, "step_budgets": [{"max_items": 20, "cold": 300000, "warm": 150000},

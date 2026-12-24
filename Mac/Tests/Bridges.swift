@@ -106,6 +106,24 @@ func calendarTests() {
         check(MacPayload.event(block) == nil, "Friday's plan isn't something it plans around")
     }
 
+    // What Friday can't take along to another account's calendar, which its Calendar menu says (24 Dec)
+    test("an event says how many guests it has, without you or a room, and that its link is a call") {
+        // EventKit gives nobody a made-up guest, so who counts is asked of the function alone
+        check(MacPayload.guests([(true, .person), (false, .person), (false, .unknown), (false, .group)]) == 3, "not you")
+        check(MacPayload.guests([(true, .person), (false, .room), (false, .resource)]) == 0, "nor a room")
+        let start = Date(timeIntervalSince1970: 1_792_764_000)
+        let dinner = madeUp(store, "Dinner", start, start.addingTimeInterval(3600))
+        check(MacPayload.event(dinner)?["call"] == nil, "no link, no call")
+        for (link, call) in [("https://cornell.zoom.us/j/1", true), ("https://meet.google.com/abc", true),
+                             ("https://teams.microsoft.com/l/x", true), ("https://facetime.apple.com/join", true),
+                             ("https://example.com/zoom.us", false), ("https://notzoom.us/j", false)] {
+            dinner.url = URL(string: link)
+            check((MacPayload.event(dinner)?["call"] as? Bool ?? false) == call, link)
+        }
+        let alone = madeUp(store, "Reading", start, start.addingTimeInterval(3600))
+        check(MacPayload.event(alone)?["guests"] == nil, "nobody asked: nothing said")
+    }
+
     test("a whole day's alert on the day itself keeps its time (23 Dec)") {
         let day = newYork.date(from: DateComponents(year: 2026, month: 10, day: 23))!
         let fair = madeUp(store, "Career fair", day, day, allDay: true)

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from friday.commands import phones
 from friday.core.items import FieldError
+from friday.server import mac_connections
 from friday.server import phone as phone_server
 from friday.server.phone import Tailnet, TailnetListener, host_of, own_address, refusal
 from friday.sync import tailnet
@@ -115,8 +116,11 @@ class TestBlackBox:
 
 
 @pytest.fixture
-def server(app: App, tmp_path: Path) -> Iterator[tuple[App, TestClient, TestClient]]:
+def server(app: App, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[App, TestClient, TestClient]]:
     from friday.server.app import create_app
+
+    # these made-up clients are on no Mac's own list (test_another_account_on_a_mac.py has that)
+    monkeypatch.setattr(mac_connections, "listed", lambda: None)
 
     net = Tailnet(address=ADDRESS, name=NAME)
     served = create_app(tmp_path / "friday.db", clock=lambda: app.now_utc, background=False, plugin_dir=tmp_path,
@@ -247,7 +251,7 @@ def test_where_nothing_says_whose_it_is_the_request_goes_through(
     server: tuple[App, TestClient, TestClient], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _, mac, _ = server
-    monkeypatch.setattr(phone_server, "PROC", tmp_path / "none")  # a Mac has no such list
+    monkeypatch.setattr(phone_server, "PROC", tmp_path / "none")
     assert mac.get("/api/q/status").status_code == 200
     assert not phone_server.another_accounts(None, None)
 

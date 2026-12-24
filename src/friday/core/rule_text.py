@@ -935,12 +935,14 @@ def read_all(text: str) -> tuple[list[Reading], Strength]:
     do work between 7:10 am and 7:20 am and i also don't want to work between 7:30 am and 7:40 am" read the first
     alone). Each later stretch keeps the first's words around it unless it has its own ("and between 7:30 and 7:40"
     is no work too); words after the last are everyone's when no other stretch has its own ("7:10-7:20 and 7:30-7:40
-    on weekdays"). When a stretch's half can't be read, the sentence reads as it always did."""
+    on weekdays"). When a stretch's half can't be read, the sentence reads as it always did. A part of the day and
+    whole days kept free together are a rule each too (`both_free`)."""
     found, strength = read(text)
     t = re.sub(r"\s+", " ", text.lower().replace("’", "'").strip().rstrip(".!"))
     ranges = list(RANGE.finditer(t))
     if len(ranges) < 2:
-        return ([found] if found else []), strength
+        both, how = both_free(t) if found is None else ([], strength)
+        return both or ([found] if found else []), stronger(strength, how)
     heads, tails = [t[: ranges[0].start()]], []
     for before, after in zip(ranges, ranges[1:], strict=False):
         gap = t[before.end() : after.start()]
@@ -956,8 +958,13 @@ def read_all(text: str) -> tuple[list[Reading], Strength]:
     each = [read(c) for c in clauses]
     if any(r is None for r, _ in each) or len({sentence(r) for r, _ in each if r}) < len(each):
         return ([found] if found else []), strength
-    order = ("Prefer", "Strongly", "Always")
-    return [r for r, _ in each if r], max([strength, *(s for _, s in each)], key=order.index)  # type: ignore[return-value]
+    return [r for r, _ in each if r], stronger(strength, *(s for _, s in each))
+
+
+def stronger(*said: Strength) -> Strength:
+    """The strongest of the strengths said."""
+    order: tuple[Strength, ...] = ("Prefer", "Strongly", "Always")
+    return max(said, key=order.index)
 
 
 # Halves that name different times: "after 10pm or on weekends", "on sundays and after 10pm"; "friday evening and
@@ -971,9 +978,64 @@ TIME_OR_DAYS = (
     rf"|\b{FULL_DAY_NAME}s? {DAY_PART}(?: and| or|,| &) (?:on )?(?:all (?:of |day )?)?{DAY_WORDS}(?! ?{DAY_PART})\b"
     rf"|\b{FULL_DAY_NAME}s (?:and|or|&) (?:on )?{FULL_DAY_NAME} {DAY_PART}"
     # "keep evenings and weekends free" (24 Dec, the audit: only the weekend's evenings were kept)
-    rf"|\b{DAY_PART} (?:and|or|&) (?:also )?(?:on |all )?(?:the )?{DAY_WORDS}\b(?! ?{DAY_PART})"
-    rf"|\b{DAY_WORDS} (?:and|or|&) (?:also )?(?:in )?(?:the )?{DAY_PART}\b"
+    rf"|\b{DAY_PART} (?:and|or|&) (?:also )?(?:on |all )?(?:(?:the|my) )?{DAY_WORDS}\b(?! ?{DAY_PART})"
+    rf"|\b{DAY_WORDS} (?:and|or|&) (?:also )?(?:in )?(?:(?:the|my) )?{DAY_PART}\b"
 )
+
+
+SOME_DAYS = rf"(?:{DAY}|weekdays?|weekends?|wknds?)"
+ITS_OWN = r"(?:(?:in|on|during|over) )?(?:(?:the|my|our|all|every) )*"  # the little words before each half
+LESS_THAN_A_DAY = (
+    rf"{ITS_OWN}(?:(?:{SOME_DAYS} )?{DAY_PART}|{WHEN_WORD} (?:noon|midnight|\d{{1,2}}(?::\d\d)?\s*(?:am|pm)?))"
+)
+WHOLE_DAYS = rf"{ITS_OWN}{SOME_DAYS}(?:(?:,? (?:and|or) |, |/){SOME_DAYS})*(?! ?{DAY_PART})"
+BOTH = re.compile(
+    rf"(?<![\w,])(?:({LESS_THAN_A_DAY}) (?:and|or|&) (?:also )?({WHOLE_DAYS})"
+    rf"|({WHOLE_DAYS}) (?:and|or|&) (?:also )?({LESS_THAN_A_DAY}))(?!\w)"
+)
+NOT_ALL_OF_THEM = (
+    r"\b(?:only|some|most|few|half|one|two|three|\d+|an?|except|other than|besides|apart from|excluding|but)\b"
+)
+NOT_OF_WORK = r"\bfree (?:from|of) (?!(?:all |any |my )*(?:work|tasks?|everything|anything)\b)"  # "free of homework"
+REFUSES = r"\b(?:no|not|never|nothing|don't|dont|do not|avoid|without)\b"
+
+
+def both_free(t: str) -> tuple[list[Reading], Strength]:
+    """A rule for each of two whens that one sentence keeps free: "keep evenings and weekends free", "no work after 10pm
+    or on weekends" (24 Dec, the user's answer; it had asked which was meant). Each half is read with the words around
+    both, as if said alone. Only time kept free splits like this: "work in the evenings and on weekends" must hold as
+    one, or each half would shut the other out; and one with an exception doesn't say whose it is."""
+    found = BOTH.search(t)
+    before, after = (t[: found.start()], t[found.end() :]) if found else ("", "")
+    if not found or re.search(rf"{NOT_ALL_OF_THEM}|{NOT_OF_WORK}", before + " " + after):
+        return [], "Prefer"
+    if off := re.match(r" off\b(?! ?limits)(?: work\b)?", after):  # "evenings and weekends off", "take … off"
+        before, after = re.sub(r"\b(?:take|have|get)\b", "keep", before), " free" + after[off.end() :]
+    each = [read_a_half(before, half, after) for half in found.groups() if half]
+    rules = [r for r, _ in each if r and keeps_free(r, before)]
+    if len(rules) < 2 or rules[0].subject != rules[1].subject or sentence(rules[0]) == sentence(rules[1]):
+        return [], "Prefer"
+    return rules, stronger(*(s for _, s in each))
+
+
+def read_a_half(before: str, half: str, after: str) -> tuple[Reading | None, Strength]:
+    """One of two whens read in the sentence's words, with the little word it shares with the other ("on evenings or
+    weekends") when it needs one."""
+    bare = re.sub(rf"^{ITS_OWN}", "", half)
+    for said in (half, f"on {bare}", f"in the {bare}", bare):
+        found, strength = read(f"{before}{said}{after}")
+        if found:
+            return found, strength
+    return None, "Prefer"
+
+
+def keeps_free(found: Reading, before: str) -> bool:
+    """Whether a rule keeps time free of work, rather than saying when work goes."""
+    if found.amount is not None:
+        return False
+    if found.kind == "free" or found.rel in ("not_on", "not_between"):
+        return True
+    return found.kind == "window" and found.rel in ("before", "after") and bool(re.search(REFUSES, before))
 
 
 def two_rules(text: str, found: Reading) -> bool:

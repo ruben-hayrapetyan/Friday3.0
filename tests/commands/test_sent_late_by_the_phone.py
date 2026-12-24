@@ -136,13 +136,14 @@ def test_a_done_from_days_ago_is_taken(app: App) -> None:
     assert (timed(app, essay), finished(app, essay)) == ([60], AT_9PM)
 
 
-def test_a_done_that_came_at_once_or_seems_ahead_is_now(app: App) -> None:
+def test_a_done_that_came_at_once_is_from_its_tap_and_one_that_seems_ahead_is_now(app: App) -> None:
     first, second, third = todo(app), todo(app, "Lab report"), todo(app, "Reading")
     app.at("2026-10-19T10:00")
     app.do("done", id=first, at="2026-10-19T09:59:45")
     app.do("done", id=second, at="2026-10-19T10:03:00")
     app.do("done", id=third)
-    assert {finished(app, i) for i in (first, second, third)} == {"2026-10-19T14:00Z"}
+    assert finished(app, first) == "2026-10-19T13:59Z"  # 24 Dec, the user's answer: always from the tap
+    assert finished(app, second) == finished(app, third) == "2026-10-19T14:00Z"
 
 
 def test_a_timer_begun_after_the_tap_ends_now(app: App) -> None:

@@ -72,7 +72,7 @@ export function DayAgenda() {
               <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)", textAlign: "right" }}>
                 {e.time}
               </span>
-              <span style={{ alignSelf: "stretch", borderRadius: 2, background: e.sort === "due" ? "var(--fr-due)" : e.sort === "work" ? (e.area || e.block.preset ? color(e.area, e.block.preset) : "var(--color-accent)") : e.event ? eventPaint(e.event, light) : "var(--color-neutral-500)" }} />
+              <span style={{ alignSelf: "stretch", borderRadius: 2, background: e.sort === "due" ? "var(--fr-now)" : e.sort === "work" ? (e.area || e.block.preset ? color(e.area, e.block.preset) : "var(--color-accent)") : e.event ? eventPaint(e.event, light) : "var(--color-neutral-500)" }} />
               <span style={{ fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: e.sort === "due" ? "var(--fr-due)" : e.missed ? "var(--color-neutral-500)" : undefined, textDecoration: e.missed ? "line-through" : undefined }}>
                 {e.key.startsWith("S") ? `◷ ${e.title}` : e.title}
               </span>

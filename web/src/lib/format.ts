@@ -37,6 +37,12 @@ export function dayLabel(date: string, { long = false }: { long?: boolean } = {}
   return `${long ? weekdayLong(date) : weekday(date)}, ${monthDay(date, { long })}`
 }
 
+/** A day by its name in a sentence: "Sunday" within the coming week, "Sunday, January 10" any other. */
+export function dayNamed(date: string, today: string): string {
+  const days = (toMin(date) - toMin(today)) / 1440
+  return days >= 0 && days < 7 ? weekdayLong(date) : dayLabel(date, { long: true })
+}
+
 /** "2pm" today, "Tue 2pm" within the week, "Fri, Nov 6, 5pm" further off; a bare date has no time ("Tue", "Fri, Nov 6").
  * For a due or an end; when something starts is `startWhen`. */
 export function when(local: string, today: string): string {

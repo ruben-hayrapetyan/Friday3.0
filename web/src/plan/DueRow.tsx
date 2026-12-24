@@ -92,7 +92,7 @@ function DueLine({ due, late, roomy = false }: { due: Due; late: boolean; roomy?
   const { select } = useShell()
   const client = useQueryClient()
   const toast = useToast()
-  const color = late ? "var(--fr-now)" : undefined
+  const color = late ? "var(--fr-due)" : undefined
   return (
     <div className="fr-hover" title={`${due.title}, due ${dueAt(due)}`} style={{ display: "grid", gridTemplateColumns: "15px minmax(0,1fr) auto", alignItems: "center", gap: 6, padding: roomy ? "5px 6px" : "2px 4px", borderRadius: "var(--radius-sm)", minWidth: 0 }}>
       <button className="fr-check" role="checkbox" aria-checked="false" aria-label={`Mark ${due.title} done`} onClick={() => runCommand(client, toast, "done", { id: due.item_id })} style={{ width: 13, height: 13, ...(late ? { borderColor: "var(--fr-now)" } : {}) }} />

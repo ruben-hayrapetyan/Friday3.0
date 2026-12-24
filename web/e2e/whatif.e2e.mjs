@@ -1,6 +1,7 @@
 // What if (tests/features.toml: whatif), on the plan: Plan → What if starts trying; something typed is tried, not
 // made, and said how it lands (whatif); Take this out takes it back out; Discard leaves with nothing kept; Keep makes
-// what was tried for real (whatif_keep), and Undo takes it back. Checked on the page and on the server.
+// what was tried for real (whatif_keep), and Undo takes it back; a shove asks what would go late before it's tried
+// (whatif_shove). Checked on the page and on the server.
 
 const settle = async (check, what, ms = 15_000) => {
   for (let end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await check()) return
@@ -78,6 +79,30 @@ export default [
       await has("Undo")
       await click("Undo")
       await settle(async () => (await fresh()).every((i) => i.status !== "todo"), "Undo taking it back")
+    },
+  },
+  {
+    // 24 Dec, the user's answer: it was tried as "Shove anyway", asking nothing
+    name: "a shove asks what would then be late; Keep must-dos is what's tried, its line says so, and nothing is made",
+    async run(t) {
+      const { click, has, until, q, c, day, planned, expect, press } = t
+      const on = day(new Date().getHours() < 4 ? 0 : 1)
+      // hard work that can only be done tomorrow: shoving the whole day would make it late
+      const made = await c("add", { title: "E2E whatif report", duration_min: 240, firmness: "hard", release: `${on}T04:00`, due: `${on}T23:00` })
+      await start(t)
+      await press("s")
+      await has("Shove: take time back")
+      await click("All day")
+      await has("This time holds work that would then be late:", "body", 60_000)
+      await has("E2E whatif report")
+      await click("Keep must-dos")
+      await until(`!document.body.innerText.includes("Shove: take time back")`, 60_000, "the panel closed")
+      await until(`/Keep .* free, .*E2E whatif report.* kept there/.test(document.body.innerText)`, 90_000, "its line in Trying")
+      expect(!(await titled(q, "Shoved")).some((i) => i.status === "todo" && (i.start ?? "").startsWith(on)), "trying it shoved for real")
+      await click("Discard")
+      await until(`!${inPanel}`, 10_000, "What if closed")
+      await c("drop", { id: made.result.item.id })
+      await planned()
     },
   },
 ]

@@ -257,7 +257,8 @@ def test_vacation_tick_of_a_bigger_thing_counts_the_days_share(friday: Friday, l
     assert share > 0 and blocks_on(friday, day(12), big)  # some of it that day, more the next
     before = friday.q("item", id=big)["item"]["done_min"]
     out = friday.c("vacation_tick", date=day(11), item_id=big)
-    assert out["message"] == "Long reading: today's part done"
+    # 24 Dec, the user's answer: this day is eleven days off, and it said "today's part done", which this pinned
+    assert out["message"] == f"Long reading: {said(day(11)).split(', ')[1]}'s part done"
     item = friday.q("item", id=big)["item"]
     assert item["status"] == "todo" and item["done_min"] == before + share
     assert things(friday, day(11))[big]["ticked"] is True

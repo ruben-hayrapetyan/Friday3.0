@@ -30,7 +30,7 @@ from friday.api.views import (
 )
 from friday.commands.registry import Ctx, command, query
 from friday.core import vacations as breaks
-from friday.core.dates import day_words
+from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
 from friday.core.rows import item_from_row
@@ -296,7 +296,15 @@ def vacation_tick(ctx: Ctx, inp: VacationTickInput) -> Changed:
         {"date": day, "item_id": inp.item_id, "finished": int(finished), "progress_id": progress_id,
          "created_utc": ctx.now_text},
     )  # fmt: skip
-    return Changed(message=f"{title} done" if finished else f"{title}: today's part done")
+    return Changed(message=f"{title} done" if finished else f"{title}: {whose_part(ctx, inp.date)} part done")
+
+
+def whose_part(ctx: Ctx, day: date) -> str:
+    """The day whose part it is: "today's", "Friday's" this week, else "Nov 12's" (24 Dec, the user's answer: a later
+    day's part ticked off said "today's part done")."""
+    if day == ctx.today:
+        return "today's"
+    return f"{day:%A}'s" if 0 < (day - ctx.today).days < 7 else f"{month_day(day)}'s"
 
 
 def covers_it(ctx: Ctx, item: Item, minutes: int) -> bool:

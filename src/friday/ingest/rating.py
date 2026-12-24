@@ -6,6 +6,7 @@ names the one each event fits (26 Oct: an event no category's words found, "Dinn
 """
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from friday.core.calendars import fallback_level, rating_key
@@ -71,11 +72,13 @@ def rate(
     categories: list[str] | None = None,
     told: dict[str, str] | None = None,
     examples: dict[str, list[str]] | None = None,
+    stopped: Callable[[], bool] = lambda: False,
 ) -> dict[str, dict[str, str]]:
     """{key(title): {level, reason, category?}} for each title: the AI's answer, or the fallback for what it leaves
     out. With `categories`, each answer names the one it fits, or none (""): weighing what Friday knows of a title
     (`told`: its calendar, place, sender, the event it's most like) and what each category has meant for you
-    (`examples`), as clues rather than rules (31 Oct)."""
+    (`examples`), as clues rather than rules (31 Oct). `stopped` is asked before each call: the rest keep their
+    fallback."""
     told = told or {}
     out = {key(t): fallback(t) for t in titles}
     if not titles or client is None:
@@ -111,6 +114,8 @@ def rate(
         return f"- {title}" + (f"\n    {told[title]}" if title in told else "")
 
     for start in range(0, len(titles), BATCH):
+        if stopped():
+            break
         part = titles[start : start + BATCH]
         try:
             reply = client.messages.create(

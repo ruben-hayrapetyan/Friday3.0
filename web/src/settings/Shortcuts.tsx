@@ -122,9 +122,12 @@ export function Shortcuts() {
     const clashing = asked?.action === action && asked.anywhere === isAnywhere ? asked : null
     // the other would get this one's: not a swap when it can't have it
     const swaps = clashing && !clashing.across && (isAnywhere || !stays(clashing.other as InAppAction, key))
+    // picked before it was one that stays (24 Dec, the user's answer: ⌃⌘1–6 are the Go menu's now): said on its row
+    const here = isAnywhere ? asInApp(key) : key
+    const theirs = here && stays(isAnywhere ? "palette" : (action as InAppAction), here)
     const pick = () => (setAsked(null), setHint(null), setChanging({ action, anywhere: isAnywhere }))
     return (
-      <div key={action} className="fr-row" data-shortcut={action} style={{ ...rowStyle, ...(now ? recordingStyle : clashing || why ? clashStyle : {}) }}>
+      <div key={action} className="fr-row" data-shortcut={action} style={{ ...rowStyle, ...(now ? recordingStyle : clashing || why || theirs ? clashStyle : {}) }}>
         <span style={{ minWidth: 0 }}>{label}</span>
         <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {now ? (
@@ -157,6 +160,7 @@ export function Shortcuts() {
         </span>
         {/* the row's whole width under it: beside the keys, a narrow window left it a word a line */}
         {why && !now && !clashing && <small style={note}>{`${said(key)}: ${why}. Not taken: pick another.`}</small>}
+        {theirs && !why && !now && !clashing && <small style={note}>{`${said(key)} is “${theirs}”, which stays: pick another.`}</small>}
         {clashing && <small style={note}>{`${said(clashing.key)} is ${labelOf(clashing.other)} already: ${swaps ? "swap them, or " : ""}pick another.`}</small>}
         {now && hint && <small style={note}>{hint}</small>}
       </div>

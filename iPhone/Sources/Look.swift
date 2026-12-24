@@ -65,7 +65,10 @@ enum Look {
         default: .body
         }
     }
-    static let now = paper(0xc7332a, 0xee6a5e)  // now and overdue, nothing else
+    static let now = paper(0xc7332a, 0xee6a5e)  // the now line and what's overdue: lines, dots and fills
+    /// Red words, a little darker on the light page, where the marks' red read at 3.7 to 1 on a red wash (24 Dec, the
+    /// user's answer): the Mac's --fr-due (web/src/theme/look.ts DUE; paints.agreement.test.ts holds the two together).
+    static let due = paper(0xa8281f, 0xee6a5e)
     static let mark = paper(0xb08423, 0xd8a94a)  // what needs you
     static let breakInk = paper(0x2c6a61, 0x86c7bd)  // a break's days (the Mac's --fr-break): a soft teal, never a status
     /// Words on the navy ink: paper white on the light page's navy, the night's ink on the dark page's pale navy

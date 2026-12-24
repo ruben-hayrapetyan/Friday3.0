@@ -5,7 +5,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { onePage } from "@/test/onePage"
+import { onePage, refused } from "@/test/onePage"
 import { useShell } from "@/shell/ShellContext"
 import { whatIf } from "@/whatif/store"
 import { PacePop } from "./PacePop"
@@ -154,14 +154,89 @@ describe("closed while Friday works, and opened again", () => {
 // was tried twice
 describe("in What if", () => {
   afterEach(() => (whatIf.stop(), whatIf.here(false)))
-  it("the shove is tried, and the panel closes: the calendar and What if's own panel show it", async () => {
+  const tryShove = (answers: Record<string, unknown> = {}) => {
     clock("2026-11-12", "10:00")
     act(() => (whatIf.start(), whatIf.here(true)))
-    const { user, shell, sent } = shove("2026-11-12")
+    const page = shove("2026-11-12", { whatif_shove: { must_do: [], nothing: null }, ...answers })
+    return { ...page, asks: () => page.asked.filter((a) => a.name === "whatif_shove").map((a) => a.body) }
+  }
+  const tried = () => whatIf.get().changes.map((c) => c.input)
+  const LAB = { must_do: [{ item_id: 3, title: "Lab report", extra_late_hours: 2, planned_hours_in_range: 2 }], nothing: null }
+  it("the shove is tried, and the panel closes: the calendar and What if's own panel show it", async () => {
+    const { user, shell, sent } = tryShove()
     await user.click(screen.getByRole("button", { name: /^Next hour/ }))
     await waitFor(() => expect(shell().pop).toBeNull())
     expect(whatIf.get().changes).toEqual([{ command: "shove", input: { range: "1h", decision: "ask" } }])
     expect([sent(), screen.queryByText("Nothing cleared"), screen.queryByText("In What if")]).toEqual([[], null, null])
+  })
+
+  // 24 Dec, the user's answer: a shove that would make work late was tried as "Shove anyway", with nothing asked
+  it("asks what the real one asks, of the week being tried, before it's tried; what you choose is tried", async () => {
+    for (const [name, decision] of [["Keep must-dos", "keep_must_dos"], ["Shove anyway", "shove_anyway"]]) {
+      const { user, shell, sent, asks } = tryShove({ whatif_shove: ({ body }: { body: { decision: string } }) => (body.decision === "ask" ? LAB : { ...LAB, nothing: null }) })
+      const earlier = whatIf.stage("add", { text: "coffee 4pm" })
+      await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+      expect(await screen.findByText("This time holds work that would then be late:")).toBeTruthy()
+      expect(screen.getByText("Lab report")).toBeTruthy()
+      expect(screen.getByText("+2 h late")).toBeTruthy()
+      expect(asks()).toEqual([{ changes: [earlier], range: "1h", decision: "ask" }])
+      expect(tried(), "nothing tried yet").toHaveLength(1)
+      await user.click(screen.getByRole("button", { name }))
+      await waitFor(() => expect(shell().pop).toBeNull())
+      expect(tried().slice(1)).toEqual([{ range: "1h", decision }])
+      expect(sent(), "nor made").toEqual([])
+      cleanup()
+      whatIf.stop()
+    }
+  })
+
+  it("Back goes to the times, with nothing tried", async () => {
+    const { user } = tryShove({ whatif_shove: LAB })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    await user.click(await screen.findByRole("button", { name: "Back" }))
+    expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+    expect(tried()).toEqual([])
+  })
+
+  it("must-dos kept that fill the time: nothing to try, and it says so", async () => {
+    const said = "All of that time is must-dos, so nothing was cleared"
+    const { user } = tryShove({ whatif_shove: ({ body }: { body: { decision: string } }) => (body.decision === "ask" ? LAB : { ...LAB, nothing: said }) })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    await user.click(await screen.findByRole("button", { name: "Keep must-dos" }))
+    expect(await screen.findByText(said)).toBeTruthy()
+    expect(tried()).toEqual([])
+    await user.click(screen.getByRole("button", { name: "Back" }))
+    expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+  })
+
+  it("closed before it could ask, it says so, and Choose asks", async () => {
+    let go: (value: unknown) => void = () => {}
+    const { user, shell } = tryShove({ whatif_shove: () => new Promise((r) => (go = r)) })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    act(() => shell().setPop(null))
+    await act(async () => go(LAB))
+    const toast = (await screen.findByText("Clearing that would make these later: Lab report (+2 h)")).parentElement as HTMLElement
+    expect(tried()).toEqual([])
+    await user.click(within(toast).getByRole("button", { name: "Choose" }))
+    await user.click(await screen.findByRole("button", { name: "Shove anyway" }))
+    await waitFor(() => expect(tried()).toEqual([{ range: "1h", decision: "shove_anyway" }]))
+  })
+
+  it("What if left while it asks: the question goes with it, and nothing is made", async () => {
+    const { user, sent } = tryShove({ whatif_shove: LAB })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    await screen.findByRole("button", { name: "Shove anyway" })
+    act(() => whatIf.stop())
+    expect(screen.queryByRole("button", { name: "Shove anyway" })).toBeNull()
+    expect(screen.getByRole("button", { name: /^Next hour/ })).toBeTruthy()
+    expect(sent()).toEqual([])
+  })
+
+  it("refused, it says why and tries nothing", async () => {
+    const { user } = tryShove({ whatif_shove: () => refused("That day has ended") })
+    await user.click(screen.getByRole("button", { name: /^Next hour/ }))
+    expect(await screen.findByText("That day has ended")).toBeTruthy()
+    expect(tried()).toEqual([])
   })
 })
 

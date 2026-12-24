@@ -3,6 +3,7 @@ read from what you type by a fixed grammar (`core/rule_text.py`). Every change i
 logged and undoable; your sentence and reading are kept in kv `rule_readings` to change the strength later."""
 
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -24,7 +25,7 @@ from friday.api.types import Empty
 from friday.api.views import RuleClashOut, RuleConflict, RuleNumber, RuleOut, RuleReadOut, RuleWhyLine, RuleWhyOut
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
-from friday.core.dates import month_day
+from friday.core.dates import month_day, parse_duration
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
@@ -44,9 +45,10 @@ from friday.core.rule_text import (
     with_singulars,
     wrong_with,
 )
-from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, minutes_of
+from friday.core.settings import ALL_OF_IT, EXAM_FOCUS_NAME, REFERENCE_RULES, all_of_it, in_quarters, minutes_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
+from friday.engine.rules import build_rules
 from friday.engine.rules.prices import has_words
 from friday.planner.contradictions import Conflict, against, contradictions, twins
 from friday.planner.even_cut import RULE_TYPE, rule_said
@@ -128,7 +130,27 @@ EFFECT = {
     "ahead": "Friday plans work into that time first and leaves it free only when everything fits without it; each "
     "week the plan says go or skip",
     "late_work": "Already built in and always on: when work would be late, Friday plans past your pace and your "
-    "preferences, Easy days too. Only your sleep, your daily limit and rules set to Always hold",
+    "preferences, Easy days too. Your sleep, your daily limit (Settings → Schedule), the meals you never skip and "
+    "hours set to Always still hold",
+    "even_cut": "When exam prep doesn't all fit before the exams, Friday cuts each exam's prep by the same share",
+}
+# How firmly a rule holds, after what it does. 24 Dec, the user's answer: "At most 2 h a day" at Always said it "never
+# bends", and the plan went past it when work would be late. Only hours ruled out altogether never bend; what the engine
+# prices gives way to a deadline at any strength, and a preference to your sleep and full days too.
+NEVER_BENDS = ". It never bends."
+# One you skip for work frees its night too (planner/solve.py)
+NIGHT_KEPT = ". It never bends before an event you go to."
+GIVES_WAY = {
+    "wellbeing": "still gives way when work would be late.",
+    "preferences": "still gives way when work would be late, or a day too full or too late.",
+}
+BENDS_FOR_LATE = {"night_before", "close", "fit_gaps", "runs_while_working", "sleep_min"}
+# Kinds with no strength to pick, and those that hold the same at any
+NO_STRENGTH = {"pace", "deadlines", "exam_focus", "optional", "ahead", "around", "meals_kept", "meals_learned"}
+SAME_AT_ANY = {
+    "late_cutoff": ".",  # what it does says it
+    "even_cut": ".",
+    "spacing": ". When that would make one late, it's planned closer.",  # planner/spacing.py
 }
 
 
@@ -176,7 +198,7 @@ def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
     except json.JSONDecodeError as error:
         raise FieldError("overrides", "not JSON") from error
     chain, said = read_all(inp.text) if inp.text.strip() and not overrides else ([], "Prefer")
-    if len(chain) > 1:  # "no work 7:10–7:20 and 7:30–7:40": a rule for each, the first with the rest beside it
+    if len(chain) > 1:  # "no work 7:10–7:20 and 7:30–7:40", "keep evenings and weekends free": the first, the rest
         first, *rest = (read_out(ctx, r, said, inp.editing) for r in chain)
         return first.model_copy(update={"also": rest})
     reading, strength = described(ctx, inp.text, {k: v for k, v in overrides.items() if v is not None or k == "days"})
@@ -188,6 +210,25 @@ def rule_read(ctx: Ctx, inp: RuleTextInput) -> RuleReadOut:
 # A weekday's pace, a repeat's spacing and deadlines first aren't rules of their own, so a rule isn't edited into one.
 SAID_ELSEWHERE = ("pace", "deadlines", "spacing")
 NOT_AN_EDIT = "that's said elsewhere (your week, a repeat, or built in): add it as a new rule"
+
+
+def holds(ctx: Ctx, reading: Reading) -> dict[str, str]:
+    """What each strength does with a rule, to follow its effect: read from the rule it makes, so the words are what the
+    plan does. Empty for a kind with no strength to pick."""
+    if reading.kind in NO_STRENGTH:
+        return {}
+    if (same := SAME_AT_ANY.get(reading.kind)) is not None:
+        return dict.fromkeys(("Prefer", "Strongly", "Always"), same)
+    bends = ", unless work would be late." if reading.kind in BENDS_FOR_LATE else ", unless it has to."
+    raw = made(ctx, reading, "Always", "preview")
+    [rule] = build_rules([raw])
+    if raw["params"].get("price") == "forbid":
+        always = NIGHT_KEPT if reading.kind == "night_before" else NEVER_BENDS
+    elif raw["params"].get("inside") == "forbid":  # as close to its due as it can be, but for the buffer kept clear
+        always = f". The buffer never bends. Always holds it hardest, but the rest {GIVES_WAY[rule.stage]}"
+    else:
+        always = f". Always holds it hardest, but it {GIVES_WAY[rule.stage]}"
+    return {"Prefer": bends, "Strongly": bends, "Always": always}
 
 
 def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> RuleReadOut:
@@ -232,6 +273,7 @@ def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> Ru
         strength=strength,
         sentence=clock_times(new["reason"]),
         effect=effect,
+        holds=holds(ctx, reading),
         conflicts=conflicts,
         starts_over=old is not None and not same_kind(old.model_dump(), mine.get(old.name), new, reading),
         replaces="” and “".join(dict.fromkeys(said[r.name] for r in ([old] if old is not None else []) + focus)),
@@ -298,8 +340,9 @@ def events_ahead(ctx: Ctx) -> list[tuple[str, str | None]]:
 
 @command("rule_add", affects_plan=True)
 def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
-    """Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day
-    adds a rule for each (8 Nov), in one command, so one Undo takes them all back."""
+    """Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day, or
+    keeps two whens free ("keep evenings and weekends free"), adds a rule for each, in one command, so one Undo takes
+    them all back."""
     chain = chained(inp.text) if not inp.overrides else []
     if len(chain) > 1:
         owned_by_file(ctx)
@@ -311,7 +354,7 @@ def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
 
 
 def chained(text: str) -> list[Reading]:
-    """The rules a sentence says when it says more than one stretch of the day; one or none otherwise."""
+    """The rules a sentence says when it says more than one (`read_all`); one or none otherwise."""
     return read_all(text)[0] if text.strip() else []
 
 
@@ -570,7 +613,7 @@ NUMBERS: dict[str, tuple[str, str, str, float, float, float]] = {
     "daily_load": ("threshold", "h", "Hours", 1, 16, 0.5),
     "finish_early": ("days", "days", "Days", 1, 14, 1),
     "reserve": ("free", "h", "Hours free", 0.5, 12, 0.5),
-    "buffer": ("minutes", "min", "Minutes", 0, 60, 5),
+    "buffer": ("minutes", "min", "Minutes", 0, 60, 15),  # as the plan goes (24 Dec, the user's answer: it went in 5s)
 }
 
 
@@ -581,16 +624,25 @@ def number_of(rule: Any, mine: dict[str, Any]) -> RuleNumber | None:
     if found is None or rule.name in mine or rule.name in ALWAYS or (rule.reason and rule.reason != rule.name):
         return None
     param, unit, label, low, high, step = found
-    value = number_value(rule.params.get(param), unit)
+    raw = rule.params.get(param)
+    value = in_quarters(raw) if unit == "min" and raw is not None else number_value(raw, unit)  # what the plan keeps
     if value is None:
         return None
 
-    def said_with(n: float) -> str:
-        return words(rule.model_copy(update={"params": rule.params | {param: number_param(n, unit)}}), mine)
+    def with_number(n: float) -> Any:
+        return rule.model_copy(update={"params": rule.params | {param: number_param(n, unit)}})
 
-    template = said_with(987.0).replace("987", "{n}")
-    return RuleNumber(value=value, unit=unit, label=label, low=low, high=high, step=step, said=template,
-                      one=said_with(1.0))  # fmt: skip
+    def said_with(n: float) -> str:
+        return words(with_number(n), mine)
+
+    # quarter hours, as breathing room is said; less than all of an evening's or a weekend's for free time
+    mark = 0.25 if rule.type == "reserve" else 975.0
+    whole = ALL_OF_IT.get(rule.name)
+    if whole is not None and not all_of_it(with_number(whole)):
+        whole = None
+    return RuleNumber(value=value, unit=unit, label=label, low=low, high=max(high, whole or 0), step=step,
+                      said=said_with(mark).replace(f"{mark:g}", "{n}"), one=said_with(1.0), whole=whole,
+                      whole_said=said_with(whole) if whole is not None else None)  # fmt: skip
 
 
 def number_value(raw: Any, unit: str) -> float | None:
@@ -615,8 +667,11 @@ def renumber(rule: dict[str, Any], value: float) -> None:
     if found is None:
         raise FieldError("number", "this rule has no number to change")
     param, unit, _, low, high, _ = found
+    high = max(high, ALL_OF_IT.get(rule["name"], 0))
     if not low <= value <= high:
         raise FieldError("number", f"between {low:g} and {high:g} {unit}")
+    if unit == "min":  # typed in between: the next quarter hour, which is what the plan would keep
+        value = in_quarters(f"{math.ceil(value)}m")
     rule["params"] = rule["params"] | {param: number_param(value, unit)}
 
 
@@ -963,11 +1018,16 @@ def written(rule: Any, mine: dict[str, Any], ctx: Ctx | None = None) -> str:
     if rule.type == "finish_early":  # "a day", "2 days"
         days = rule.params.get("days", 1)
         params["days"] = "a day" if days == 1 else f"{days:g} days"
+    if all_of_it(rule):
+        since = f"from {rule.params['start']}" if rule.name == "weekday_evenings" else "from getting up"
+        return f"Keep {rule.name.replace('_', ' ')} free, {since} to bedtime"
     if rule.type == "reserve":
         span = f"{rule.params.get('start')}–{rule.params.get('end')}"
         return f"Keep {params.get('free', '')} free {rule.name.replace('_', ' ')} ({span})"
-    if rule.type == "buffer" and rule.params.get("minutes") not in (None, "0m", 0):
-        return f"{said}: {rule.params['minutes']}"
+    if rule.type == "buffer" and (kept := in_quarters(rule.params.get("minutes"))):
+        given = rule.params["minutes"]
+        between = isinstance(given, str) and parse_duration(given) != kept  # saved when Rules went in fives, or by hand
+        return f"{said}: {kept}m" + (f" (you set {given}; the plan goes by quarter hours)" if between else "")
     try:
         return said.format(**params)
     except KeyError:

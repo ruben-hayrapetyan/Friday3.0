@@ -204,11 +204,21 @@ OPTIONAL_TOKENS = st.sampled_from(
 
 @example(["read"], ["#cs1110", "sat 3pm 45m", "#psych", "+reading", "at sat 9am for 90m"])  # 23 Dec: two times
 @example(["plan"], ["/goal", "1.5h", "sat 3pm 45m", "at sat 9am for 90m"])  # the first a window, by its length
+@example(["read"], ["/errand", "due fri 5pm", "at sat 9am for 90m", "every mon,wed 3x"])  # 25 Dec: a due, then a time
 @given(st.lists(TITLE_WORDS, min_size=1, max_size=3), st.lists(OPTIONAL_TOKENS, max_size=5, unique=True))
 def test_parse_format_parse_is_stable(title: list[str], tokens: list[str]) -> None:
     first = parse(" ".join(title + tokens), NOW, areas=AREAS, presets=DEFAULT_PRESETS).fields
     again = parse(format_line(first), NOW, areas=AREAS, presets=DEFAULT_PRESETS).fields
     assert again == first
+
+
+def test_a_time_that_takes_a_dues_place_is_what_its_repeat_is_counted_from() -> None:
+    """25 Dec, found by the check above: "due fri 5pm at sat 9am" is on Saturday morning, but its repeat was counted
+    from the due it no longer has, so it began the Wednesday before."""
+    line = "read /errand due fri 5pm at sat 9am for 90m every mon,wed"
+    said = parse(line, NOW, areas=AREAS, presets=DEFAULT_PRESETS).fields
+    assert (said["release_local"], said["due_local"]) == ("2026-10-24T09:00", "2026-10-24T10:30")
+    assert said["dtstart_local"] == "2026-10-24T04:00"
 
 
 # How students type (M15): Sunday Oct 18, 10:00.

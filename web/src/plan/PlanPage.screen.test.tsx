@@ -274,6 +274,10 @@ describe("Show", () => {
     fireEvent.keyDown(window, { key: "1", code: "Digit1", altKey: true, metaKey: true })
     await waitFor(() => expect(lectures()).toHaveLength(0))
     fireEvent.keyDown(window, { key: "2", code: "Digit2", altKey: true, metaKey: true }) // no second calendar: nothing
+    // 24 Dec, the user's answer: the Mac app's pages are ⌃⌘1 to 6, and none of these is a calendar's
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true, metaKey: true })
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true, altKey: true, metaKey: true })
+    expect(lectures()).toHaveLength(0)
     fireEvent.keyDown(window, { key: "1", code: "Digit1", altKey: true, metaKey: true })
     await waitFor(() => expect(lectures().length).toBeGreaterThan(0))
     await friday.c("settings_set", { key: "calendar_look", value: { ...settings.calendar_look, toolbar: [] } })

@@ -242,6 +242,10 @@ export function plannedAt(t: { start: string; end: string }): string {
   return t.start === t.end ? "any time" : `${clockTime(t.start)}–${clockTime(t.end)}`
 }
 
+/** Which of a meal's two routines an offer is about, " on weekdays"; nothing for its only one (24 Dec, the user's
+ * answer: with a breakfast for weekdays and another for weekends, the question didn't say which). */
+export const onItsDays = (offer: { kind: string; days?: string | null }) => (offer.days ? ` on ${offer.days}` : "")
+
 /** A meal's learned length, time, or whether to plan it, each a question; none for a meal Friday decides itself. */
 export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
   const decided = new Set(meals.decided ?? [])
@@ -251,11 +255,11 @@ export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
     // the server's: what you take, up to the quarter hour that covers it (20 Nov: rounded to the nearest here, "takes
     // you about 20m ... Plan 15m from now on?")
     const minutes = c.new_min
-    out.push({ key: `meal-length:${c.kind}`, evidence: String(c.usual_min), icon: "fork-knife", kicker: "Your meals", title: `${named(c.kind)} takes you about ${dur(c.usual_min)}`, why: `Friday plans ${dur(c.planned_min)}. Plan ${dur(minutes)} from now on?`, yes: { label: `Plan ${dur(minutes)}`, run: () => run.length({ kind: c.kind as Meal }) } })
+    out.push({ key: `meal-length:${c.kind}`, evidence: String(c.usual_min), icon: "fork-knife", kicker: "Your meals", title: `${named(c.kind)}${onItsDays(c)} takes you about ${dur(c.usual_min)}`, why: `Friday plans ${dur(c.planned_min)}. Plan ${dur(minutes)} from now on?`, yes: { label: `Plan ${dur(minutes)}`, run: () => run.length({ kind: c.kind as Meal }) } })
   }
   for (const t of meals.times ?? []) {
     if (decided.has(t.kind)) continue
-    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind} around ${clockTime(t.usual_start)}`, why: `It's planned ${plannedAt(t)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
+    out.push({ key: `meal-time:${t.kind}`, evidence: t.usual_start, icon: "fork-knife", kicker: "Your meals", title: `You usually have ${t.kind}${onItsDays(t)} around ${clockTime(t.usual_start)}`, why: `It's planned ${plannedAt(t)}. Plan it ${clockTime(t.new_start)}–${clockTime(t.new_end)} instead?`, yes: { label: `Plan ${clockTime(t.new_start)}–${clockTime(t.new_end)}`, run: () => run.time({ kind: t.kind as Meal }) } })
   }
   for (const p of meals.plans ?? []) {
     if (decided.has(p.kind)) continue
@@ -264,7 +268,7 @@ export function mealAsks(meals: Schemas["MealsOut"], run: MealRun): Ask[] {
       evidence: `${p.plan}${p.usual_start ?? ""}`,
       icon: "fork-knife",
       kicker: "Your meals",
-      title: p.plan ? `You have ${p.kind} most days, around ${clockTime(p.usual_start ?? "08:00")}` : `You usually skip ${p.kind}`,
+      title: p.plan ? `You have ${p.kind} most days, around ${clockTime(p.usual_start ?? "08:00")}` : `You usually skip ${p.kind}${onItsDays(p)}`,
       why: p.plan ? "Friday doesn't plan it. Plan it from now on?" : "Friday still plans it. Stop planning it?",
       yes: { label: p.plan ? `Plan ${p.kind}` : "Stop planning it", run: () => run.plan({ kind: p.kind as Meal, plan: p.plan }) },
     })

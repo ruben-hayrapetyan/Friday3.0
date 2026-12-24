@@ -286,7 +286,7 @@ def secrets(folder: Any, text: str) -> None:
 
 
 def test_the_provider_chosen_decides_the_client(no_personal_config: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert llm.client(LlmSettings()) is None  # Claude, with neither the command nor a key (conftest)
+    assert llm.client(LlmSettings(provider="claude")) is None  # Claude, with neither the command nor a key (conftest)
     assert llm.client(LlmSettings(provider="openai")) is None  # no key
     assert llm.client(LlmSettings(provider="compatible")) is None  # no address
     secrets(no_personal_config, '[openai]\napi_key = "sk-file"\n')
@@ -312,7 +312,7 @@ def test_a_key_in_secrets_toml_wins_over_one_in_the_shell(
 
 
 def test_what_the_app_is_told_of_the_ai(no_personal_config: Any) -> None:
-    claude = llm.describe(LlmSettings())
+    claude = llm.describe(LlmSettings(provider="claude"))
     assert (claude["name"], claude["ready"], claude["cli"]) == ("Claude", False, False)
     assert "Anthropic API key" in claude["why"]
     openai = llm.describe(LlmSettings(provider="openai"))

@@ -30,6 +30,16 @@ describe("shortcuts", () => {
     expect(press("3")).toBe("three") // the 3 days view
   })
 
+  // 24 Dec, the user's answer: ⌃⌘1 to 6 are the Mac app's pages, so ⌃ and ⌘ together are never ⌘'s own
+  it("⌃⌘ with a key does nothing ⌘ with it does", () => {
+    const both = (key: string, keys?: object) => press(key, { meta: true, both: true, keys } as never)
+    expect(["1", "z", "k", "f", "3"].map((key) => both(key))).toEqual([null, null, null, null, null])
+    expect(both("1", { day: "cmd+1" })).toBeNull()
+    expect(press("1", { meta: true, keys: { day: "cmd+1" } } as never)).toBe("day")
+    expect(both("g", { shove: "ctrl+cmd+g" })).toBe("shove") // one you chose
+    expect(both("ArrowUp")).toBeNull()
+  })
+
   // 24 Dec, the audit: ⌘Z then ⌘⇧Z, to have it back as everywhere else, took one more change back
   it("⌘⇧Z, Redo everywhere else, undoes nothing: Friday has no redo", () => {
     const shifted = (key: string, extra: object = {}) => press(key, { meta: true, shift: true, ...extra } as never)

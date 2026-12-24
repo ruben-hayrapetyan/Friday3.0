@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from friday.commands.rating import rate_upcoming
+from friday.core.integrations import LlmSettings
 from friday.ingest import llm
 from friday.ingest.rating import rate
 from tests.commands.helpers import new_app
@@ -53,11 +54,13 @@ def test_upcoming_events_are_rated_once(tmp_path: Path) -> None:
 def test_the_command_comes_first_then_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm, "cli_path", lambda: Path("/bin/claude"))
     monkeypatch.setattr(llm, "api_key", lambda *_: None)
-    assert isinstance(llm.client(), llm.Routed) and llm.client().api is None
+    claude = LlmSettings(provider="claude")
+    asked = llm.client(claude)
+    assert isinstance(asked, llm.Routed) and asked.api is None
     monkeypatch.setattr(llm, "cli_path", lambda: None)
-    assert llm.client() is None
+    assert llm.client(claude) is None
     monkeypatch.setattr(llm, "api_key", lambda *_: "sk-test")
-    assert not isinstance(llm.client(), llm.Routed)
+    assert not isinstance(llm.client(claude), llm.Routed)
 
 
 def test_a_rating_only_guessed_from_the_title_is_asked_again_once_a_day(tmp_path: Path) -> None:

@@ -32,6 +32,10 @@ class UpdateError(Exception):
     """Something that stopped an update, said in a sentence."""
 
 
+class Refused(UpdateError):
+    """The site answered that it has no such download for this Friday."""
+
+
 def version_key(version: str) -> tuple[int, ...]:
     try:
         return tuple(int(part) for part in version.split("."))
@@ -226,7 +230,9 @@ def download(
         log.info("update download %s: %s", entry["url"], wrong)
         if full(wrong):
             raise UpdateError(FULL) from wrong
-        raise UpdateError("the download didn't finish; check the connection and press Update again") from wrong
+        refused = isinstance(wrong, urllib.error.HTTPError) and wrong.code in (403, 404, 410)
+        error = Refused if refused else UpdateError
+        raise error("the download didn't finish; check the connection and press Update again") from wrong
     except UpdateError:
         partial.unlink(missing_ok=True)
         raise

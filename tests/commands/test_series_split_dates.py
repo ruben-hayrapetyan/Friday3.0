@@ -50,7 +50,7 @@ class TestBlackBox:
 
 class TestInside:
     def series(self, rule: str, start: str) -> dict:
-        return {"rrule": rule, "dtstart_local": start}
+        return {"rrule": rule, "dtstart_local": start, "template": '{"when": "fixed"}', "external_id": None}
 
     def test_the_next_time_on_or_after_the_day(self) -> None:
         yearly = self.series("FREQ=YEARLY", "2026-11-10T00:00")

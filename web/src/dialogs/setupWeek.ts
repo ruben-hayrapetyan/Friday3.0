@@ -68,23 +68,26 @@ export function sleepHours(a: Answers): { weekday: number; weekend: number } {
 export const ALL_EVENING = 5
 export const ALL_WEEKEND = 13
 
-/** The hours Friday's rules keep free time in (core/settings.py): a weekend day from 10am, any day until 11pm. */
+/** The hours Friday's rules keep some free time in, less than all of it (core/settings.py): a weekend day from 10am, any
+ * day until 11pm. */
 export const KEPT = { from: 10 * 60, to: 23 * 60 }
 
-/** Which part of a weekday evening (or a weekend day) is yours, in minutes from midnight; null when none. Only hours
- * Friday keeps (23 Dec, the audit: all of a weekend was shown as yours from getting up to bed, and work came at 8am). */
+/** Which part of a weekday evening (or a weekend day) is yours, in minutes from midnight; null when none. All of it is
+ * from when the evening starts, or from getting up, to bed, by your own hours (24 Dec, the user's answer: Friday's rule
+ * keeps it so, core/settings.all_of_it); less is in the hours its rule has. */
 export function freeOf(a: Answers, day: number): [number, number] | null {
-  const until = Math.min(bedOf(a, day), KEPT.to)
+  const bed = bedOf(a, day)
+  const until = Math.min(bed, KEPT.to)
   if (weekend(day)) {
     if (a.weekend_free <= 0) return null
+    if (a.weekend_free >= ALL_WEEKEND) return [wakeOf(a, day), bed]
     const from = Math.max(wakeOf(a, day), KEPT.from)
-    if (from >= until) return null
-    return [a.weekend_free >= ALL_WEEKEND ? from : Math.max(from, until - a.weekend_free * 60), until]
+    return from >= until ? null : [Math.max(from, until - a.weekend_free * 60), until]
   }
   if (a.evening_free <= 0) return null
   const from = minutes(a.evening_from)
-  if (from >= until) return null
-  return [from, a.evening_free >= ALL_EVENING ? until : Math.min(until, from + a.evening_free * 60)]
+  if (a.evening_free >= ALL_EVENING) return from >= bed ? null : [from, bed]
+  return from >= until ? null : [from, Math.min(until, from + a.evening_free * 60)]
 }
 
 function classesOn(day: number): [number, number][] {

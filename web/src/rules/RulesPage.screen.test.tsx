@@ -4,6 +4,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
+import { showsViolated } from "./order"
 
 type Rule = { name: string; sentence: string; enabled: boolean; strength: string; source: string; background?: boolean; wins_over?: string[]; gives_way_to?: string[] }
 const rules = () => friday.q<Rule[]>("rules")
@@ -91,13 +92,29 @@ describe("the Rules page", () => {
     expect(await screen.findByText("Friday read this as")).toBeTruthy()
     expect(screen.getByText(/Friday avoids those hours, unless it has to./)).toBeTruthy()
     await user.click(newRule().getByRole("button", { name: "Always" }))
-    expect(await screen.findByText(/Friday avoids those hours, and never bends./)).toBeTruthy()
+    expect(await screen.findByText("Friday avoids those hours. It never bends.")).toBeTruthy()
     await user.click(screen.getByRole("button", { name: "Add rule" }))
     const sent = await waitForSent("rule_add")
     expect(sent.body).toMatchObject({ text: "No work after 10pm", strength: "Always", overrides: {} })
     // the box clears, and the rule is listed with its switch
     await waitFor(() => expect((box() as HTMLInputElement).value).toBe(""))
     expect((await rule("No work after 10pm"))?.strength).toBe("Always")
+  })
+
+  it("says that a limit at Always gives way to a deadline, where hours never do", async () => {
+    // 24 Dec, the user's answer: "At most 2 h a day" said it never bends, and the plan went past it for a deadline
+    const { user } = await openFriday("/rules")
+    expect(await screen.findByText(/Hours marked Always are never planned in. Most other rules, even at Always, give way when work would be late./)).toBeTruthy()
+    expect(screen.queryByText(/never bend;/)).toBeNull()
+    await user.type(await screen.findByRole("textbox", { name: "New rule" }), "At most 2 hours a day")
+    await screen.findByText("At most 2 h a day")
+    await user.click(newRule().getByRole("button", { name: "Always" }))
+    expect(await newRule().findByText("Friday plans less on full days. Always holds it hardest, but it still gives way when work would be late.")).toBeTruthy()
+    expect(newRule().queryByText(/never bends/)).toBeNull()
+    await user.clear(box())
+    await user.type(box(), "Put small tasks in small gaps and big ones in long blocks") // one with only a strength to pick
+    await user.click(await newRule().findByRole("button", { name: "Always" }))
+    expect(await newRule().findByText(/long free stretches for long work\. Always holds it hardest, but it still gives way/)).toBeTruthy()
   })
 
   it("corrects what Friday read: which days, when, and back to its reading", async () => {
@@ -231,7 +248,7 @@ describe("the Rules page", () => {
     const asks = await screen.findAllByRole("button", { name: "Why?" })
     expect(screen.queryByText(/Gives way in this plan/)).toBeNull()
     expect(screen.queryByRole("button", { name: "What to?" })).toBeNull()
-    const violated = (await friday.q<(Rule & { violated: string[]; effect: string })[]>("rules")).filter((r) => r.violated.length && r.strength !== "Always" && r.enabled)
+    const violated = (await friday.q<(Rule & { violated: string[]; effect: string })[]>("rules")).filter(showsViolated)
     expect(asks.length).toBe(violated.length)
     for (const r of violated) {
       expect(r.effect).toMatch(/^Violated on (Mon|Tue|Wed|Thu|Fri|Sat|Sun)/)

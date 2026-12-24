@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // The Plan page's title row and its days with no server (23 Dec, the audit): what "What needs you" says and opens, the
 // Show menu, the arrow keys on a block that's over, days that can't be read, and whose clock the page follows.
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Block, Item, Schemas } from "@/api/client"
@@ -187,9 +189,116 @@ describe("days that can't be read", () => {
     expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
     expect(page.asked.filter((a) => a.name === "calendar").length).toBeGreaterThan(1)
   })
-  it("say nothing while they're on their way", async () => {
+  // (the words that they're being read, after a second, are below)
+  it("say nothing of that while they're on their way", async () => {
     await open({ answers: { calendar: never } })
     expect(screen.queryByText("Couldn’t read these days.")).toBeNull()
+  })
+})
+
+// 24 Dec, the user's answer: while its days loaded the calendar was an empty box, and the days then came all at once
+describe("days on their way", () => {
+  const panel = () => document.querySelector<HTMLElement>(".fr-panel[aria-busy]") as HTMLElement
+  const heads = () => [...document.querySelectorAll<HTMLElement>(".fr-panel [data-drop-day]")]
+  const shapes = (within: ParentNode = document) => within.querySelectorAll(".fr-soon").length
+  const words = () => document.querySelector(".fr-reading")?.textContent ?? null
+  const later = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)))
+  /** An answer given when the test says, and at once from then on (reads wait their turn, a few at a time). */
+  const held = <T,>(answer: (a: Asked) => T) => {
+    const waiting: (() => void)[] = []
+    let given = false
+    const ask = (a: Asked) => (given ? answer(a) : new Promise<T>((go) => waiting.push(() => go(answer(a)))))
+    const give = async () => {
+      given = true
+      for (const go of waiting.splice(0)) go()
+      await later(40)
+    }
+    return { ask, give }
+  }
+
+  it("have their dates and hours at once, and quiet shapes where things will be, whichever half is late", async () => {
+    for (const answers of [{ calendar: never }, { plan: never }, { calendar: never, plan: never, settings: { sleep: { mon: { bedtime: "23:00", wake: "06:00", margin_min: 15 } } } }]) {
+      await open({ answers })
+      expect(heads().map((h) => h.dataset.dropDay)).toEqual(Array.from({ length: 7 }, (_, i) => addDays("2026-12-19", i)))
+      expect(heads()[3].textContent).toBe("22Tue")
+      expect(screen.getByText("12pm")).toBeTruthy() // the hours, at the left
+      expect(shapes()).toBe(21)
+      expect(panel().querySelectorAll(".fr-soon:not([aria-hidden])")).toHaveLength(0)
+      expect(words(), "not for what comes in a moment").toBe("")
+      cleanup()
+    }
+  })
+
+  it.each([[7, "Reading your week…"], [3, "Reading your days…"], [1, "Reading your day…"], ["month", "Reading your month…"]] as const)("say they're being read only after a second: view %s", async (view, said) => {
+    await open({ view, answers: { calendar: never } })
+    await later(700)
+    expect(words()).toBe("")
+    await later(400)
+    expect(words()).toBe(said)
+    expect(document.querySelector(".fr-reading")?.getAttribute("role")).toBe("status")
+  })
+
+  it("come into the calendar that's there: the same panel, dates and place", async () => {
+    const days = held((a) => calendar(a))
+    const block = { key: `T5@${TODAY}T16:00`, item_id: 5, title: "Essay", start: `${TODAY}T16:00`, end: `${TODAY}T17:00`, cost: {} } as Block
+    await open({ blocks: [block], answers: { calendar: days.ask } })
+    const [box, dates] = [panel(), heads()]
+    box.scrollTop = 120
+    expect(document.querySelector("[data-block-key]")).toBeNull()
+    await days.give()
+    await waitFor(() => expect(document.querySelector("[data-block-key]")).not.toBeNull())
+    expect([shapes(), words()]).toEqual([0, null])
+    expect(document.querySelector('[data-tour="calendar"]')).toBe(box)
+    expect(box.scrollTop).toBe(120)
+    expect(heads()).toEqual(dates)
+    expect(box.getAttribute("aria-busy")).toBe("false")
+  })
+
+  it("so do another week's, turned to", async () => {
+    const days = held((a) => calendar(a))
+    const page = await open({ answers: { calendar: (a: Asked) => (a.params.get("start") === "2026-12-18" ? calendar(a) : days.ask(a)) } })
+    const box = document.querySelector<HTMLElement>('[data-tour="calendar"]') as HTMLElement
+    box.scrollTop = 200
+    const hours = () => [...box.querySelectorAll(".tnum")].map((t) => t.textContent).filter((t) => /^\d+[ap]m$/.test(t ?? ""))
+    const was = hours()
+    act(() => page.shell().setPlace({ view: 7, first: "2026-12-29" }))
+    await later(30)
+    expect(panel()).toBe(box)
+    expect([shapes(), box.scrollTop]).toEqual([21, 200])
+    expect(hours(), "the hours as they were").toEqual(was)
+    await days.give()
+    await waitFor(() => expect([shapes(), box.scrollTop]).toEqual([0, 200]))
+  })
+
+  it("leave the day view's side its room, and hold still for a hand on them", async () => {
+    window.innerWidth = 1600
+    await open({ view: 1, answers: { calendar: never } })
+    const loading = panel().style.marginRight
+    expect(panel().querySelector("[data-top-min]"), "nothing is dropped on a day not there yet").toBeNull()
+    expect((panel().querySelector(".fr-soon")?.parentElement?.parentElement as HTMLElement).style.pointerEvents, "nor made").toBe("none")
+    cleanup()
+    await open({ view: 1 })
+    expect(panel().style.marginRight).toBe(loading)
+  })
+
+  it("in the month, each day its shapes, till the month is there", async () => {
+    const days = held((a) => calendar(a))
+    await open({ view: "month", answers: { calendar: days.ask } })
+    expect(screen.getByRole("button", { name: /Tuesday, December 22/ })).toBeTruthy()
+    expect(shapes(document.querySelector(`[data-drop-day="${TODAY}"]`) as HTMLElement)).toBeGreaterThan(0)
+    await days.give()
+    await waitFor(() => expect([shapes(), words()]).toEqual([0, null])) // the months beside it too
+  })
+
+  it("can't be read: no shapes breathing over it", async () => {
+    await open({ answers: { calendar: () => refused("Something went wrong inside Friday.", 500) } })
+    await screen.findByText("Couldn’t read these days.")
+    expect([shapes(), words()]).toEqual([0, null])
+  })
+
+  it("hold still for someone who asked for less motion", () => {
+    const css = readFileSync(join(__dirname, "../theme/friday.css"), "utf8")
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.fr-soon \{ animation: none; \}/)
   })
 })
 

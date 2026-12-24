@@ -20,6 +20,7 @@ from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.rows import item_from_row
 from friday.planner.hidden import CALENDAR_KINDS, marks
+from friday.planner.prep import same_course
 
 Write = Callable[[int, dict[str, Any]], None]  # a suggestion's id and its new fields
 
@@ -151,8 +152,6 @@ def left_from(conn: sqlite3.Connection, raw_id: int, left: Collection[int]) -> l
 def left_with(ctx: Ctx, exam: dict[str, Any]) -> list[int]:
     """An exam's prep that went when it did and is still ahead: from the same input, made for it, or for its course
     (exams.linked_prep), as deleting an exam takes them."""
-    from friday.commands.exams import same_course  # noqa: PLC0415 (exams imports items, which imports this)
-
     found = rows(
         ctx.conn,
         "SELECT p.*, p.id IN (SELECT depends_on_id FROM dependencies WHERE item_id = ?) OR p.id IN (SELECT a.item_id "

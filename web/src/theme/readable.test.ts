@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { contrast, mix, rgb } from "./contrast"
 import { PIGMENTS, UNMARKED, WORK_PIGMENTS } from "@/lib/pigments"
-import { accentHex, areaHex, DEFAULT_LOOK, type Look, NEUTRAL, NOW, PAPER, panels, WARN } from "./look"
+import { accentHex, areaHex, DEFAULT_LOOK, DUE, type Look, NEUTRAL, NOW, PAPER, panels, WARN } from "./look"
 import { AUTO_HUES } from "./LookProvider"
 import { type Kind, skin } from "./skin"
 
@@ -166,13 +166,44 @@ describe("red words on a red wash, on a card (a day's deadlines, a due or late t
       expect(share).toBeGreaterThan(0)
       for (const light of [true, false]) {
         const [red, card] = [rgb(light ? NOW.light : NOW.dark), rgb((light ? PAPER.light : PAPER.dark)[1])]
-        expect(contrast(red, over({ color: red, alpha: share / 100 }, card))).toBeGreaterThanOrEqual(4.5)
+        expect(contrast(rgb(light ? DUE.light : DUE.dark), over({ color: red, alpha: share / 100 }, card))).toBeGreaterThanOrEqual(4.5)
       }
     })
   it("work that will be late wears that tag, not a wash of its own", () => {
     const late = sources["../todo/TodoPage.tsx"].split("function LateTag")[1].split("\n}")[0]
     expect(late).toContain("fr-tag due")
     expect(late).not.toContain("--fr-now")
+  })
+})
+
+// 24 Dec, the user's answer: the light page's red words were the now line's red, under 4.5:1 on the page's red washes (3.7
+// on the header's "2 things will be late"). Words are a little darker; the now line, bars and marks keep their red.
+describe("red words, and red marks", () => {
+  const lines = Object.entries(sources).filter(([path]) => !path.endsWith("setup.css")).flatMap(([path, text]) => text.split("\n").map((line, i) => ({ at: `${path}:${i + 1}`, line })))
+  it("the light page's words are darker, its marks and the dark as they were", () => {
+    expect([DUE, NOW]).toEqual([{ light: "#a8281f", dark: "#ee6a5e" }, { light: "#c7332a", dark: "#ee6a5e" }])
+  })
+  it("words are at least 4.5:1 on every red wash, on the page and on a card", () => {
+    const washes = Object.entries(sources).flatMap(([path, text]) => [...text.matchAll(/color-mix\(in srgb, var\(--fr-now\) (\d+)%, (?:transparent|var\(--color-(?:bg|surface)\))/g)].map((m) => ({ path, share: Number(m[1]) })))
+    const under = washes.filter((w) => w.share < 20) // more than that is a line, never under words
+    expect(under.map((w) => w.path)).toEqual(expect.arrayContaining(["../theme/friday.css", "../plan/PlanPage.tsx", "../projects/Timeline.tsx"]))
+    const faint = [{ path: "no wash", share: 0 }, ...under].flatMap((w) =>
+      (["light", "dark"] as const).flatMap((look) =>
+        PAPER[look].slice(0, 2).flatMap((page) => {
+          const reads = contrast(rgb(DUE[look]), over({ color: rgb(NOW[look]) as Rgb, alpha: w.share / 100 }, rgb(page) as Rgb))
+          return reads < 4.5 ? [`${w.path} ${w.share}% on ${page}: ${reads.toFixed(2)}`] : []
+        }),
+      ),
+    )
+    expect(faint).toEqual([])
+  })
+  it("no mark is in the words' red: a bar, a dot, a ring, a line", () => {
+    const marks = lines.filter(({ line }) => /(?:background(?:-color)?|boxShadow|box-shadow|outline|border\w*|border-[\w-]+|textDecorationColor|fill|stroke): ?[^;,}]*?--fr-due(?![\w-])/.test(line) || /(?:0 0 0 1px|inset [\w ]+) var\(--fr-due\)/.test(line) || /<Icon\b[^>]*--fr-due(?![\w-])/.test(line))
+    expect(marks.map((m) => m.at)).toEqual([])
+  })
+  it("no words are in the marks' red", () => {
+    const words = lines.filter(({ line }) => /(?:^|[^-\w])(?:color|ink): ?[^;,}]*?--fr-now\b/.test(line.replace(/<Icon\b[^>]*>/g, "")) || /const color = [^;]*--fr-now/.test(line))
+    expect(words.map((w) => w.at)).toEqual([])
   })
 })
 
@@ -218,7 +249,7 @@ describe("words on a floating panel, whichever way it's drawn", () => {
         expect(contrast(gray(600), panel)).toBeGreaterThanOrEqual(3)
         expect([100, 200, 300, 400, 500, 600].map((n) => contrast(gray(n as keyof typeof NEUTRAL), panel))).toEqual([100, 200, 300, 400, 500, 600].map((n) => contrast(gray(n as keyof typeof NEUTRAL), panel)).sort((a, b) => b - a))
         const red = rgb(light ? NOW.light : NOW.dark) as Rgb
-        const words = p.lifted ? over({ color: red, alpha: share("fr-due") / 100 }, rgb(text) as Rgb) : red
+        const words = p.lifted ? over({ color: red, alpha: share("fr-due") / 100 }, rgb(text) as Rgb) : (rgb(light ? DUE.light : DUE.dark) as Rgb)
         expect(contrast(words, panel), "red").toBeGreaterThanOrEqual(4.5)
         if (p.lifted) expect(contrast(words, over({ color: red, alpha: 0.08 }, panel)), "a due tag").toBeGreaterThanOrEqual(4.5)
         expect(contrast(rgb(light ? WARN.light : WARN.dark), panel), "amber").toBeGreaterThanOrEqual(4.5)

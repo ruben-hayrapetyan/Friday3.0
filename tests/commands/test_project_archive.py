@@ -228,3 +228,14 @@ def test_a_step_deleted_takes_the_steps_under_it_and_leaves_the_others(app: App)
     app.do("drop", id=steps["Draft"])
     assert (status(app, steps["Draft"]), status(app, inner)) == ("dropped", "dropped")
     assert (status(app, project), status(app, steps["Outline"])) == ("todo", "todo")
+
+
+# 24 Dec, the user's answer: the shelf opens with the last 30 and "Show older" has the rest, which Friday left out
+def test_every_finished_project_is_sent_the_last_first(app: App) -> None:
+    made = [app.do("add", title=f"Kiln {n}", preset="Project", duration_min=60)["item"]["id"] for n in range(33)]
+    for n, project in enumerate(made):
+        app.at(f"2026-11-09T10:{n:02d}").do("done", id=project)
+    assert [f["id"] for f in app.do("projects_finished")] == made[::-1]
+    app.do("project_unarchive", id=made[0])  # the oldest, opened again from the far end of it
+    app.do("project_delete", id=made[1])
+    assert [f["id"] for f in app.do("projects_finished")] == made[:1:-1]

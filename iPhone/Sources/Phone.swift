@@ -1061,8 +1061,8 @@ final class Phone: ObservableObject {
             s.plan.fixed = s.plan.fixed.map { e in
                 var e = e
                 if e.id == eventId {
-                    // an all-day one only keeps its day or doesn't: the Mac says no more of it (fields.py event_facts)
-                    if e.isAllDay { e.blocksTime = choice == "going"; return e }
+                    // an all-day one keeps its day or doesn't, crossed out when skipped (fields.py event_facts)
+                    if e.isAllDay { (e.blocksTime, e.leftOut) = (choice == "going", choice == "skip" ? "skipped" : nil); return e }
                     e.leftOut = choice == "skip" ? "skipped" : choice == "through" ? "through" : nil
                     if e.optional == true { (e.going, e.givesWayTo) = (choice == "going", nil) }  // chosen: not asked now
                 }

@@ -20,7 +20,6 @@ from friday.planner.progress import minutes_by_item
 from friday.planner.store import area_names, kv_get
 
 ARCHIVED = "archived_projects"  # kv, by project id: {"steps": the open steps archiving dropped, "rules": its own}
-FINISHED_SHOWN = 30
 
 
 def put_rules_away(ctx: Ctx, project_id: int) -> list[dict]:
@@ -101,15 +100,15 @@ def project_delete(ctx: Ctx, inp: ProjectRef) -> Changed:
 
 @query("projects_finished")
 def projects_finished(ctx: Ctx, inp: Empty) -> list[FinishedProject]:
-    """Finished projects, newest first: what each took against its steps' lengths."""
+    """Every finished project, newest first: what each took against its steps' lengths."""
     done = minutes_by_item(ctx.conn, ctx.user_id)
     areas = area_names(ctx.conn, ctx.user_id)
     found = rows(
         ctx.conn,
         "SELECT * FROM items p WHERE p.user_id = ? AND p.status = 'done' AND p.parent_id IS NULL "
         "AND (p.preset = 'Project' OR EXISTS (SELECT 1 FROM items c WHERE c.parent_id = p.id)) "
-        "ORDER BY p.completed_utc DESC, p.id DESC LIMIT ?",
-        [ctx.user_id, FINISHED_SHOWN],
+        "ORDER BY p.completed_utc DESC, p.id DESC",  # all: the shelf shows 30 at a time (24 Dec, the user's answer)
+        [ctx.user_id],
     )
     kept = archived(ctx)
     out = []

@@ -24,6 +24,10 @@ export const friday = {
   get base() {
     return base
   },
+  /** Where its data is: what a Friday that has run for weeks would have beside the sample's (its nightly backups). */
+  get folder() {
+    return copy!
+  },
   async q<T = unknown>(name: string, params: Record<string, string> = {}): Promise<T> {
     const text = new URLSearchParams(params).toString()
     return (await (await window.fetch(`${base}/api/q/${name}${text ? `?${text}` : ""}`)).json()) as T

@@ -319,7 +319,9 @@ class TestTicking:
         app.at(f"{WED}T08:00")
         today, last = minutes_on(app, WED, big), minutes_on(app, FRI, big)
         assert today > 0 and last > 0
-        assert "part done" in app.do("vacation_tick", date=FRI, item_id=big, ticked=True)["message"]
+        # 24 Dec, the user's answer: it said "today's part done" of a later day's: the day is named
+        said = app.do("vacation_tick", date=FRI, item_id=big, ticked=True)["message"]
+        assert said == "DLI reading: Friday's part done"
         assert next(i for i in app.table("items") if i["id"] == big)["status"] == "todo"
         assert sum(p["minutes"] for p in app.table("progress") if p["item_id"] == big) == last
         assert minutes_on(app, WED, big) > 0
@@ -350,7 +352,8 @@ class TestTicking:
     def test_ticking_a_part_being_timed_stops_its_timer_and_counts_the_part_once(self, app: App) -> None:
         big, share = self.big_on_wednesday(app)
         app.do("start", id=big)
-        app.at(f"{WED}T10:40").do("vacation_tick", date=WED, item_id=big, ticked=True)
+        said = app.at(f"{WED}T10:40").do("vacation_tick", date=WED, item_id=big, ticked=True)["message"]
+        assert said == "DLI reading: today's part done"
         assert app.table("timer") == [] and self.counted(app, big) == share > 40
         (row,) = [t for t in app.do("vacation_day", date=WED)["items"] if t["item_id"] == big]
         assert (row["ticked"], row["timed_min"]) == (True, 40)
@@ -379,7 +382,8 @@ class TestTicking:
         days = [f"2026-11-{n:02d}" for n in range(9, 25) if minutes_on(app, f"2026-11-{n:02d}", big)]
         planned = minutes_on(app, days[0], big)
         assert len(days) == 1 and planned < 360, "the plan holds one part of it"
-        assert "part done" in app.do("vacation_tick", date=days[0], item_id=big, ticked=True)["message"]
+        said = app.do("vacation_tick", date=days[0], item_id=big, ticked=True)["message"]
+        assert said.endswith("part done") and ("today" in said) == (days[0] == "2026-11-09")
         assert next(i for i in app.table("items") if i["id"] == big)["status"] == "todo"
         assert self.counted(app, big) == planned
 

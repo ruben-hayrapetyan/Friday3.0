@@ -1455,7 +1455,7 @@ export function drawAi(ctx: CanvasRenderingContext2D, cw: number, ch: number, ai
     for (let i = 0; i < 6; i++) ctx.fillRect(16, 40 + i * 34, 48 - ((i * 13) % 20), 10)
   }
   const unready = () => {
-    if (!ai || ai.ready || ai.provider === "local") return // a Mac model's install bar says it
+    if (!ai || ai.ready || ai.provider === "local" || ai.provider === "none") return // a Mac model's install bar says it, and None's screen its choices
     round(cw / 2 - 150, 18, 300, 44, 22, "#f6c453")
     centered("Not signed in yet", 49, FONT(700, 24), "#3a2a08")
   }

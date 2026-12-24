@@ -38,6 +38,7 @@ from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
 from friday.commands.items import PARSED_UNITS, guess_before_adding
+from friday.commands.moving import stays_behind
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -170,7 +171,7 @@ def now(ctx: Ctx, inp: Empty) -> NowOut:
         (b for b in planned if timer and b.item_id == timer["item_id"] and b.start_utc <= ctx.now_utc + 15), None
     )
     if timer is not None:
-        current = timed_now(ctx, timer, own, [*events, *walls])
+        current = timed_now(ctx, timer, own, [*(e for e in events if takes_time(ctx, e)), *walls])
     elif covering is not None:
         current = block_out(ctx, covering.item_id, covering.start_utc, covering.end_utc)
     elif happening is not None:
@@ -274,8 +275,9 @@ def event_out(ctx: Ctx, event: dict[str, Any]) -> BlockOut:
 
 def timed_now(ctx: Ctx, timer: dict[str, Any], own: BlockRow | None, events: list[dict[str, Any]]) -> BlockOut:
     """The timed item from the timer's start: until its `own` block ends when it has one now, else until what's left of
-    it runs out, stopped by the next class. What's left counts this sitting (23 Dec, the audit: measured from now each
-    time, an hour's work had an hour left 90 minutes in); past its length it ends now, "past its time"."""
+    it runs out, stopped by the next class (not by an event you work through). What's left counts this sitting (23 Dec,
+    the audit: measured from now each time, an hour's work had an hour left 90 minutes in); past its length it ends now,
+    "past its time"."""
     started = parse_utc(timer["start_utc"])
     if own is not None:
         end = own.end_utc
@@ -696,8 +698,11 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     behind = {int(k): int(v) for k, v in (report.get("waiting") or {}).items()}
     note = None if ahead else step_notes(ctx, behind).get(str(inp.id))
     cut = prep_said(report.get("even_cut"), inp.id)  # your rule cut its prep with every exam's (planner/even_cut.py)
+    behind, whole_to = stays_behind(ctx, found)
     return ItemDetail(
         item=item_out(ctx, found, done),
+        stays_behind=behind,
+        whole_to=whole_to,
         blocks=blocks,
         progress=progress,
         depends_on=deps,

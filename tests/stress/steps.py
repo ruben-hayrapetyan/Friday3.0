@@ -455,6 +455,10 @@ class Maker:
         names = [self.rng.choice(["add", "edit", "drop", "skip", "pin"]) for _ in range(self.rng.choice([1, 2]))]
         return {"changes": [{"command": n, "input": self.input(n)} for n in names]}
 
+    def make_whatif_shove(self) -> dict[str, Any]:
+        decision = self.rng.choice(["ask", "keep_must_dos"])
+        return self.make_whatif_keep() | {"range": self.rng.choice(WORDS["range"]), "decision": decision}
+
     def make_whatif(self) -> dict[str, Any]:
         start = self.day((0, 1))
         return self.make_whatif_keep() | {"start": f"{start}T00:00", "end": f"{start + timedelta(days=7)}T00:00"}

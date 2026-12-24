@@ -222,7 +222,7 @@ def config(app: App, source: int) -> dict[str, Any]:
 
 def test_every_row_several_commands_write_in_is_shared() -> None:
     """A list or a dict of things, each its own: one added to a command later belongs in one of the two."""
-    assert {"events_kept", "events_through", "events_going", "events_you_go_to", "not_duplicates",
+    assert {"events_kept", "events_through", "events_going", "events_skipped", "events_you_go_to", "not_duplicates",
             "event_holds_loose", "friday_only_events"} <= set(writer.SHARED)  # fmt: skip
     assert {"project_rest", "series_calendars", "event_holds", "event_ratings", "event_categories",
             "agent_tokens"} <= set(writer.ENTRIES)  # fmt: skip

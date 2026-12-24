@@ -331,6 +331,34 @@ body {
   grid-column: 3;
   grid-row: 1;
 }
+/* The calendar while its days are read (plan/Loading.tsx, 24 Dec): shapes where things will be, breathing softly, and
+   the words for it over the calendar's foot. */
+.fr-soon {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+  animation: fr-breathe 1.8s ease-in-out infinite;
+}
+@keyframes fr-breathe {
+  50% { opacity: 0.45; }
+}
+.fr-reading {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.fr-reading > span {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 5px;
+  background: var(--color-surface);
+  color: var(--color-neutral-400);
+  font-size: 12.5px;
+}
 @keyframes fr-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
@@ -399,6 +427,7 @@ body {
   .fr-just-shoved, .fr-shoved-check { animation: none; }
   .fr-found { animation: none; background-color: color-mix(in srgb, var(--fr-found, #2a6c9c) 22%, transparent); }
   .fr-spinner { animation-duration: 2s; }
+  .fr-soon { animation: none; }
   .fr-progress { animation-duration: 3s; }
   .fr-press:active:not(:disabled) { transform: none; }
 }
@@ -566,7 +595,7 @@ body {
   border-radius: 4px;
 }
 .fr-tag.due {
-  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words stay at least 4.5:1 on it: readable.test.ts */
   color: var(--fr-due);
 }
 .fr-tag.warn {
@@ -706,8 +735,8 @@ body:has(.fr-drawer[data-over]) .fr-toasts {
   padding: 0 7px 0 6px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--fr-now) 55%, transparent);
-  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words on more red than this are under 4.5:1 */
-  color: var(--fr-now);
+  background: color-mix(in srgb, var(--fr-now) 8%, transparent); /* red words stay at least 4.5:1 on it: readable.test.ts */
+  color: var(--fr-due);
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;

@@ -17,6 +17,12 @@ final class Updater: NSObject, WKScriptMessageHandler {
             NSApp.terminate(nil)
             return
         }
+        // the window's own look changed: a copy, for when Friday's port moves
+        if let body = message.body as? [String: Any], message.frameInfo.isMainFrame,
+           WindowKeeps.heard(body, port: message.frameInfo.securityOrigin.port) {
+            controller.removeAllUserScripts()  // the page has it now: read again, it isn't put back over what you change
+            return
+        }
         // Settings → Shortcuts: the keys from any app changed, or it waits for new ones
         if let body = message.body as? [String: Any], ShortcutKeeper.shared.heard(body) { return }
         guard let body = message.body as? [String: Any], let asked = Updater.asked(body, cache: Updater.cache) else { return }

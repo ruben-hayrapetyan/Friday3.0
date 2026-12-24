@@ -1,11 +1,12 @@
 // Shove (v22): take time back. Quick picks, "for N hours", from one time to another on any day this week, or a slice
 // of tomorrow. When clearing it would make work late, the must-dos are listed and you choose. The choice you press
-// sinks and turns while Friday works; then the panel says what was cleared, and the time glows on the calendar.
+// sinks and turns while Friday works; then the panel says what was cleared, and the time glows on the calendar. In What
+// if it asks the same, of the week being tried, and what you choose is what's tried (24 Dec, the user's answer).
 
 import { useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router"
-import type { Schemas } from "@/api/client"
+import { errorWords, queryBody, type Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runCommand, undoAll } from "@/hooks/useCommand"
@@ -16,10 +17,10 @@ import { useStillOpen } from "@/hooks/useStillOpen"
 import { clockTime, weekday } from "@/lib/format"
 import { dayStartMin, minutesOf } from "@/lib/dayStart"
 import { addDays, fromMin, toMin } from "@/lib/time"
-import { useShell } from "@/shell/ShellContext"
+import { type ShoveAsk, useShell } from "@/shell/ShellContext"
 import { markShoved } from "./shoved"
 import { TimeInput } from "@/components/fr/TimeInput"
-import { whatIf } from "@/whatif/store"
+import { useWhatIf, whatIf } from "@/whatif/store"
 
 type Decision = "ask" | "shove_anyway" | "keep_must_dos"
 
@@ -85,32 +86,56 @@ export function ShovePop() {
   })
   const chosen = stretchOf(addDays(today, on), from, until, now)
   const wrong = "wrong" in chosen ? chosen.wrong : null
+  useWhatIf()
+  const trying = whatIf.stages("shove")
+  // asked while trying and What if left since, or the other way round: it was about another week
+  const question = mustDo && !!mustDo.trying === trying ? mustDo : null
+  /** Closed before Friday had answered: a toast asks to choose, and Choose opens the question. */
+  const askLater = (message: string, ask: ShoveAsk) => toast({ message, action: { label: "Choose", run: () => (setShoveAsk(ask), setPop("shove")) } })
+  // In What if it's one more change being tried, drawn on the calendar and listed in its panel (24 Dec, the audit: this
+  // one said "Nothing cleared", and pressed again it was tried twice), once what it would make late is answered.
+  const tryIt = async (key: string, range: string, decision: Decision) => {
+    if (decision !== "shove_anyway") {
+      setBusy(key)
+      const out = await queryBody("whatif_shove", { changes: whatIf.get().changes, range, decision: decision === "ask" ? "ask" : "keep_must_dos" }).catch((error) => void toast({ message: errorWords(error), tone: "error" }))
+      setBusy(null)
+      if (!out || !whatIf.stages("shove")) return // What if left meanwhile: nothing is tried, nor made
+      const list = out.must_do ?? []
+      if (decision === "ask" && list.length) {
+        const ask = { range, list, trying: true }
+        return stillOpen() ? setMustDo(ask) : askLater(`Clearing that would make these later: ${list.map((m) => `${m.title} (+${m.extra_late_hours} h)`).join(", ")}`, ask)
+      }
+      if (out.nothing) {
+        setMustDo(null)
+        return stillOpen() ? setDone({ message: out.nothing, day: null, created: [], commandId: null }) : toast({ message: out.nothing })
+      }
+    }
+    await runCommand(client, toast, "shove", { range, decision }, { quiet: true }) // staged
+    if (stillOpen()) setPop(null)
+  }
   const shove = async (key: string, range: string, decision: Decision = "ask") => {
     if (busy) return
-    // In What if it's one more change being tried, drawn on the calendar and listed in its panel (24 Dec, the audit: this
-    // one said "Nothing cleared", and pressed again it was tried twice).
-    const staged = whatIf.stages("shove")
+    if (whatIf.stages("shove")) return tryIt(key, range, decision)
     setBusy(key)
     const out = await runCommand(client, toast, "shove", { range, decision }, { label: (o) => o.result.message ?? "Shoved", quiet: true })
     setBusy(null)
     if (!out) return
-    if (staged) return setPop(null)
     const list = out.result.must_do ?? []
     const created = out.result.created ?? []
     const message = out.result.message ?? "Shoved"
     // Asked, it's still yours to choose; must-dos kept, there's nothing left to ask, whatever was cleared (23 Dec, the
     // audit: kept must-dos that filled the time were asked about again, as if the button had done nothing).
-    const question = decision === "ask" && !created.length && list.length ? { range, list } : null
+    const ask = decision === "ask" && !created.length && list.length ? { range, list } : null
     markShoved(created)
     // Closed before Friday had answered: a toast says it (23 Dec, the audit: neither what was cleared nor what it needed
     // to know was ever seen).
     if (!stillOpen()) {
+      if (ask) return askLater(message, ask)
       const undo = { label: "Undo", run: () => void undoAll(client, toast, [out.command_id as number]) }
-      const choose = { label: "Choose", run: () => (setShoveAsk(question), setPop("shove")) }
-      return toast({ message, action: question ? choose : created.length && out.command_id !== null ? undo : undefined })
+      return toast({ message, action: created.length && out.command_id !== null ? undo : undefined })
     }
-    setMustDo(question)
-    if (!question) setDone({ message, day: out.result.day ?? null, created, commandId: out.command_id })
+    setMustDo(ask)
+    if (!ask) setDone({ message, day: out.result.day ?? null, created, commandId: out.command_id })
   }
   const tomorrow = addDays(today, 1)
   const day = weekday(tomorrow).toLowerCase()
@@ -134,8 +159,8 @@ export function ShovePop() {
         <>
           <div style={{ fontWeight: 500, padding: "2px 6px" }}>Shove: take time back</div>
           <div style={{ fontSize: 12, color: "var(--color-neutral-400)", padding: "0 6px 6px" }}>Friday moves work out of it, or tells you what would go late.</div>
-          {mustDo ? (
-            <MustDos list={mustDo.list} busy={busy} onDecide={(d) => shove(d, mustDo.range, d)} onCancel={() => setMustDo(null)} />
+          {question ? (
+            <MustDos list={question.list} busy={busy} onDecide={(d) => shove(d, question.range, d)} onCancel={() => setMustDo(null)} />
           ) : (
             <>
               <div style={{ fontSize: 11, color: "var(--color-neutral-500)", padding: "2px 6px" }}>Quick</div>

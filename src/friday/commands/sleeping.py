@@ -15,7 +15,7 @@ from friday.commands.eating import not_counted
 from friday.commands.napping import shown as naps_shown
 from friday.commands.napping import taking, usual_min, wake
 from friday.commands.registry import Ctx, command, query
-from friday.commands.timer import moment_in, moment_said
+from friday.commands.timer import chosen, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.rule_text import days_spoken
@@ -58,7 +58,7 @@ def sleep_mark(ctx: Ctx, inp: SleepMarkInput) -> Changed:
     tracking(ctx)
     there = inp.zone if inp.at else None
     moment = moment_in(ctx, inp.at, there) if inp.at and there else at_utc(ctx, inp.at)
-    wake(ctx, moment)  # a nap left running ends
+    wake(ctx, moment, tap=inp.at is not None and not chosen(inp.at))  # a nap left running ends
     # one filled in for a night elsewhere is written as of then, so it's read on that night's clock (`zone_written`; 24
     # Dec, the audit: the 8am you got up at in New York, filled in from Los Angeles, was 11am there)
     written = format_utc(moment) if there else ctx.now_text

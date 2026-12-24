@@ -55,7 +55,7 @@ def test_another_service_needs_its_address_and_then_its_model() -> None:
 
 
 def test_claudes_models_are_its_own_list_and_a_service_without_an_address_has_none() -> None:
-    assert llm.models_of(LlmSettings()) == list(llm.PROVIDERS["claude"].models or ())
+    assert llm.models_of(LlmSettings(provider="claude")) == list(llm.PROVIDERS["claude"].models or ())
     assert llm.models_of(LlmSettings(provider="compatible")) == []
 
 
@@ -88,13 +88,6 @@ def test_a_service_that_cant_be_reached_or_refuses_says_so() -> None:
         llm.models_of(settings, service(httpx.Response(401, json={"error": {"message": "bad key"}})))
 
 
-def test_a_pdf_has_no_text_without_pdftotext_or_without_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(llm, "pdftotext_path", lambda: None)
-    assert llm.pdf_text(b"%PDF-1.4") is None
-    monkeypatch.setattr(llm, "pdftotext_path", lambda: Path("/usr/bin/true"))
-    assert llm.pdf_text(b"") is None
-
-
 def test_a_provider_with_its_own_models_fills_in_one_left_blank() -> None:
     blank = LlmSettings(provider="openai", model="", small_model="")
     assert (blank.model, blank.small_model) == ("gpt-5", "gpt-5-mini")
@@ -124,19 +117,8 @@ def refusals(tmp_path: Path) -> dict[str, str]:
     return said
 
 
-def test_without_the_program_that_reads_pdfs_it_is_what_is_missing_not_a_scan(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """23 Dec, the audit: with codex or a local model and no pdftotext, an ordinary syllabus was called a scan with
-    no text in it, and you were sent for an API key."""
-    monkeypatch.setattr(llm, "pdftotext_path", lambda: None)
-    for name, said in refusals(tmp_path).items():
-        assert "pdftotext" in said and "poppler" in said, name
-        assert "scan" not in said and "no text" not in said, name
-
-
-def test_a_pdf_with_no_text_in_it_is_still_called_a_scan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(llm, "pdftotext_path", lambda: Path("/bin/pdftotext"))
+def test_a_pdf_with_no_text_in_it_is_called_a_scan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """And nothing is asked of you to install: Friday reads PDFs itself (24 Dec, answer 22)."""
     monkeypatch.setattr(llm, "pdf_text", lambda data: None)
     for name, said in refusals(tmp_path).items():
         assert "pdftotext" not in said and ("scan" in said or "no text" in said), name

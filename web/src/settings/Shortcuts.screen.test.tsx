@@ -93,7 +93,7 @@ describe("the keys from any app, in the Mac app", () => {
     const { user } = await openFriday("/settings/shortcuts")
     expect(await screen.findByText("From any app")).toBeTruthy()
     expect(within(row("open")).getAllByText(/^[⌃⌥⌘F]$/).map((k) => k.textContent)).toEqual(["⌃", "⌥", "⌘", "F"])
-    await user.click(screen.getByRole("button", { name: "Change Ask Claude" }))
+    await user.click(screen.getByRole("button", { name: "Change Ask AI" }))
     await user.keyboard("c")
     expect(within(row("ask_claude")).getByText(/Hold ⌃ or ⌘ too/)).toBeTruthy()
     await user.keyboard("{Alt>} {/Alt}") // ⌥Space types a non-breaking space: not taken either
@@ -121,6 +121,27 @@ describe("the keys from any app, in the Mac app", () => {
     expect((await kept()).keys).toEqual({})
   })
 
+  // 24 Dec, the user's answer: the Go menu's pages are ⌃⌘1 to 6 now, so none of them is another's
+  it("the pages' ⌃⌘1–6 are listed and can't be picked, here or in Friday; one picked before says so", async () => {
+    macApp()
+    await friday.c("settings_set", { key: "shortcuts", value: { ...FRIDAYS, new_event: "ctrl+cmd+Digit2" } })
+    const { user } = await openFriday("/settings/shortcuts")
+    const pages = await screen.findByText("Plan, To-do, Projects, Inbox, Insights, Rules")
+    expect([...(pages.closest(".fr-row")?.querySelectorAll("kbd") ?? [])].map((k) => k.textContent)).toEqual(["⌃", "⌘", "1–6"])
+    expect(within(row("new_event")).getByText("⌃⌘2 is “Plan, To-do, Projects, Inbox, Insights, Rules”, which stays: pick another.")).toBeTruthy()
+    for (const action of ["open", "quickAdd"]) {
+      await user.click(within(row(action)).getByRole("button", { name: /^Change/ }))
+      await user.keyboard("{Control>}{Meta>}1{/Meta}{/Control}")
+      expect(within(row(action)).getByText("⌃⌘1 is “Plan, To-do, Projects, Inbox, Insights, Rules”, which stays: press another.")).toBeTruthy()
+      await user.keyboard("{Escape}")
+    }
+    // and ⌃⌥⌘F is still the one that opens Friday, not ⌥⌘F
+    await user.click(within(row("quickAdd")).getByRole("button", { name: /^Change/ }))
+    await user.keyboard("{Control>}{Alt>}{Meta>}f{/Meta}{/Alt}{/Control}")
+    expect(within(row("quickAdd")).getByText("⌃⌥⌘F is Open Friday, or tuck it away already: pick another.")).toBeTruthy()
+    expect((await kept()).keys).toEqual({})
+  })
+
   it("names the AI you chose", async () => {
     macApp()
     const inbox = await friday.q<Record<string, unknown>>("inbox")
@@ -142,7 +163,7 @@ describe("the keys from any app, in the Mac app", () => {
     await user.click(within(row("new_event")).getByRole("button", { name: "Swap New event and Open Friday, or tuck it away" }))
     await waitFor(async () => expect(await kept()).toMatchObject({ open: "ctrl+alt+cmd+KeyN", new_event: "ctrl+alt+cmd+KeyF" }))
     told.mockClear()
-    await user.click(await screen.findByRole("button", { name: "Change Ask Claude" }))
+    await user.click(await screen.findByRole("button", { name: "Change Ask AI" }))
     expect(told).toHaveBeenCalledWith({ recording: true })
     expect(told).not.toHaveBeenCalledWith({ recording: false })
     await user.click(screen.getByRole("button", { name: "Back to plan" })) // away while it waits: said too, or they'd stay off

@@ -23,7 +23,8 @@ TITLE_WORDS = ["essay", "laundry", "PS5", "report", "notes", "groceries", "salsa
 DATES = ["fri", "friday", "next friday", "tomorrow", "tmrw", "10/30", "oct 30", "today", "in 3d", "2026-11-02",
          "eow", "eom", "tue", "tues", "11-02", "sat", "next week", "11/15", "thurs", "dec 1", "10/30/26"]  # fmt: skip
 TIMES = ["3pm", "6:15", "6:15pm", "9:30am", "noon", "15:00", "10am", "7pm", "8:45am", "12pm", "06:30"]
-RANGES = ["3-4pm", "6:15-7:30pm", "11-1pm", "7:30pm-9pm", "10:10-11:25", "9-10am", "6:15-7:30", "1-2:30pm"]
+RANGES = ["3-4pm", "6:15-7:30pm", "11-1pm", "7:30pm-9pm", "10:10-11:25", "9-10am", "6:15-7:30", "1-2:30pm",
+          "10pm-1", "8pm-12"]  # fmt: skip
 TILDE_LENGTHS = ["~2h", "~30m", "~1.5h", "~1h30m", "~20m-45m", "~1h-2h"]
 BARE_LENGTHS = ["30-45m", "1-2h", "45m", "2h", "90m", "1.5h", "1h30m"]
 REPEATS = ["every week", "every day", "every mon,wed", "every mon wed fri", "every tue and thu", "every other week",
@@ -259,8 +260,56 @@ def test_a_time_range_always_runs_forward_under_a_day(h1: int, m1: str, s1: str,
     span = parse_time_range(f"{h1}{m1}{s1}-{h2}{m2}{s2}")
     if span is not None:
         assert 0 <= span[0] < 24 * 60 and span[0] < span[1] < span[0] + 24 * 60
-        if span[1] >= 24 * 60:  # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit)
-            assert span[0] >= 12 * 60 and s1 != "am" and s2 == "am"
+        # on after midnight only when it says so: 10pm-1am, 10-2am (23 Dec, the audit), and from a start that says pm to
+        # the first such time after it: 10pm-1, 8pm-12 (24 Dec, the user's answer)
+        if span[1] >= 24 * 60:
+            assert span[0] >= 12 * 60 and s1 != "am" and (s2 == "am" or (s1 == "pm" and s2 == ""))
+        if s1 == "pm" and s2 == "":
+            ends = h2 * 60 + int(m2[1:] or 0)
+            assert (span[1] - ends) % (12 * 60) == 0 and span[1] <= span[0] + 12 * 60
+    else:  # a pm start says enough for any end that says less
+        assert not (s1 == "pm" and s2 == "")
+
+
+# 24 Dec, the user's answers: "lab every Thursday 1-4" is 1 to 4pm, "essay 10h Mon 3pm" ten hours due then.
+DAYS_SAID = ["every thursday", "thursdays", "every mon and wed", "every day", "daily", "weekdays", "mwf", "fri",
+             "tomorrow", "next friday", "dec 1"]  # fmt: skip
+COUNTING = ["ch", "chapters", "pages", "problems", "questions", "sets", "hw", "unit", "sections", "slides", "act"]
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.sampled_from(TITLE_WORDS), st.sampled_from(DAYS_SAID), st.integers(1, 12), st.integers(1, 12))
+def test_two_numbers_after_a_day_read_as_the_same_hours_with_their_minutes(
+    title: str, day: str, low: int, high: int
+) -> None:
+    hours = f"{low}:00-{high}:00"
+    said = quick(f"{title} {day} {low}-{high}")
+    if parse_time_range(hours):
+        assert said == quick(f"{title} {day} {hours}")
+    else:
+        assert not {"start_local", "release_local"} & set(said)
+        # beside "every day" alone, numbers that are no hours ("12-12") may still be a day, as before
+        assert said["title"] == f"{title} {low}-{high}" or day in ("every day", "daily")
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.sampled_from(COUNTING), st.sampled_from(DAYS_SAID), st.integers(1, 12), st.integers(1, 12))
+def test_two_numbers_after_a_word_they_number_never_do(word: str, day: str, low: int, high: int) -> None:
+    said = quick(f"do {word} {low}-{high} {day}")
+    assert not {"start_local", "release_local"} & set(said)
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    st.sampled_from(["essay", "history paper", "pset", "read ch 4", "robotics project", "meeting", "exam", "trip"]),
+    st.integers(5, 48).map(lambda quarters: quarters * 15),
+    st.sampled_from(["fri 3pm", "tomorrow 9am", "3pm fri", "monday at 5pm"]),
+    st.booleans(),
+)
+def test_a_length_beside_a_time_is_the_works_or_the_events(title: str, minutes: int, when: str, first: bool) -> None:
+    said = quick(f"{title} {minutes}m {when}" if first else f"{title} {when} {minutes}m")
+    work = title not in ("meeting", "exam", "trip") and minutes > 180
+    assert said == quick(f"{title} ~{minutes}m due {when}" if work else f"{title} {when} for {minutes}m")
 
 
 @settings(max_examples=200, deadline=None)

@@ -236,3 +236,47 @@ def test_one_that_does_keep_its_day_from_work_can_be_let_go_and_says_so(app: App
     assert facts(app, timed)["blocks_time"] is True
     essay = app.do("add", title="Essay", duration_min=60)["item"]["id"]
     assert facts(app, essay)["blocks_time"] is None  # not an event
+
+
+# 24 Dec, the user's answer: skipped, an all-day event that kept its day from work said nothing of it: its card had no
+# way back but Undo, and it wasn't crossed out. Friday remembers which ones you skip, and that they kept their day.
+
+
+def test_an_all_day_event_you_skip_says_so_and_has_a_way_back(app: App) -> None:
+    fair = whole_day(app, title="Career fair", blocks_time=True)
+    other = whole_day(app, title="Away", blocks_time=True, start="2026-10-21T00:00", end="2026-10-22T00:00")
+    app.do("event_choice", id=fair, choice="skip")
+    assert (facts(app, fair)["blocks_time"], facts(app, fair)["left_out"]) == (False, "skipped")
+    assert in_plan(app, fair)[2] == "skipped", "the calendar crosses it out"
+    assert facts(app, other)["left_out"] is None
+    app.do("event_choice", id=fair, choice="skip")  # said twice (an old page): still the way back
+    made = app.full("event_choice", payload={"id": fair, "choice": "going"})
+    assert (facts(app, fair)["blocks_time"], facts(app, fair)["left_out"]) == (True, None), "its day kept again"
+    app.do("undo", command_id=made.command_id)
+    assert (facts(app, fair)["blocks_time"], facts(app, fair)["left_out"]) == (False, "skipped")
+
+
+def test_an_all_day_event_you_skip_is_undone_whole(app: App) -> None:
+    fair = whole_day(app, title="Career fair", blocks_time=True)
+    made = app.full("event_choice", payload={"id": fair, "choice": "skip"})
+    app.do("undo", command_id=made.command_id)
+    assert (facts(app, fair)["blocks_time"], facts(app, fair)["left_out"]) == (True, None)
+    app.do("event_choice", id=fair, choice="skip")
+    app.do("event_choice", id=fair, choice="through")  # worked through instead (the phone's card offers it)
+    assert (facts(app, fair)["blocks_time"], facts(app, fair)["left_out"]) == (False, None)
+
+
+def test_one_skipped_then_made_to_keep_its_day_or_given_a_time_isnt_skipped(app: App) -> None:
+    fair = whole_day(app, title="Career fair", blocks_time=True)
+    app.do("event_choice", id=fair, choice="skip")
+    app.do("edit", id=fair, blocks_time=True)
+    assert facts(app, fair)["left_out"] is None
+    app.do("event_choice", id=fair, choice="skip")
+    app.do("edit", id=fair, start="2026-10-20T10:00", end="2026-10-20T12:00", blocks_time=True)
+    assert facts(app, fair)["left_out"] is None
+
+
+def test_marked_free_in_its_calendar_skipped_is_still_skipped(app: App) -> None:
+    fair = whole_day(app, title="Career fair", blocks_time=True, free=True)
+    app.do("event_choice", id=fair, choice="skip")
+    assert facts(app, fair)["left_out"] == "skipped"

@@ -1,12 +1,10 @@
 # Friday's terms
 
-Version: 2026-12-14.1
+Version: 2026-12-24.1
 
 ## What changed
 
-- Section 5 names every kind of service Friday can connect to, and every AI you can choose.
-- Section 6 says what each service gets: what your AI reads, what Friday tells your to-do apps and calendars, and what goes into your iCloud once you use Friday's iPhone app.
-- Section 6 says what a test user's Friday sends when it checks for new versions.
+- Section 6 says what your AI gets without you asking, and that choosing None for AI sends nothing to any AI.
 
 ## 1. Agreeing to these terms
 
@@ -46,7 +44,7 @@ Friday checks friday-scheduler.com for new versions. Like any visit to a website
 
 When you connect a service, Friday sends it what that feature needs, and what the service does with it is under its own privacy policy:
 
-- **Your AI** gets what you ask it and the parts of your plan it needs to answer, and, when it reads them for you, each new email's text, the documents you upload and the Slack messages that mention you. A model on your computer keeps all of it on your computer.
+- **Your AI** gets what you ask it and the parts of your plan it needs to answer. Some of it goes without you asking: the names, times and places of your events, so Friday can sort them, and, when it reads them for you, each new email's text and the Slack messages that mention you. It gets the documents you upload too. A model on your computer keeps all of it on your computer. If you choose None, no AI gets anything.
 - **To-do and work apps** (Todoist, TickTick, Notion, Trello, Microsoft To Do, Google Tasks, Apple Reminders, Things, Asana, Linear, Jira, GitHub, Canvas): Friday reads your to-dos from them, and when you finish one in Friday, or open it again, Friday tells that app. GitHub is only read.
 - **Mail and Slack:** Friday reads new mail from your mail provider (Gmail, Outlook, iCloud or another) and the Slack messages that mention you, and never sends, moves or deletes anything there. Slack's sign-in comes back through a page on friday-scheduler.com that only passes it on to Friday on your computer.
 - **Calendars:** an event you save to one of your calendars (Google's, iCloud's or another your computer has) goes to that calendar's service. If you turn on the "Friday" calendar, your plan goes into it, in iCloud when your computer has iCloud, so your iPhone shows it.

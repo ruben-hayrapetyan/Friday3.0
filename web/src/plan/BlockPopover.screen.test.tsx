@@ -628,6 +628,21 @@ describe("a whole-day event's card", () => {
     return opened
   }
 
+  // 24 Dec, the user's answer: once skipped, its card said nothing of it and had no way back
+  it("that keeps its day is skipped, crossed out, and gone to again from its card", async () => {
+    const { user } = await wholeDay("Career fair", 2, { blocks_time: true })
+    const bar = () => document.querySelector('.fr-whole-day[title="Career fair"]') as HTMLElement
+    const kept = async () => (await friday.q<Item[]>("events", { text: "Career fair", limit: "5" }))[0]
+    await user.click(await inCard().findByRole("button", { name: "Skip it" }, { timeout: 5000 }))
+    expect(inCard().getByText("You're skipping it.")).toBeTruthy()
+    expect(bar().style.textDecoration).toBe("line-through")
+    await waitFor(async () => expect((await kept()).left_out).toBe("skipped"))
+    await user.click(inCard().getByRole("button", { name: "I'm going" }))
+    expect(inCard().getByText("You're going.")).toBeTruthy()
+    expect(bar().style.textDecoration).not.toBe("line-through")
+    await waitFor(async () => expect([(await kept()).left_out, (await kept()).blocks_time]).toEqual([null, true]))
+  })
+
   it("never asks which task its time is for, though its name is a task's", async () => {
     await wholeDay("CHEM 2090 lab report 6 day")
     await detailed()

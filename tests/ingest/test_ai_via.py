@@ -26,14 +26,14 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_by_default_the_command_asks_first_with_the_key_behind_it(installed: None, monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    asked = llm.client(LlmSettings())
+    asked = llm.client(LlmSettings(provider="claude"))
     assert isinstance(asked, llm.Routed) and isinstance(asked.cli, llm.CliClient)
     assert isinstance(asked.api, anthropic.Anthropic)
 
 
 def test_with_the_key_chosen_claude_is_asked_through_the_key_alone(installed: None, monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    asked = llm.client(LlmSettings(via="key"))
+    asked = llm.client(LlmSettings(provider="claude", via="key"))
     assert isinstance(asked, anthropic.Anthropic) and not isinstance(asked, llm.Routed)
 
 
@@ -49,7 +49,7 @@ def test_with_the_key_chosen_openai_and_gemini_skip_their_command(
 
 
 def test_with_the_key_chosen_and_none_saved_nothing_is_asked_and_it_says_so(installed: None) -> None:
-    settings = LlmSettings(via="key")
+    settings = LlmSettings(provider="claude", via="key")
     assert llm.client(settings) is None
     said = llm.describe(settings)
     assert said["ready"] is False and said["via"] == "key" and said["cli"] is True and said["command"] == "claude"
@@ -57,7 +57,7 @@ def test_with_the_key_chosen_and_none_saved_nothing_is_asked_and_it_says_so(inst
 
 
 def test_the_command_chosen_needs_no_key(installed: None) -> None:
-    said = llm.describe(LlmSettings())
+    said = llm.describe(LlmSettings(provider="claude"))
     assert said["ready"] is True and said["via"] == "command" and said["key"] is False
 
 
@@ -74,6 +74,7 @@ def test_choosing_the_key_in_settings_keeps_the_ai_and_its_models_and_shows_in_t
     tmp_path: Path, installed: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     app: App = new_app(tmp_path)
+    app.do("settings_set", key="llm", value={"provider": "claude"})
     before = app.do("settings")["llm"]
     app.do("settings_set", key="llm", value={"via": "key"})
     after = app.do("settings")["llm"]

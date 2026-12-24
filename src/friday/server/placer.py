@@ -16,6 +16,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -69,6 +70,7 @@ class Placer:
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self.loop, name="friday-placer", daemon=True)
         self.pipe: Connection | None = None  # to the placing process, once started
+        self.beside: Callable[[], AbstractContextManager[None]] = nullcontext  # server/gate.py
 
     def start(self) -> None:
         self.spawn()
@@ -99,6 +101,12 @@ class Placer:
             self.asked.add(user_id)
         self.wake.set()
 
+    def start_over(self) -> None:
+        """The database is another one now (you went back to a backup): what changed before has nowhere to go."""
+        with self.lock:
+            self.due.clear()
+            self.asked.clear()
+
     def loop(self) -> None:
         conn = connect(self.db_path)
         while not self.stopping.is_set():
@@ -108,7 +116,8 @@ class Placer:
                 users, self.asked = self.asked, set()
             for user_id in users:
                 try:
-                    self.place(conn, user_id)
+                    with self.beside():
+                        self.place(conn, user_id)
                 except Exception:  # a failed placement leaves the saved plan showing until the solve
                     log.exception("quick placement")
         conn.close()

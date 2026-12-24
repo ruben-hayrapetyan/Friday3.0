@@ -323,7 +323,7 @@ def dropped(change: dict[str, Any], going: Set[tuple[str, Any]]) -> dict[str, An
 # Rows several commands, and some of Friday's jobs, each keep a part of their own in: undone, a change takes back its
 # own and leaves the rest (24 Dec, the audit: "They're different" said of two pairs, the first's Undo was refused).
 SHARED = {"friday_only_events", "events_kept", "events_through", "events_going", "events_you_go_to",
-          "event_holds_loose", "not_duplicates"}  # lists  # fmt: skip
+          "events_skipped", "event_holds_loose", "not_duplicates"}  # lists  # fmt: skip
 ENTRIES = {"project_rest", "series_calendars", "event_holds", "event_ratings", "event_categories", "agent_tokens"}
 # where a job may change your part too: then it stays as the job left it
 JOBS_CHANGE = {"friday_only_events", "event_ratings"}

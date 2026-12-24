@@ -26,3 +26,11 @@ export function switchWords(on: boolean, learned: LengthsLearned): string {
   if (!learned) return "Each kind’s usual length until you've timed something."
   return `From the ${things(learned.n)} you timed, those most like it first.`
 }
+
+/** Of what you finished, how many have a time of their own to set against the estimate. */
+export function timedWords(timed: number, done: number): string {
+  if (done === 1) return `The one finished thing was ${timed ? "timed" : "checked off without a time"}.`
+  if (timed >= done) return `All ${things(done)} were timed.`
+  if (!timed) return `None of the ${things(done)} were timed; they were checked off without a time.`
+  return `${timed} of ${things(done)} were timed; the ${done - timed === 1 ? "other was" : "rest were"} checked off without a time.`
+}

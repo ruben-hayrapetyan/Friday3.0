@@ -67,7 +67,7 @@ extension TodoView {
                 } header: {
                     if !section.name.isEmpty {
                         Text(section.name).font(Look.head(.subheadline)).textCase(nil)
-                            .foregroundStyle(section.red ? Look.now : .secondary)  // red: overdue, as the Mac's
+                            .foregroundStyle(section.red ? Look.due : .secondary)  // red: overdue, as the Mac's
                     }
                 }
                 .listRowBackground(Look.leaf)
@@ -169,7 +169,7 @@ struct TodoRow: View {
                 let mark = Text(Image(systemName: "circle.fill")).font(.system(size: 7)).baselineOffset(1.5)
                     .foregroundColor(Paint.of(todo, in: s))
                 let dot = sending ? Text("") : Text("\(mark)  ")
-                let words = Text(caption).font(.caption).foregroundColor(stands.overdue ? Look.now : .secondary)
+                let words = Text(caption).font(.caption).foregroundColor(stands.overdue ? Look.due : .secondary)
                 Text("\(dot)\(words)")
                 if detailed {  // the Mac's two-line rows: how far it has come (17 Dec)
                     let (share, said) = Lists.progress(todo)

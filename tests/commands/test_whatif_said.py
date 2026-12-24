@@ -9,6 +9,7 @@ import pytest
 from friday.commands import whatif
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
+from tests.commands.test_combined_edges import timed
 from tests.commands.test_whatif import busy, coffee, essay_day, tried
 
 
@@ -169,6 +170,14 @@ def club(app: App) -> int:
 )
 def test_a_day_weeks_away_is_said_with_its_date(app: App, typed: str, said: str) -> None:
     assert [c["said"] for c in tried(app, ("add", {"text": typed}))["changes"]] == [said]
+
+
+def test_an_add_says_the_length_you_typed_and_what_friday_plans_when_you_run_over(app: App) -> None:
+    """25 Dec, looked at in a browser: "essay 10h" was "Add essay (13 h)", with nothing to say why."""
+    timed(app, 6, 60, 80, preset="Assignment")  # a third over each time
+    out = tried(app, ("add", {"text": "essay 3h due thu 5pm"}), ("add", {"text": "reading due thu 5pm"}))
+    assert out["changes"][0]["said"] == "Add essay (3 h, Friday plans 4 h), due Thu 5pm"
+    assert "Friday plans" not in out["changes"][1]["said"], "a length of Friday's own is what it plans"
 
 
 def test_a_start_when_your_day_turns_is_said_by_the_clock(app: App) -> None:

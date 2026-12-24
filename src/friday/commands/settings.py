@@ -116,6 +116,8 @@ def settings_set(ctx: Ctx, inp: SettingsSetInput) -> Changed:
     if inp.key in ("time", "sleep"):
         follow_your_day(ctx, old_day_start, old_night)
     if inp.key == "llm":
+        if ctx.settings["llm"].provider == "none":
+            local_models.DOWNLOADS.cancel()  # one still coming would have become your AI when it was done (24 Dec)
         # A local model no longer read with goes, if Friday downloaded it (ingest/local_models.py).
         local_models.forget(ctx.conn, ctx.user_id, before, validate_value("llm", value))
     if inp.key == "gcal" and validate_value("gcal", inp.value).include_all_day != all_day:

@@ -77,3 +77,42 @@ it("the screen says an open model until one is chosen", () => {
   expect(written({ ready: false }, null)).not.toContain("AI")
   expect(written({ ready: false, model: "gemma3:4b" }, 0.5)).toEqual(expect.arrayContaining(["Installing", "gemma3:4b"]))
 })
+
+// 24 Dec, the user's answer: None is a choice of its own, and what a new person has who skips the AI
+const NONE = { provider: "none", name: "AI", ready: false, key: false, cli: false, command: null, via: "command", why: "No AI is chosen: choose one in Settings → Integrations → AI" }
+const noAi = {
+  settings: { llm: { provider: "none", model: "", small_model: "", base_url: null, via: "command" }, gmail: null },
+  inbox: { suggestions: [], sources: [], llm: NONE },
+  status: { demo: false, config_keys: [] },
+  documents: [],
+  mac_calendars: [],
+  google_calendars: { calendars: [], error: null },
+}
+
+it("the AI step has None chosen for a new person, and says what waits", async () => {
+  onePage("2026-12-24", <SetupDialog only="ai" onClose={() => {}} />, { ...noAi, setup: { done: true, toured: true, answers: ANSWERS, events: {} } })
+  const none = await screen.findByRole("radio", { name: /^None/ })
+  await waitFor(() => expect(none.getAttribute("aria-checked")).toBe("true"))
+  expect(screen.getAllByRole("radio", { checked: true })).toEqual([none]) // not Claude too
+  expect(screen.getByText("Mail, documents, Slack and Ask wait until you choose one.")).toBeTruthy()
+  expect(screen.queryByText(/Friday reads with/)).toBeNull()
+  await waitFor(() => expect(told.at(-1)?.ai).toMatchObject({ provider: "none" }))
+})
+
+it("the next step says a syllabus waits, with the way back to the AI's", async () => {
+  window.localStorage.setItem("friday-setup", JSON.stringify({ id: "bring", answers: ANSWERS }))
+  onePage("2026-12-24", <SetupDialog onClose={() => {}} />, { ...noAi, setup: { done: false, toured: false, answers: ANSWERS, events: {} } })
+  await screen.findByRole("heading", { name: "Where are your classes and deadlines now?" })
+  expect(await screen.findByText("No AI is chosen, so it waits unread.")).toBeTruthy()
+  await userEvent.click(screen.getAllByRole("button", { name: "Choose an AI" })[0])
+  await screen.findByRole("heading", { name: "Which AI should Friday read with?" })
+  window.localStorage.clear()
+})
+
+it("the screen at the post office says to choose one, never that None isn't signed in", () => {
+  const words: string[] = []
+  const ctx = new Proxy({}, { get: (_, key) => (key === "fillText" ? (text: string) => void words.push(text) : key === "measureText" ? () => ({ width: 10 }) : () => {}), set: () => true })
+  drawAi(ctx as CanvasRenderingContext2D, 512, 320, { provider: "none", name: "AI", ready: false } as never, null)
+  expect(words).toContain("Claude") // one of the four to choose from
+  expect(words).not.toContain("Not signed in yet")
+})

@@ -85,8 +85,9 @@ def tracking(ctx: Ctx) -> None:
         raise FieldError("kind", "Meal tracking is off: turn it on in Insights → Meals")
 
 
-def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
+def moment_of(ctx: Ctx, local: str | None, field: str = "at", ends: dict | None = None) -> int:
+    """A phone's tap, a time you chose, or now (18 Dec); `ends`, the meal it ends."""
+    return moment_said(ctx, local, field, parse_utc(ends["start_utc"]) if ends else None)
 
 
 def day_of(ctx: Ctx, moment: int) -> date:
@@ -187,8 +188,8 @@ def ended(ctx: Ctx, meal: dict, end: int) -> tuple[int, int | None]:
 def meal_start(ctx: Ctx, inp: MealStartInput) -> Changed:
     """Eating now (or since the time you give); a meal you were still eating finishes as this one starts."""
     tracking(ctx)
-    moment = moment_of(ctx, inp.at)
     before, forgot = eating(ctx), ""
+    moment = moment_of(ctx, inp.at, ends=before)
     if before is not None:
         if parse_utc(before["start_utc"]) >= moment:
             raise FieldError("at", f"you're eating {before['kind']} since then")
@@ -218,7 +219,7 @@ def meal_end(ctx: Ctx, inp: MealEndInput) -> Changed:
     meal = eating(ctx)
     if meal is None:
         raise FieldError("at", "you aren't eating")
-    end = moment_of(ctx, inp.at)
+    end = moment_of(ctx, inp.at, ends=meal)
     start = parse_utc(meal["start_utc"])
     # a time you chose is when you finished; a tap, now or as the phone says it was, may be hours late
     minutes, usual = (finish(ctx, meal, end), None) if chosen(inp.at) else ended(ctx, meal, end)
@@ -380,9 +381,16 @@ def planned_routines(ctx: Ctx) -> dict[str, list[Routine]]:
     return out
 
 
+def which_days(routine: Routine, all_of_them: list[Routine]) -> str | None:
+    """Which of a meal's two routines is meant, "weekdays" or "weekends"; None for its only one. What's asked says it
+    too (24 Dec, the user's answer: the Inbox's question didn't say which it was about)."""
+    return routine.groups[0] if len(all_of_them) > 1 else None
+
+
 def its_days(routine: Routine, all_of_them: list[Routine]) -> str:
-    """Which of a meal's two routines is meant, " on weekdays" or " on weekends"; nothing for its only one."""
-    return f" on {routine.groups[0]}" if len(all_of_them) > 1 else ""
+    """`which_days`, in a sentence: " on weekdays"."""
+    days = which_days(routine, all_of_them)
+    return f" on {days}" if days else ""
 
 
 def meals_follow_you(ctx: Ctx, old_zone: str, zone: str) -> None:
@@ -496,7 +504,8 @@ def time_changes(ctx: Ctx, found: list[Learned], planned: Planned) -> dict[str, 
     for kind, routines in planned.items():
         offers = ((r, time_change(ctx, kind, r, usual_of(found, kind, r.groups))) for r in routines)
         if (first := next(((r, offer) for r, offer in offers if offer is not None), None)) is not None:
-            out[kind] = first
+            routine, offer = first
+            out[kind] = (routine, offer.model_copy(update={"days": which_days(routine, routines)}))
     return out
 
 
@@ -539,16 +548,19 @@ def plan_offers(found: list[Learned], planned: Planned) -> list[MealPlanOut]:
     """Meals to plan (you have them most days and none is planned) or to stop planning (you mostly skip them)."""
     out = []
     for kind in PLANNED:
+        days = None
         if kind in planned:
             skipped = mostly_skipped(found, kind, planned[kind])
             usual = usual_of(found, kind, skipped[0].groups) if skipped else None
+            if len(skipped) == 1:  # both skipped: all of it is meant
+                days = which_days(skipped[0], planned[kind])
         else:
             usual = usual_of(found, kind)
             if usual is None or usual.skip_share is None or usual.skip_share >= PLAN_BELOW or not usual.usual_start:
                 continue
         if usual is not None:
             out.append(MealPlanOut(kind=kind, plan=kind not in planned, usual_start=usual.usual_start,
-                                   usual_min=usual.usual_min))  # fmt: skip
+                                   usual_min=usual.usual_min, days=days))  # fmt: skip
     return out
 
 
@@ -781,7 +793,13 @@ def meals(ctx: Ctx, inp: PeriodInput) -> MealsOut:
         known_days=most_days(counted),
         weeks=inp.weeks,
         changes=[
-            MealChangeOut(kind=kind, planned_min=routine.minutes, usual_min=took, new_min=planned_length(took))
+            MealChangeOut(
+                kind=kind,
+                planned_min=routine.minutes,
+                usual_min=took,
+                new_min=planned_length(took),
+                days=which_days(routine, planned[kind]),
+            )
             for kind, (routine, took) in changes.items()
         ],  # fmt: skip
         min_days=settings.min_days,

@@ -26,6 +26,9 @@ export function freePort() {
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/** For a question's made-up answer (openChrome's `answer`): it's never answered. */
+export const HELD = Symbol("held")
+
 /** A sample (Alex's lived-in one unless said), served from a folder of its own, terms accepted and Setup answered, as the screen tests do. */
 export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0 } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), prefix))
@@ -130,6 +133,7 @@ export async function openChrome() {
     // a query by its name; a command as "c/<name>"
     const name = new URL(request.url).pathname.replace(/^\/api\/q\//, "").replace(/^\/api\/c\//, "c/")
     if (name in answers) {
+      if (answers[name] === HELD) return // never answered: the page as it looks while it waits
       const body = Buffer.from(JSON.stringify(answers[name])).toString("base64")
       page("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body }).catch(() => {})
     } else page("Fetch.continueRequest", { requestId }).catch(() => {})

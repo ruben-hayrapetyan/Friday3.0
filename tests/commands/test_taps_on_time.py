@@ -1,8 +1,9 @@
 """Meals, naps and sleep taps counted from when you tapped them, as Start and Stop are (18 Dec, the audit for "every
 action instant": the phone never sent a tap's time, so one that reached Friday late was stamped when it came). A time
-to the second is a phone's tap: a minute or more before its command came, from then; within the minute, from now. A
-time to the minute is one you chose, as before. "Done eating" or "I'm up" tapped hours on is still taken as forgotten
-(your usual length), whether its time came as the tap's or as now. A scratch Friday on Monday 19 October 2026."""
+to the second is a phone's tap, and counts from then, however soon it came (24 Dec, the user's answer: "always count
+from the tap"; within the minute it was from now). A time to the minute is one you chose, as before. "Done eating" or
+"I'm up" tapped hours on is still taken as forgotten (your usual length), whether its time came as the tap's or as now.
+A scratch Friday on Monday 19 October 2026."""
 
 from pathlib import Path
 
@@ -37,10 +38,10 @@ def test_eating_tapped_before_it_came_starts_and_ends_at_the_taps(app: App) -> N
     assert meal(app)["end_utc"].startswith("2026-10-19T16:30")
 
 
-def test_a_tap_that_came_at_once_is_now(app: App) -> None:
+def test_a_tap_that_came_at_once_is_from_the_tap_too(app: App) -> None:
     at(app, "12:20")
     app.do("meal_start", kind="lunch", at="2026-10-19T12:19:30")
-    assert meal(app)["start_utc"].startswith("2026-10-19T16:20")
+    assert meal(app)["start_utc"].startswith("2026-10-19T16:19")
 
 
 def test_done_eating_tapped_hours_on_is_still_your_usual_length(app: App) -> None:

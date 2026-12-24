@@ -1,5 +1,6 @@
 // The Finished shelf, folded: every finished project (archived, or ticked done) with what it took against its steps'
-// lengths; each opens again, or is deleted (Undo, in its toast, brings it back).
+// lengths; each opens again, or is deleted (Undo, in its toast, brings it back). It opens with the last 30, and "Show
+// older" adds 30 more (24 Dec, the user's answer: the ones before the last 30 were nowhere).
 
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
@@ -21,33 +22,49 @@ export function Finished({ today, asked = null }: { today: string; asked?: numbe
   const { color } = useLook()
   const found = useFinished().data ?? []
   const [open, setOpen] = useState(false)
+  const [upTo, setUpTo] = useState(FINISHED_SHOWN)
   const [sure, setSure] = useState<number | null>(null)
   const gone = (id: number) => ({ optimistic: (client: import("@tanstack/react-query").QueryClient) => client.setQueryData<FinishedProject[]>(FINISHED_KEY, (list) => list?.filter((f) => f.id !== id)) })
   const unarchive = useCommand("project_unarchive", { label: (o) => o.result.message, optimistic: (client, input) => gone(input.id).optimistic(client) })
   const remove = useCommand("project_delete", { label: (o) => o.result.message, optimistic: (client, input) => gone(input.id).optimistic(client) })
-  const there = asked !== null && found.some((f) => f.id === asked)
+  const askedAt = asked === null ? -1 : found.findIndex((f) => f.id === asked)
+  const there = askedAt >= 0
+  const shown = found.slice(0, upTo)
   const row = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (there) setOpen(true)
-  }, [there, asked])
+    if (!there) return
+    setOpen(true)
+    setUpTo((n) => Math.max(n, Math.ceil((askedAt + 1) / FINISHED_SHOWN) * FINISHED_SHOWN)) // as far as it
+  }, [there, asked]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (there && open) row.current?.scrollIntoView?.({ block: "center" })
   }, [there, asked, open])
+  const list = useRef<HTMLElement>(null)
+  const [first, setFirst] = useState<number | null>(null) // of those just brought: the keyboard goes on from it
+  useEffect(() => {
+    if (first === null) return
+    list.current?.querySelector<HTMLElement>(`[data-finished="${first}"] button`)?.focus({ preventScroll: true })
+    setFirst(null)
+  }, [first])
+  const older = () => {
+    setFirst(found[upTo]?.id ?? null)
+    setUpTo(upTo + FINISHED_SHOWN)
+  }
   if (!found.length) return null
   return (
-    <section aria-label="Finished" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <button className="fr-plain" onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "flex", gap: 10, alignItems: "baseline", textAlign: "left", flexWrap: "wrap" }}>
+    <section ref={list} aria-label="Finished" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <button className="fr-plain" onClick={() => (setOpen(!open), setUpTo(FINISHED_SHOWN))} aria-expanded={open} style={{ display: "flex", gap: 10, alignItems: "baseline", textAlign: "left", flexWrap: "wrap" }}>
         <Icon name={open ? "caret-down" : "caret-right"} size={12} style={{ color: "var(--color-neutral-400)" }} />
         <H size={20}>Finished</H>
         <span className="fr-kicker">
-          {found.length < FINISHED_SHOWN ? found.length : `the last ${found.length}`} {found.length === 1 ? "project" : "projects"} · what each took against its plan
+          {shown.length < found.length ? `the last ${shown.length} of ${found.length}` : found.length} {found.length === 1 ? "project" : "projects"} · what each took against its plan
         </span>
       </button>
       {open &&
-        found.map((f) => {
+        shown.map((f) => {
           const plan = againstPlan(f)
           return (
-            <div key={f.id} ref={f.id === asked ? row : undefined} aria-current={f.id === asked || undefined} style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "10px 6px", background: f.id === asked ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
+            <div key={f.id} data-finished={f.id} ref={f.id === asked ? row : undefined} aria-current={f.id === asked || undefined} style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", alignItems: "center", padding: "10px 6px", background: f.id === asked ? "color-mix(in srgb, var(--color-accent) 10%, transparent)" : undefined, boxShadow: "inset 0 -1px 0 color-mix(in srgb, var(--color-text) 7%, transparent)" }}>
               <span style={{ width: 4, alignSelf: "stretch", borderRadius: 2, background: color(f.area, "Project") }} />
               <span style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 200px", minWidth: 0 }}>
                 <span style={{ fontWeight: 500, overflowWrap: "anywhere" }}>{f.title}</span>
@@ -86,6 +103,11 @@ export function Finished({ today, asked = null }: { today: string; asked?: numbe
             </div>
           )
         })}
+      {open && shown.length < found.length && (
+        <button className="btn btn-ghost" onClick={older} style={{ alignSelf: "flex-start", marginTop: 2 }}>
+          Show older
+        </button>
+      )}
     </section>
   )
 }

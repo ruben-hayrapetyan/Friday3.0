@@ -59,6 +59,7 @@ def connect_google(do: Do, student: Student, read: Callable[[], None]) -> None:
     do("settings_set", key="sleep", value=sleep)
     do("settings_set", key="gcal", value={"read": ["primary"], "include_all_day": True})
     do("settings_set", key="gmail", value={"enabled": True})
+    do("settings_set", key="llm", value={"provider": "claude"})  # chosen, as a new Friday has no AI (24 Dec)
     read()
     for key, kind in KINDS.items():
         do("calendar_set", id=f"{key}@g", on=True, kind=kind)
