@@ -85,9 +85,14 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const title = useRef<HTMLInputElement>(null)
   const set = (change: Partial<EventDraft>) => setEvent({ ...draft, ...change })
   const isNew = draft.id === null
-  // An event a change in What if made: saving puts that change another way, and Delete takes it out.
+  // An event a change in What if made. When it's all that change made, or the panel's pencil opened it, saving puts the
+  // change another way and Take out takes it out (`staged`). One time of a repeat it made is asked about like any other
+  // repeat's, and what you choose is tried as a change of its own (24 Dec, the audit).
   const w = useWhatIf()
-  const staged = w.on ? whatIf.madeBy(draft.id) : null
+  const known = useSeriesRow(draft.seriesId) // a repeat that's saved; one only being tried isn't listed
+  const madeIt = w.on ? (whatIf.madeBy(draft.id) ?? (draft.seriesId !== null && !known ? whatIf.touchedBy(draft.id) : null)) : null
+  const staged = w.on ? whatIf.ownOf(draft.id) : null
+  const whole = staged !== null && (draft.seriesId !== null || !!(w.changes[staged].input as { every?: string }).every)
   useEffect(() => {
     if (isNew) title.current?.focus()
   }, [isNew])
@@ -128,7 +133,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const close = () => mine(() => null)
   // A calendar's own repeat changes there: this time only, never asked (review, 8 Nov)
   const repeating = !isNew && draft.seriesId !== null && staged === null && !external
-  const movable = !isNew && draft.id != null && staged === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
+  const movable = !isNew && draft.id != null && madeIt === null && !external && (!draft.calendar || (!!here && !!draft.savesToCalendar))
   // `scope`: for a repeat, this time only or this one and every later one (8 Nov: "ask on save"); asked first.
   const save = async (scope?: "one" | "later") => {
     if (!valid || sending.current) return
@@ -166,6 +171,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const remove = async (how: "one" | "all" | "calendar") => {
     if (draft.id === null) return
     if (staged !== null) return (whatIf.remove(staged), close())
+    // a repeat only being tried has no number to end it by: the change that made it goes instead
+    if (how !== "one" && madeIt !== null) return (whatIf.remove(madeIt), close())
     // "From this one on": this time and every one after it; the ones before stay (1 Dec, the user); "calendar": on its
     // calendar too, for a calendar's own repeat (6 Dec, "Ask each time")
     const done = how !== "one" && draft.seriesId !== null ? await deleteSeries({ id: draft.seriesId, from_id: draft.id, ...(how === "calendar" ? { from_calendar: true } : {}) }) : draft.seriesId !== null ? await skip({ id: draft.id }) : await drop({ id: draft.id })
@@ -202,7 +209,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, height: 32 }}>
         <span className="fr-h" style={{ fontSize: 20, lineHeight: 1, flex: 1 }}>
-          {isNew ? "New event" : staged !== null ? "Tried event" : "Event"}
+          {isNew ? "New event" : madeIt !== null ? "Tried event" : "Event"}
         </span>
         <button className="btn btn-icon btn-ghost" onClick={close} aria-label="Close" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
           <Icon name="x" />
@@ -272,6 +279,11 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             </Row>
           )}
         </>
+      ) : whole ? (
+        <span style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12, color: "var(--color-neutral-400)" }}>
+          <Icon name="repeat" size={13} />
+          Changes every time of it.
+        </span>
       ) : draft.seriesId !== null ? (
         <>
           {!draft.calendar && seriesRule && (
@@ -289,7 +301,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
         <span style={{ fontSize: 12, color: "var(--color-neutral-500)" }}>To repeat it, make it repeat in {draft.calendar}.</span>
       ) : null}
       <EventFit draft={draft} onTime={(start, end) => set({ start, end })} />
-      {!isNew && staged === null && <WorkMayTake title={(draft.was?.title ?? draft.title).trim()} allDay={draft.allDay} />}
+      {!isNew && madeIt === null && <WorkMayTake title={(draft.was?.title ?? draft.title).trim()} allDay={draft.allDay} />}
       <Row label="Where">
         {/* Where it is (27 Oct): the calendar's, read with it, and saved back with it when it saves there. */}
         <input className="input" value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Add a place" aria-label="Where" style={{ ...field, maxWidth: 260 }} />
@@ -414,12 +426,12 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               <button className="btn btn-ghost" onClick={() => remove("one")}>
                 Just this one
               </button>
-              <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }}>
-                From this one on
+              <button className="btn btn-ghost" onClick={() => (asksWhere ? setWhere(true) : remove("all"))} style={{ color: "var(--fr-due)" }} title={madeIt !== null ? "Takes what you tried out of What if, every time of it" : undefined}>
+                {madeIt !== null ? "The whole change" : "From this one on"}
               </button>
             </span>
           ) : (
-            <button className="btn btn-ghost" onClick={() => (draft.seriesId !== null ? setAsking(true) : remove("one"))} style={{ marginLeft: "auto", color: "var(--fr-due)" }}>
+            <button className="btn btn-ghost" onClick={() => (draft.seriesId !== null && staged === null ? setAsking(true) : remove("one"))} style={{ marginLeft: "auto", color: "var(--fr-due)" }}>
               <Icon name={staged !== null ? "x" : "trash"} />
               {staged !== null ? "Take out" : "Delete"}
             </button>

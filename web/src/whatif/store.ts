@@ -213,6 +213,23 @@ export const whatIf = {
     const at = state.made.findIndex((ids) => ids.includes(id))
     return at >= 0 ? at : null
   },
+  /** The change this event is, all of it, to put another way or take out: an `add` that made only this, or one named by
+   * its own place (the panel's pencil, or drawn before its answer). One time of a repeat a change made is not: what's
+   * done to it is a change of its own, and the drawer asks which times (24 Dec, the audit: moving one Wednesday moved
+   * or lost all the others). */
+  ownOf(id: number | null | undefined): number | null {
+    const at = whatIf.madeBy(id)
+    if (at === null || state.changes[at].command !== "add") return null
+    return id === placeholder(at) || (state.made[at]?.length ?? 0) <= 1 ? at : null
+  },
+  /** The last change that moved or changed this item of yours, in the latest answer: whose repeat it's a time of, when
+   * that repeat is only being tried (an event of yours made to repeat). */
+  touchedBy(id: number | null | undefined): number | null {
+    if (id == null || !state.answer) return null
+    const still = leading(state.answer.changes, state.changes)
+    const at = state.answer.out.changes.slice(0, still).map((c) => !!c.changed?.includes(id)).lastIndexOf(true)
+    return at >= 0 ? at : null
+  },
   learned(changes: Change[], out: Schemas["WhatIfOut"]) {
     if (!state.on) return
     const current = leading(changes, state.changes) === changes.length // one to changes since taken out, moved on or kept says nothing of these

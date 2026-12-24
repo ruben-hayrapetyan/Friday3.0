@@ -88,6 +88,40 @@ describe("What if", () => {
     expect(staged()[0].input.title).toBe("Coffee with Sam")
   })
 
+  // 24 Dec, the audit: any item a change made was taken for the change itself, so one time of a repeat, saved or
+  // deleted, rewrote or took out the whole change without asking
+  it("an event is a change's own only when it's all the change added", () => {
+    whatIf.start()
+    whatIf.stage("add", { title: "Coffee", when: "fixed", start: "2026-10-20T14:00", end: "2026-10-20T15:00" })
+    whatIf.stage("add", { text: "yoga every wed 6pm" })
+    whatIf.stage("series_edit", { id: 4, every: "mon,wed", from_date: "2026-10-21" })
+    whatIf.stage("repeat", { id: 12, every: "fri" })
+    whatIf.stage("edit", { id: 13, title: "Lab", from_date: "2026-10-21" })
+    whatIf.learned(staged(), answer([[500], [510, 511], [520], [530], [540]]))
+    expect([500, 510, 511, 520, 530, 540].map((id) => whatIf.ownOf(id))).toEqual([0, null, null, null, null, null])
+    expect([500, 511, 520].map((id) => whatIf.madeBy(id))).toEqual([0, 1, 2])
+    // the event made to repeat is yours, and a time of the tried repeat all the same: by the change that did it
+    whatIf.stop()
+    whatIf.start()
+    whatIf.stage("repeat", { id: 12, every: "fri" })
+    whatIf.stage("edit", { id: 14, title: "Lab" })
+    whatIf.learned(staged(), answer([[530], []], {}, [[12], [14]]))
+    whatIf.stage("edit", { id: 12, title: "Coffee" })
+    expect([whatIf.madeBy(12), whatIf.ownOf(12), whatIf.touchedBy(12), whatIf.touchedBy(14), whatIf.touchedBy(9)]).toEqual([null, null, 0, 1, null])
+    whatIf.remove(0)
+    expect(whatIf.touchedBy(12)).toBeNull() // taken out: the answer's word for it goes with it
+  })
+
+  it("and named by the change's own place, it's the change, a repeat too: the panel's pencil", () => {
+    whatIf.start()
+    whatIf.stage("add", { title: "Tea", when: "fixed", start: "2026-10-22T14:00", end: "2026-10-22T15:00", every: "thu" })
+    whatIf.stage("add", { text: "yoga every wed 6pm" })
+    whatIf.stage("series_edit", { id: 4, every: "mon,wed", from_date: "2026-10-21" })
+    expect(whatIf.ownOf(placeholder(0))).toBe(0) // not answered yet: it's drawn once, as the change says it
+    whatIf.learned(staged(), answer([[501, 502], [510, 511], [520]]))
+    expect([whatIf.ownOf(placeholder(0)), whatIf.ownOf(501), whatIf.ownOf(placeholder(1)), whatIf.ownOf(placeholder(2)), whatIf.ownOf(9), whatIf.ownOf(null)]).toEqual([0, null, 1, null, null, null])
+  })
+
   it("draws a change the moment it's made, before its answer", () => {
     const real = plan([event(9, "Club", "2026-10-21T18:00", "2026-10-21T19:00")], [block(3, "2026-10-20T10:00", "2026-10-20T11:00")])
     const changes: Change[] = [
