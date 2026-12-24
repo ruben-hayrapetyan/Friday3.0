@@ -77,6 +77,31 @@ describe("what needs you", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
     expect(screen.queryByRole("dialog", { name: "Lighten Wednesday" })).toBeNull()
   })
+  it("Lighten stays on the day it was opened for, whatever the plan says meanwhile, until it's closed", async () => {
+    // 24 Dec, the audit: a replan that let Wednesday fit took the window and what was ticked in it, and the next day to
+    // go over opened it by itself; an earlier day going over changed the day under you
+    let hours: Record<string, number> = { "2026-12-24": 6 }
+    const page = await open({ answers: { plan: () => ({ plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: hours }), lighten: { options: [] } } })
+    const replanned = async (next: Record<string, number>) => {
+      hours = next
+      await act(() => page.client.invalidateQueries({ queryKey: ["plan"] }))
+      await act(() => new Promise((r) => setTimeout(r, 40)))
+    }
+    fireEvent.click(pill() as HTMLElement)
+    fireEvent.click(screen.getByRole("button", { name: "Lighten that day" }))
+    const dialog = await screen.findByRole("dialog", { name: "Lighten Thursday" })
+    for (const next of [{ "2026-12-23": 9, "2026-12-24": 6 }, { "2026-12-24": 2 }, { "2026-12-24": 7 }] as Record<string, number>[]) {
+      await replanned(next)
+      expect(screen.getAllByRole("dialog")).toEqual([dialog]) // the very same one: what's ticked in it stays
+      expect(dialog.getAttribute("aria-label")).toBe("Lighten Thursday")
+      expect(dialog.textContent).toContain("Thursday: 6 h planned, 2 h past your usual 4 h.")
+    }
+    await replanned({})
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }))
+    await replanned({ "2026-12-23": 9 })
+    expect(pill()?.textContent).toContain("Wednesday: 9 h planned")
+    expect(screen.queryByRole("dialog"), "nor by itself after").toBeNull()
+  })
   it("closes with Escape, giving the focus back to its pill", async () => {
     await open({ hours: { "2026-12-23": 6 } })
     fireEvent.click(pill() as HTMLElement)
