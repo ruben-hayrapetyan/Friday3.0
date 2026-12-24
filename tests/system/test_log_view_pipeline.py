@@ -49,15 +49,16 @@ def test_the_estimate_ratio_is_the_time_things_took_over_fridays_estimates(frida
     assert friday.q("stats")["estimate_ratio"] == round(90 / guesses, 2)
     four = friday.c("add", title="Stats: chapter 4", preset="Reading", due=soon(3))["item"]  # no length: Friday's
     g4 = friday.q("item", id=four["id"])["item"]["guess_min"]
-    assert g4 == 30  # what the last three readings took
+    # toward what the last three took, 30 minutes, from a chapter's usual (change 7: a middle that learns, not a jump)
+    assert 30 <= g4 < guesses / 3
     friday.c("done", id=four["id"], actual_min=60)
-    assert friday.q("stats")["estimate_ratio"] == round((90 + 60) / (guesses + 30), 2)
+    assert friday.q("stats")["estimate_ratio"] == round((90 + 60) / (guesses + g4), 2)
     five = friday.c("add", title="Stats: chapter 5", preset="Reading", due=soon(3))["item"]
     g5 = friday.q("item", id=five["id"])["item"]["guess_min"]
     assert g5
     friday.c("done", id=five["id"], actual_min=g5)
     after = friday.q("stats")
-    assert after["estimate_ratio"] == round((90 + 60 + g5) / (guesses + 30 + g5), 2)  # summed, not averaged
+    assert after["estimate_ratio"] == round((90 + 60 + g5) / (guesses + g4 + g5), 2)  # summed, not averaged
     assert (after["done_this_week"], after["hours_this_week"]) == (5, round((90 + 60 + g5) / 60, 1))
 
 
@@ -67,7 +68,7 @@ def test_stats_count_what_you_finish_this_week_and_the_hours_it_took(friday: Fri
     friday.c("done", id=task["id"], actual_min=90)
     after = friday.q("stats")
     assert after["done_this_week"] == before["done_this_week"] + 1
-    assert after["hours_this_week"] == round(before["hours_this_week"] + 1.5, 1)
+    assert after["hours_this_week"] == pytest.approx(before["hours_this_week"] + 1.5, abs=0.11)  # each rounded to 0.1
     friday.c("reopen", id=task["id"])  # opened again: not finished after all
     again = friday.q("stats")
     assert (again["done_this_week"], again["hours_this_week"]) == (before["done_this_week"], before["hours_this_week"])
@@ -81,7 +82,7 @@ def test_stats_hours_follow_the_time_logged_when_none_is_said(friday: Friday) ->
     friday.c("done", id=task["id"])
     after = friday.q("stats")
     assert after["done_this_week"] == before["done_this_week"] + 1
-    assert after["hours_this_week"] == round(before["hours_this_week"] + 0.8, 1)
+    assert after["hours_this_week"] == pytest.approx(before["hours_this_week"] + 0.8, abs=0.11)
 
 
 def test_stats_count_the_late_work_in_the_plan(friday: Friday) -> None:
