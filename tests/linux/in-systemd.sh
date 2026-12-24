@@ -71,6 +71,10 @@ until_() {  # SECONDS CONDITION...: waits until the condition holds
 have() { [ "$(ask GET /api/q/update_status | field "d.get('have')" 2>/dev/null)" = "$1" ]; }
 offered() { [ "$(ask GET /api/q/update_status | field "[v['version'] for v in d.get('versions', [])]" 2>/dev/null)" = "$1" ]; }
 state() { [ "$(ask GET /api/q/update_status | field "d.get('state')" 2>/dev/null)" = "$1" ]; }
+looked() { ! state checking; }
+look() {  # asked for while Friday is looking, a look isn't a second one: it had read the feed from before (24 Dec)
+  until_ 60 looked && ask POST /api/c/update_check >/dev/null && until_ 60 looked
+}
 serve_feed() {  # with the unpacked download's Python, which stays whatever versions come and go
   (cd "$FEED" && nohup "$HOME/friday-9.0.0.0/friday/python/bin/python3.12" -m http.server 9900 --bind 127.0.0.1 \
     >"$HOME/feed.log" 2>&1 &)
@@ -161,7 +165,7 @@ kept() { [ "$(ask GET /api/q/items | field "[i['title'] for i in d if i['id'] ==
 
 echo "== an update, right away"
 offer 9.0.1.0 9.0.0.0
-ask POST /api/c/update_check >/dev/null
+look || fail "Friday is still looking for an update: $(ask GET /api/q/update_status)"
 until_ 60 offered "['9.0.1.0']" || fail "9.0.1.0 wasn't offered: $(ask GET /api/q/update_status)"
 ask POST /api/c/update_start >/dev/null
 # from here it does the rest by itself: no page is open to hand it over (23 Dec, the second audit)
@@ -174,7 +178,7 @@ ok "updated to 9.0.1.0 right away; 9.0.0.0 kept as previous; your to-do kept"
 
 echo "== an update that doesn't start"
 offer 9.0.2.0 9.0.1.0 9.0.0.0
-ask POST /api/c/update_check >/dev/null
+look || fail "Friday is still looking for an update: $(ask GET /api/q/update_status)"
 until_ 60 offered "['9.0.2.0']" || fail "9.0.2.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
 until_ 540 test -e "$ROOT/failed" || fail "9.0.2.0 wasn't put back: $(ask GET /api/q/update_status)"
@@ -182,7 +186,7 @@ until_ 240 have 9.0.1.0 || fail "Friday didn't come back as 9.0.1.0 after 9.0.2.
 [ "$(cat "$ROOT/failed")" = 9.0.2.0 ] || fail "failed says $(cat "$ROOT/failed")"
 told() { ask GET /api/q/update_status | field "d['message']" | grep -qF "Friday 9.0.2 didn't start on this computer"; }
 until_ 60 told || fail "Settings says: $(ask GET /api/q/update_status | field "d['message']")"
-ask POST /api/c/update_check >/dev/null
+look || fail "Friday is still looking for an update: $(ask GET /api/q/update_status)"
 until_ 60 offered "[]" || fail "9.0.2.0 is offered again: $(ask GET /api/q/update_status)"
 kept || fail "your to-do is gone after 9.0.2.0"
 journalctl --user -u friday --no-pager 2>/dev/null | grep -q "9.0.2.0 didn't start twice: back to 9.0.1.0" \
@@ -192,7 +196,7 @@ ok "9.0.2.0 didn't start, 9.0.1.0 put back, said in Settings and not offered aga
 echo "== an update when Friday next starts"
 offer 9.0.3.0 9.0.2.0 9.0.1.0 9.0.0.0
 set_setting updates '{"restart": "quit"}' >/dev/null
-ask POST /api/c/update_check >/dev/null
+look || fail "Friday is still looking for an update: $(ask GET /api/q/update_status)"
 until_ 60 offered "['9.0.3.0']" || fail "9.0.3.0 wasn't offered"
 ask POST /api/c/update_start >/dev/null
 until_ 300 state ready || fail "9.0.3.0 didn't download"
