@@ -6,9 +6,9 @@ updater (Mac/Sources/Updater.swift) is here and in Linux/start.sh: once a new ve
 unpacked into updates/ (commands/updates.py), `install` leaves it waiting in `pending` and, for "right away", stops
 the server with RESTART, which asks systemd to start it again (Linux/service.sh), and start.sh puts the new version in
 on the way. Stopped any other way, Friday stays stopped (7 Dec, the user: "every time a user tries to kill the process
-it regenerates ... it should be able to be killed and started"). A new version that doesn't come
-up in two starts is put back by start.sh, which says so in `failed`; `started` clears `trying` once this server
-has answered (`came_up`), and keeps only the current and previous versions."""
+it regenerates ... it should be able to be killed and started"). A new version that doesn't come up in two starts is put
+back by start.sh, which says so in `failed`, and your data with it (core/data_copy.py); `started` clears `trying` once
+this server has answered (`came_up`), and keeps only the current and previous versions."""
 
 import contextlib
 import logging
@@ -22,6 +22,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
+
+from friday.core import data_copy
 
 log = logging.getLogger("friday.linux")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, its last saying whose line it is
@@ -66,9 +68,12 @@ def port_beside() -> int | None:
     return None
 
 
-def came_up(answers: Callable[[], bool], over: Callable[[], bool], every: float = 0.5) -> None:
+def came_up(
+    answers: Callable[[], bool], over: Callable[[], bool], every: float = 0.5, data: Path | None = None
+) -> None:
     """`started`, once `answers` says this server does: asked beside it, until it does or is `over`. Its port being open
-    isn't enough (23 Dec, the audit): one whose every answer failed counted as up, and was never put back.
+    isn't enough (23 Dec, the audit): one whose every answer failed counted as up, and was never put back. `data`: the
+    folder it keeps yours in.
 
     Updates unpacked and then not used are set aside here, before anyone can ask for one. They were looked for once it
     had answered and dropped its old versions, seconds in, and an update begun by then went with them, half unpacked:
@@ -78,7 +83,7 @@ def came_up(answers: Callable[[], bool], over: Callable[[], bool], every: float 
     def ask() -> None:
         while not over():
             if answers():
-                started()
+                started(data)
                 return
             time.sleep(every)
 
@@ -105,13 +110,19 @@ def set_aside() -> None:
         log.info("updates that weren't used stay: %s", wrong)
 
 
-def started() -> None:
-    """This server has answered: the version it is came up, so start.sh has nothing to put back; versions older than the
-    one before are dropped, as are updates unpacked and then not used (`set_aside`)."""
+def started(data: Path | None = None) -> None:
+    """This server has answered: the version it is came up, so start.sh has nothing to put back, nor is your data from
+    before it needed any more; versions older than the one before are dropped, as are updates unpacked and then not used
+    (`set_aside`)."""
     folder = root()
     if folder is None:
         return
     (folder / "trying").unlink(missing_ok=True)
+    if data is not None:
+        try:
+            data_copy.drop(data)
+        except OSError as wrong:
+            log.info("the copy of your data from before the update stays: %s", wrong)
     keep = {(folder / name).resolve() for name in ("current", "previous") if (folder / name).exists()}
     versions = folder / "versions"
     for found in versions.iterdir() if versions.is_dir() else []:
@@ -150,10 +161,11 @@ def forget_waiting() -> None:
 def put_back() -> str | None:
     """The version start.sh put back after it didn't come up (it's said in Settings → Updates), or None."""
     folder = root()
-    failed = folder / "failed" if folder else None
-    if failed is None or not failed.is_file():
+    if folder is None:
         return None
-    found = failed.read_text().strip()
+    failed, found = folder / "failed", ""
+    with contextlib.suppress(OSError):  # on a full disk it's what a link points at (start.sh)
+        found = os.readlink(failed) if failed.is_symlink() else failed.read_text().strip()
     return found if VERSION.fullmatch(found) else None
 
 

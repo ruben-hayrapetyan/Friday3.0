@@ -2136,7 +2136,7 @@ Always-on targets on a Pi 5 or VM: about 3× those.
 - **Linux:** the Linux app (3.6), from its .deb, its .rpm or a line for the terminal; a test user's line carries a pass from their page (`site/join.js`).
 - **A phone's browser:** Settings → Phone opens a second listener on the Mac's Tailscale address, and a phone pairs by scanning a QR code (`server/phone.py`).
 - **Data** lives in `server.data_dir` (`~/.local/share/friday/`): `friday.db`, `backups/`, `logs/`, `snapshots/` (failed solves) and `secrets.json` (Google tokens). Keys and passwords live in `secrets.toml` beside `friday.toml` (`~/.config/friday/`).
-- **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14).
+- **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14). On Linux also a copy from just before each update (`before-update/`), dropped once the new version has come up; when it doesn't, the version before comes back with it, and what the new one had left stays in `put-back/newer/` for two weeks (`core/data_copy.py`, `Linux/start.sh`).
 - **Always-on later:** a Pi 5 or a small Linux VM on the tailnet.
 - **Dev note:** keep the repo out of iCloud-synced `~/Documents`, or set `UV_PROJECT_ENVIRONMENT`.
 

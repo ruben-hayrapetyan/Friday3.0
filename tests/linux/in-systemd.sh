@@ -13,6 +13,7 @@ fail() {  # with what Settings → Updates says then: a look that never ended sa
 ok() { echo "OK $*"; }
 ROOT="$HOME/.local/share/friday-app"
 FEED="$HOME/feed"
+DATA="$HOME/.local/share/friday"
 REAL="$(tar -tzf /tmp/friday.tar.gz | head -1 | cut -d/ -f1)"
 
 # The same Friday under test numbers, each looking for updates in the feed served here: four numbers, as versions have
@@ -24,7 +25,18 @@ make_version() {  # NUMBER [broken]
   echo "$1" > "work/friday-$1/VERSION"
   sed -i "s|^FRIDAY_APP_VERSION=.*|FRIDAY_APP_VERSION=$1|; s|^FRIDAY_UPDATE_FEED=.*|FRIDAY_UPDATE_FEED=http://127.0.0.1:9900/updates.json|" \
     "work/friday-$1/app.env"
-  if [ "${2:-}" = broken ]; then printf '#!/bin/sh\necho "this version cannot start" >&2\nexit 3\n' > "work/friday-$1/run.sh"; fi
+  if [ "${2:-}" = broken ]; then  # it changes your data for itself, as a new version does, and gets no further
+    cat > "work/friday-$1/run.sh" <<'EOF'
+#!/bin/sh
+echo "this version cannot start" >&2
+cd "$(dirname "$0")" && friday/python/bin/python3.12 -P -c '
+import os, sqlite3
+conn = sqlite3.connect(os.path.expanduser("~/.local/share/friday/friday.db"))
+conn.execute("UPDATE items SET title = title || ?", [" for the new version"])
+conn.commit()'
+exit 3
+EOF
+  fi
   tar -I 'gzip -1' -cf "$FEED/test/Friday-$1-linux-x86_64.tar.gz" -C work "friday-$1" && rm -rf work
 }
 PY() { "$ROOT/current/friday/python/bin/python3.12" -P "$@"; }
@@ -173,6 +185,8 @@ until_ 540 have 9.0.1.0 || fail "9.0.1.0 didn't go in by itself: $(ask GET /api/
 [ "$(readlink "$ROOT/current")" = versions/9.0.1.0 ] && [ "$(readlink "$ROOT/previous")" = versions/9.0.0.0 ] \
   || fail "current $(readlink "$ROOT/current"), previous $(readlink "$ROOT/previous")"
 until_ 30 test ! -e "$ROOT/trying" || fail "trying wasn't cleared"
+until_ 30 test ! -e "$DATA/before-update" || fail "the copy of your data stayed though 9.0.1.0 came up"
+[ ! -e "$DATA/put-back" ] || fail "your data was put back though 9.0.1.0 came up"
 kept || fail "your to-do is gone after updating"
 ok "updated to 9.0.1.0 right away; 9.0.0.0 kept as previous; your to-do kept"
 
@@ -188,10 +202,15 @@ told() { ask GET /api/q/update_status | field "d['message']" | grep -qF "Friday 
 until_ 60 told || fail "Settings says: $(ask GET /api/q/update_status | field "d['message']")"
 look || fail "Friday is still looking for an update: $(ask GET /api/q/update_status)"
 until_ 60 offered "[]" || fail "9.0.2.0 is offered again: $(ask GET /api/q/update_status)"
-kept || fail "your to-do is gone after 9.0.2.0"
+# 24 Dec, the user's answer: your data goes back with the version, and Settings says what that means
+kept || fail "your data isn't as it was before 9.0.2.0: $(ask GET /api/q/items | cut -c1-300)"
+ask GET /api/q/update_status | field "d['message']" | grep -q "Your data is back too, as it was just before that update (.*): what you did" \
+  || fail "Settings doesn't say your data went back: $(ask GET /api/q/update_status | field "d['message']")"
+[ -f "$DATA/put-back/newer/friday.db" ] || fail "what 9.0.2.0 left of your data wasn't set aside: $(ls -la "$DATA")"
+[ ! -e "$DATA/before-update" ] || fail "the copy from before 9.0.2.0 is still there"
 journalctl --user -u friday --no-pager 2>/dev/null | grep -q "9.0.2.0 didn't start twice: back to 9.0.1.0" \
   && echo "OK the journal says 9.0.2.0 didn't start" || echo "NOTE this container keeps no journal for the person"
-ok "9.0.2.0 didn't start, 9.0.1.0 put back, said in Settings and not offered again; your to-do kept"
+ok "9.0.2.0 didn't start, 9.0.1.0 and your data from before it put back, said in Settings and not offered again"
 
 echo "== an update when Friday next starts"
 offer 9.0.3.0 9.0.2.0 9.0.1.0 9.0.0.0
@@ -207,6 +226,7 @@ systemctl --user restart friday.service  # the next login
 until_ 240 have 9.0.3.0 || fail "9.0.3.0 didn't go in at the next start"
 [ ! -e "$ROOT/failed" ] || fail "9.0.2.0's failure is still said after 9.0.3.0 went in"
 kept || fail "your to-do is gone after 9.0.3.0"
+until_ 30 test ! -e "$DATA/before-update" || fail "the copy of your data stayed though 9.0.3.0 came up"
 ls "$ROOT/versions" | sort | tr '\n' ' ' | grep -qx "9.0.1.0 9.0.3.0 " || fail "versions kept: $(ls "$ROOT/versions")"
 ok "9.0.3.0 went in at the next start; only 9.0.1.0 and 9.0.3.0 kept; your to-do kept"
 
@@ -220,5 +240,5 @@ echo "== uninstalling"
 "$ROOT/uninstall.sh" || fail "uninstall.sh"
 systemctl --user cat friday.service >/dev/null 2>&1 && fail "the service is still there"
 [ ! -e "$ROOT" ] && [ ! -e "$HOME/.local/share/applications/friday.desktop" ] || fail "files left behind"
-[ -f "$HOME/.local/share/friday/friday.db" ] || fail "your data went with it"
+[ -f "$DATA/friday.db" ] || fail "your data went with it"
 ok "uninstalled; your data stays"

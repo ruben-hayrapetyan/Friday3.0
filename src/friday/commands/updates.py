@@ -35,10 +35,10 @@ from friday.api.types import Empty
 from friday.api.views import TestUserOut, UpdateStatusOut, UpdateVersionOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, command, query
-from friday.core import linux_app
+from friday.core import data_copy, linux_app
 from friday.core.db import connect, one, transaction
 from friday.core.items import FieldError
-from friday.core.time import to_zoned
+from friday.core.time import clock_time, to_local, to_zoned
 from friday.planner.store import kv_get, kv_set, load_settings
 from friday.sync import updates as net
 
@@ -274,14 +274,23 @@ def look_over(conn: sqlite3.Connection, run: Run, user_id: int) -> None:
 # What the page shows
 
 
-def put_back_said() -> str | None:
+def put_back_said(ctx: Ctx | None = None) -> str | None:
     """Friday for Linux put back a version that didn't start (Linux/start.sh): said in Settings → Updates until a newer
-    version goes in, whatever looks for updates meanwhile."""
+    version goes in, whatever looks for updates meanwhile. With what became of your data, which that version had changed
+    for itself (24 Dec, the user's answer; core/data_copy.py)."""
     bad = linux_app.put_back()
     if bad is None:
         return None
-    bad, here = net.shown(bad), net.shown(have() or "")
-    return f"Friday {bad} didn't start on this computer, so Friday {here} is back. It won't be offered here again."
+    here = net.shown(have() or "")
+    said = f"Friday {net.shown(bad)} didn't start on this computer, so Friday {here} is back."
+    note = data_copy.note_in(data_file(ctx.conn).parent / data_copy.BACK) if ctx else None
+    if ctx and note and note.version == bad:
+        made = to_local(note.made // 60, ctx.tz) if ctx.settings["time"].timezone else None
+        when = f" ({clock_time(made)} on {made:%B} {made.day})" if made else ""
+        data = f"is back too, as it was just before that update{when}: what you did in Friday after that is lost"
+    else:
+        data = "couldn't be put back as it was before that update, so what that version changed stays"
+    return f"{said} It won't be offered here again. Your data {data}."
 
 
 def entry_out(entry: dict) -> UpdateVersionOut:
@@ -352,7 +361,7 @@ def status(ctx: Ctx) -> UpdateStatusOut:
         else None,
         state=shown_state(run),
         progress=run.progress,
-        message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(),
+        message=run.message or (run.look_failed if run.state != "downloading" else None) or put_back_said(ctx),
         versions=[entry_out(e) for e in newer],
         popup=bool(newer)
         and run.state in ("idle", "failed")  # up while it looks too: it went, and came back a second later (23 Dec)
@@ -458,13 +467,16 @@ def fetch(conn: sqlite3.Connection, run: Run, user_id: int, stop: threading.Even
         staged = str(net.unpack_linux(image, folder, newest) if name else net.unpack(image, folder))
     finally:  # one that couldn't be unpacked too: kept, a full disk had less room for the next try (23 Dec, an audit)
         image.unlink(missing_ok=True)
-    if not run.past(stop):  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
+    now = restarts_now(conn, user_id)
+    with LOCK:  # one step, for whoever stops or drops it: come half way, they were written over and it went in (24 Dec)
+        going = not stop.is_set()
+        if going:
+            if name and not linux_app.install(staged, now, stop=2.0):  # the page asks each second
+                raise net.UpdateError(NOT_WHOLE)
+            run.staged, run.version, run.stop = staged, newest, None
+            run.state, run.message, run.look_failed = "ready", None, None
+    if not going:  # stopped while it unpacked: nothing was changed, as Stop said (23 Dec, the last audit)
         shutil.rmtree(folder, ignore_errors=True)
-        return
-    if name and not linux_app.install(staged, restarts_now(conn, user_id), stop=2.0):  # the page asks each second
-        raise net.UpdateError(NOT_WHOLE)
-    run.staged, run.version = staged, newest
-    run.state, run.message, run.look_failed = "ready", None, None
 
 
 NOT_WHOLE = "the downloaded version isn't a whole Friday: press Update to download it again"
@@ -648,11 +660,13 @@ def update_install(ctx: Ctx, inp: Empty) -> UpdateStatusOut:
     run = run_for(ctx.conn)
     if not linux_app.is_linux_app():
         raise FieldError("updates", "the Mac app puts a new version in itself")
-    if run.state != "ready" or not run.staged:
-        raise FieldError("updates", "there's no downloaded version to put in: press Update first")
-    if not linux_app.install(run.staged, restarts_now(ctx.conn, ctx.user_id)):
-        run.state, run.staged = "failed", None
-        run.message = f"{NOT_WHOLE[0].upper()}{NOT_WHOLE[1:]}."
+    now = restarts_now(ctx.conn, ctx.user_id)
+    with LOCK:
+        if run.state != "ready" or not run.staged:
+            raise FieldError("updates", "there's no downloaded version to put in: press Update first")
+        if not linux_app.install(run.staged, now):
+            run.state, run.staged = "failed", None
+            run.message = f"{NOT_WHOLE[0].upper()}{NOT_WHOLE[1:]}."
     return status(ctx)
 
 
