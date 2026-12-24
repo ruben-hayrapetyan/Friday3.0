@@ -129,6 +129,118 @@ func serverTests() {
         check(stops.count == 2 && stops[0].hasSuffix("Task.detached { "), "waited for off the main thread")
     }
 
+    test("a server Friday didn't start is started again once it's gone, and never for being slow (24 Dec)") {
+        // Friday opened from the disk image and from Applications: the first quit, its server with it, and the other said
+        // "Reconnecting to Friday…" until it was quit too
+        /// What each look finds, one after another, the last again and again: does it answer, is its port free. Left
+        /// alone (`using` false) after 9 looks.
+        func watched(_ looks: [(answers: Bool, free: Bool)]) -> (gone: Bool, looks: Int) {
+            var at = -1
+            let gone = waited {
+                await Server.gone(using: { at < 8 }, answers: { looks[min(at, looks.count - 1)].answers },
+                                  isFree: { looks[min(at, looks.count - 1)].free }, pause: { at += 1 })
+            }
+            return (gone, at + 1)
+        }
+        let there = (answers: true, free: false), gone = (answers: false, free: true), slow = (answers: false, free: false)
+        check(watched([there, there, gone]) == (true, 4), "gone two looks in a row: \(watched([there, there, gone]))")
+        check(watched([there]) == (false, 9), "there: left alone")
+        check(watched([slow]) == (false, 9), "slow to answer, its port still taken: never stopped to make room")
+        check(watched([gone, there]) == (false, 9), "back by the next look: one restarted by hand")
+        check(watched([gone, slow, gone, there]) == (false, 9), "not two in a row")
+        let stopped = waited {
+            var asked = 0
+            return await Server.gone(using: { asked += 1; return asked < 3 }, answers: { false }, isFree: { true }, pause: {})
+        }
+        check(!stopped, "Friday quit, or started one, meanwhile: nothing to do")
+        let source = (try? String(contentsOfFile: "Sources/Server.swift", encoding: .utf8)) ?? ""
+        let opened = source.components(separatedBy: "private func setUp(").last?.components(separatedBy: "\n    }\n").first ?? ""
+        check(opened.contains("watch()"), "looked at from when Friday opens on it, however it came to")
+    }
+
+    test("a server that stops is waited for until it's gone, not only off the port (24 Dec)") {
+        // Try again on a server too busy to answer stopped it, then took the one on its way out for one starting:
+        // "Friday's server stopped while starting"
+        let port = sparePort()
+        let leaving = holding(port, as: "fridayd", script: """
+        #!/usr/bin/env python3
+        import signal, socket, sys, time
+        s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        def stop(*_):
+            s.close(); time.sleep(0.8); sys.exit(0)
+        signal.signal(signal.SIGTERM, stop)
+        s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(5)
+        while True: time.sleep(1)
+        """)
+        defer { if leaving.isRunning { kill(leaving.processIdentifier, SIGKILL) } }
+        PortChoice.stop(leaving.processIdentifier) { TestUser.isFree(port) }
+        check(TestUser.isFree(port) && !leaving.isRunning, "gone: a new one can start on the same data")
+        check(!leaving.isRunning && leaving.terminationReason == .exit, "by itself, not made to")
+        let began = Date()
+        PortChoice.stop(leaving.processIdentifier) { true }
+        check(Date().timeIntervalSince(began) < 0.5, "one that's gone already isn't waited for")
+    }
+
+    test("a first start is set up though one look goes unanswered, and says so when it isn't (24 Dec)") {
+        // the look just before the first set-up went unanswered on a busy Mac: "Friday is getting ready…", with no button
+        /// Answers in turn, the last again and again; what set-up ends with; its code when it failed, and how often each.
+        func start(_ found: [String: Any]?, _ answers: [[String: Any]?], ends: Int32 = 0) -> (failed: Int32?, asked: Int, begun: Int) {
+            var asked = 0, begun = 0
+            let failed = waited {
+                await Server.firstStart(found, ask: { asked += 1; return answers[min(asked, answers.count) - 1] }, pause: {},
+                                        begin: { begun += 1; return ends })
+            }
+            return (failed, asked, begun)
+        }
+        let new: [String: Any] = ["ready": false], used: [String: Any] = ["ready": true]
+        check(start(new, [nil]) == (nil, 0, 1), "what it answered just now is enough: \(start(new, [nil]))")
+        check(start(used, [nil]) == (nil, 0, 0), "set up already: opened")
+        check(start(nil, [nil, nil, new]) == (nil, 3, 1), "asked again until it says: \(start(nil, [nil, nil, new]))")
+        check(start(nil, [nil, used]) == (nil, 2, 0), "set up already, slow to say so")
+        let never = start(nil, [nil])
+        check(never.failed == nil && never.begun == 0 && (3 ... 10).contains(never.asked), "never said: not taken for new: \(never)")
+        check(start(new, [new], ends: 2).failed == 2, "a set-up that didn't take is said, with Try again")
+        check(start(new, [nil], ends: 2).failed == 2, "and when the server doesn't say either")
+        check(start(new, [nil, used], ends: 2).failed == nil, "someone else set it up meanwhile")
+    }
+
+    test("a path to your own fridayd: a ~ is your home, and one with nothing there is said (24 Dec)") {
+        let folder = scratch(), mine = folder.appendingPathComponent("fridayd"), text = folder.appendingPathComponent("notes")
+        try? "#!/bin/sh\n".write(to: mine, atomically: true, encoding: .utf8)
+        try? "x".write(to: text, atomically: true, encoding: .utf8)
+        chmod(mine.path, 0o755)
+        let own = URL(fileURLWithPath: "/app/python3.12")
+        let run = { (chosen: String) in
+            Server.launcher(chosen: chosen, bundled: own, home: home, isExecutable: { $0 == NSHomeDirectory() + "/bin/fridayd" },
+                            exists: { _ in false })?.executable.path
+        }
+        check(run("~/bin/fridayd") == NSHomeDirectory() + "/bin/fridayd" && run(" ~/bin/fridayd ") == run("~/bin/fridayd"),
+              "\(run("~/bin/fridayd") ?? "none")")
+        check(run("~/bin/fridayyd") == own.path && run("") == own.path && run("  ") == own.path, "a typo: Friday's own")
+        check(Server.isProgram(mine.path) && !Server.isProgram(text.path) && !Server.isProgram(folder.path)
+              && !Server.isProgram(folder.path + "/none"), "a program, not a folder or a note")
+        check(Server.pathWords("").contains("the one inside this app") && Server.pathWords(nil) == Server.pathWords(" "), "none")
+        check(Server.pathWords(mine.path) == "Friday's server, from the next time Friday starts it.", Server.pathWords(mine.path))
+        for wrong in [text.path, folder.path, "~/no/such/fridayd"] {
+            check(Server.pathWords(wrong) == "There's no program there, so Friday uses its own.", Server.pathWords(wrong))
+        }
+        let settings = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(settings.contains("Text(Server.pathWords(fridaydPath))"), "said under its field")
+    }
+
+    test("the iPhone's link asks Friday where it is now, not where it was when it began (24 Dec)") {
+        let was = sparePort(), log = scratch().appendingPathComponent("log")
+        var port = was
+        let friday = LocalFriday(base: URL(string: "http://127.0.0.1:\(port)/")!)
+        check(!waited { await friday.tell("phone_link_report", ["state": "linked"]) }, "nobody there")
+        port = PortChoice.next(after: was, isFree: TestUser.isFree)
+        let moved = answering(port, 200, "{}", log: log)
+        defer { moved.terminate(); moved.waitUntilExit() }
+        check(waited { await friday.tell("phone_link_report", ["state": "linked"]) }, "Friday moved to another port: found")
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        check(page.contains("guard loaded != Server.base else { return }"), "and the page is loaded again from there")
+    }
+
     test("a command counts as taken only when it's answered 200 (23 Dec)") {
         for (status, body, taken) in [(200, #"{"result": {}}"#, true), (422, #"{"message": "no"}"#, false), (500, "oops", false)] {
             let port = sparePort(), log = scratch().appendingPathComponent("log")
@@ -179,6 +291,15 @@ func linkTests() {
         check(add([.ready], [(200, [:]), added]).keys.count == 2, "an answer without a result isn't one")
     }
 
+    test("a link's to-do can be as long as you like, and is said by how it begins (24 Dec)") {
+        // over 500 letters, a pasted paragraph, it was left without a word
+        let long = String(repeating: "read the chapter and ", count: 60) + "send notes"
+        let link = URL(string: "friday://add?text=" + long.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
+        check(FridayLink.of(link, scheme: "friday") == .add(long), "added like any other")
+        let why = waited { await AddLink.send(long, state: { .failed("no") }, pause: {}, post: { _ in nil }) } ?? ""
+        check(why.hasPrefix("“read the chapter and ") && why.contains("…” wasn't added.") && why.count < 130, why)
+    }
+
     test("a link's to-do is added once, however slow the answer (23 Dec: up to twenty copies)") {
         let slow = add([.ready], [nil, nil, added])
         check(slow.why == nil && slow.keys.count == 3 && Set(slow.keys).count == 1, "every try is the same one: \(slow.keys)")
@@ -216,6 +337,23 @@ func menuBarTests() {
         check(MenuBarTimer.stopping(was, done: true) as NSDictionary == ["id": 7, "done": true], "done")
         check(MenuBarTimer.stopping(was, done: false) as NSDictionary == ["id": 7], "pause")
         check(MenuBarTimer.stopping(nil, done: false).isEmpty, "none known: the last started, as before")
+    }
+
+    test("Open Friday in the menu bar brings the window back however it went (24 Dec)") {
+        // it looked for a window that could be the main one: a closed or minimized one can't, so none came
+        onMain {
+            let timer = MenuBarTimer()
+            var opened = 0
+            timer.openFriday = { opened += 1 }
+            timer.perform(NSSelectorFromString("open"))
+            check(opened == 1, "by the app's own way in")
+        }
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(shell.contains("timer.openFriday = { [weak self] in self?.show(then: nil) }"), "which is Shell's `show`")
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: "Sources")) ?? [] where file.hasSuffix(".swift") {
+            let source = (try? String(contentsOfFile: "Sources/\(file)", encoding: .utf8)) ?? ""
+            check(!source.contains("canBecomeMain"), "\(file): Friday's window is found by its name")
+        }
     }
 
     test("the menu bar says when more is timed beside it (23 Dec)") {
@@ -257,6 +395,44 @@ func windowTests() {
         let source = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
         check(source.contains("LaunchView.covers(opened: opened") && source.contains("if now != .ready { opened = false }"),
               "and it opens again as it did the first time")
+    }
+
+    test("a server that stops as the window opens shows the start again, not an empty window (24 Dec)") {
+        // the icon had begun to fade; the server stopped within that second, and nothing brought it back
+        let began = Date(timeIntervalSince1970: 1_800_000_000)
+        let at = { (s: Double) in began.addingTimeInterval(s) }
+        var opening = Opening()
+        opening.heard(ready: false, at: began)
+        check(opening.readyAt == nil && opening.frame(at: at(0.5)).open == 0, "starting")
+        opening.heard(ready: true, at: at(1))
+        let first = opening
+        opening.heard(ready: true, at: at(1.2))
+        check(opening == first, "heard twice: the same opening")
+        check(opening.frame(at: at(1.1 + LaunchCurve.total)).open == 1, "opened out")
+        opening.heard(ready: false, at: at(1.5))
+        check(opening != first && opening.readyAt == nil, "stopped again: that opening is off, so it can't say it opened")
+        let waiting = opening.frame(at: at(60))
+        check(waiting.open == 0 && waiting.gold == 0 && waiting.fill > 0.5, "the icon, filling, however long: \(waiting)")
+        opening.heard(ready: true, at: at(61))
+        check(opening.frame(at: at(61.1 + LaunchCurve.total)).open == 1 && opening != first, "then opens as the first time")
+    }
+
+    test("what Friday's server missed is said again as soon as it's there (24 Dec)") {
+        // a first start that needed Try again: this Mac's calendars came in up to ten minutes later
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        check(shell.contains("Server.shared.$state.removeDuplicates().filter { $0 == .ready }.sink"), "each time it's ready")
+        let missed = shell.components(separatedBy: "private func serverReady()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(missed.contains("calendars.again()") && missed.contains("ShortcutKeeper.shared.again()"), "the calendars and the keys: \(missed)")
+        onMain { CalendarBridge().again() }  // calendars not allowed, or not sent: nothing to say (and nothing asked)
+    }
+
+    test("Open at login is looked at again as you come back from System Settings (24 Dec)") {
+        let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
+        let settings = shell.components(separatedBy: "struct MacSettings").last ?? ""
+        check(settings.contains(".onAppear(perform: look)") && settings.contains("NSApplication.didBecomeActiveNotification)) { _ in look() }"),
+              "its note sends you there to switch it on, then went on saying it was off")
+        let look = settings.components(separatedBy: "private func look()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(look.contains("opensAtLogin = LoginItem.isEnabled") && look.contains("whyNot = nil"), look)
     }
 
     test("the menus bring Friday's window back, and name no AI you may not have (23 Dec)") {
@@ -301,7 +477,7 @@ func saveTests() {
 
         let folder = scratch(), chosen = folder.appendingPathComponent("friday.db")
         try? "yesterday's".write(to: chosen, atomically: true, encoding: .utf8)
-        guard let beside = Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
+        guard let beside = try? Downloads.folder(for: chosen) else { return check(false, "somewhere to write it") }
         check(beside.path != folder.path, "written apart from it while it comes: \(beside.path)")
         try? Downloads.keep(beside.appendingPathComponent("never came"), at: chosen)
         check((try? String(contentsOf: chosen, encoding: .utf8)) == "yesterday's", "broken off: yesterday's is still there")
@@ -316,5 +492,61 @@ func saveTests() {
         check((try? String(contentsOf: fresh, encoding: .utf8)) == "new", "a name that wasn't there")
         Downloads.clear(again)
         check(!FileManager.default.fileExists(atPath: beside.path), "nothing left beside it")
+    }
+
+    test("a backup that has nowhere to come to says so; only Cancel says nothing (24 Dec)") {
+        // the disk refused Friday's folder there: the panel closed, no file came, and nothing was said
+        do {
+            _ = try Downloads.folder(for: URL(fileURLWithPath: "/Volumes/not a disk \(UUID().uuidString)/friday.db"))
+            check(false, "no such disk: refused")
+        } catch { check(!error.localizedDescription.isEmpty, "why, in macOS's words") }
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? ""
+        let answer = page.components(separatedBy: "panel.begin { answer in").dropFirst().first?.components(separatedBy: "func downloadDidFinish").first ?? ""
+        check(answer.contains("try Downloads.folder(for: chosen)") && answer.contains("self.say(error.localizedDescription)"), answer)
+    }
+
+    test("an update from another disk, cut short, leaves the old Friday as it was (24 Dec)") {
+        // moved in from another disk it's copied, and the disk filled: half a Friday stayed, the old one inside it
+        for reopen in [true, false] {
+            let files = FileManager.default, root = scratch()
+            let app = root.appendingPathComponent("Applications/Friday.app"), staged = root.appendingPathComponent("updates/0.2.0/Friday.app")
+            let bin = root.appendingPathComponent("bin"), opened = root.appendingPathComponent("opened")
+            for (place, version) in [(app, "old"), (staged, "new")] {
+                try? files.createDirectory(at: place.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+                try? version.write(to: place.appendingPathComponent("Contents/version"), atomically: true, encoding: .utf8)
+                try? "more".write(to: place.appendingPathComponent("Contents/more"), atomically: true, encoding: .utf8)
+            }
+            try? files.createDirectory(at: bin, withIntermediateDirectories: true)
+            // `mv` stood in for, as between two disks once one is full: what it's moving out of updates stops half-way
+            for (name, script) in [("mv", """
+                #!/bin/sh
+                case "$1" in
+                  */updates/*) mkdir -p "$2/Contents" && cp "$1/Contents/version" "$2/Contents/"; echo "No space left on device" >&2; exit 1;;
+                  *) exec /bin/mv "$@";;
+                esac
+                """), ("open", "#!/bin/sh\necho \"$1\" > '\(opened.path)'\n")] {
+                let file = bin.appendingPathComponent(name)
+                try? script.write(to: file, atomically: true, encoding: .utf8)
+                chmod(file.path, 0o755)
+            }
+            let gone = Process()
+            gone.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+            try? gone.run()
+            gone.waitUntilExit()
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen)
+            process.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+            let now = try? String(contentsOf: app.appendingPathComponent("Contents/version"), encoding: .utf8)
+            check(now == "old" && files.fileExists(atPath: app.appendingPathComponent("Contents/more").path), "the old one, whole: \(now ?? "none")")
+            let beside = (try? files.contentsOfDirectory(atPath: app.deletingLastPathComponent().path)) ?? []
+            check(beside == ["Friday.app"], "nothing half-made beside it: \(beside)")
+            check((try? files.contentsOfDirectory(atPath: app.path)) == ["Contents"], "nor inside it")
+            check(files.fileExists(atPath: opened.path) == reopen, "opened again if it was to be")
+            check(process.terminationStatus == 1, "it says it failed")
+        }
     }
 }
