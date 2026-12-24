@@ -1669,7 +1669,7 @@ await test("phone: how long a to-do is, asked when it matters, is answered here 
     let sent = zone.commands.map { ($0.fields["name"]!, input($0)) }
     check(sent.contains { $0.0 == "conflict_resolve" && $0.1["key"] as? String == "length:7" && $0.1["option"] as? String == "420" },
           "its key as it is, the option: \(sent)")
-    var one = question
+    var one = question.merging(["key": "length:8"]) { $1 }  // another to-do's: one answered stays gone
     one["options"] = nil
     zone.macSaves(changed { $0["decisions"] = [one]; $0["badge"] = 1 })
     await phone.refresh()
