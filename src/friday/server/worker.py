@@ -37,6 +37,12 @@ from friday.server.plugins import load_plugins
 log = logging.getLogger("friday.worker")
 POLL_S = 0.05
 RETRY_S = 30  # how long after the database couldn't be read or written the plan being made is asked for again
+# In words, with what to do (8 Nov); where a failed solve's snapshot is stays in the log, for a bug report.
+NOT_PLANNED = (
+    "Friday couldn't make a new plan, so the last one stays. It tries again with your next change; if this stays, the "
+    "details are in Settings → Advanced → Diagnose."
+)
+STILL_HELD = "Friday couldn't make a new plan, so the last one stays. It tries again by itself."
 
 
 def child(pipe: Connection, cancel_buffer: object, plugin_dir: Path) -> None:
@@ -81,6 +87,7 @@ class Supervisor:
         self.warm = True
         self.reason = "replan"
         self.taken = (True, "replan")  # the last request begun, warm and why: asked for again if it's lost
+        self.held = False  # the database couldn't be read or written, and no plan was saved since
         self.waiters: list[Waiter] = []
         self.job: Job | None = None
         self.stopping = threading.Event()
@@ -135,16 +142,21 @@ class Supervisor:
     def recover(self, conn: sqlite3.Connection, error: Exception) -> None:
         """After a step that failed. Saying so on the page needs the database too: held or full, it failed the same way
         and ended this thread, and nothing was planned again until Friday restarted (23 Dec, the audit). What was
-        being planned is asked for again a little later when it was the database, which passes; a bad snapshot
-        isn't, until your next change."""
+        being planned is asked for again a little later when it was the database, which passes, and said only once that
+        fails too (24 Dec, the second audit); a bad snapshot isn't, until your next change."""
         self.job = None
+        database = isinstance(error, sqlite3.OperationalError)
+        again, self.held = self.held, self.held or database
         try:
             if conn.in_transaction:
                 conn.execute("ROLLBACK")
-            self.problem(conn, "the planner failed; see the server log")
+            if not database:
+                self.not_planned(conn, problems.detail_of(error))
+            elif again:
+                self.problem(conn, STILL_HELD)
         except Exception:
             log.exception("the planner's banner")
-        if isinstance(error, sqlite3.OperationalError):
+        if database:
             warm, reason = self.taken
             with self.lock:
                 self.warm = self.warm and warm
@@ -191,6 +203,7 @@ class Supervisor:
             self.failed(conn, job, str(payload))
             return
         plan_id = save_plan(conn, job.snapshot, payload, job.reason)  # type: ignore[arg-type]
+        self.held = False
         report = getattr(payload, "report", None) or {}
         log.info(
             "plan %s: %s, generation %s, %s, %.2f s, %d blocks, late %s, notices %s",
@@ -238,14 +251,12 @@ class Supervisor:
         saved = folder / f"generation-{job.snapshot.generation}.pickle"
         saved.write_bytes(pickle.dumps(job.snapshot))
         log.error("planning failed; snapshot saved to %s\n%s", saved, error)
-        # In words, with what to do (8 Nov); where the snapshot is stays in the log, for a bug report.
-        self.problem(
-            conn,
-            "Friday couldn't make a new plan, so the last one stays. It tries again with your next change; if this "
-            "stays, the details are in Settings → Advanced → Diagnose.",
-        )
-        problems.note(conn, self.user_id, self.clock(), "Planning", "Friday couldn't make a new plan", error)
+        self.not_planned(conn, error)
         self.release(None, job.snapshot.generation)
+
+    def not_planned(self, conn: sqlite3.Connection, detail: str) -> None:
+        self.problem(conn, NOT_PLANNED)
+        problems.note(conn, self.user_id, self.clock(), "Planning", "Friday couldn't make a new plan", detail)
 
     def release(self, plan_id: int | None, generation: int) -> None:
         """Answer the `solve_now` callers this solve satisfies."""
