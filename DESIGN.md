@@ -1897,7 +1897,9 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
 
 - Upload a PDF, image or text in the app (Inbox → Add document), or send it to the `document_add` command (a name, a
   media type and the content: text, or base64 for a PDF or image). It becomes a raw input
-  of an `upload` source. PDFs and images go to the model as documents (no PDF parsing in Friday).
+  of an `upload` source. PDFs and images go to the model as documents; an AI that takes only text gets a
+  PDF's own words, which quotes are checked against too (`llm.pdf_text`: `pdftotext` where it's installed, else
+  Friday's own reader, `ingest/pdf_reader.py`).
 - A syllabus is recognized by the model (one tool field) and produces **one batch**: an area, the class series,
   dated assignments, and exam-prep items `before:` each exam, reviewed together.
 
