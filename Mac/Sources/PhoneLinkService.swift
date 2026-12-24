@@ -45,10 +45,22 @@ final class PhoneLinkService {
     nonisolated static func macID(_ defaults: UserDefaults = .standard, hardware: String? = PhoneLinkService.hardware()) -> String {
         let of = defaults.string(forKey: "phoneLinkMacOf")
         if let hardware, hardware != of { defaults.set(hardware, forKey: "phoneLinkMacOf") }
-        if let kept = defaults.string(forKey: "phoneLinkMac"), of == nil || hardware == nil || of == hardware { return kept }
+        let kept = defaults.string(forKey: "phoneLinkMac")
+        if let kept, of == nil || hardware == nil || of == hardware { return kept }
+        if let kept {  // the Mac this one was set up from: what waits for it may be this one's to make (PhoneLink.replaces)
+            defaults.set(kept, forKey: "phoneLinkMacWas")
+            defaults.set(Date(), forKey: "phoneLinkMacWasUntil")
+        }
         let made = "mac-" + UUID().uuidString.prefix(8).lowercased()
         defaults.set(made, forKey: "phoneLinkMac")
         return made
+    }
+
+    /// The Mac Friday's settings were copied from to this one, by its name in the zone, and when this one noticed.
+    nonisolated static func movedFrom(_ defaults: UserDefaults = .standard) -> (mac: String, at: Date)? {
+        guard let mac = defaults.string(forKey: "phoneLinkMacWas"), let at = defaults.object(forKey: "phoneLinkMacWasUntil") as? Date
+        else { return nil }
+        return (mac, at)
     }
 
     /// Which Mac this is, as its hardware says: the same through a restart, another on another Mac. Stays on this Mac.
@@ -100,7 +112,8 @@ final class PhoneLinkService {
             }
             let store = CloudStore(zoneName: PhoneLinkService.zone(isTest: TestUser.isTest))
             cloud = store
-            link = PhoneLink(store: store, api: LocalFriday(base: Server.base), mac: PhoneLinkService.macID())
+            let mac = PhoneLinkService.macID()
+            link = PhoneLink(store: store, api: LocalFriday(base: Server.base), mac: mac, was: PhoneLinkService.movedFrom())
             link?.made = { snapshot in Task { @MainActor in GlanceWriter.shared.take(snapshot) } }  // asked once, both
         }
         guard let link else { return }

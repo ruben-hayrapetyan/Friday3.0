@@ -2000,6 +2000,52 @@ test("what's asked before the page has loaded waits for it, in order, once (23 D
     check(asked.now(.today) == [.today], "from then on, at once")
 }
 
+// MARK: - the second audit, 24 Dec: the Mac's side of the link
+
+test("phone link: a new Mac set up from an old one makes what waits for that one, till it's heard again (24 Dec, the audit)") {
+    // moved to a new Mac: what was added on the phone meanwhile was named for the old one, and nothing ever made it
+    let defaults = UserDefaults(suiteName: "phone-link-test-\(UUID().uuidString)")!
+    let old = PhoneLinkService.macID(defaults, hardware: "A")
+    check(PhoneLinkService.movedFrom(defaults) == nil, "never moved")
+    let before = Date()
+    let mine = PhoneLinkService.macID(defaults, hardware: "B")
+    let from = PhoneLinkService.movedFrom(defaults)
+    check(from?.mac == old && (from.map { $0.at >= before.addingTimeInterval(-1) && $0.at <= Date() } ?? false), "the old name, and when: \(String(describing: from))")
+    _ = PhoneLinkService.macID(defaults, hardware: "B")
+    check(PhoneLinkService.movedFrom(defaults)?.at == from?.at, "kept from then on")
+
+    let moved = Date(timeIntervalSince1970: 1_797_000_000)
+    let plan = { (mac: String, at: Date) in LinkRecord(type: "Snapshot", name: "snapshot/\(mac)", fields: ["mac": mac], at: at) }
+    let (store, friday) = (MemoryStore(), FakeFriday())
+    _ = waited { try? await store.save(plan("mac-old", moved - 3600)) }
+    store.phoneSends("a-1@mac-old", "add", #"{"text": "Milk"}"#)
+    store.phoneSends("a-2@mac-other", "done", #"{"id": 3}"#)
+    let link = PhoneLink(store: store, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await link.round() }
+    check(friday.sent.map(\.once) == ["a-1@mac-old"], "the old one's made here, the same data and numbers; another's isn't: \(friday.sent.map(\.once))")
+    check(store.records["result/a-1@mac-old"] != nil && store.records["command/a-1@mac-old"] == nil, "answered")
+    store.phoneSends("a-3@mac-old", "add", #"{"text": "Bread"}"#)
+    waited { await link.round() }
+    check(friday.sent.count == 2, "until the phone has the new plan too")
+    // the old one used again: its numbers are its own now
+    _ = waited { try? await store.save(plan("mac-old", moved + 60)) }
+    store.phoneSends("a-4@mac-old", "done", #"{"id": 3}"#)
+    waited { await link.round() }
+    store.phoneSends("a-5@mac-old", "done", #"{"id": 4}"#)
+    waited { await link.round() }
+    check(friday.sent.count == 2, "the old Mac is heard again: its changes are its own: \(friday.sent.map(\.once))")
+    let again = PhoneLink(store: store, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await again.round() }
+    check(friday.sent.count == 2, "after a restart too")
+    // a plan of the old one's that doesn't say when it was saved: left alone, as before
+    let quiet = MemoryStore()
+    _ = waited { try? await quiet.save(LinkRecord(type: "Snapshot", name: "snapshot/mac-old", fields: [:])) }
+    quiet.phoneSends("a-1@mac-old", "add")
+    let unsure = PhoneLink(store: quiet, api: friday, mac: "mac-new", was: (mac: "mac-old", at: moved))
+    waited { await unsure.round() }
+    check(friday.sent.count == 2 && quiet.records["command/a-1@mac-old"] != nil, "not known when: left for it")
+}
+
 test("cloud store: which of iCloud's refusals are of the record itself (24 Dec, the audit)") {
     // anything but offline or busy was taken for one: a change lost on the way let the next go before it
     for code in [CKError.Code.invalidArguments, .limitExceeded, .serverRejectedRequest, .permissionFailure, .constraintViolation,

@@ -89,6 +89,7 @@ final class PhoneLink {
         self.store = store
         self.api = api
         self.mac = mac
+        self.was = was
     }
 
     /// One round, once a phone has shown up: the phone's changes made, each answered, then what the phone shows saved
@@ -114,8 +115,8 @@ final class PhoneLink {
 
     /// The phone's changes since the last round, run in the order they were made, each answered. One the server
     /// didn't answer (it was starting, or busy) stays, with every later one, for the next round: the token only moves
-    /// past what's been answered. One made on another Mac's plan is left for that Mac (LinkZone). Returns how many were
-    /// answered; questions aren't among them.
+    /// past what's been answered. One made on another Mac's plan is left for that Mac (LinkZone), unless this one was set
+    /// up from it and it hasn't been heard since (`replaces`). Returns how many were answered; questions aren't among them.
     @discardableResult
     func apply() async -> Int {
         failure = nil  // each round says afresh how it went (it starts here)
@@ -129,10 +130,11 @@ final class PhoneLink {
         }
         for record in found.records where record.type == "Result" { answers[record.name] = record.at ?? clock() }
         for name in found.deleted { answers[name] = nil }
+        let old = replaces(found.records)
         var answered = 0
         var questions: [LinkRecord] = []
         for record in found.records where record.type == "Command" {
-            guard LinkZone.mac(of: record.name) ?? mac == mac else { continue }
+            guard [nil, mac, old].contains(LinkZone.mac(of: record.name)) else { continue }
             if PhoneLink.questions.contains(record.fields["name"] ?? "") {
                 questions.append(record)
                 continue
@@ -146,6 +148,16 @@ final class PhoneLink {
         await clear()
         await asked.take(questions, withdrawn: found.deleted) { await self.answer($0) }
         return answered
+    }
+
+    /// The Mac this one was set up from (Migration Assistant, a backup), while that one hasn't saved its plan since: what
+    /// waits for it is made here, where its data and numbers are now (24 Dec, the audit: nothing ever made it). Once it's
+    /// heard again its numbers are its own, and so for good: its later plan is in the zone. One whose time iCloud doesn't
+    /// say may be from now.
+    private func replaces(_ records: [LinkRecord]) -> String? {
+        guard let was, !heardAgain else { return nil }
+        heardAgain = records.contains { $0.name == "snapshot/\(was.mac)" && ($0.at.map { $0 > was.at } ?? true) }
+        return heardAgain ? nil : was.mac
     }
 
     /// How long an answer waits for its phone, seconds: each phone takes out its own (23 Dec), so one that's gone leaves
