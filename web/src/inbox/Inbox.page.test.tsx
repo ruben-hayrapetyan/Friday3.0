@@ -399,3 +399,27 @@ describe("what waits behind work with no room", () => {
     expect(screen.getByRole("button", { name: "Drop Cram" })).toBeTruthy()
   })
 })
+
+// 24 Dec, the audit: a tag you archived was offered for new things here, and in Settings' card of them
+describe("the tags it offers", () => {
+  const areas = [{ id: 1, name: "Home", archived: false }, { id: 2, name: "Old job", archived: true }]
+  const repeat = (tag: string | null) => ({ batch: "repeat:1", title: "Shift", kind: "Event", calendar: "Work", pattern: "Every Mon", count: 9, first: `${TODAY}T10:00`, tag, location: null })
+
+  it("leave out the ones you archived, unless it came with one", async () => {
+    for (const [tag, offered] of [[null, ["No tag", "Home"]], ["Old job", ["No tag", "Home", "Old job"]]] as const) {
+      const page = await open({ areas, calendar_repeats: [repeat(tag)] })
+      await page.user.click(await screen.findByRole("button", { name: /^Tag for Shift/ }))
+      expect(within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent)).toEqual(offered)
+      cleanup()
+    }
+  })
+
+  it("leave them out when you edit a suggestion too, but for its own", async () => {
+    for (const [area, offered] of [["Home", ["Home"]], ["Old job", ["Home", "Old job"]]] as const) {
+      const page = await open({ areas, ...inbox([suggestion(1, "Lab report", { input: { title: "Lab report", preset: "Assignment", due: `${TODAY}T23:59`, area } })]) })
+      await page.user.click(screen.getByRole("button", { name: /^Edit/ }))
+      expect(["Home", "Old job"].filter((name) => screen.queryByRole("button", { name }))).toEqual(offered)
+      cleanup()
+    }
+  })
+})

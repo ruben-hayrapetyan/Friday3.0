@@ -318,34 +318,36 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
       note={`Each event goes in the category you pick on its card, else the first whose words are in its title, else ${whose(ai)} best guess. Words are optional patterns, like “office hours|drop.?in”.`}
     >
       {draft.categories.map((c, i) => (
-        <div key={i} className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1.2fr) auto auto", gap: 8, alignItems: "center", padding: "8px 0" }}>
-          <input className="input" value={c.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Category name" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13, boxShadow: c.name.trim() ? undefined : MARKED }} />
-          <input className="input fr-mono" value={c.pattern} onChange={(e) => set(i, { pattern: e.target.value })} placeholder="Always when its title has… (optional)" aria-label={`${c.name}: always when its title has`} style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(c.pattern) ? MARKED : undefined }} />
-          <PigmentMenu value={c.color} onPick={(id) => id && set(i, { color: id })} />
-          <span style={{ display: "flex", alignItems: "center" }}>
-            {!changed && mergeTargets(value, c.name).length > 0 && (
-              <Menu label={`Merge ${c.name} into`} value="" onPick={(into) => into && merge({ name: c.name, into })} options={[{ value: "", label: "Merge into…" }, ...mergeTargets(value, c.name).map((n) => ({ value: n, label: n }))]} />
-            )}
-            <button className="btn btn-icon btn-ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Earlier" style={{ width: 26, height: 26 }}>
-              <Icon name="arrow-up" size={13} />
-            </button>
-            <button className="btn btn-icon btn-ghost" onClick={() => move(i, 1)} disabled={i === draft.categories.length - 1} aria-label="Later" style={{ width: 26, height: 26 }}>
-              <Icon name="arrow-down" size={13} />
-            </button>
-            <button className="btn btn-icon btn-ghost" onClick={() => setDraft({ ...draft, categories: draft.categories.filter((_, j) => j !== i) })} aria-label={`Delete ${c.name}`} style={{ width: 26, height: 26, color: "var(--fr-due)" }}>
-              <Icon name="trash" size={13} />
-            </button>
-          </span>
+        <div key={i} className="fr-row fr-cat" style={{ padding: "8px 0" }}>
+          <div className="fr-cat-row">
+            <input className="input" value={c.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Category name" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13, boxShadow: c.name.trim() ? undefined : MARKED }} />
+            <input className="input fr-mono" value={c.pattern} onChange={(e) => set(i, { pattern: e.target.value })} placeholder="Always when its title has… (optional)" aria-label={`${c.name}: always when its title has`} style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(c.pattern) ? MARKED : undefined }} />
+            <PigmentMenu value={c.color} onPick={(id) => id && set(i, { color: id })} />
+            <span style={{ display: "flex", alignItems: "center" }}>
+              {!changed && mergeTargets(value, c.name).length > 0 && (
+                <Menu label={`Merge ${c.name} into`} value="" onPick={(into) => into && merge({ name: c.name, into })} options={[{ value: "", label: "Merge into…" }, ...mergeTargets(value, c.name).map((n) => ({ value: n, label: n }))]} />
+              )}
+              <button className="btn btn-icon btn-ghost" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Earlier" style={{ width: 26, height: 26 }}>
+                <Icon name="arrow-up" size={13} />
+              </button>
+              <button className="btn btn-icon btn-ghost" onClick={() => move(i, 1)} disabled={i === draft.categories.length - 1} aria-label="Later" style={{ width: 26, height: 26 }}>
+                <Icon name="arrow-down" size={13} />
+              </button>
+              <button className="btn btn-icon btn-ghost" onClick={() => setDraft({ ...draft, categories: draft.categories.filter((_, j) => j !== i) })} aria-label={`Delete ${c.name}`} style={{ width: 26, height: 26, color: "var(--fr-due)" }}>
+                <Icon name="trash" size={13} />
+              </button>
+            </span>
+          </div>
         </div>
       ))}
       <button className="btn btn-secondary" onClick={() => setDraft({ ...draft, categories: [...draft.categories, { name: "New category", slug: "", color: "graphite", pattern: "" }] })} style={{ alignSelf: "flex-start" }}>
         <Icon name="plus" />
         Add a category
       </button>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
+      <div className="fr-cat" style={{ display: "flex", flexDirection: "column", gap: 8, paddingTop: 8 }}>
         <span className="fr-eyebrow">Filter</span>
         {draft.filter ? (
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,0.8fr) minmax(0,1.2fr) auto", gap: 8, alignItems: "center" }}>
+          <div className="fr-cat-row">
             <input className="input" value={draft.filter.label} onChange={(e) => setDraft({ ...draft, filter: { ...draft.filter!, label: e.target.value } })} aria-label="Filter label" style={{ minHeight: 0, padding: "4px 8px", fontSize: 13 }} />
             <input className="input fr-mono" value={draft.filter.pattern} onChange={(e) => setDraft({ ...draft, filter: { ...draft.filter!, pattern: e.target.value } })} aria-label="Filter pattern" style={{ minHeight: 0, padding: "4px 8px", fontSize: 12, boxShadow: broken(draft.filter.pattern) ? MARKED : undefined }} />
             <button className="btn btn-ghost" onClick={() => setDraft({ ...draft, filter: null })} style={{ color: "var(--fr-due)" }}>

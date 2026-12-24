@@ -261,7 +261,7 @@ function RepeatPane({ found, onDone }: { found: Schemas["RepeatFound"]; onDone: 
   const { today } = useShell()
   const go = useCommand("repeats_import", { label: () => `${found.title} is in your plan` })
   const skip = useCommand("repeats_leave_out", { label: (o) => o.result.message ?? "Left out" })
-  const known = (useAreas().data ?? []).map((a) => a.name)
+  const known = (useAreas().data ?? []).filter((a) => !a.archived).map((a) => a.name)
   const areas = found.tag && !known.includes(found.tag) ? [...known, found.tag] : known
   const presets = usePresets()
   const [area, setArea] = useState(found.tag ?? "")
@@ -392,7 +392,7 @@ function Detail({ s, all, waiting, resolved, together, onTouch, onResolved, onRe
   const client = useQueryClient()
   const toast = useToast()
   const presets = usePresets()
-  const areas = (useAreas().data ?? []).map((a) => a.name)
+  const areas = (useAreas().data ?? []).filter((a) => !a.archived || a.name === s.input.area).map((a) => a.name) // not one you archived, but its own
   const items = useAllItems(true).data ?? []
   const [editing, setEditing] = useState(false)
   const [edits, setEdited] = useState(() => editsOf(s.id))
