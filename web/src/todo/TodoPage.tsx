@@ -27,7 +27,7 @@ import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { pigment } from "@/lib/pigments"
 import { useShell } from "@/shell/ShellContext"
-import { AddBox } from "./AddBox"
+import { AddBox, usePresets } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
 import { addHint, fillFor, GROUPS, type GroupBy, grouped, KINDS_FIRST, oncePerSeries, OTHER, plural, progress, type SortBy, summary } from "./groups"
 import { useNameClicks } from "./nameClicks"
@@ -122,7 +122,11 @@ export function TodoPage() {
   const items = list === "Due" ? oncePerSeries(listed.filter(isDueWork), nextBlocks(blocks, all)) : listed.filter((i) => i.long_term === (list === "Long term"))
   const status = useStatus().data
   const solving = !!status && status.plan_generation !== null && status.plan_generation < status.generation
-  const always = by === "Kind" ? (list === "Short term" ? [...KINDS_FIRST.filter((k) => k !== "Exam prep"), OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
+  // Kept though empty, for their add lines: only kinds you're offered (24 Dec, the audit: out of school, empty Readings
+  // and Assignments for good; and one for a kind you had deleted, which Friday then refused)
+  const offered = usePresets()
+  const kinds = KINDS_FIRST.filter((k) => k !== "Exam prep" && (!offered.length || offered.includes(k)))
+  const always = by === "Kind" ? (list === "Short term" ? [...kinds, OTHER] : [OTHER]) : by === "Tag" ? ["No tag"] : []
   const groups = grouped(items, blocks, today, by, sort, list === "Due" ? [] : always, all)
   const compact = look.todoRows === "Compact"
   const RowOf = compact ? CompactOrSending : RowOrSending

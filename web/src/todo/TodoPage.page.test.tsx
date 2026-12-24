@@ -151,6 +151,26 @@ describe("a finished to-do", () => {
   })
 })
 
+describe("the sections there are always", () => {
+  const sections = () => ["Add a reading…", "Add an assignment…", "Add an errand…"].filter((hint) => screen.queryByPlaceholderText(hint))
+  it("only kinds you're offered: out of school no empty Readings and Assignments", async () => {
+    page([todo(1, "Milk")], {}, { school: false })
+    await rows(1)
+    await waitFor(() => expect(sections()).toEqual(["Add an errand…"]))
+  })
+
+  it("nor one for a kind you deleted, whose add line Friday would refuse", async () => {
+    page([todo(1, "Milk")], {}, { presets: { Assignment: {}, Errand: {} } })
+    await rows(1)
+    await waitFor(() => expect(sections()).toEqual(["Add an assignment…", "Add an errand…"]))
+  })
+
+  it("one with to-dos in it still shows", async () => {
+    page([todo(1, "Ch 4", { preset: "Reading" })], {}, { school: false })
+    await waitFor(() => expect(sections()).toContain("Add a reading…"))
+  })
+})
+
 // Two dragged to another section are one change: ⌘Z while the second was on its way took back only that one
 it("⌘Z in the middle of a drag of several takes back all of them", async () => {
   const waiting: (() => void)[] = []
