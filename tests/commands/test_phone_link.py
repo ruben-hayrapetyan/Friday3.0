@@ -866,6 +866,7 @@ def test_a_lock_let_move_is_answered_at_once_not_when_friday_has_planned_again(a
     pin = lock["pin_id"]
     if held == "an event's time":  # as the plan's report names one: the event's id, negative (planner/holds.py)
         pin = -next(r["id"] for r in app.table("items") if r["title"] == "Trip")
+        app.do("event_hold", id=-pin, task_id=call)  # one that holds nothing isn't asked about at all (24 Dec)
         app.conn.execute("UPDATE plans SET report = replace(report, ?, ?)",
                          [f'"pin_id": {lock["pin_id"]}', f'"pin_id": {pin}'])  # fmt: skip
     before = snap(app)
