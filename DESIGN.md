@@ -1016,6 +1016,8 @@ rules = [
 ]
 ```
 
+Free time that is all of it (Setup's "All of it": 5 h or more of a weekday evening, 13 h or more of a weekend day, with the hours above) follows your own hours instead: from when the evening starts, or from getting up, to bedtime (`planner/free_time.py`).
+
 This is `REFERENCE_RULES` in `core/settings.py`. Personal examples (rest day, area days, after-class habits) are added through the Rules page (17.5), not shipped as defaults.
 
 ### 12.5 Adding a rule type
@@ -1337,7 +1339,7 @@ The Preferences screen maps controls to rules. Strength "a little / some / a lot
 | Prefer [area/preset] on [days] | `time_preference` days_except, scoped |
 | Never [area/preset] between [times] | `time_preference` FORBID |
 | Good / okay / poor hours (paint on a week grid) | `energy_map` cells 0 / 2 / 6 |
-| Keep free: weekday evenings [h], weekends [h] | `reserve` rules |
+| Keep free: weekday evenings [h], weekends [h] | `reserve` rules; "All of it" is to bedtime by your own hours |
 | Finish [area] [n] days early | `finish_early` |
 | Work in longer chunks: a little / some / a lot | `chunk_cost` on presets 0.05 / 0.15 / 0.3 |
 | Longest deep stretch [h] | `deep_run` threshold |

@@ -214,6 +214,24 @@ def in_quarters(value: Any) -> int:
     return -(-(parse_duration(str(value)) or 0) // 15) * 15 if value else 0
 
 
+# The hours Setup's "All of it" saves in the two rules that keep free time, the most either question offers
+# (web/src/dialogs/setupWeek.ts): as many or more are all of it.
+ALL_OF_IT = {"weekday_evenings": 5.0, "weekends": 13.0}
+
+
+def all_of_it(rule: Any) -> bool:
+    """Whether a rule keeps the whole of a weekday evening, or of a weekend day, free: to your bedtime, from when the
+    evening starts or from getting up, by your own hours (24 Dec, the user's answer: it kept 10am to 11pm, and an
+    evening until 11pm). One saved before then says the same, so it's all of it too. Not one whose hours were given
+    another way (friday.toml, Settings → Advanced): those are its hours."""
+    most = ALL_OF_IT.get(rule.name)
+    if most is None or rule.type != "reserve":
+        return False
+    own = next(r.params for r in REFERENCE_RULES if r.name == rule.name)
+    told = ["end"] if rule.name == "weekday_evenings" else ["start", "end"]  # Setup asks when an evening starts
+    return in_quarters(rule.params.get("free")) >= most * 60 and all(rule.params.get(k) == own[k] for k in told)
+
+
 def breathing_room(rules: list[RuleSpec]) -> Any:
     """A to-do's breathing room between blocks in minutes, by its area's name and its kind (the `buffer` rule: its
     own, its area's or its kind's, whichever is most, in whole quarter hours); 0 with the rule off."""

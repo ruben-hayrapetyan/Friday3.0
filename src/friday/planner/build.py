@@ -46,6 +46,7 @@ from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
 from friday.engine.waits import Waits, topological
+from friday.planner.free_time import as_planned
 from friday.planner.late_cutoff import past_cutoff, set_cutoffs
 from friday.planner.prep import PREP, itself_and_projects, open_until
 
@@ -245,7 +246,8 @@ def build_problem(inp: BuildInput) -> Problem:
     # A rule whose type a plugin should have defined, but didn't load, or that this version can't read, is off; the
     # plan report says so (assemble.py rules_off).
     kept = [rule for rule in settings["rules"] if rule.enabled and readable(rule)]
-    rules = [rule.model_dump(exclude={"enabled"}) for rule in kept if rule.type in RULE_TYPES]
+    ruled = [rule for rule in kept if rule.type in RULE_TYPES]
+    rules = [spec for rule in ruled for spec in as_planned(rule, asleep, grid.day_date, grid.spec.timezone)]
     rules = sleep_first(steady(rules))
     problem.rules = build_rules(
         rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]

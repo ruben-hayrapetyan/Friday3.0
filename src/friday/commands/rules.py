@@ -45,7 +45,7 @@ from friday.core.rule_text import (
     with_singulars,
     wrong_with,
 )
-from friday.core.settings import EXAM_FOCUS_NAME, REFERENCE_RULES, in_quarters, minutes_of
+from friday.core.settings import ALL_OF_IT, EXAM_FOCUS_NAME, REFERENCE_RULES, all_of_it, in_quarters, minutes_of
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, clock_times, parse_utc, planning_date, to_local
 from friday.engine.rules.prices import has_words
@@ -587,12 +587,20 @@ def number_of(rule: Any, mine: dict[str, Any]) -> RuleNumber | None:
     if value is None:
         return None
 
-    def said_with(n: float) -> str:
-        return words(rule.model_copy(update={"params": rule.params | {param: number_param(n, unit)}}), mine)
+    def with_number(n: float) -> Any:
+        return rule.model_copy(update={"params": rule.params | {param: number_param(n, unit)}})
 
-    template = said_with(975.0).replace("975", "{n}")  # quarter hours, as breathing room is said
-    return RuleNumber(value=value, unit=unit, label=label, low=low, high=high, step=step, said=template,
-                      one=said_with(1.0))  # fmt: skip
+    def said_with(n: float) -> str:
+        return words(with_number(n), mine)
+
+    # quarter hours, as breathing room is said; less than all of an evening's or a weekend's for free time
+    mark = 0.25 if rule.type == "reserve" else 975.0
+    whole = ALL_OF_IT.get(rule.name)
+    if whole is not None and not all_of_it(with_number(whole)):
+        whole = None
+    return RuleNumber(value=value, unit=unit, label=label, low=low, high=max(high, whole or 0), step=step,
+                      said=said_with(mark).replace(f"{mark:g}", "{n}"), one=said_with(1.0), whole=whole,
+                      whole_said=said_with(whole) if whole is not None else None)  # fmt: skip
 
 
 def number_value(raw: Any, unit: str) -> float | None:
@@ -617,6 +625,7 @@ def renumber(rule: dict[str, Any], value: float) -> None:
     if found is None:
         raise FieldError("number", "this rule has no number to change")
     param, unit, _, low, high, _ = found
+    high = max(high, ALL_OF_IT.get(rule["name"], 0))
     if not low <= value <= high:
         raise FieldError("number", f"between {low:g} and {high:g} {unit}")
     if unit == "min":  # typed in between: the next quarter hour, which is what the plan would keep
@@ -967,6 +976,9 @@ def written(rule: Any, mine: dict[str, Any], ctx: Ctx | None = None) -> str:
     if rule.type == "finish_early":  # "a day", "2 days"
         days = rule.params.get("days", 1)
         params["days"] = "a day" if days == 1 else f"{days:g} days"
+    if all_of_it(rule):
+        since = f"from {rule.params['start']}" if rule.name == "weekday_evenings" else "from getting up"
+        return f"Keep {rule.name.replace('_', ' ')} free, {since} to bedtime"
     if rule.type == "reserve":
         span = f"{rule.params.get('start')}–{rule.params.get('end')}"
         return f"Keep {params.get('free', '')} free {rule.name.replace('_', ' ')} ({span})"

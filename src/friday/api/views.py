@@ -788,6 +788,8 @@ class RuleNumber(Model):
     step: float
     said: str
     one: str
+    whole: float | None = None  # this many or more is all of it (Setup's "All of it"), said as `whole_said`
+    whole_said: str | None = None
 
 
 class SetupOut(Model):

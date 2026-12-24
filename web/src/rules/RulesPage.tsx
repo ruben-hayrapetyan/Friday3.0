@@ -489,7 +489,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
  * its strength change. The sentence shows the new number as you change it. */
 function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
   const box = useRef<HTMLDivElement>(null)
-  const n = rule.number
+  const n = rule.number as (NonNullable<RuleOut["number"]> & { whole?: number | null; whole_said?: string | null }) | null | undefined
   const [value, setValue] = useState(n?.value ?? 0)
   const [strength, setStrength] = useState(rule.strength as Strength)
   const save = useRuleCommand("rule_edit", (o) => o.result.message ?? "Saved")
@@ -497,7 +497,8 @@ function BuiltInEdit({ rule, onDone }: { rule: RuleOut; onDone: () => void }) {
   const fits = !n || (Number.isFinite(value) && value >= n.low && value <= n.high)
   // breathing room goes in quarter hours, as the plan does: an amount typed in between is kept as the next one (24 Dec)
   const kept = n?.unit === "min" ? Math.ceil(value / n.step) * n.step : value
-  const said = !n ? rule.sentence : kept === 1 ? n.one : n.said.replace("{n}", String(kept))
+  const all = n?.whole != null && kept >= n.whole // all of an evening or a weekend day, from its own hour to bed (24 Dec)
+  const said = !n ? rule.sentence : all ? (n.whole_said ?? rule.sentence) : kept === 1 ? n.one : n.said.replace("{n}", String(kept))
   const options = rule.strength === "Always" ? (["Always"] as Strength[]) : (["Prefer", "Strongly"] as Strength[])
   const submit = async () => {
     if (!fits) return

@@ -92,18 +92,18 @@ describe("setup", () => {
     ])
     expect(new Set(badges.map((b) => b.step))).toEqual(new Set(["wake", "bed", "work", "focus", "deadline", "evening", "weekend", "brief", "school"]))
     const plain = badgesOf({ ...ANSWERS, evening_free: 0, weekend_free: 13, most_hours: 8, finish_early_days: 0, brief: false }).map((b) => b.value)
-    expect(plain).toEqual(["7:30am", "11:30pm", "8h", "3h", "on the day", "none", "10am–11pm", "no", "yes"])
+    expect(plain).toEqual(["7:30am", "11:30pm", "8h", "3h", "on the day", "none", "all day", "no", "yes"])
     expect(badgesOf({ ...ANSWERS, school: false }).at(-1)?.value).toBe("no")
     expect([hoursWords(1), hoursWords(1.5), hoursWords(0.75)]).toEqual(["an hour", "1.5 hours", "45 minutes"])
   })
 
-  // 23 Dec, the audit: "all day" and 31 hours a weekend, of which Friday keeps 26 (10am to 11pm)
-  it("counts and names all of it as the hours Friday keeps", () => {
-    const all = { ...ANSWERS, evening_free: 5, weekend_free: 13, bedtime: "00:30" }
+  // 24 Dec, the user's answer: all of it is from getting up to bed, and Friday keeps it so (23 Dec this pinned the 10am
+  // to 11pm its rule kept, "10am–11pm")
+  it("counts and names all of it as your own hours", () => {
+    const all = { ...ANSWERS, evening_free: 5, weekend_free: 13, bedtime: "00:30", weekend_wake: "09:00", weekend_bedtime: "01:00" }
     const said = (a: Answers) => Object.fromEntries(badgesOf(a).map((b) => [b.label, b.value]))
-    expect(numbersOf(all).free).toBe(5 * 5 + 13 * 2)
-    expect(said(all)).toMatchObject({ "Evenings free": "6pm–11pm", "Weekends free": "10am–11pm" })
-    expect(said({ ...all, bedtime: "22:30", weekend_bedtime: "23:00", weekend_wake: "10:00" })).toMatchObject({ "Evenings free": "from 6pm", "Weekends free": "all day" })
+    expect(numbersOf(all).free).toBe(6.5 * 5 + 16 * 2)
+    expect(said(all)).toMatchObject({ "Evenings free": "from 6pm", "Weekends free": "all day" })
   })
 
   it("shows your week in four numbers: work a week, hours kept yours, sleep a night, days spare", () => {
