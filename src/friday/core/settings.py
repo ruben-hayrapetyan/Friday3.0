@@ -118,6 +118,7 @@ DEFAULT_MOVE_WEIGHTS = {
     "insert": 1.0,
     "drop": 0.3,
     "eject": 0.5,
+    "remake": 0.05,
 }
 
 
@@ -151,9 +152,9 @@ class EngineSettings(Model):
     @field_validator("move_weights")
     @classmethod
     def check_moves(cls, value: dict[str, float]) -> dict[str, float]:
-        if set(value) != set(DEFAULT_MOVE_WEIGHTS) or min(value.values()) < 0:
+        if not set(value) <= set(DEFAULT_MOVE_WEIGHTS) or min(value.values(), default=0) < 0:
             raise ValueError(f"needs a weight ≥ 0 for each of {', '.join(DEFAULT_MOVE_WEIGHTS)}")
-        return value
+        return DEFAULT_MOVE_WEIGHTS | value  # weights saved before a move was added go on standing
 
 
 class PlannerSettings(Model):

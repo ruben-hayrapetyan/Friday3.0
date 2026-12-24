@@ -8,7 +8,7 @@ out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're t
 piece, to `held_least` (24 Dec). The same holds for the
 moves it builds in from moves.py; moves as of: an insert that doesn't fit whole opens as much as fits, a half hour
 less at a time down to its least, and a one-sitting item is inserted a unit over when only a coarse slot fits it (17
-Nov).
+Nov); the big move, remake.py, as of its first version (24 Dec).
 """
 
 import numpy as np
@@ -22,7 +22,8 @@ from friday.engine.kernel import (
     total_violations,
     undo,
 )
-from friday.engine.moves import add_dependents, propose
+from friday.engine.moves import add_dependents
+from friday.engine.remake import propose
 
 
 @kernel

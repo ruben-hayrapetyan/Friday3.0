@@ -6,7 +6,7 @@ import pytest
 from friday.engine.compile import compile_problem
 from friday.engine.evaluate import evaluate
 from friday.engine.kernel import N_MOVES, init_state, new_state, rule_totals, seed_rng, undo
-from friday.engine.moves import propose
+from friday.engine.remake import propose
 from friday.engine.rules import RULE_TYPES
 from tests.engine.golden import plan_of, problem, read
 from tests.engine.instances import VARIANTS, single_rule, variant
