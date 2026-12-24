@@ -4485,6 +4485,19 @@ await test("the Now bar counts a timer from its second, as its sheet does (24 De
     check(Day.line(s, Day.now(s, at: now), at: now).words == "1m of 2h done", "with nothing to count by, the minute")
 }
 
+await test("Other ways' little week starts at the earliest work (24 Dec, the audit)") {
+    // work at 6am was drawn at 8, over what was there; the Mac's was put right on 23 Dec
+    let way = { (starts: [String]) in
+        OtherWays.Way(weights: [:], seed: 1, summary: "", blocks: starts.map {
+            Snapshot.Block(key: "T1@\($0)", itemId: 1, title: "Essay", start: $0, end: Words.shifted($0, by: 60)) },
+            hours: 1, sessions: 1, late: [:], ruleTotals: [:])
+    }
+    let from = { (ways: [[String]]) in OtherWays.stripFrom(ways.map(way), today: "2026-10-19") }
+    check(from([["2026-10-20T09:00"]]) == 480 && from([]) == 480, "8am")
+    check(from([["2026-10-20T09:00"], ["2026-10-22T06:45"]]) == 360, "the earliest of any way, its hour: \(from([["2026-10-20T09:00"], ["2026-10-22T06:45"]]))")
+    check(from([["2026-10-27T06:00"], ["2026-10-18T05:00"]]) == 480, "past the seven days, or before them: not drawn")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!
