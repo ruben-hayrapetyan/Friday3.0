@@ -1,0 +1,33 @@
+{
+ "was": "the checker's: a step made Any time doesn't wait for the one above it, 24 Dec",
+ "start": "2026-10-31T15:00",
+ "steps": [
+  {
+   "do": "template_apply",
+   "input": {
+    "template": "Presentation",
+    "title": "🎓",
+    "hours": 0.9
+   }
+  },
+  {
+   "pass": 240
+  },
+  {
+   "do": "step_any_time",
+   "input": {
+    "id": {
+     "made": [
+      0,
+      "items",
+      3
+     ]
+    },
+    "any_time": true
+   }
+  },
+  {
+   "plan": []
+  }
+ ]
+}

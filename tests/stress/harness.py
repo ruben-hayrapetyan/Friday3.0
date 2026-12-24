@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from friday.commands.all import REGISTRY  # noqa: F401  (registers the commands)
 from friday.commands.registry import run
-from friday.core import vacations
+from friday.core import steps, vacations
 from friday.core.db import connect, rows
 from friday.core.items import FieldError
 from friday.core.quickadd import MEAL
@@ -34,9 +34,9 @@ from friday.planner.assemble import assemble
 from friday.planner.build import MEAL_REACH_MIN, BuildInput
 from friday.planner.prepare import build_input
 from friday.planner.service import lock_conflicts, save_plan
-from friday.planner.snapshot import take_snapshot
+from friday.planner.snapshot import event_holds, take_snapshot
 from friday.planner.solve import solve
-from friday.planner.store import load_settings
+from friday.planner.store import event_links, kv_get, load_settings
 
 # Other computers a run tried to reach (`isolated` stops each, and says so here: code that takes a failed call for being
 # offline would hide it).
@@ -296,12 +296,18 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
     for a, b in zip(ordered, ordered[1:], strict=False):
         if b[1] < a[2] and not (a[3] or b[3]):
             out.append(f"overlap T{a[0]} and T{b[0]} at {world.local(b[1])}")
-    # Work over an event that holds its time (one a break pauses doesn't: 23 Dec, a gym class on a break's day).
+    # Work over an event that holds its time (one a break pauses doesn't: 23 Dec, a gym class on a break's day; nor
+    # does one whose time you gave the work, `event_hold`: 24 Dec).
     settings = load_settings(conn)
     breaks = vacations.load(conn, 1, settings["breaks"])
     day_start = minutes_of(settings["time"].day_start)
+    held = event_holds(conn, 1)  # event → the to-do its time is for
+    paused: frozenset[int] = frozenset()
+    if breaks:
+        calendars = {k: link.calendar for k, link in event_links(conn, 1).items()}
+        _, paused = vacations.on_break(tuple(item_from_row(i) for i in items.values()), breaks, settings, calendars)
     events = [
-        (parse_utc(i["start_utc"]), parse_utc(i["end_utc"]), i["title"])
+        (parse_utc(i["start_utc"]), parse_utc(i["end_utc"]), i["title"], held.get(i["id"]))
         for i in items.values()
         if i["when_kind"] == "fixed"
         and i["status"] == "todo"
@@ -309,12 +315,12 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
         and not i["free"]
         and i["start_utc"]
         and i["end_utc"]
-        and not (breaks and vacations.left_out(item_from_row(i), breaks, settings["time"].timezone, day_start))
+        and i["id"] not in paused
     ]
     optional = optional_titles(world)
     for item_id, start, end, _ in future:
-        for es, ee, title in events:
-            if start < ee and end > es and not any(o in title.lower() for o in optional):
+        for es, ee, title, task in events:
+            if start < ee and end > es and task != item_id and not any(o in title.lower() for o in optional):
                 out.append(f"T{item_id} over event {title!r} at {world.local(max(start, es))}")
                 break
     # More planned than is left; a due passed without being reported late; before release.
@@ -357,13 +363,20 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
             "SELECT 1 FROM pins WHERE item_id = ? AND kind = 'locked' AND start_utc <= ? AND end_utc > ?",
             [item_id, format_utc(start), format_utc(start)],
         ).fetchone()
-        if item["release_utc"] and start < parse_utc(item["release_utc"]) - reach and not locked:
+        given = any(task == item_id and es <= start < ee for es, ee, _, task in events)  # an event's time, by you
+        if item["release_utc"] and start < parse_utc(item["release_utc"]) - reach and not locked and not given:
             out.append(f"T{item_id} planned before its release")
     # What it waits on comes first.
     by_item: dict[int, list[tuple[int, int]]] = {}
     for item_id, start, end, _ in future:
         by_item.setdefault(item_id, []).append((start, end))
-    for dep in rows(conn, "SELECT item_id, depends_on_id, lag_min FROM dependencies"):
+    deps = rows(conn, "SELECT item_id, depends_on_id, lag_min FROM dependencies")
+    # a project's steps wait by its order and what you made of it ("Any time", picked waits: core/steps.py), not by
+    # waits made between them before that (24 Dec: a step made "Any time" was taken for one planned too early)
+    parent = {k: i["parent_id"] for k, i in items.items()}
+    deps = [d for d in deps if parent[d["item_id"]] is None or parent[d["item_id"]] != parent[d["depends_on_id"]]]
+    deps += step_waits(conn, items)
+    for dep in deps:
         mine, theirs = by_item.get(dep["item_id"]), by_item.get(dep["depends_on_id"])
         if mine and theirs and min(s for s, _ in mine) < max(e for _, e in theirs) + (dep["lag_min"] or 0):
             # your lock stands, and Friday says it comes first (planner/assemble.py lock_waits)
@@ -386,6 +399,23 @@ def plan_issues(world: World, status: str, coarse_from: int | None = None) -> li
             if not kept and not said and not nothing_left and items.get(pin["item_id"], {}).get("status") == "todo":
                 out.append(f"locked pin of T{pin['item_id']} at {world.local(parse_utc(pin['start_utc']))} not kept")
     return out
+
+
+def step_waits(conn: sqlite3.Connection, items: dict[int, dict]) -> list[dict]:
+    """The waits between each project's open steps, as its page shows them, in the shape of a dependency."""
+    chosen, orders = steps.read(kv_get(conn, steps.KEY, {}, 1)), kv_get(conn, "project_order", {}, 1) or {}
+    rest = {v for v in (kv_get(conn, "project_rest", {}, 1) or {}).values() if v}  # "More on" is any time
+    any_time = set(kv_get(conn, "steps_any_time", [], 1) or []) | rest
+    kids: dict[int, list[int]] = {}
+    for k, i in items.items():
+        if i["parent_id"] is not None and i["status"] == "todo":
+            kids.setdefault(i["parent_id"], []).append(k)
+    return [
+        {"item_id": step, "depends_on_id": before, "lag_min": 0}
+        for project, ids in kids.items()
+        for step, waits in steps.waits_of(steps.listed(ids, orders.get(str(project), ())), chosen, any_time).items()
+        for before in waits
+    ]
 
 
 def locked_minutes(conn: sqlite3.Connection, item_id: int, after: int) -> int:
