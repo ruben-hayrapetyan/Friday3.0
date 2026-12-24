@@ -52,7 +52,7 @@ export function HowWell({ lengths }: { lengths: Schemas["LengthsJudged"] }) {
         </tbody>
       </table>
       <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-        {things(judged)} you timed, not counting meals and habits, each guessed only from what you’d timed before it. The range is meant to hold two out of three.
+        {judged} of the {things(timed)} you timed, not counting meals and habits. Each is guessed only from what you’d timed before it, so the first few only teach it. The range is meant to hold two out of three.
         {you_off == null ? "" : ` You typed a length for ${typed} of them.`}
       </span>
     </>

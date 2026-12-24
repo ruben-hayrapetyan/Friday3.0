@@ -17,7 +17,7 @@ it("Friday's row and yours", () => {
     ["Friday", "1.7 times", "67%"],
     ["You, when you typed one", "1.45 times", "No range"],
   ])
-  expect(box.textContent).toContain("66 to-dos you timed, not counting meals and habits, each guessed only from what you’d timed before it.")
+  expect(box.textContent).toContain("66 of the 76 to-dos you timed, not counting meals and habits. Each is guessed only from what you’d timed before it, so the first few only teach it.")
   expect(box.textContent).toContain("You typed a length for 20 of them.")
 })
 
