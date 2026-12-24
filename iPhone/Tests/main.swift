@@ -4498,6 +4498,15 @@ await test("Other ways' little week starts at the earliest work (24 Dec, the aud
     check(from([["2026-10-27T06:00"], ["2026-10-18T05:00"]]) == 480, "past the seven days, or before them: not drawn")
 }
 
+await test("Done's green is deep enough for its white word (24 Dec, the audit)") {
+    for (name, paint) in Ink.pigments {
+        for one in [paint.light, paint.dark] { check(Ink.contrast(0xffffff, Ink.deep(one)) >= 4.5, "\(name): \(Ink.contrast(0xffffff, Ink.deep(one)))") }
+    }
+    let green = Ink.deep(Ink.pigments["green"]!.light)
+    check((green >> 8 & 0xff) > (green >> 16 & 0xff) + 40, "still green")
+    check(Ink.deep(0x2a6c9c) == 0x2a6c9c, "one that's deep enough: as it is")
+}
+
 await test("a glance tapped leaves an event being edited open, and closes the rest (24 Dec, the audit)") {
     // the event's card closed under its Edit, and took what was typed with it
     let today = "2026-10-19", lab = snapshotOf(fixture).day("2026-10-19").first { $0.isFixed }!

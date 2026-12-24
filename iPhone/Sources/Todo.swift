@@ -224,7 +224,7 @@ struct TodoRow: View {
                     .tint(Look.deepAccent)
             } else if !sending {
                 Button { Task { await phone.done(todo.id) } } label: { Label("Done", systemImage: "checkmark") }
-                    .tint(Paint.color("green"))
+                    .tint(Look.deepGreen)
             }
         }
     }
