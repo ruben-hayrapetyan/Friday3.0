@@ -48,6 +48,7 @@ from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import FieldError, amount_units, validate, with_defaults, with_its_most
 from friday.core.recurrence import (
+    OWN_DAY,
     counted_on,
     day_due_on,
     days_shifted,
@@ -55,13 +56,17 @@ from friday.core.recurrence import (
     ending_before,
     last_day,
     local_rule,
+    names_days,
     next_occurrence,
     occurrences,
+    on_last_days,
     ordinal,
+    own_day_of,
     read_repeat,
     rule_parts,
     skips_at,
     with_end,
+    without_own_day,
 )
 from friday.core.rows import item_to_row
 from friday.core.series import Series, make_occurrence, materialize, occurrence_timing
@@ -212,7 +217,7 @@ def times_of(ctx: Ctx, values: dict[str, Any], repeat: dict[str, Any]) -> dict[s
         # four hours after it was due)
         due = planning_date(parse_utc(values["due_utc"]), zone, ctx.day_start) if values.get("due_utc") else ctx.today
         if due > ctx.today:  # "pset due sunday", repeating every Friday: each Friday's is due that Sunday
-            due = day_due_on(rule, due)
+            due = day_due_on(on_last_days(rule), due)
         dtstart = repeat.get("dtstart_local") or format_local(local_midnight(due) + timedelta(minutes=ctx.day_start))
         rule = skips_at(rule, parse_local(dtstart).time())  # given at its due's time, and its days begin here
     offsets = {k: repeat.get(k) for k in ("release_offset_min", "due_offset_min")}
@@ -347,11 +352,38 @@ def load_series(ctx: Ctx, series_id: int) -> dict[str, Any]:
     return found
 
 
+def rule_of(row: dict[str, Any], rule: str | None = None) -> str:
+    """A repeat's rule (or another it's to have) as Friday reads it: its own to-dos and routines are on a shorter
+    month's last day (24 Dec, the user's answer: one on the 31st was skipped there); events, and whatever a calendar
+    keeps, pass that month over as the calendar does. Read so, never saved so: the saved rule stays what you chose."""
+    rule = rule or row["rrule"]
+    return on_last_days(rule, own_day_of(rule)) if its_own_to_do(row) else rule
+
+
+def its_own_to_do(row: dict[str, Any]) -> bool:
+    """Whether a repeat is a to-do or a routine Friday keeps, not an event or a calendar's."""
+    template = json.loads(row["template"])
+    return not row["external_id"] and template.get("when", template.get("when_kind")) != "fixed"
+
+
+def its_day_kept(row: dict[str, Any], rule: str, first: date) -> str:
+    """The rule of a repeat's later part, which begins on `first`: one that only says how often ("every month") is on
+    the day it begins, so one begun on a shorter month's last day keeps the day it was on (24 Dec, the user's answer:
+    it goes back to the 31st the month after, and never stays on the 28th)."""
+    rule, was = without_own_day(rule), rule_parts(row["rrule"])
+    if not its_own_to_do(row) or names_days(rule) or names_days(row["rrule"]):
+        return rule  # its days are said
+    if was.get("FREQ") not in ("MONTHLY", "YEARLY") or rule_parts(rule).get("FREQ") != was["FREQ"]:
+        return rule
+    own = own_day_of(row["rrule"]) or parse_local(row["dtstart_local"]).day
+    return f"{rule};{OWN_DAY}{own}" if first.day == monthrange(first.year, first.month)[1] < own else rule
+
+
 def as_series(row: dict[str, Any]) -> Series:
     return Series(
         row["id"],
         json.loads(row["template"]),
-        row["rrule"],
+        rule_of(row),
         row["dtstart_local"],
         row["created_utc"],
         row["per_window"],
@@ -509,7 +541,7 @@ def edit_series_from(
     else:  # a new rule starts on its first day from then (a start on a day it leaves out would be kept as placed)
         begins = datetime.combine(begins_on, at)
         rule = days_shifted(rule_from(ctx, every), apart)
-        first = next_occurrence(rule, begins, begins - timedelta(seconds=1)) or begins
+        first = next_occurrence(rule_of(old, rule), begins, begins - timedelta(seconds=1)) or begins
         if first.date() != begins_on:
             opened = None  # the new pattern doesn't have the day it's on: it stays, a time changed alone
     if opened:  # it's the first of the new pattern: from its own day on, unless another time comes between
@@ -523,10 +555,11 @@ def edit_series_from(
     if "duration_min" in given and template.get("when") != "fixed":
         values |= whose_length(given) | {"duration_units": values["duration_units"] or template.get("duration_units")}
     template |= with_its_most(template, without_times(values)) | template_times
+    rule = its_day_kept(old, rule if every else old["rrule"], first.date())
     changed = {
         "template": json.dumps(template),
         "zone": zone or old["zone"] or ctx.tz,  # the later part of a repeat keeps its zone, unless given another
-        "rrule": counted_on(rule if every else old["rrule"], old["rrule"], parse_local(old["dtstart_local"]), day),
+        "rrule": counted_on(rule, rule_of(old), parse_local(old["dtstart_local"]), day),
         "dtstart_local": format_local(first),
         "per_window": per_window or old["per_window"],
         "release_offset_min": old["release_offset_min"],
@@ -610,7 +643,8 @@ def worked_times(ctx: Ctx, series_id: int, day: date, changed: dict[str, Any]) -
     if not found:
         return []
     first, until = parse_local(changed["dtstart_local"]), max(r["occurrence_date"] for r in found)
-    days = occurrences(changed["rrule"], first, first, local_midnight(date.fromisoformat(until) + timedelta(days=1)))
+    rule = rule_of(load_series(ctx, series_id) | changed)
+    days = occurrences(rule, first, first, local_midnight(date.fromisoformat(until) + timedelta(days=1)))
     return [r for r in found if r["occurrence_date"] in {d.date().isoformat() for d in days}]
 
 
@@ -718,7 +752,7 @@ def continued_from(old: dict[str, Any], day: date) -> datetime:
     """Where the same repeat picks up from `day`: its next time on or after it, not the day itself (7 Nov: a yearly
     birthday edited from today started again today, every one of them, as its rule takes its date from the start)."""
     start = parse_local(old["dtstart_local"])
-    found = next_occurrence(old["rrule"], start, datetime.combine(day, time.min) - timedelta(microseconds=1))
+    found = next_occurrence(rule_of(old), start, datetime.combine(day, time.min) - timedelta(microseconds=1))
     return found or datetime.combine(day, start.time())
 
 
@@ -784,7 +818,10 @@ def series_out(ctx: Ctx, series_id: int) -> SeriesOut:
     row = load_series(ctx, series_id)
     count = one(ctx.conn, "SELECT count(*) AS n FROM items WHERE series_id = ? AND status = 'todo'", [series_id])
     return SeriesOut(
-        id=series_id, rule=row["rrule"], description=pattern(ctx, row), occurrences=int(count["n"]) if count else 0
+        id=series_id,
+        rule=without_own_day(row["rrule"]),
+        description=pattern(ctx, row),
+        occurrences=int(count["n"]) if count else 0,
     )
 
 
@@ -792,7 +829,7 @@ def pattern(ctx: Ctx, row: dict[str, Any]) -> str:
     """How a repeat goes in words, to the end it has: a calendar's own, to the end you gave it here when that's
     earlier (23 Dec, the audit: ended on 5 Nov, it was said to go on until December)."""
     last = ends_of(ctx, row) if row["external_id"] else None
-    return describe(with_end(row["rrule"], last) if last else row["rrule"])
+    return describe(with_end(rule_of(row), last) if last else rule_of(row))
 
 
 def goes(ctx: Ctx, row: dict[str, Any]) -> str:
@@ -808,7 +845,7 @@ def added_repeat(ctx: Ctx, series_id: int) -> tuple[str, str]:
 
 def its_rule(ctx: Ctx, row: dict[str, Any]) -> str:
     """A repeat's rule on its own clock; a calendar's is kept as the calendar writes it, its end in UTC."""
-    return local_rule(row["rrule"], row["zone"] or ctx.tz)
+    return local_rule(without_own_day(row["rrule"]), row["zone"] or ctx.tz)
 
 
 @command("series_add", affects_plan=True)
@@ -913,7 +950,7 @@ def series_end(ctx: Ctx, inp: SeriesEndInput) -> SeriesOut:
             raise FieldError("last_id", f"T{inp.last_id} isn't one of this repeat's times")
         last: date | None = date.fromisoformat(item.occurrence_date)
     elif inp.times is not None:
-        last = last_day(with_end(found["rrule"], times=inp.times), start)
+        last = last_day(rule_of(found, with_end(found["rrule"], times=inp.times)), start)
     else:
         last = date.fromisoformat(inp.last) if inp.last else None
     if last is not None and last < start.date():
@@ -1016,7 +1053,7 @@ def coming(ctx: Ctx, row: dict[str, Any]) -> int | None:
         return made  # switched off, no more are made
     if ends is None or ends.year > ctx.today.year + COUNTED_YEARS:
         return None
-    rule = with_end(its_rule(ctx, row), ends) if row["external_id"] else row["rrule"]
+    rule = with_end(its_rule(ctx, row), ends) if row["external_id"] else rule_of(row)
     since = max(ctx.today, date.fromisoformat(made_to) + timedelta(days=1)) if made_to else ctx.today
     until = local_midnight(ends + timedelta(days=1))
     later = occurrences(rule, parse_local(row["dtstart_local"]), local_midnight(since), until)
@@ -1036,7 +1073,7 @@ def ends_of(ctx: Ctx, row: dict[str, Any]) -> date | None:
         if "UNTIL" in rule_parts(row["rrule"]):
             known.append(last_day(its_rule(ctx, row), parse_local(row["dtstart_local"])) or date.max)
         return min(known, default=None)
-    return last_day(row["rrule"], parse_local(row["dtstart_local"]))
+    return last_day(rule_of(row), parse_local(row["dtstart_local"]))
 
 
 def todo_ids(ctx: Ctx, series_id: int, from_day: date | None = None) -> list[int]:

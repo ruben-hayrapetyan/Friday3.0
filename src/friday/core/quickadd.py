@@ -38,6 +38,7 @@ from friday.core.recurrence import (
     names_days,
     next_occurrence,
     nth,
+    on_last_days,
     read_end,
     read_repeat,
     rule_days,
@@ -619,7 +620,7 @@ class Parser:
         used = self.read_a_repeat(at + 1) if at + 1 < len(self.words) else 0
         if not used:
             return 0
-        if self.due_day is not None and day_due_on(self.fields["rrule"], self.due_day) != self.due_day:
+        if self.due_day is not None and day_due_on(on_last_days(self.fields["rrule"]), self.due_day) != self.due_day:
             self.give_back_the_day()
         after = at + 1 + used
         joined_by = self.words[after : after + 1] in (["at"], ["by"])
@@ -1244,7 +1245,7 @@ class Parser:
             if release and release > due:
                 return
             if names_days(rule):
-                self.first_day = day_due_on(rule, (due_at - timedelta(minutes=self.day_start)).date())
+                self.first_day = day_due_on(on_last_days(rule), (due_at - timedelta(minutes=self.day_start)).date())
             elif parts["FREQ"] in ("MONTHLY", "YEARLY"):
                 # "rent every month due the 1st": a fixed count of days from another day of the month isn't the 1st's
                 self.first_day = due_at.date()
@@ -1253,7 +1254,7 @@ class Parser:
                 if parts["FREQ"] == "MONTHLY" and (due_at.day == 31 or self.due_word == "eom"):
                     self.fields["rrule"] = rule.replace("FREQ=MONTHLY", "FREQ=MONTHLY;BYMONTHDAY=-1")
         elif names_days(rule) and int(parts.get("INTERVAL", "1")) > 1:
-            first = next(iter(rule_days(rule, begins, begins + timedelta(days=400))), begins)
+            first = next(iter(rule_days(on_last_days(rule), begins, begins + timedelta(days=400))), begins)
             self.first_day = first
             for name, at in (("release_local", release), ("due_local", due)):
                 if at:

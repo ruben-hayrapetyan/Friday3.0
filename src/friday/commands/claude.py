@@ -17,11 +17,11 @@ from pydantic import ValidationError
 from friday.api.commands import AskClaudeInput, AskClaudeOut, ProposedAction
 from friday.commands.inbox import record_spend, spend_check
 from friday.commands.registry import REGISTRY, Ctx, command
-from friday.commands.series import its_rule
+from friday.commands.series import its_rule, rule_of
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.plain import plain, without_links
-from friday.core.recurrence import next_occurrence, occurrences
+from friday.core.recurrence import local_rule, next_occurrence, occurrences
 from friday.core.textnorm import plain_words
 from friday.core.time import format_local, format_utc, parse_local
 from friday.ingest import llm
@@ -375,12 +375,13 @@ def context(ctx: Ctx) -> str:
     repeating = []
     for r in rows(
         ctx.conn,
-        "SELECT id, template, rrule, zone, dtstart_local FROM series WHERE user_id = ? AND active = 1",
+        "SELECT id, template, rrule, zone, dtstart_local, external_id FROM series WHERE user_id = ? AND active = 1",
         [ctx.user_id],
     ):
         if r["id"] in unnamed:
             continue
-        upcoming = next_occurrence(its_rule(ctx, r), parse_local(r["dtstart_local"]), after - timedelta(days=1))
+        rule = local_rule(rule_of(r), r["zone"] or ctx.tz)
+        upcoming = next_occurrence(rule, parse_local(r["dtstart_local"]), after - timedelta(days=1))
         title = json.loads(r["template"]).get("title")
         if upcoming is not None and title:
             repeating.append({"title": title, "every": its_rule(ctx, r), "next": format_local(upcoming)})
