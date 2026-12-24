@@ -96,7 +96,7 @@ export default [
       expect((await waiting(q))["E2E Pottery"], "E2E Pottery isn't waiting")
       const all = await q("calendar_repeats")
       await open("/settings/repeating")
-      await has(`${all.length} repeating ${all.length === 1 ? "event" : "events"} in your Google calendars`)
+      await has(`${all.length} repeating ${all.length === 1 ? "event" : "events"} in your calendars`)
       await has("E2E Pottery")
       await click(`Import ${all.length === 1 ? "it" : `all ${all.length}`}`)
       await has(`Imported ${all.length} repeat`)
