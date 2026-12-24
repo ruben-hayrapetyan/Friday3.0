@@ -162,7 +162,9 @@
     const title = told || ((el.innerText || "").split("\n").find((l) => l.trim().length > 1)?.trim() ?? "")
     // pressed on its title's words, as a person would: on a phone the row wraps, and its middle is the length, which
     // opens the length's own box (3 Dec)
-    const words = told ? [...el.querySelectorAll("span")].find((e) => e.children.length === 0 && e.textContent.trim() === told) : null
+    // (a step's words go on with its project's: "Research: Brightline all-hands talk", 24 Dec)
+    const says = (e) => e.textContent.trim() === told || e.textContent.trim().startsWith(`${told}: `)
+    const words = told ? [...el.querySelectorAll("span")].find((e) => e.children.length === 0 && says(e)) : null
     if (words) {
       const w = words.getBoundingClientRect()
       return { title, x: Math.round(w.left + Math.min(w.width / 2, 30)), y: Math.round(w.top + w.height / 2) }
