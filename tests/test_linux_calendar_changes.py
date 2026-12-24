@@ -361,3 +361,57 @@ def test_the_description_outlives_an_answer_that_was_lost(world: World, calendar
 def test_what_an_earlier_friday_kept_is_still_read(world: World, calendars: ModuleType) -> None:
     world.file.write_text('{"made": {"7": ["work", "uid-1"]}, "seen": {}}')
     assert calendars.Memory(world.file).made(7) == ("work", "uid-1")
+
+
+# A whole day's alert
+
+
+def alert(world: World, comp: Comp) -> int | None:
+    """Its alert as the desktop's calendar has it, read as Friday's reader reads every event."""
+    client = world.calendars["work"]
+    event = world.desk.event("work", client, comp, world.desk.times(client, comp), None, set())
+    return event["alert_min"]
+
+
+@pytest.mark.parametrize(
+    ("triggers", "minutes"),
+    [
+        (["PT9H"], -540),  # on the day at 9am
+        (["PT0S"], 0),
+        (["-PT15H"], 900),  # the day before at 9am
+        (["-P1W"], 10080),
+        (["-PT15H", "PT9H"], -540),  # the nearest it
+        (["PT9H", "-PT15H"], -540),
+        (["PT23H59M"], -1439),
+        (["PT30H"], -1439),  # after its day: as late as Friday says one, as on the Mac
+        (["20261224T140000Z"], -540),  # at a moment: 9am here that day, whatever the hour is in UTC
+        (["20261223T140000Z"], 900),
+        ([], None),
+    ],
+)
+def test_a_whole_days_alert_is_when_the_calendar_has_it(world: World, triggers: list[str], minutes: int | None) -> None:
+    """24 Dec, the audit: an alert at 9am on the day read "On the day at 12am" in Friday on Linux, as it had on the Mac
+    until 23 Dec (Mac/Sources/CalendarBridge.swift minutes)."""
+    assert alert(world, trip(*triggers, when=WHOLE)) == minutes
+
+
+@pytest.mark.parametrize(("trigger", "minutes"), [("PT10M", 0), ("PT9H", 0), ("-PT15M", 15), ("20261224T173000Z", 30)])
+def test_a_timed_events_alert_is_never_after_it_starts(world: World, trigger: str, minutes: int) -> None:
+    assert alert(world, trip(trigger, when=TIMED)) == minutes
+
+
+@pytest.mark.parametrize("wanted", [-540, -1439, 0, 900, 10080])
+@pytest.mark.parametrize("had", ["PT9H", "-PT20H"])
+def test_an_alert_chosen_in_friday_reads_back_the_same(world: World, wanted: int, had: str) -> None:
+    """Written as "-PT-540M" it would have been no alert at all."""
+    world.has(trip(had, when=WHOLE))
+    answer = world.apply("save", alerts=[wanted])
+    assert answer is not None and answer["ok"] and answer["event"]["alert_min"] == wanted
+    assert world.apply("save", alerts=[])["event"]["alert_min"] is None  # type: ignore[index]
+
+
+def test_a_whole_day_made_in_friday_has_its_alert_on_the_day(world: World) -> None:
+    day = {"title": "Move out", "start": "2026-12-30", "end": "2026-12-31", "all_day": True}
+    answer = world.apply("create", event="", alerts=[-540], **day)
+    assert answer is not None and answer["event"]["alert_min"] == -540
+    assert answer["event"]["start"] == "2026-12-30"

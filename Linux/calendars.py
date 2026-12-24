@@ -107,8 +107,10 @@ def kind_of(backend: str) -> str:
 SPAN = re.compile(r"([+-]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
 
 
-def minutes_before(trigger: str, from_end: bool, start: int, end: int) -> int | None:
-    """An alarm's minutes before the event starts ("-PT15M" of its start or end, or a moment); 0 for one after."""
+def minutes_before(trigger: str, from_end: bool, start: int, end: int, all_day: bool = False) -> int | None:
+    """An alarm's minutes before the event starts ("-PT15M" of its start or end, or a moment); 0 for one after. A whole
+    day's count from its midnight, below 0 on the day itself (-540: 9am), as the Mac app's (24 Dec, the audit: that one
+    read "On the day at 12am")."""
     if m := SPAN.fullmatch(trigger):
         weeks, days, hours, minutes, seconds = (int(n or 0) for n in m.groups()[1:])
         away = ((weeks * 7 + days) * 24 + hours) * 3600 + minutes * 60 + seconds
@@ -118,7 +120,9 @@ def minutes_before(trigger: str, from_end: bool, start: int, end: int) -> int | 
             rings = int(datetime.strptime(trigger, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC).timestamp())
         except ValueError:
             return None
-    return max(0, round((start - rings) / 60))
+        if all_day:  # a whole day is known by its midnight in UTC (`day`); a moment is hours from the one here
+            start = int(datetime.fromtimestamp(start, UTC).replace(tzinfo=None).timestamp())
+    return max(1 - 24 * 60 if all_day else 0, round((start - rings) / 60))
 
 
 def occurrence(identifier: str, at: int) -> str:
@@ -579,7 +583,7 @@ class Desktop:
             "end": said(end),
             "free": (self.text(comp, self.P.TRANSP_PROPERTY) or "").upper() == "TRANSPARENT",
             "declined": self.declined(comp, mine),
-            "alert_min": self.alert(comp, start, end),
+            "alert_min": self.alert(comp, all_day, start, end),
         }
         if place := (comp.get_location() or "").strip():
             out["location"] = place
@@ -601,7 +605,7 @@ class Desktop:
             guest = comp.get_next_property(self.P.ATTENDEE_PROPERTY)
         return False
 
-    def alarms(self, comp: Any, start: int, end: int) -> list[tuple[int, Any]]:
+    def alarms(self, comp: Any, all_day: bool, start: int, end: int) -> list[tuple[int, Any]]:
         """Its alarms, each with its minutes before it starts; not a calendar app's note that it has none."""
         out = []
         alarm = comp.get_first_component(self.ICal.ComponentKind.VALARM_COMPONENT)
@@ -609,15 +613,15 @@ class Desktop:
             trigger = alarm.get_first_property(self.P.TRIGGER_PROPERTY)
             if trigger is not None and (self.text(alarm, self.P.ACTION_PROPERTY) or "").upper() != "NONE":
                 from_end = (trigger.get_parameter_as_string("RELATED") or "").upper() == "END"
-                minutes = minutes_before(trigger.get_value_as_string(), from_end, start, end)
+                minutes = minutes_before(trigger.get_value_as_string(), from_end, start, end, all_day)
                 if minutes is not None:
                     out.append((minutes, alarm))
             alarm = comp.get_next_component(self.ICal.ComponentKind.VALARM_COMPONENT)
         return out
 
-    def alert(self, comp: Any, start: int, end: int) -> int | None:
+    def alert(self, comp: Any, all_day: bool, start: int, end: int) -> int | None:
         """Its alarm nearest it, minutes before it starts; none for none."""
-        return min((minutes for minutes, _ in self.alarms(comp, start, end)), default=None)
+        return min((minutes for minutes, _ in self.alarms(comp, all_day, start, end)), default=None)
 
     # iCalendar's parts
 
@@ -939,16 +943,16 @@ class Desktop:
                 changed = True
         alerts = job.get("alerts")
         if alerts is not None and self.has(comp, self.P.DTSTART_PROPERTY):
-            _, start, end = self.times(client, comp)
-            wanted, alarms = (alerts[0] if alerts else None), self.alarms(comp, start, end)
+            wanted, alarms = (alerts[0] if alerts else None), self.alarms(comp, *self.times(client, comp))
             nearest = min((minutes for minutes, _ in alarms), default=None)
             if nearest != wanted:
                 for minutes, alarm in alarms:  # ones farther out kept, so it stays the nearest; none at all for []
                     if wanted is None or minutes <= wanted or minutes == nearest:
                         comp.remove_component(alarm)
                 if wanted is not None:
+                    away = f"-PT{wanted}M" if wanted >= 0 else f"PT{-wanted}M"  # on a whole day itself, after it starts
                     alarm = self.ICal.Component.new_from_string(
-                        f"BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;RELATED=START:-PT{wanted}M\nEND:VALARM"
+                        f"BEGIN:VALARM\nACTION:DISPLAY\nTRIGGER;RELATED=START:{away}\nEND:VALARM"
                     )
                     alarm.set_description(comp.get_summary() or "")
                     comp.add_component(alarm)

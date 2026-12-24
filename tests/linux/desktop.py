@@ -186,6 +186,17 @@ def fill(me: Person) -> None:
     )
     me.make(
         "work",
+        "moving-out",
+        f"DTSTART;VALUE=DATE:{on(4):%Y%m%d}",
+        "SUMMARY:Move out",
+        *(
+            line
+            for hours in ("-PT15H", "PT9H")
+            for line in ("BEGIN:VALARM", "ACTION:DISPLAY", f"TRIGGER:{hours}", "END:VALARM")
+        ),
+    )
+    me.make(
+        "work",
         "paris",
         f"DTSTART;TZID=Europe/Paris:{ical(on(1, 15))}",
         f"DTEND;TZID=Europe/Paris:{ical(on(1, 16))}",
@@ -250,6 +261,8 @@ def test_what_is_read(me: Person) -> None:
         (retreat["all_day"], retreat["start"], retreat["end"], retreat["free"], retreat["alert_min"]),
         (True, f"{on(3):%Y-%m-%d}", f"{on(5):%Y-%m-%d}", True, None),
     )
+    # 24 Dec, the audit: it read midnight
+    held("9am on the day itself", [e["alert_min"] for e in me.seen("work", "moving-out")], [-540])
     (paris,) = me.seen("work", "paris")
     at = on(1, 15).replace(tzinfo=ZoneInfo("Europe/Paris")).astimezone(NY)
     held("another time zone's", here(paris), f"{at:%Y-%m-%dT%H:%M}")
@@ -493,10 +506,11 @@ def test_every_kind_of_change(me: Person) -> None:
             "start": f"{on(8):%Y-%m-%d}",
             "end": f"{on(10):%Y-%m-%d}",
             "all_day": True,
-            "alerts": [],
+            "alerts": [-540],
         }
         memory = reader.Memory(HOME / f"{cid}-days.json")
         (trip,) = jobs(me, memory, whole)
+        held("its alert at 9am that day", trip["event"]["alert_min"], -540)
         held(
             "whole days",
             (trip["event"]["start"], trip["event"]["end"], trip["event"]["all_day"]),
