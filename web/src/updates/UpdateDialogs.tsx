@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react"
 import { H, Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { Modal } from "@/dialogs/Dialogs"
-import { inMacApp } from "@/dialogs/Setup"
+import { inMacApp, useSetup } from "@/dialogs/Setup"
 import { useShell } from "@/shell/ShellContext"
 import { headline, newest, popupOpen, shownOf, progressLine, type UpdateStatus, type UpdateVersion, useLookWhenOpened, useSwapWhenReady, useUpdateAct, useUpdates } from "./updates"
 
@@ -86,8 +86,9 @@ function Progress({ status, onStop, onClose }: { status: UpdateStatus; onStop: (
 }
 
 export function UpdateDialogs() {
-  const { dialog, setDialog } = useShell()
+  const { dialog, setDialog, tour } = useShell()
   const status = useUpdates().data
+  const setup = useSetup()
   const act = useUpdateAct()
   // closed for the version it showed: a newer one opens it again (H209, 15 Nov: closing hid every later version too)
   const [closedFor, setClosedFor] = useState<string | null>(null)
@@ -97,15 +98,17 @@ export function UpdateDialogs() {
   useBegan(status?.state)
   const asked = dialog === "update"
   // Setup covers the page: what comes meanwhile waits until it closes (23 Dec, the audit: it opened under Setup, out of
-  // sight, and took the keys)
-  const waits = dialog === "setup"
+  // sight, and took the keys). So does the first tour, and one that's showing (24 Dec, the audit: just after Setup the two
+  // opened together); asked for, it's shown.
+  const touring = tour || setup.isPending || (!!setup.data?.done && setup.data.toured === false)
+  const waits = dialog === "setup" || (touring && !asked)
   const open = !!status && !waits && popupOpen(status, asked, closedFor)
   // closed while it downloads, one that fails is said (23 Dec, the audit: it went quiet, and seemed on its way)
   const was = useRef(status?.state)
   useEffect(() => {
     const failed = was.current === "downloading" && status?.state === "failed"
     was.current = status?.state
-    if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: waits ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
+    if (failed && !open) toast({ message: `Friday ${shownOf(newest(status))} couldn't be downloaded`, tone: "error", action: dialog === "setup" ? undefined : { label: "See it", run: () => setDialog("update") } }) // it would close Setup
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status?.state])
   if (!status || waits) return null
