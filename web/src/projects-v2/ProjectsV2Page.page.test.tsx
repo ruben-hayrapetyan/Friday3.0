@@ -76,6 +76,78 @@ async function opened(name: string | RegExp, answers: Answers) {
 }
 const wait = (ms: number) => act(() => new Promise((go) => setTimeout(go, ms)))
 
+describe("an exam's popup", () => {
+  // 5:30 typed over 9am was saved as 5:30am, its prep due by then; New exam reads it as 5:30pm
+  it("reads a start typed without am or pm as New exam does", async () => {
+    const { user, popup, sent } = await opened(/^CHEM final/, { exams: [exam()] })
+    await user.click(within(popup).getByRole("button", { name: /^When: / }))
+    const box = within(popup).getByLabelText("When the exam starts")
+    await user.clear(box)
+    await user.type(box, "5:30{Enter}")
+    await waitFor(() => expect(sent("edit")).toMatchObject([{ id: 9, start: "2026-12-30T17:30", end: "2026-12-30T19:30" }]))
+  })
+
+  async function adding(add: unknown) {
+    const p = await opened(/^CHEM final/, { exams: [exam()], add })
+    await p.user.click(within(p.popup).getByRole("button", { name: "Add prep" }))
+    const box = () => within(p.popup).getByLabelText("New prep") as HTMLInputElement
+    await p.user.type(box(), "Practice exam 2{Enter}")
+    return { ...p, box }
+  }
+
+  it("puts a prep's name back when adding it is refused", async () => {
+    const { box } = await adding(() => refused("Friday is starting"))
+    await waitFor(() => expect(box().value).toBe("Practice exam 2"))
+    expect(screen.queryByRole("listitem", { name: "Practice exam 2" })).toBeNull()
+  })
+
+  it("keeps the next one being typed, and offers the refused one", async () => {
+    let refuse = () => {}
+    const { user, box } = await adding(() => new Promise((go) => (refuse = () => go(refused("Friday is starting")))))
+    await user.type(box(), "Flash cards")
+    await act(async () => refuse())
+    await user.click(await screen.findByRole("button", { name: "Put it back" }))
+    expect(box().value).toContain("Practice exam 2")
+    expect(box().value).toContain("Flash cards")
+  })
+
+  it("says so of one refused after you've closed the popup, as nothing else would", async () => {
+    let refuse = () => {}
+    const { user } = await adding(() => new Promise((go) => (refuse = () => go(refused("Friday is starting")))))
+    await user.keyboard("{Escape}{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await act(async () => refuse())
+    expect(await screen.findByText("“Practice exam 2” wasn’t added.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Put it back" })).toBeNull()
+  })
+
+  // ticked before Friday had it, `done` went for an id the page made up, and was refused
+  it("a prep still being added can't be ticked, changed or deleted yet", async () => {
+    await adding(never)
+    const row = await screen.findByRole("listitem", { name: "Practice exam 2" })
+    expect(row.textContent).toContain("Adding…")
+    expect(within(row).queryByRole("checkbox")).toBeNull()
+    expect(within(row).queryAllByRole("button")).toEqual([])
+  })
+
+  // on a phone the name stood as a column of letters, its length, due and two buttons beside it
+  it("puts a prep's length, due and buttons under its name in a narrow window", async () => {
+    const read = async () => {
+      const { popup } = await opened(/^CHEM final/, { exams: [exam({}, [item(12, "Practice exam", { preset: "Exam prep", due: "2026-12-30T09:00" })])] })
+      const row = within(popup).getByRole("listitem", { name: "Practice exam" })
+      return { row, tools: row.querySelector("[data-tools]") as HTMLElement }
+    }
+    window.innerWidth = 390
+    const narrow = await read()
+    expect(narrow.row.style.gridTemplateColumns).toBe("20px minmax(0,1fr)")
+    expect(narrow.tools.style.gridColumn).toContain("2")
+    expect(within(narrow.tools).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(expect.arrayContaining(["Open Practice exam on To-do", "Delete Practice exam"]))
+    cleanup()
+    window.innerWidth = 1440
+    expect((await read()).tools.style.display).toBe("contents")
+  })
+})
+
 describe("hours a week over the most Friday takes", () => {
   // 80h typed became 60h with no word why in New ongoing; in the popup it was sent, and refused
   it("aren't taken in New ongoing project, and the box says the most", async () => {

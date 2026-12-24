@@ -8,15 +8,18 @@
 // and Undo brings all of it back.
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Item } from "@/api/client"
 import { Check, Icon } from "@/components/fr/controls"
 import { DayBox } from "@/components/fr/DayBox"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { useToast } from "@/components/Toasts"
+import { before, notAdded } from "@/components/todo/QuickAdd"
 import { useAreas, useHorizon, useSettings } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { useCommand } from "@/hooks/useCommand"
+import { EXAM_HOURS } from "@/lib/ampm"
 import { dur, when } from "@/lib/format"
 import { type FocusPick, focusChoices, focusValue } from "@/projects/examFocus"
 import { countdown, course, prepState, sitting, summary } from "@/projects/exams"
@@ -134,9 +137,9 @@ export function ExamPanel({ exam, onDeleted }: { exam: Exam; onDeleted?: () => v
         <span style={{ fontSize: 12, color: TONE[line.tone] }}>{line.text}</span>
       </div>
       <section aria-label="Its prep" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-        {exam.prep.map((p) => (
-          <PrepRow key={p.item.id} prep={p.item} examStart={start} today={today} />
-        ))}
+        {exam.prep.map((p) =>
+          p.item.id < 0 ? <AddingPrep key={p.item.id} title={p.item.title} /> : <PrepRow key={p.item.id} prep={p.item} examStart={start} today={today} />
+        )}
         <AddPrep exam={exam} area={area} start={start} />
       </section>
       <Rows>
@@ -173,7 +176,8 @@ export function ExamPanel({ exam, onDeleted }: { exam: Exam; onDeleted?: () => v
 }
 
 /** When the exam is: its day, when it starts and how long it is, as New exam asks them; each is saved once it's finished
- * (23 Dec, the audit: a day typed as 21 was the 2nd first, and its prep due after that was pulled there and stayed). */
+ * (23 Dec, the audit: a day typed as 21 was the 2nd first, and its prep due after that was pulled there and stayed), a
+ * start typed without am or pm read as New exam reads it (24 Dec: 5:30 was half past five in the morning). */
 function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end: string; today: string; onChange: (start: string, end: string) => void; onDone: () => void }) {
   const day = start.slice(0, 10)
   const time = start.slice(11, 16) || "09:00"
@@ -187,7 +191,7 @@ function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end:
       </label>
       <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-kicker">Starts</span>
-        <TimeInput value={time} step={300} label="When the exam starts" onChange={(t) => t && t !== time && set(day, t, length)} />
+        <TimeInput value={time} step={300} label="When the exam starts" expect={{ hours: EXAM_HOURS }} onChange={(t) => t && t !== time && set(day, t, length)} />
       </label>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <span className="fr-kicker">Length</span>
@@ -200,9 +204,22 @@ function ExamWhen({ start, end, today, onChange, onDone }: { start: string; end:
   )
 }
 
+/** A prep added a moment ago, as a project's step (projects/ProjectDetail.tsx AddingStep): nothing to press until Friday
+ * has it (24 Dec, the audit: a tick on it went for an id the page had made up, and was refused). */
+function AddingPrep({ title }: { title: string }) {
+  return (
+    <div role="listitem" aria-label={title} style={{ display: "grid", gridTemplateColumns: "20px minmax(0,1fr) auto", gap: 8, alignItems: "center", minHeight: 36, padding: "4px 0", opacity: 0.6 }}>
+      <span />
+      <span style={{ fontSize: 13, overflowWrap: "anywhere" }}>{title}</span>
+      <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Adding…</span>
+    </div>
+  )
+}
+
 /** One prep: tick it, its name (a click renames it), how long, by when, open it on To-do, and delete. */
 function PrepRow({ prep, examStart, today }: { prep: Item; examStart: string; today: string }) {
   const navigate = useNavigate()
+  const { tight } = useShell().layout
   const done = useCommand("done", { label: () => `${prep.title}: done`, optimistic: (c) => changedPrep(c, prep.id, { status: "done" }) })
   const reopen = useCommand("reopen", { label: () => `${prep.title}: open again`, optimistic: (c) => changedPrep(c, prep.id, { status: "todo" }) })
   const edit = useCommand("edit", { label: () => "Saved", optimistic: (c, input) => changedPrep(c, prep.id, { ...(input.title ? { title: input.title } : {}), ...(input.duration_min ? { duration_min: input.duration_min } : {}), ...(input.due !== undefined ? { due: input.due ?? null } : {}) }) })
@@ -213,7 +230,7 @@ function PrepRow({ prep, examStart, today }: { prep: Item; examStart: string; to
   const rename = () => (title.trim() && title.trim() !== prep.title && edit({ id: prep.id, title: title.trim() }), setNaming(false))
   const by = !prep.due || prep.due >= examStart ? "by the exam" : `by ${when(prep.due, today)}`
   return (
-    <div role="listitem" aria-label={prep.title} style={{ display: "grid", gridTemplateColumns: "20px minmax(0,1fr) auto auto 28px 28px", gap: 8, alignItems: "center", padding: "4px 0", opacity: isDone ? 0.6 : 1 }}>
+    <div role="listitem" aria-label={prep.title} style={{ display: "grid", gridTemplateColumns: tight ? "20px minmax(0,1fr)" : "20px minmax(0,1fr) auto auto 28px 28px", gap: tight ? "2px 8px" : 8, alignItems: "center", padding: "4px 0", opacity: isDone ? 0.6 : 1 }}>
       <Check small done={isDone} onToggle={() => (isDone ? reopen({ id: prep.id }) : done({ id: prep.id }))} />
       {naming ? (
         <input
@@ -231,17 +248,20 @@ function PrepRow({ prep, examStart, today }: { prep: Item; examStart: string; to
           {prep.title}
         </button>
       )}
-      <LengthField value={prep.duration_min ?? null} onPick={(m) => m && m !== prep.duration_min && edit({ id: prep.id, duration_min: m })} label={`Length of ${prep.title}`} amounts={[30, 60, 120, 180, 240, 480]} />
-      <DropField label={`When ${prep.title} is due`} value={by}>
-        {(close) => <DuePicker value={prep.due ?? examStart} today={today} onPick={(v) => (edit({ id: prep.id, due: v && v > examStart ? examStart : v }), close())} autoFocus={false} />}
-      </DropField>
-      {/* its notes and planned sessions, as the old exam cards opened it (0.5.0 kept every way in) */}
-      <button className="btn btn-icon btn-ghost" onClick={() => navigate(`/todo?item=${prep.id}`)} aria-label={`Open ${prep.title} on To-do`} title="Open it on the To-do page: its notes and planned sessions" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
-        <Icon name="arrow-square-out" size={14} />
-      </button>
-      <button className="btn btn-icon btn-ghost" onClick={() => drop({ id: prep.id })} aria-label={`Delete ${prep.title}`} title="Delete it (Undo brings it back)" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
-        <Icon name="trash" size={14} />
-      </button>
+      {/* on a phone under its name, which they left a letter or two a line (24 Dec, the audit) */}
+      <span data-tools style={tight ? { gridColumn: "2", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 } : { display: "contents" }}>
+        <LengthField value={prep.duration_min ?? null} onPick={(m) => m && m !== prep.duration_min && edit({ id: prep.id, duration_min: m })} label={`Length of ${prep.title}`} amounts={[30, 60, 120, 180, 240, 480]} />
+        <DropField label={`When ${prep.title} is due`} value={by}>
+          {(close) => <DuePicker value={prep.due ?? examStart} today={today} onPick={(v) => (edit({ id: prep.id, due: v && v > examStart ? examStart : v }), close())} autoFocus={false} />}
+        </DropField>
+        {/* its notes and planned sessions, as the old exam cards opened it (0.5.0 kept every way in) */}
+        <button className="btn btn-icon btn-ghost" onClick={() => navigate(`/todo?item=${prep.id}`)} aria-label={`Open ${prep.title} on To-do`} title="Open it on the To-do page: its notes and planned sessions" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
+          <Icon name="arrow-square-out" size={14} />
+        </button>
+        <button className="btn btn-icon btn-ghost" onClick={() => drop({ id: prep.id })} aria-label={`Delete ${prep.title}`} title="Delete it (Undo brings it back)" style={{ width: 28, height: 28, color: "var(--color-neutral-400)" }}>
+          <Icon name="trash" size={14} />
+        </button>
+      </span>
     </div>
   )
 }
@@ -252,6 +272,10 @@ function AddPrep({ exam, area, start }: { exam: Exam; area: string | null; start
   const [title, setTitle] = useState("")
   const [minutes, setMinutes] = useState<number>(120)
   const client = useQueryClient()
+  const toast = useToast()
+  const box = useRef<HTMLInputElement>(null)
+  const gone = useRef(false) // the popup closed before Friday answered
+  useEffect(() => ((gone.current = false), () => void (gone.current = true)), [])
   const standIn = useRef(0) // the new prep's id until the server gives it one
   const add = useCommand("add", {
     label: (o) => `${o.result.item?.title ?? "Prep"} added`,
@@ -266,7 +290,12 @@ function AddPrep({ exam, area, start }: { exam: Exam; area: string | null; start
     const id = (standIn.current = -Date.now())
     setTitle("")
     const input = { title: named, preset: "Exam prep", due: start, duration_min: minutes, area, before: [exam.item.id] }
-    const made = (await add(input))?.result.item
+    const out = await add(input)
+    const made = out?.result.item
+    // refused: the name is back in the box, or a click away when the box has another in it or is gone, as a project's
+    // step is (24 Dec, the audit: it was lost)
+    if (!out && box.current && !box.current.value.trim()) setTitle(named)
+    else if (!out) toast(notAdded(named, gone.current ? undefined : () => (setAdding(true), setTitle((now) => before(named, now)), box.current?.focus())))
     // 25 Nov: the stand-in is the server's prep the moment the add is answered, not when the exams are next read: a
     // tick on it in between sent `done` for the stand-in's made-up id, refused, and the prep stayed open (the browser
     // tests, on a busy Mac)
@@ -281,7 +310,7 @@ function AddPrep({ exam, area, start }: { exam: Exam; area: string | null; start
     )
   return (
     <div className="fr-well" style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: 10, marginTop: 4 }}>
-      <input autoFocus className="input" value={title} onChange={(ev) => setTitle(ev.target.value)} onKeyDown={(ev) => (ev.key === "Enter" ? save() : ev.key === "Escape" && (ev.preventDefault(), setAdding(false)))} placeholder="What, e.g. Practice exam 2" aria-label="New prep" style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13 }} />
+      <input ref={box} autoFocus className="input" value={title} onChange={(ev) => setTitle(ev.target.value)} onKeyDown={(ev) => (ev.key === "Enter" ? save() : ev.key === "Escape" && (ev.preventDefault(), setAdding(false)))} placeholder="What, e.g. Practice exam 2" aria-label="New prep" style={{ flex: "1 1 180px", minWidth: 0, fontSize: 13 }} />
       <LengthField value={minutes} onPick={(m) => m && setMinutes(m)} label="How long the new prep takes" amounts={[30, 60, 120, 180, 240, 480]} />
       <button className="btn btn-primary" onClick={save} disabled={!title.trim()} style={{ fontSize: 12 }}>
         Add
