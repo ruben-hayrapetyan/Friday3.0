@@ -85,8 +85,9 @@ def tracking(ctx: Ctx) -> None:
         raise FieldError("kind", "Meal tracking is off: turn it on in Insights → Meals")
 
 
-def moment_of(ctx: Ctx, local: str | None, field: str = "at") -> int:
-    return moment_said(ctx, local, field)  # a phone's tap, a time you chose, or now (18 Dec)
+def moment_of(ctx: Ctx, local: str | None, field: str = "at", ends: dict | None = None) -> int:
+    """A phone's tap, a time you chose, or now (18 Dec); `ends`, the meal it ends."""
+    return moment_said(ctx, local, field, parse_utc(ends["start_utc"]) if ends else None)
 
 
 def day_of(ctx: Ctx, moment: int) -> date:
@@ -187,8 +188,8 @@ def ended(ctx: Ctx, meal: dict, end: int) -> tuple[int, int | None]:
 def meal_start(ctx: Ctx, inp: MealStartInput) -> Changed:
     """Eating now (or since the time you give); a meal you were still eating finishes as this one starts."""
     tracking(ctx)
-    moment = moment_of(ctx, inp.at)
     before, forgot = eating(ctx), ""
+    moment = moment_of(ctx, inp.at, ends=before)
     if before is not None:
         if parse_utc(before["start_utc"]) >= moment:
             raise FieldError("at", f"you're eating {before['kind']} since then")
@@ -218,7 +219,7 @@ def meal_end(ctx: Ctx, inp: MealEndInput) -> Changed:
     meal = eating(ctx)
     if meal is None:
         raise FieldError("at", "you aren't eating")
-    end = moment_of(ctx, inp.at)
+    end = moment_of(ctx, inp.at, ends=meal)
     start = parse_utc(meal["start_utc"])
     # a time you chose is when you finished; a tap, now or as the phone says it was, may be hours late
     minutes, usual = (finish(ctx, meal, end), None) if chosen(inp.at) else ended(ctx, meal, end)
