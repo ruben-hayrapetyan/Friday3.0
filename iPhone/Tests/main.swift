@@ -4057,5 +4057,102 @@ await test("a late answer from the Mac before offers no Undo on the one that sho
     check(phone.said?.message == "Marked done" && phone.said?.undo == nil, "said, without Undo: \(String(describing: phone.said))")
 }
 
+await test("what the phone tells you follows what it shows: an event moved, deleted, added, skipped (24 Dec, the audit)") {
+    // with the Mac asleep, an event deleted on the phone still rang, one moved rang at its old time, a new one never
+    atFixture()
+    defer { Clock.hold(nil) }
+    let told = { (p: Phone) in (p.telling?.events ?? []).map { "\($0.title) \($0.at)" } }
+    let (phone, zone) = await linked()
+    zone.offline = true
+    let was = ["Chem lab 2026-10-19T12:50:00-04:00", "Late show 2026-10-20T00:20:00-04:00"]
+    check(told(phone) == was, "nothing changed here: as the Mac says: \(told(phone))")
+    check(phone.telling == phone.shown?.notifications, "to the letter")
+    let lab = phone.shown!.plan.fixed.first { $0.title == "Chem lab" }!
+    let show = phone.shown!.plan.fixed.first { $0.title == "Late show" }!
+    await phone.retime(lab.id, title: lab.title, to: "2026-10-19T17:00", "2026-10-19T19:00")
+    check(told(phone) == ["Chem lab 2026-10-19T16:50:00-04:00", was[1]], "moved: its alert too: \(told(phone))")
+    check(phone.telling?.events.first?.start == "2026-10-19T17:00", "and the time it says")
+    var edited = phone.shown!.plan.fixed.first { $0.id == lab.id }!
+    await phone.editEvent(edited, title: "Lab", start: "2026-10-19T17:00", end: "2026-10-19T19:00", location: "Baker 200", notes: "", alert: 30)
+    let now = phone.telling?.events.first { $0.id == lab.id }
+    check(now == Telling.Event(id: lab.id, title: "Lab", start: "2026-10-19T17:00", at: "2026-10-19T16:30:00-04:00", allDay: false,
+                               location: "Baker 200"), "renamed, elsewhere, its alert changed: \(String(describing: now))")
+    edited = phone.shown!.plan.fixed.first { $0.id == lab.id }!
+    await phone.editEvent(edited, title: "Lab", start: "2026-10-19T17:00", end: "2026-10-19T19:00", location: "Baker 200", notes: "", alert: nil)
+    check(told(phone) == [was[1]], "no alert: none: \(told(phone))")
+    await phone.drop(show.id)
+    check(told(phone) == [], "deleted: none")
+
+    let (second, away) = await linked()
+    away.offline = true
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Study group"
+    await second.addEvent(draft)
+    check(told(second).contains("Study group 2026-10-19T16:50:00-04:00"), "added: it rings: \(told(second))")
+    var whole = EventDraft.on("2026-10-22", now: "2026-10-19T09:00")
+    whole.title = "Remy's birthday"
+    whole.setAllDay(true)
+    await second.addEvent(whole)
+    let birthday = second.telling?.events.first { $0.title == "Remy's birthday" }
+    check(birthday?.at == "2026-10-21T09:00:00-04:00" && birthday?.allDay == true, "all day: the day before at 9am: \(String(describing: birthday))")
+    draft.alert = nil
+    draft.title = "Quiet"
+    await second.addEvent(draft)
+    check(!told(second).contains { $0.hasPrefix("Quiet") }, "added with no alert: none")
+    await second.choose(second.shown!.plan.fixed.first { $0.id == lab.id }!, "skip")
+    check(!told(second).contains { $0.hasPrefix("Chem lab") }, "skipped: none")
+    await second.choose(second.shown!.plan.fixed.first { $0.id == lab.id }!, "going")
+    check(told(second).contains(was[0]), "going after all: again")
+    let alerts = second.telling!.events.compactMap(Telling.moment)
+    check(alerts == alerts.sorted(), "nearest first")
+    // an event whose alert has gone by isn't told again
+    await second.retime(show.id, title: "Late show", to: "2026-10-19T09:05", "2026-10-19T10:00")
+    check(!told(second).contains { $0.hasPrefix("Late show") }, "its alert already past: none")
+}
+
+await test("what the phone tells you leaves a calendar's alert to that calendar (24 Dec, the audit)") {
+    atFixture()
+    defer { Clock.hold(nil) }
+    let targets: [[String: Any]] = [["id": "home", "name": "Home", "via": "mac", "account": "iCloud", "color": "violet"]]
+    let event = { (id: Int, title: String, saves: Bool) -> [String: Any] in
+        var e = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]])[0]
+        (e["id"], e["title"], e["calendar"], e["saves_to_calendar"]) = (id, title, saves ? "Home" : "Holidays", saves)
+        return e
+    }
+    let zone = MemoryZone()
+    zone.macSaves(changed { json in
+        var plan = json["plan"] as! [String: Any]
+        plan["fixed"] = (plan["fixed"] as! [[String: Any]]) + [event(20, "Dentist", true), event(21, "Parade", false), event(22, "Match", false)]
+        json["plan"] = plan
+        json["calendar_targets"] = targets
+        var said = json["notifications"] as! [String: Any]  // Match: its alert set in Friday, on a calendar that never hears of it
+        said["events"] = (said["events"] as! [[String: Any]]) + [["id": 22, "title": "Match", "start": "2026-10-19T13:00", "at": "2026-10-19T12:50:00-04:00", "all_day": false]]
+        json["notifications"] = said
+    })
+    let phone = Phone(store: zone)
+    await phone.refresh()
+    zone.offline = true
+    let at = { (title: String) in phone.telling?.events.first { $0.title == title }?.at }
+    let now = { (id: Int) in phone.shown!.plan.fixed.first { $0.id == id }! }
+    for id in [20, 21, 22] { await phone.retime(id, title: now(id).title, to: "2026-10-19T17:00", "2026-10-19T18:00") }
+    check(at("Dentist") == nil, "saved to its calendar, which rings: not here too")
+    check(at("Parade") == nil, "on a calendar whose alert it is: not here either")
+    check(at("Match") == "2026-10-19T16:50:00-04:00", "one that was Friday's to ring still is, moved: \(at("Match") ?? "none")")
+    let parade = now(21)
+    await phone.editEvent(parade, title: parade.title, start: parade.start!, end: parade.end!, location: "", notes: "", alert: 60)
+    check(at("Parade") == "2026-10-19T16:00:00-04:00", "an alert set here on it is Friday's to ring: \(at("Parade") ?? "none")")
+    let lab = now(2)
+    await phone.moveCalendar(lab, to: "home")
+    check(at("Chem lab") == nil, "moved to a calendar: that one rings")
+    await phone.moveCalendar(now(20), to: "")
+    check(at("Dentist") == "2026-10-19T16:50:00-04:00", "taken off one: Friday's")
+    var draft = EventDraft(start: "2026-10-19T17:00", end: "2026-10-19T18:00")
+    draft.title = "Tea"
+    draft.calendar = "home"
+    await phone.addEvent(draft)
+    check(at("Tea") == nil, "added to a calendar: that one rings")
+    check(phone.shown!.plan.fixed.first { $0.title == "Tea" }?.calendar == "Home", "and says which")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

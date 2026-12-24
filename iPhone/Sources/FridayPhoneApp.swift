@@ -71,13 +71,13 @@ struct FridayPhoneApp: App {
         Pushes.whenPushed = {
             await phone.refresh()
             await GlanceSync.update(phone.shown)?.value
-            if let said = phone.shown?.notifications { await TellingCenter.tell(said) }  // as the Mac's
+            if let said = phone.telling { await TellingCenter.tell(said) }  // as the Mac's
         }
-        hearing = phone.onShown { shown in
+        hearing = phone.onShown { [weak phone] shown in
             GlanceSync.update(shown)
             // Friday's own events at their alerts, the Inbox's new things once (21 Dec): the linked Mac's, never the
             // sample week's
-            if let said = shown?.notifications { Task { await TellingCenter.tell(said) } }
+            if let said = phone?.telling { Task { await TellingCenter.tell(said) } }
         }
         UNUserNotificationCenter.current().delegate = TellingInFront.shared
     }
@@ -141,7 +141,7 @@ struct FridayPhoneApp: App {
                 .task { await linkUp() }
                 .task {  // what was kept from the last launch, before anything changes (`outside` hears the rest)
                     GlanceSync.update(phone.shown)
-                    if let said = phone.shown?.notifications { await TellingCenter.tell(said) }
+                    if let said = phone.telling { await TellingCenter.tell(said) }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: Pushes.changed)) { _ in
                     Task { await phone.refresh() }

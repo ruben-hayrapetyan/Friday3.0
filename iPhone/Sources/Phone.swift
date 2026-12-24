@@ -5,7 +5,7 @@ import Foundation
 /// shows its result at once, the Mac after).
 enum Change: Equatable, Codable {
     case added(String)  // the words typed into Add, as quick add reads them on the Mac
-    case addedEvent(title: String, start: String, end: String)
+    case addedEvent(title: String, start: String, end: String, alert: Int? = nil, calendar: String? = nil)  // calendar: its name
     case started(itemId: Int, title: String, at: String, began: String? = nil)  // began: the tap to the second, UTC
     case stopped(itemId: Int?, done: Bool, at: String? = nil)  // nil: the main timer; else one alongside; at: when
     case startedAt(itemId: Int, at: String)  // when you really started what's being timed ("Wrong start time?")
@@ -235,9 +235,11 @@ final class Phone: ObservableObject {
     private func ours(_ change: Sent) -> Bool { change.mac == nil || mac == nil || change.mac == mac }
 
     /// The snapshot with the changes made here on top: what every screen shows.
-    var shown: Snapshot? {
-        guard var shown = still?.shown ?? snapshot else { return nil }
-        for each in sent where still?.with.contains(each.id) != true && ours(each) {
+    var shown: Snapshot? { (still?.shown ?? snapshot).map { changed($0, but: still?.with ?? []) } }
+
+    private func changed(_ base: Snapshot, but: Set<String> = []) -> Snapshot {
+        var shown = base
+        for each in sent where !but.contains(each.id) && ours(each) {
             let applied = Phone.apply(each.change, to: shown, local: each.local)
             // in a snapshot already but for the plan's blocks: only those (the list, the timer are the snapshot's own,
             // with any change made after it, as a to-do opened again after it was done)
@@ -245,6 +247,38 @@ final class Phone: ObservableObject {
         }
         shown.badge = shown.decisions.count
         return shown
+    }
+
+    /// What the phone tells you: the Mac's word (`notifications`), with the events changed here ringing as they show now
+    /// (24 Dec, the audit: with the Mac asleep one deleted on the phone still rang, one moved rang at its old time, and a
+    /// new one never did). Worked out when it's told, never for each drawing.
+    var telling: Telling.Said? {
+        guard let snapshot, var said = snapshot.notifications else { return nil }
+        guard sent.contains(where: ours) else { return said }
+        let now = changed(snapshot)
+        let before = Dictionary(snapshot.plan.fixed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let left = Set(now.plan.fixed.filter { before[$0.id] == $0 }.map(\.id))  // as the Mac has them: as it says
+        let rang = Set(said.events.map(\.id))
+        said.events.removeAll { before[$0.id] != nil && !left.contains($0.id) }
+        said.events += now.plan.fixed.filter { !left.contains($0.id) && Phone.rings($0, was: before[$0.id], rang: rang.contains($0.id)) }
+            .compactMap { Telling.Event($0, in: now.timezone) }.filter { Telling.moment($0).map { $0 > Clock.now() } ?? false }
+        said.events = said.events.sorted { (Telling.moment($0) ?? .distantPast) < (Telling.moment($1) ?? .distantPast) }
+        return said
+    }
+
+    /// Whether an event's alert is Friday's to ring, as the Mac tells them (src/friday/commands/notifying.py rung_here):
+    /// not one you're not going to; one only in Friday; on a calendar that never hears of it, one it `rang` or set here.
+    private static func rings(_ e: Snapshot.Event, was: Snapshot.Event?, rang: Bool) -> Bool {
+        if e.leftOut == "skipped" || e.leftOut == "paused" { return false }
+        if e.calendar == nil { return true }
+        return e.savesToCalendar != true && (rang || (was != nil && was?.alertMin != e.alertMin))
+    }
+
+    /// What's said when another Mac's plan shows and changes made on the last one's still wait for it (24 Dec, the audit:
+    /// they went from the screen without a word).
+    nonisolated static func waitingWords(_ changes: Int) -> String {
+        "This is another Mac's plan now. " + (changes == 1 ? "Your last change waits for the Mac it was made on."
+                                                           : "Your last \(changes) changes wait for the Mac they were made on.")
     }
 
     /// Whether a to-do shown is one added here that the Mac hasn't shown yet.
@@ -464,8 +498,11 @@ final class Phone: ObservableObject {
     func addEvent(_ draft: EventDraft) async {
         guard var input = draft.input else { return }
         if snapshot?.alerts == true { input["alert_min"] = draft.alert ?? NSNull() }  // an older Mac doesn't take one
-        await send("add", whenTapped(input), shows: .addedEvent(title: draft.title.trimmingCharacters(in: .whitespaces),
-                                                    start: draft.start, end: draft.end))
+        let target = draft.calendar ?? snapshot?.newEventsTo  // the one it goes on: that calendar rings its alert
+        await send("add", whenTapped(input), shows: .addedEvent(
+            title: draft.title.trimmingCharacters(in: .whitespaces), start: draft.start, end: draft.end,
+            alert: snapshot?.alerts == true ? draft.alert : nil,
+            calendar: snapshot?.calendarTargets?.first { $0.id == target }?.name))
     }
 
     private var localNow: String { Words.localNow(snapshot?.timezone ?? TimeZone.current.identifier, at: Clock.now()) }
@@ -754,7 +791,7 @@ final class Phone: ObservableObject {
         guard let index = sent.firstIndex(where: { $0.id == id }) else { return false }
         let ok = result.fields["ok"] == "true"
         var message = result.fields["message"] ?? (ok ? "Done" : "Friday on your Mac couldn't do that")
-        if ok, message == "Added", case .addedEvent(let title, _, _) = sent[index].change {
+        if ok, message == "Added", case .addedEvent(let title, _, _, _, _) = sent[index].change {
             message = "Added \(title)"  // as the Mac's new-event pane says it (web/src/shell/EventPane.tsx)
         }
         if ok, let says = sent[index].says {  // as the Mac's page words it, never its log's "2026-11-12T18:15" (12 Dec)
@@ -867,8 +904,11 @@ final class Phone: ObservableObject {
         switch change {
         case .added(let words):
             s.todos.append(Snapshot.Todo(id: local, title: words))
-        case .addedEvent(let title, let start, let end):
-            s.plan.fixed.append(Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event"))
+        case .addedEvent(let title, let start, let end, let alert, let calendar):
+            var e = Snapshot.Event(id: local, title: title, start: start, end: end, preset: "Event")
+            e.alertMin = alert
+            if let calendar { (e.calendar, e.savesToCalendar) = (calendar, true) }
+            s.plan.fixed.append(e)
         case .started(let itemId, let title, let at, let began):
             // as the Mac's Start: what was timed stops, the main timer and those alongside, each a sitting at once
             // (18 Dec: Switch left the others running until the Mac's answer)

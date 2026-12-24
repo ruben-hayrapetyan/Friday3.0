@@ -668,6 +668,14 @@ struct Snapshot: Decodable, Equatable {
     var week: [String] { (0..<7).compactMap { Words.adding($0, to: today) } }
 }
 
+extension Telling.Event {
+    /// An event's alert, from the event as the phone shows it; none without one.
+    init?(_ e: Snapshot.Event, in zone: String) {
+        guard let start = e.start, let before = e.alertMin, let at = Telling.at(start, before: before, zone: zone) else { return nil }
+        self.init(id: e.id, title: e.title, start: start, at: at, allDay: e.isAllDay, location: e.location)
+    }
+}
+
 /// What the calendar draws: the phone's own switches, as the Mac's Plan page has its Show (web/src/plan/shown.ts). Each
 /// calendar is as the Mac shows it until you switch it here; only this iPhone's calendar changes, never the plan.
 struct Showing: Codable, Equatable {
