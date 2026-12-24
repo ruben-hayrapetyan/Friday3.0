@@ -362,8 +362,11 @@ def said(
         if made.when == "fixed":
             return f"Add {title}, {when(ctx, made.start_utc)}{repeats}"
         due = f", due {due_when(ctx, made.due_utc)}" if made.due_utc else ""
-        length = (made.duration_units or 0) * 15
-        return f"Add {title}{f' ({hours(length)})' if length else ''}{due}{repeats}"
+        # as you typed it, and what the plan keeps for it when you usually run over (planner/cushion.py)
+        planned = (made.duration_units or 0) * 15
+        yours = (made.your_estimate_units or 0) * 15 if made.duration_source == "you" else 0
+        length = f"{hours(yours)}, Friday plans {hours(planned)}" if 0 < yours < planned else hours(planned)
+        return f"Add {title}{f' ({length})' if planned else ''}{due}{repeats}"
     if name == "edit":
         return edit_said(ctx, title, was.get(named), now.get(named))
     if name == "skip":
