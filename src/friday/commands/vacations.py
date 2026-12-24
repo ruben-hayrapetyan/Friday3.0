@@ -218,12 +218,14 @@ def vacation_things(ctx: Ctx, day: date) -> list[VacationThing]:
     found = {r["id"]: r for r in rows(ctx.conn, f"SELECT * FROM items WHERE id IN ({', '.join('?' * len(ids))})", ids)}
     things = []
     areas = area_names(ctx.conn, ctx.user_id)
+    pins = rows(ctx.conn, "SELECT item_id, kind, end_utc FROM pins WHERE user_id = ?", [ctx.user_id])
+    locked = breaks.locked_ahead(((p["item_id"], p["kind"], parse_utc(p["end_utc"])) for p in pins), ctx.now_utc)
     for item_id in ids:
         row = found.get(item_id)
         if row is None or row["status"] == "dropped" or (item_id not in ticks and row["status"] != "todo"):
             continue
         item = item_from_row(row)
-        if item_id not in ticks and breaks.left_out(item, found_breaks, ctx.tz, ctx.day_start):
+        if item_id not in ticks and breaks.left_out(item, found_breaks, ctx.tz, ctx.day_start, locked):
             continue
         things.append(
             VacationThing(item_id=item_id, title=item.title, area=areas.get(item.area_id or 0), preset=item.preset,
