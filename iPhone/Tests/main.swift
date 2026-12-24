@@ -2809,11 +2809,55 @@ await test("now and next: never an event you hid, aren't going to, or a break pa
         let timing = withLab(edit, timed: true)
         check(!Glance.of(timing, at: at93947).then.contains { $0.title == "Chem lab" }, "\(what): not after what's timed")
     }
-    for still in ["through", "free", "reminder", "calendar"] {  // work may go over it, but it's on
-        let s = withLab { $0["left_out"] = still }
-        check(Glance.of(s, at: at("2026-10-19T11:30")).title == "Chem lab", "\(still): still next")
-        check(Glance.of(s, at: at("2026-10-19T13:30")).kind == .on, "\(still): still on")
+}
+
+await test("an event whose time stays yours neither ends your free time nor is next, as on the Mac (24 Dec, the user's answer)") {
+    // One you work through, or marked free, and the others the Mac plans over. The phone had it next on purpose; the Mac's
+    // Now bar goes past it (tests/commands/test_now_as_the_plan_has_it.py), and shows it as on now while nothing else is.
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    for why in ["through", "free", "reminder", "calendar"] {
+        let s = withLab { $0["left_out"] = why }
+        let before = Glance.of(s, at: at("2026-10-19T11:30"))
+        check(before.title == "Late show" && !before.then.contains { $0.title == "Chem lab" }, "\(why): the widgets' next: \(before)")
+        check(s.nextAfter("2026-10-19T11:30", besides: [])?.title == "Late show", "\(why): the Now sheet's next")
+        if case .free(let next) = Day.now(s, at: "2026-10-19T11:30") { check(next == nil, "\(why): free until \(next?.start ?? "-")") }  // the show is after midnight
+        else { check(false, "\(why): free at 11:30: \(Day.now(s, at: "2026-10-19T11:30"))") }
+        let during = Glance.of(s, at: at("2026-10-19T13:30"))
+        check(during.kind == .on && during.title == "Chem lab" && during.then.first?.title == "Late show", "\(why): still on: \(during)")
+        // the Lock Screen's timer, with the 11am block timed too: past the lab, to the show
+        let timing = withLab({ $0["left_out"] = why }, timed: true)
+        check(!Glance.of(timing, at: at93947).then.contains { $0.title == "Chem lab" }, "\(why): not after what's timed")
+        check(TimerState.of(timing, at: at("2026-10-19T12:30"))?.nextTitle == "Late show", "\(why): the Lock Screen's then")
+        // the widgets still change as it begins and ends, to say it's on
+        let moments = GlanceFeed.make(s, from: at93947).entries.map(\.date)
+        check(moments.contains(at("2026-10-19T13:00")) && moments.contains(at("2026-10-19T15:00")), "\(why): on, then over")
     }
+    // Friday would give it to work, and you had marked it free: its time is yours either way
+    let asked = withLab { $0["left_out"] = "free"; $0["gives_way_to"] = "Essay" }
+    check(asked.nextAfter("2026-10-19T11:30", besides: [])?.title == "Late show", "marked free, with a suggestion on it")
+    // your calendar still draws it, its look as before
+    let drawn = withLab { $0["left_out"] = "through" }.day("2026-10-19").first { $0.title == "Chem lab" }
+    check(drawn?.held == "open" && drawn?.isFixed == true, "drawn as before: \(String(describing: drawn))")
+}
+
+await test("one that takes your time still ends it, and comes first while both are on (24 Dec)") {
+    let at = { (local: String) in Words.date(local, in: ny)! }
+    let lab = ((fixture["plan"] as! [String: Any])["fixed"] as! [[String: Any]]).first { $0["title"] as? String == "Chem lab" }!
+    let plain = withLab { _ in }
+    check(plain.nextAfter("2026-10-19T11:30", besides: [])?.title == "Chem lab", "an event as it is: next")
+    if case .free(let next) = Day.now(plain, at: "2026-10-19T11:30") { check(next?.title == "Chem lab", "and ends free time") }
+    let proposed = withLab { $0["gives_way_to"] = "Essay" }  // not decided yet: still yours to go to
+    check(proposed.nextAfter("2026-10-19T11:30", besides: [])?.title == "Chem lab", "one Friday only suggests giving to work")
+    // a talk at 2pm, inside the lab you work through from 1 to 3
+    let talk = lab.merging(["id": 9003, "title": "Talk", "start": "2026-10-19T14:00", "end": "2026-10-19T14:30"]) { $1 }
+    let both = withLab({ $0["left_out"] = "through" }, also: [talk])
+    let early = Glance.of(both, at: at("2026-10-19T11:30"))
+    check(early.title == "Talk" && early.at == "2026-10-19T14:00", "next is the talk: \(early)")
+    check(Glance.of(both, at: at("2026-10-19T13:30")).then.first?.title == "Talk", "during the lab too")
+    check(Glance.of(both, at: at("2026-10-19T14:10")).title == "Talk", "the talk over the lab, though it began later")
+    if case .on(let block) = Day.now(both, at: "2026-10-19T14:10") { check(block.title == "Talk", "the Now bar too: \(block.title)") }
+    else { check(false, "the talk is on at 2:10pm") }
+    check(Glance.of(both, at: at("2026-10-19T14:40")).title == "Chem lab", "the lab again once it's over")
 }
 
 await test("next: an event on two calendars is said once (23 Dec, the last audit)") {

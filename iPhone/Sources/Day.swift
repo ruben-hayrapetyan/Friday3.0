@@ -376,8 +376,12 @@ enum Day {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
                            block: at.first { $0.itemId == item })
         }
-        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block.isFixed ? block : whole(block, in: s)) }
-        let next = today.first { $0.start > local }
+        // then an event that takes your time, though it began later, before one that doesn't; which is never what's next
+        // (24 Dec, the user's answer: as the Mac's Now bar has it, commands/queries.py now)
+        if let block = at.first(where: { !$0.isFixed }) ?? at.first(where: { $0.open != true }) ?? at.first {
+            return .on(block.isFixed ? block : whole(block, in: s))
+        }
+        let next = today.first { $0.start > local && $0.open != true }
         return .free(next: s.busyUnnamed(after: local, before: next?.start) ?? next)
     }
 

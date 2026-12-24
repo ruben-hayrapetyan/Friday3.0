@@ -1,9 +1,9 @@
 """A Start counted from when you tapped it, not from when it reached Friday (18 Dec, the audit for "every action
 instant": the phone never sent the time of a tap, so a Start made while the Mac slept, or iCloud was slow, was timed
-from when the Mac got it). `start` takes `at`, the tap's local time to the second; a minute or more before the command
-came, it counts from then; within the minute, from now, as before. A time you chose, to the minute, is never later than
-now, nor more than a day back; a tap is taken however late it comes (23 Dec, test_late_taps.py). A scratch Friday on
-Monday 19 October 2026, 9am."""
+from when the Mac got it). `start` takes `at`, the tap's local time to the second, and counts from then, however soon
+it came (24 Dec, the user's answer: "always count from the tap"; within the minute it was from now). A time you chose,
+to the minute, is never later than now, nor more than a day back; a tap is taken however late it comes (23 Dec,
+test_late_taps.py). A scratch Friday on Monday 19 October 2026, 9am."""
 
 from pathlib import Path
 
@@ -35,10 +35,10 @@ def test_a_start_that_came_late_counts_from_the_tap(app: App) -> None:
     assert app.do("item", id=item)["item"]["done_min"] == 10
 
 
-def test_a_start_that_came_at_once_counts_from_now(app: App) -> None:
+def test_a_start_that_came_at_once_counts_from_the_tap_too(app: App) -> None:
     item = essay(app)
-    app.do("start", id=item, at="2026-10-19T08:59:30")  # half a minute: as it came
-    assert timer_start(app).startswith("2026-10-19T13:00")  # now (to the minute on a test's clock)
+    app.do("start", id=item, at="2026-10-19T08:59:30")  # half a minute before it came
+    assert timer_start(app) == "2026-10-19T12:59:30Z"
 
 
 def test_a_start_alongside_counts_from_its_own_tap(app: App) -> None:
@@ -66,12 +66,12 @@ def test_a_stop_that_came_late_ends_at_the_tap(app: App) -> None:
     assert app.do("item", id=item)["item"]["done_min"] == 30
 
 
-def test_a_stop_that_came_at_once_ends_now(app: App) -> None:
+def test_a_stop_that_came_at_once_ends_at_the_tap_too(app: App) -> None:
     item = essay(app)
     app.do("start", id=item)
     app.at("2026-10-19T09:40")
-    app.do("stop", at="2026-10-19T09:39:45")  # a quarter minute: as it came
-    assert app.do("item", id=item)["item"]["done_min"] == 40
+    app.do("stop", at="2026-10-19T09:39:10")  # fifty seconds before it came
+    assert app.do("item", id=item)["item"]["done_min"] == 39
 
 
 def test_a_stop_said_by_the_minute_still_counts_to_it(app: App) -> None:

@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from friday.api.commands import Changed, NapEditInput, NapEndInput, NapLogInput, NapRef, NapStartInput
 from friday.api.views import NapOut
 from friday.commands.registry import Ctx, command
-from friday.commands.timer import chosen, moment_in, moment_said
+from friday.commands.timer import chosen, just_after, moment_in, moment_said
 from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, format_local, format_utc, parse_utc, planning_date, to_local, to_zoned
@@ -98,12 +98,17 @@ def end_at(ctx: Ctx, nap: dict, end: int) -> int:
     return end - start
 
 
-def wake(ctx: Ctx, moment: int) -> None:
-    """A tap for the night ends the nap you're taking: then, or at your usual length when it ran on for hours."""
+def wake(ctx: Ctx, moment: int, tap: bool = False) -> None:
+    """A tap for the night ends the nap you're taking: then, or at your usual length when it ran on for hours. `tap`:
+    the moment is a phone's tap, not a time you chose."""
     nap = napping(ctx.conn, ctx.user_id)
-    if nap is None or parse_utc(nap["start_utc"]) >= moment:
+    if nap is None:
         return
     start = parse_utc(nap["start_utc"])
+    if tap:
+        moment = just_after(ctx, moment, start)
+    if start >= moment:
+        return
     end_at(ctx, nap, moment if moment - start <= FORGOT_MIN else start + usual(ctx))
 
 
@@ -145,7 +150,8 @@ def nap_end(ctx: Ctx, inp: NapEndInput) -> Changed:
     nap = napping(ctx.conn, ctx.user_id)
     if nap is None:
         raise FieldError("at", "you aren't napping")
-    end, start = moment_of(ctx, inp.at), parse_utc(nap["start_utc"])
+    start = parse_utc(nap["start_utc"])
+    end = moment_said(ctx, inp.at, since=start)
     if end < start:
         raise FieldError("at", "that's before you lay down")
     end = max(end, start + 1)  # up within the same minute: a minute's nap (24 Nov: refused as "before")

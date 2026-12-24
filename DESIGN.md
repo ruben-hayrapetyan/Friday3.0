@@ -1889,7 +1889,9 @@ Calendar (read and publish); M10c Gmail; M10d MCP and webhooks. Each ends with i
   tomorrow and a banner says so. Results are cached by content hash, so a message is never sent twice.
 - **The AI** (`llm.provider`, Settings → Integrations → AI; `ingest/llm.py`): Claude by default, through the
   `claude` command signed in as you when it's installed (no key needed), else the Anthropic API; also OpenAI, Gemini,
-  Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac.
+  Grok, Meta's Muse, any service that speaks OpenAI's chat API at an address of its own, or a model on this Mac. Mail
+  never goes to Google's `agy` command, which has what it's asked on its command line: the key behind it reads it, or it
+  waits and its mailbox says why.
 - **The key**, when one is needed: from its section of `secrets.toml` beside `friday.toml` (mode 0600), else its
   environment variable (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `FRIDAY_AI_KEY`); never in settings, exports or logs.
 

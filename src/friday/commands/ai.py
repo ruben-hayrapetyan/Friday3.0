@@ -26,7 +26,9 @@ def ai_check(ctx: Ctx, inp: Empty) -> list[ModelCheck]:
     """Ask each model Friday uses for a one-word answer, the way Friday asks; say what came back."""
     client = llm.client(ctx.settings["llm"])
     budget = ctx.settings["llm"]
-    jobs = [(budget.model, "Reads mail and documents"), (budget.small_model, "Sorts what comes in")]
+    # what's asked here is Google's agy, which isn't given mail (24 Dec)
+    reads = "Reads documents" if llm.on_show(budget) else "Reads mail and documents"
+    jobs = [(budget.model, reads), (budget.small_model, "Sorts what comes in")]
     out = []
     for model, job in jobs:
         if client is None:
