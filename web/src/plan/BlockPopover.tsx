@@ -178,7 +178,9 @@ export function BlockPopover() {
             <Icon name="x" />
           </button>
         </div>
-        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={event.id} event={event} read={read} />}
+        {/* each with a key of its own: with the same one, a second event opened by the keyboard kept the first's choices on
+            top, which changed the first (24 Dec, the audit) */}
+        {event && event.event_kind !== "shove" && (!event.left_out || CHOOSABLE.has(event.left_out)) && <EventChoice key={`choice${event.id}`} event={event} read={read} />}
         {flexible && item?.status === "done" && (
           // Finished: nothing to start; it says so, and can be opened again.
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -228,8 +230,8 @@ export function BlockPopover() {
             <div style={{ textWrap: "pretty" }}>{why.sentence}</div>
           </div>
         )}
-        {event && <EventFacts key={event.id} event={event} read={read} paint={dot} />}
-        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={event.id} event={event} read={read} />}
+        {event && <EventFacts key={`facts${event.id}`} event={event} read={read} paint={dot} />}
+        {event && event.event_kind !== "shove" && event.left_out && !CHOOSABLE.has(event.left_out) && <HeldFor key={`held${event.id}`} event={event} read={read} />}
         {item && !event && (
           <div style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "6px 16px", fontSize: 12 }}>
             <span style={{ color: "var(--color-neutral-500)" }}>Due</span>
@@ -263,7 +265,8 @@ export function BlockPopover() {
             )}
           </div>
         )}
-        {kind === "timed" && b.item_id != null && <SittingTimes itemId={b.item_id} start={b.start} end={b.end} onDone={close} />}
+        {/* a sitting's own times; by its key, so another one opened from it doesn't start with this one's (24 Dec, the audit) */}
+        {b.key.startsWith("S") && b.item_id != null && <SittingTimes key={b.key} itemId={b.item_id} start={b.start} end={b.end} onDone={close} />}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           {event && event.event_kind !== "shove" && (
             <button className="btn btn-secondary" onClick={runAndClose(() => setEvent(draftOf(event)))} title="Open it in the drawer: title, day, times, color, notes">

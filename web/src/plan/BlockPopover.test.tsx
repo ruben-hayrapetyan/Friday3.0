@@ -354,3 +354,42 @@ describe("an event's choice while trying What if", () => {
     expect(chosen()).toEqual(["I'm going"])
   })
 })
+
+// 24 Dec, the audit. A press with the mouse closes the card first, so another opens anew; with the keyboard the same
+// card goes on to the next thing.
+describe("the card gone on to another thing with the keyboard", () => {
+  const go = async (page: { shell: () => { select: (b: Block) => void } }, to: Block) => {
+    act(() => page.shell().select(to))
+    await settle()
+  }
+  const EVENTS: Record<string, Item> = { "20": EVENT, "21": { ...EVENT, id: 21, title: "Gym", start: `${DAY}T18:00`, end: `${DAY}T19:00` } as Item }
+  const cardOf = (e: Item) => ({ key: `F${e.id}`, item_id: e.id, title: e.title, start: e.start as string, end: e.end as string }) as Block
+  it("has only its own choices, which change it and nothing else", async () => {
+    // "Skip it" from the first event's card stayed on top, and skipped the first
+    const page = await openEvent(EVENT, { item: ({ params }: { params: URLSearchParams }) => ({ item: EVENTS[params.get("id") as string] ?? ESSAY, progress: [] }) })
+    await go(page, cardOf(EVENTS["21"]))
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(1)
+    fireEvent.click(choice(/^Skip it/))
+    await settle()
+    expect(page.sent("event_choice")).toEqual([{ id: 21, choice: "skip" }])
+    await go(page, BLOCK)
+    expect(screen.queryAllByRole("radiogroup")).toHaveLength(0) // a to-do's card has none
+    await go(page, cardOf(EVENT))
+    expect(screen.getAllByRole("radiogroup")).toHaveLength(1)
+  })
+  it("a second sitting's times are its own, and what's saved is", async () => {
+    // the first's stayed in the boxes, and Save wrote them on the second
+    const sitting = (from: string, to: string) => ({ key: `S5@${DAY}T${from}`, item_id: 5, title: "Essay", start: `${DAY}T${from}`, end: `${DAY}T${to}`, cost: {} }) as Block
+    const page = onePage(DAY, <BlockPopover />, { status, settings: {}, item: { item: ESSAY, progress: [] }, sitting_edit: answered })
+    await go(page, sitting("09:00", "10:00"))
+    fireEvent.click(screen.getByRole("button", { name: "Change when you worked" }))
+    await go(page, sitting("12:00", "14:00"))
+    const change = screen.queryByRole("button", { name: "Change when you worked" })
+    expect(change, "its own times aren't being changed yet").not.toBeNull()
+    fireEvent.click(change as HTMLElement)
+    expect(["Started", "Stopped"].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value)).toEqual(["12pm", "2pm"])
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await settle()
+    expect(page.asked.filter((a) => a.name === "sitting_edit").map((a) => a.body)).toEqual([{ id: 5, start: `${DAY}T12:00`, end: `${DAY}T14:00`, new_start: `${DAY}T12:00`, new_end: `${DAY}T14:00` }])
+  })
+})
