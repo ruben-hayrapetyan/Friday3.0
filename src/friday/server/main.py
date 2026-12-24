@@ -1,6 +1,7 @@
 """`fridayd`: `serve` (the default) runs the API, worker and jobs; `init` sets the timezone and sleep times;
 `google-login` connects a Google account (as Connect in Settings → Integrations does; again for another account);
-`google-calendars` lists every account's calendars for `gcal.read`; `demo` serves a sample term to try Friday on."""
+`google-calendars` lists every account's calendars for `gcal.read`; `try` says whether this version starts here, on a
+copy of your data; `demo` serves a sample term to try Friday on."""
 
 import argparse
 import http.client
@@ -27,6 +28,7 @@ from friday.server.config import apply_config
 from friday.server.demo import run_demo
 from friday.server.mcp import serve_stdio
 from friday.server.phone import Tailnet, TailnetListener
+from friday.server.tryout import try_here
 from friday.sim.profiles import PROFILES
 from friday.sync import gcal, google_auth
 from friday.sync.tailnet import address as tailnet_address
@@ -79,6 +81,8 @@ def main(argv: list[str] | None = None) -> None:
         "--client-file", type=Path, help="default: google.client_file, else google_client.json beside friday.toml"
     )
     commands.add_parser("google-calendars", help="list each Google account's calendars' names and ids, for gcal.read")
+    commands.add_parser("try", help="whether this version of Friday starts here, on a copy of your data; it plans and "
+                        "sends nothing")  # fmt: skip
     demo = commands.add_parser("demo", help="a sample student's term with stand-in Google, Gmail and AI")
     demo.add_argument("--port", type=int, default=8799)
     demo.add_argument(
@@ -96,6 +100,8 @@ def main(argv: list[str] | None = None) -> None:
         name = "-".join(["friday-demo", *([args.case] if args.case else []), *(["lived"] if args.ready else [])])
         folder = args.data_dir if args.data_dir != DATA_DIR else DATA_DIR.with_name(name)
         return run_demo(folder, args.port, serve_forever, initialize, args.case, args.ready, args.shift_minutes)
+    if args.command == "try":  # before anything of yours is made or changed
+        raise SystemExit(try_here(args.data_dir, WEB_DIST))
     args.data_dir.mkdir(parents=True, exist_ok=True)
     if args.data_dir == DATA_DIR:
         # Friday's own folder, one made before too: yours alone (23 Dec, the audit: in a home others may read, every
