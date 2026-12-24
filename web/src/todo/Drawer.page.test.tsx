@@ -108,6 +108,33 @@ describe("a line still being added", () => {
   })
 })
 
+describe("a row dragged and let go where it was", () => {
+  const drag = (el: HTMLElement) => {
+    fireEvent.pointerDown(el, { button: 0, clientX: 100, clientY: 100, pointerId: 1, pointerType: "mouse" })
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 140, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 100, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(window, { clientX: 100, clientY: 100, pointerId: 1 })
+    fireEvent.click(el)
+  }
+  // the click that ends it opened the to-do on another page
+  it("opens nothing, by its name or beside it", async () => {
+    drawer([todo(1, "Milk")])
+    await screen.findByText("Milk")
+    drag(screen.getByText("Milk"))
+    await wait(RENAME_WAIT_MS + 50)
+    expect(where()).toBe("/")
+    drag(row("Milk"))
+    expect(where()).toBe("/")
+  })
+
+  it("while a plain click still opens it", async () => {
+    drawer([todo(1, "Milk")])
+    await screen.findByText("Milk")
+    fireEvent.click(row("Milk"))
+    expect(where()).toBe("/todo?item=1")
+  })
+})
+
 it("Shift picks no run from before Escape or the bar's ✕", async () => {
   drawer([1, 2, 3, 4, 5].map((id) => todo(id, `Task ${id}`)))
   await screen.findByText("Task 1")

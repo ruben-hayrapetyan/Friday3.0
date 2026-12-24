@@ -6,7 +6,7 @@ import { useWhatIf } from "@/whatif/store"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import type { Item } from "@/api/client"
-import { useDragging } from "@/components/calendar/useDrag"
+import { justDragged, useDragging } from "@/components/calendar/useDrag"
 import { DueLabel } from "@/components/DueLabel"
 import { Check, Icon, Seg } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
@@ -260,7 +260,7 @@ function Row(props: { item: Item; late?: Late; overdueBy?: string; picked: boole
     <div
       role="button"
       tabIndex={0}
-      onClick={(e) => !naming && onClick(e)}
+      onClick={(e) => !naming && !justDragged() && onClick(e)} // let go where a drag began, it's no click (24 Dec, the audit)
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), onClick(e))}
       title={`${item.title}: click to open it, double-click the name to rename${warning ? `. ${warning}` : ""}`}
       onPointerDown={(e) => !naming && begin(e, { kind: "row", start: 0, end: rows ? rows.reduce((sum, r) => sum + r.length, 0) : length, grab: 0, itemId: item.id, blockKey: null, title: rows ? `${rows.length} to-dos` : item.title, rows })}
