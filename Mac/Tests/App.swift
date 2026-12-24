@@ -364,6 +364,26 @@ func windowTests() {
               "and it opens again as it did the first time")
     }
 
+    test("a server that stops as the window opens shows the start again, not an empty window (24 Dec)") {
+        // the icon had begun to fade; the server stopped within that second, and nothing brought it back
+        let began = Date(timeIntervalSince1970: 1_800_000_000)
+        let at = { (s: Double) in began.addingTimeInterval(s) }
+        var opening = Opening()
+        opening.heard(ready: false, at: began)
+        check(opening.readyAt == nil && opening.frame(at: at(0.5)).open == 0, "starting")
+        opening.heard(ready: true, at: at(1))
+        let first = opening
+        opening.heard(ready: true, at: at(1.2))
+        check(opening == first, "heard twice: the same opening")
+        check(opening.frame(at: at(1.1 + LaunchCurve.total)).open == 1, "opened out")
+        opening.heard(ready: false, at: at(1.5))
+        check(opening != first && opening.readyAt == nil, "stopped again: that opening is off, so it can't say it opened")
+        let waiting = opening.frame(at: at(60))
+        check(waiting.open == 0 && waiting.gold == 0 && waiting.fill > 0.5, "the icon, filling, however long: \(waiting)")
+        opening.heard(ready: true, at: at(61))
+        check(opening.frame(at: at(61.1 + LaunchCurve.total)).open == 1 && opening != first, "then opens as the first time")
+    }
+
     test("what Friday's server missed is said again as soon as it's there (24 Dec)") {
         // a first start that needed Try again: this Mac's calendars came in up to ten minutes later
         let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
