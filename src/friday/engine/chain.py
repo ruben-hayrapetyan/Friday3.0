@@ -1,14 +1,14 @@
 """The Metropolis chain over the kernel (DESIGN §11.8): propose, check walls, accept or undo.
 
-Numba keeps this file's compiled code until this file changes, and it builds in the kernel's `item_violations`: a
-change to that check in kernel.py needs a change here too, or the cached chain keeps the old one (16 Nov: a target's
-most a day, an ongoing project's rhythm, was counted by the kernel but not by a chain compiled before it, and plans
-broke the wall). Kernel wall checks as of: open items and rhythm targets count units a day; a day's most work leaves
-out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're timing may be shorter than the shortest
-piece, to `held_least` (24 Dec). The same holds for the
-moves it builds in from moves.py; moves as of: an insert that doesn't fit whole opens as much as fits, a half hour
-less at a time down to its least, and a one-sitting item is inserted a unit over when only a coarse slot fits it (17
-Nov); the big move, remake.py, as of its first version (24 Dec).
+Numba keeps this file's compiled code until this file's text changes (a new date alone won't do), and it builds in the
+kernel's `item_violations`: a change to that check in kernel.py needs a change here too, or the cached chain keeps the
+old one (16 Nov: a target's most a day, an ongoing project's rhythm, was counted by the kernel but not by a chain
+compiled before it, and plans broke the wall). Kernel wall checks as of: open items and rhythm targets count units a
+day; a day's most work leaves out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're timing may
+be shorter than the shortest piece, to `held_least` (24 Dec). The same holds for the moves it builds in from moves.py;
+moves as of: an insert that doesn't fit whole opens as much as fits, a half hour less at a time down to its least, and
+a one-sitting item is inserted a unit over when only a coarse slot fits it (17 Nov); the big move, remake.py, as of
+small stretches oftener than big ones (24 Dec).
 """
 
 import numpy as np

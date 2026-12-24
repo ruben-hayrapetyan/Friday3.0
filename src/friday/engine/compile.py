@@ -20,6 +20,7 @@ from friday.engine.rules import BuildContext, Rule, price_row
 AMOUNT_KIND = {"fixed": 0, "elastic": 1, "target": 2, "open": 3}
 LATENESS = frozenset({"late_work", "late_tasks"})  # the deadlines rules that count how late work is
 NO_LIMIT = 10**6
+STAGE_WEIGHTS = np.array([1e6, 1000.0, 1.0])
 
 
 class Model(NamedTuple):
@@ -58,6 +59,7 @@ class Model(NamedTuple):
     dependents: np.ndarray
     price: np.ndarray  # [4, I, S+1] per stage, and the deadlines stage's that isn't lateness (LATENESS)
     over_cost: np.ndarray  # [4, I] per unplaced unit
+    slot_cost: np.ndarray  # [I, S+1] the stages' prices as one, by STAGE_WEIGHTS: where a big move looks first
     m_stage: np.ndarray  # [M]
     m_besides_late: np.ndarray  # [M] bool: in the deadlines stage, and not lateness
     m_const: np.ndarray  # [M]
@@ -130,6 +132,7 @@ def compile_problem(problem: Problem) -> Compiled:
         len(keys), grid.S, grid.n_days, measures["M"], measures["G"],
         grid.units.astype(np.int64), grid.day.astype(np.int64), np.array(problem.day_caps, dtype=np.int64),
         *items, *deps, prices["price"], prices["over_cost"],
+        np.tensordot(STAGE_WEIGHTS, prices["price"][:3].astype(np.float64), axes=1),
         *(measures[k] for k in ("m_stage", "m_besides_late", "m_const", "h_ptr", "h_dir", "h_theta", "h_coef",
                                 "x_ptr", "x_m", "x_c", "st_ptr", "st_m", "st_c", "ov_ptr", "ov_m", "ov_c",
                                 "ag_ptr", "ag_g", "any_ptr", "any_m", "any_c")),

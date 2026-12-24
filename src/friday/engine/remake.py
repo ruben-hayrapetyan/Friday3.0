@@ -151,23 +151,21 @@ def needed_by(M, st, i):
 
 
 @kernel
-def slot_cost(M, i, s):
-    return 1e6 * M.price[0, i, s] + 1000.0 * M.price[1, i, s] + M.price[2, i, s]
-
-
-@kernel
 def best_place(M, st, protected, i, left, least, most, first, last):
     """The cheapest free place for a piece of item i, by its slots' prices: (first slot, last slot), or (−1, −1).
 
     In each free run the piece is as long as fits, to `left` and `most`, and never leaves less than `least` over. A run
-    ends where the day does, for the day's most. What `left` can't fill evenly in half-hour slots ends a quarter over,
-    as the walls allow.
+    ends where the day does, for the day's most. Past its due only the first place counts, and only when there's none
+    before it: lateness costs more by the hour than anything else could save. What `left` can't fill evenly in
+    half-hour slots ends a quarter over, as the walls allow.
     """
     best = FAR
     best_a = -1
     best_b = -1
     s = first
     while s <= last:
+        if best_a >= 0 and M.hard_due[i] and s > M.due_slot[i]:
+            break
         if st.owner[s] != -1 or not may_take(M, protected, i, s):
             s += 1
             continue
@@ -193,10 +191,10 @@ def best_place(M, st, protected, i, left, least, most, first, last):
         held = 0
         t = a
         for e in range(a, b + 1):
-            cost += slot_cost(M, i, e)
+            cost += M.slot_cost[i, e]
             held += M.units[e]
             while held - M.units[t] >= want and t < e:
-                cost -= slot_cost(M, i, t)
+                cost -= M.slot_cost[i, t]
                 held -= M.units[t]
                 t += 1
             if held == want or (held == want + 1 and over == 1 and M.units[e] > 1 and held <= room):
@@ -258,6 +256,12 @@ def next_back(M, st, n, by, lead):
 
 
 @kernel
+def small(most):
+    """Up to `most`, small ones oftener: a big stretch costs as many times more as it's longer."""
+    return np.random.randint(0, np.random.randint(0, most + 1) + 1)
+
+
+@kernel
 def remake(M, st, protected, touched):
     n = 0
     lead = pick_trouble(M, st) if np.random.random() < 0.7 else -1
@@ -274,13 +278,13 @@ def remake(M, st, protected, touched):
         late = max(early, M.due_slot[lead])
         first = np.random.randint(early, late + 1)
         units = max(2, M.need[lead] - st.placed[lead])
-        n = clear_stretch(M, st, lead, first, units + np.random.randint(0, units + 1), n)
+        n = clear_stretch(M, st, lead, first, units + small(units), n)
     else:
         s = pick_movable_slot(M, st)
         if s < 0:
             return 0
         a, _ = chunk_around(M, st, s)
-        n = clear_stretch(M, st, -1, a, 4 + np.random.randint(0, 45), n)
+        n = clear_stretch(M, st, -1, a, 4 + small(44), n)
     by = np.random.randint(0, 3)
     first_in = lead if np.random.random() < 0.5 else -1
     for _ in range(n):
@@ -293,6 +297,8 @@ def remake(M, st, protected, touched):
             units = min(units, M.amount_cap[i] - st.placed[i])
         put_back(M, st, protected, i, units)
         st.scratch[OUT, i] = BACK
+        if protected[i] and st.placed[i] < M.need[i]:
+            break  # what was on time no longer fits: the chain undoes this whatever the rest would be
     for q in range(n):
         touched[q] = st.scratch[LIST, q]
         st.scratch[OUT, touched[q]] = IN_WEEK
