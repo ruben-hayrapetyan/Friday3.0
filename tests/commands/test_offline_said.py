@@ -26,7 +26,9 @@ CANVAS_OFFLINE = "ConnectError: [Errno 8] nodename nor servname provided, or not
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    app = new_app(tmp_path)
+    app.do("settings_set", key="gmail", value={"enabled": True})  # off, Google's Gmail isn't read or said (24 Dec)
+    return app
 
 
 class TestGlassBox:
