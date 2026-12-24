@@ -348,13 +348,7 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
         "AND end_utc > ? AND start_utc < ? ORDER BY start_utc",
         [ctx.user_id, format_utc(lo), format_utc(hi)],
     )
-    fixed = [item_out(ctx, item_from_row(r)) for r in fixed_rows]
-    paused = paused_events(ctx, fixed_rows)
-    if paused:  # a break pauses it: it doesn't count as busy, and says why (core/vacations.py)
-        fixed = [f.model_copy(update={"left_out": "paused"}) if f.id in paused else f for f in fixed]
-    if not inp.with_hidden:  # a calendar you hid shows only in the plan, under Show (planner/hidden.py)
-        fixed = [f for f in fixed if not f.hidden_calendar]
-    fixed = optional_marked(ctx, fixed, blocks)
+    fixed, paused = events_drawn(ctx, fixed_rows, blocks, inp.with_hidden)
     hours = hours_by_date(ctx, blocks)
     plan_id = saved["id"] if saved else None
     return PlanOut(
@@ -367,6 +361,19 @@ def plan(ctx: Ctx, inp: RangeInput) -> PlanOut:
         sessions=sittings(ctx, lo, hi),
         paused=paused,
     )
+
+
+def events_drawn(
+    ctx: Ctx, found: list[dict[str, Any]], blocks: list[BlockOut], with_hidden: bool
+) -> tuple[list[ItemOut], list[int]]:
+    """Those events (rows of `items`) as the calendar draws them, and which of them a break pauses."""
+    fixed = [item_out(ctx, item_from_row(r)) for r in found]
+    paused = paused_events(ctx, found)
+    if paused:  # a break pauses it: it doesn't count as busy, and says why (core/vacations.py)
+        fixed = [f.model_copy(update={"left_out": "paused"}) if f.id in paused else f for f in fixed]
+    if not with_hidden:  # a calendar you hid shows only in the plan, under Show (planner/hidden.py)
+        fixed = [f for f in fixed if not f.hidden_calendar]
+    return optional_marked(ctx, fixed, blocks), paused
 
 
 def hours_by_date(ctx: Ctx, blocks: list[BlockOut]) -> dict[str, float]:

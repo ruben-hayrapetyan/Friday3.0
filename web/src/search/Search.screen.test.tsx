@@ -276,3 +276,30 @@ describe("settings in search", () => {
     await waitFor(() => expect(route()).toBe("/settings/updates"))
   })
 })
+
+// 24 Dec, the audit: a holiday was "Thu 12am", "Thu, Nov 26, 12am" further off, and "12am" on its own day
+describe("a whole-day event found", () => {
+  it("says its day and no time; a timed one says both, at midnight too", async () => {
+    const { today } = await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+    const event = (id: number, title: string, start: string, end: string) => ({ id, title, start, end, when: "fixed", status: "todo", series_id: null })
+    const events = stub("events", () => [
+      event(9001, "Zeal today", `${day(0)}T00:00`, `${day(1)}T00:00`),
+      event(9002, "Zeal soon", `${day(2)}T00:00`, `${day(3)}T00:00`),
+      event(9003, "Zeal trip", `${day(20)}T00:00`, `${day(23)}T00:00`),
+      event(9004, "Zeal night train", `${day(2)}T00:00`, `${day(2)}T06:00`),
+    ])
+    try {
+      const { user } = await openFriday("/")
+      await search(user, "zeal")
+      const said = async (title: string) => (await dialog().findByRole("button", { name: new RegExp(title) }, { timeout: 5000 })).textContent
+      const weekday = new Date(`${day(2)}T12:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })
+      expect(await said("Zeal today")).toBe("Zeal todaytoday")
+      expect(await said("Zeal soon")).toBe(`Zeal soon${weekday}`)
+      expect(await said("Zeal trip")).toMatch(/^Zeal trip\w{3}, \w{3} \d+$/)
+      expect(await said("Zeal night train")).toBe(`Zeal night train${weekday} 12am`)
+    } finally {
+      events.restore()
+    }
+  })
+})

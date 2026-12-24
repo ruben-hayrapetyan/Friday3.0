@@ -79,6 +79,18 @@ describe("readTimeRange", () => {
       expect(long("9am–midnight")).toBe("2026-12-25T09:00 2026-12-28T00:00") // the end of its last day
       expect(long("10am")).toBe("2026-12-25T10:00 2026-12-27T18:00") // a start alone keeps the length
     })
+    // 24 Dec, the audit: one through Saturday, kept as ending Sunday at 12am, given "9am-11pm" ended Sunday at 11pm
+    it("one that ends at midnight is on the day before that: a new end is on its last day", () => {
+      const through = { start: "2026-12-25T09:00", end: "2026-12-27T00:00" }
+      expect(long("9am-11pm", through)).toBe("2026-12-25T09:00 2026-12-26T23:00")
+      expect(long("9am-5pm", through)).toBe("2026-12-25T09:00 2026-12-26T17:00")
+      expect(long("9–11", through)).toBe("2026-12-25T09:00 2026-12-26T23:00") // the half nearest the old end, the day's end
+      expect(long("9am-midnight", through)).toBe("2026-12-25T09:00 2026-12-27T00:00")
+      expect(long("10am-12am", through)).toBe("2026-12-25T10:00 2026-12-27T00:00")
+      expect(long("10am", through)).toBe("2026-12-25T10:00 2026-12-27T01:00") // a start alone keeps the length
+      const night = { start: "2026-12-24T00:00", end: "2026-12-25T00:00" } // a day from midnight to midnight
+      expect(long("12am-11pm", night)).toBe("2026-12-24T00:00 2026-12-24T23:00")
+    })
     it("one just over a day can end the same time or earlier the next day, never before it starts", () => {
       const day = { start: "2026-12-25T18:00", end: "2026-12-26T18:00" }
       expect(long("6pm–5pm", day)).toBe("2026-12-25T18:00 2026-12-26T17:00")

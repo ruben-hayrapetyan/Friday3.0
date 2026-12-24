@@ -16,6 +16,13 @@ describe("change list", () => {
     expect(summary({ late_hours: { PS5: 1.5 } })).toBe("Nothing moves · PS5 1h 30m late")
   })
 
+  // 24 Dec, the audit: a preview that moved one thing read "1 item change"
+  it("one item changes, several change", () => {
+    expect(summary({ added: [block(1, "essay", "2026-10-20T14:00")] })).toBe("1 item changes · all deadlines met")
+    expect(summary({ added: [block(1, "essay", "2026-10-20T14:00"), block(1, "essay", "2026-10-21T14:00")] })).toBe("1 item changes · all deadlines met")
+    expect(summary({ removed: [block(1, "essay", "2026-10-20T14:00"), block(2, "book", "2026-10-20T14:00")] })).toBe("2 items change · all deadlines met")
+  })
+
   it("a preview names only what the change makes later (18 Nov: Push said an overdue draft was 11.02 h late)", () => {
     const draft = { late_hours: { "edit article draft": 11.02 } }
     expect(summary({ ...draft, late_hours_before: { "edit article draft": 11.02 } })).toBe("Nothing moves · nothing new is late")

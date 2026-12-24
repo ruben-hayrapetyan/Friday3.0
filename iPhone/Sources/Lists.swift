@@ -324,14 +324,9 @@ extension Snapshot {
             let late = open.filter { overdue($0) && $0.stillMatters }
             if !late.isEmpty { out.append(("Overdue", late, true)) }
             let end = Words.adding(7, to: today) ?? today, words = self.words
-            // after midnight, what's due by your day start is still today's; by day, as one due at 3am comes before one
-            // due at your day start, which is the day before's
-            let day = { (t: Todo) -> String in max(words.dueDay(t.due!), today) }
-            let ahead = open.filter { !overdue($0) && day($0) < end }.sorted { (day($0), $0.due!, $0.id) < (day($1), $1.due!, $1.id) }
-            for todo in ahead {
-                let name = Lists.dueDay(day(todo), today: today)
-                if out.last?.name == name, !out.last!.red { out[out.count - 1].todos.append(todo) } else { out.append((name, [todo], false)) }
-            }
+            // under the day its row says it's due; past midnight, one still due at the end of the night is today's
+            let days = Dictionary(grouping: open.filter { !overdue($0) }) { max(words.dueDay($0.due!), today) }
+            for (day, due) in days.sorted(by: { $0.key < $1.key }) where day < end { out.append((Lists.dueDay(day, today: today), due, false)) }
         } else {
             let key = { (t: Todo) -> String in
                 switch view.group {

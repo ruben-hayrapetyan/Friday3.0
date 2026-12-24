@@ -13,7 +13,7 @@ import { Box, H, Icon, Seg, Switch } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { applyActions } from "@/dialogs/AskClaude"
 import { waiting } from "@/dialogs/asking"
-import { runCommand, useCommand } from "@/hooks/useCommand"
+import { asOne, runCommand, takeBack, undoAll, useCommand } from "@/hooks/useCommand"
 import { useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
 import { spoken } from "@/lib/aiName"
@@ -62,11 +62,20 @@ export function RulesPage() {
     if (rule && editing?.rule.name !== rule.name) setEditing({ rule, opened: Date.now() })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, rules.length])
-  const edit = (rule: RuleOut | null) => {
-    setEditing(rule ? { rule, opened: Date.now() } : null)
+  const edit = (rule: RuleOut) => {
+    setEditing({ rule, opened: Date.now() })
     if (params.has("edit") || params.has("text")) setParams({}, { replace: true })
   }
-  const row = (r: RuleOut) => <RuleRow key={r.name} rule={r} locked={owned} byName={byName} editing={editing?.rule.name === r.name} onEdit={() => edit(r)} />
+  /** The edit opened then, done with; another opened since stays (24 Dec, the audit: a save answered late closed the
+   * next rule's edit, with what was typed in it). */
+  const close = (opened: number) => {
+    setEditing((now) => (now?.opened === opened ? null : now))
+    if (params.has("edit") || params.has("text")) setParams({}, { replace: true })
+  }
+  const row = (r: RuleOut) => (
+    // a rule deleted isn't left open to edit (24 Dec, the audit: Save then said "no rule named you:no-work-after-10pm")
+    <RuleRow key={r.name} rule={r} locked={owned} byName={byName} editing={editing?.rule.name === r.name} onEdit={() => edit(r)} onDelete={() => editing?.rule.name === r.name && close(editing.opened)} />
+  )
   return (
     <>
       <div className="fr-page-head">
@@ -85,7 +94,7 @@ export function RulesPage() {
                 Tell Friday how you work, in your own words. A rule changes how it plans ("no work after 10pm"); a note changes how it reads your mail, calendars and documents ("labs are done in the lab session"). Rules marked Always never bend; the rest bend when they must.
               </span>
             </div>
-            {owned ? <span className="fr-kicker">Your rules are set in friday.toml; change them there.</span> : <NewRule editing={editing} start={params.get("text") ?? ""} onDone={() => edit(null)} />}
+            {owned ? <span className="fr-kicker">Your rules are set in friday.toml; change them there.</span> : <NewRule editing={editing} start={params.get("text") ?? ""} onDone={close} />}
             <div data-tour="week-paces" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0 4px" }}>
               <span style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ fontWeight: 500 }}>Your week</span>
@@ -152,7 +161,7 @@ type ClaudeReading = { busy: boolean; began?: number; error?: string; answer?: S
 /** What the box is editing: a rule, and when its pencil was pressed (pressed again, it opens afresh). */
 type Editing = { rule: RuleOut; opened: number } | null
 
-function NewRule({ editing, start, onDone }: { editing: Editing; start: string; onDone: () => void }) {
+function NewRule({ editing, start, onDone }: { editing: Editing; start: string; onDone: (opened: number) => void }) {
   const { layout } = useShell() // a phone's box a line of its own
   const navigate = useNavigate()
   const client = useQueryClient()
@@ -161,7 +170,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const llm = useInbox().data?.llm as { ready?: boolean } | undefined
   const demo = !!useStatus().data?.demo // the demo's stand-in AI
   const aiName = useAi().name
-  const strengths = new Map((useRules().data ?? []).map((r) => [r.name, r.strength]))
+  const rules = useRules().data ?? []
+  const strengths = new Map(rules.map((r) => [r.name, r.strength]))
   const [text, setText] = useState(start)
   const [overrides, setOverrides] = useState<Record<string, unknown>>({})
   // What's in the What and number boxes, letter for letter; only a part that means something goes into `overrides`
@@ -183,8 +193,12 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const dropAnswer = () => (wait.current?.abort(), setClaude(null))
   useEffect(() => () => wait.current?.abort(), [])
   const [failed, setFailed] = useState<string | null>(null) // ↩ pressed and Friday didn't answer: said under the box
+  const clear = () => (setText(""), uncorrect(), setBase({}), setStrength(null), dropAnswer(), setFailed(null))
+  const wasEditing = useRef(false)
   useEffect(() => {
-    if (!editing) return
+    // the edit closed (saved, canceled, its rule deleted): the box is a new rule's again, empty
+    if (!editing) return void (wasEditing.current && clear(), (wasEditing.current = false))
+    wasEditing.current = true
     setText(editing.rule.words ?? "")
     setBase((editing.rule.reading as Record<string, unknown>) ?? {})
     uncorrect()
@@ -193,7 +207,11 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
     setFailed(null)
     box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })
     input.current?.focus()
-  }, [editing])
+  }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What's in the box when an answer comes: words typed since are the next rule's, and stay (24 Dec, the audit)
+  const words = useRef(text)
+  words.current = text
+  const clearOf = (sent: string) => words.current === sent && clear()
   const sent = yours && text === yours.words ? { ...base, ...overrides } : overrides
   const typed = JSON.stringify({ text, overrides: sent, editing: yours?.name ?? "" })
   const settled = useSettled(typed, 200)
@@ -219,7 +237,23 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
     notes.add(text)
     clear()
   }
-  const switchOff = useCommand("rule_set", { label: () => "Switched off" })
+  /** The new rule in and the one it contradicts off, as one change: one message, whose Undo (and ⌘Z) takes back both
+   * (24 Dec, the audit: two messages, one Undo refused and the other leaving both rules on). Refused halfway, neither. */
+  const addInstead = async (input: CommandInput<"rule_add">, other: string): Promise<boolean> => {
+    let said = ""
+    const ids = await asOne(async () => {
+      const added = await runCommand(client, toast, "rule_add", input, { part: true })
+      if (!added) return []
+      const made = added.command_id == null ? [] : [added.command_id]
+      const off = await runCommand(client, toast, "rule_set", { name: other, enabled: false }, { part: true })
+      if (!off) return await takeBack(client, made), []
+      said = added.result.message ?? "Added"
+      return off.command_id == null ? made : [...made, off.command_id]
+    })
+    // nothing kept yet, in What if: its changes say so
+    if (ids.length) toast({ message: `${said}. Switched off “${rules.find((r) => r.name === other)?.sentence ?? "the other"}”`, action: { label: "Undo", run: () => void undoAll(client, toast, ids) } })
+    return !!said
+  }
   const reading = preview?.reading as Reading | null | undefined
   const chosen = strength ?? ((preview?.strength as Strength) || "Prefer")
   const unread = !!text.trim() && !!preview && !reading
@@ -231,8 +265,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   // Asking the AI: what Friday couldn't read, or what it read and you'd rather the AI read (8 Nov: "the deterministic
   // interpretation might be wrong").
   const asking = unread || !!claude
-  const clear = () => (setText(""), uncorrect(), setBase({}), setStrength(null), dropAnswer(), setFailed(null))
-  const cancel = () => (clear(), onDone())
+  const cancel = () => editing && onDone(editing.opened)
   /** What Friday couldn't read, to Claude, answered here (no dialog): its rules, ticked, for ↩ or Add to apply. */
   const askInline = async () => {
     wait.current?.abort()
@@ -250,7 +283,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   }
   const applyClaude = async () => {
     const answer = claude?.answer
-    if (answer && (await applyActions(claude.kept.map((i) => answer.actions[i]), client, toast))) clear()
+    if (answer && (await applyActions(claude.kept.map((i) => answer.actions[i]), client, toast))) clearOf(text)
   }
   /** ↩ or the button: add what Friday read (or save the rule you're editing), or hand what it couldn't read to
    * Claude. Read again if typing ran ahead. */
@@ -266,7 +299,9 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
       if (yours) {
         if (!now.reading || now.also?.length) return
         const update = { sentence: now.sentence, strength: chosen, words: text, reading: now.reading }
-        if (await save({ name: yours.name, text, overrides: sent as Record<string, never>, strength: chosen }, changed(yours.name, update))) cancel()
+        const saved = await save({ name: yours.name, text, overrides: sent as Record<string, never>, strength: chosen }, changed(yours.name, update))
+        // words changed since stay, to save next; not of a rule that became another, which has a new name
+        if (saved && (words.current === text || now.starts_over)) cancel()
         return
       }
       if (!now.reading || claude) {
@@ -276,10 +311,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
         if (claude.kept.length) await applyClaude()
         return
       }
-      if (await add({ text, overrides: overrides as Record<string, never>, strength: strength ?? ((now.strength as Strength) || "Prefer") })) {
-        if (replacing) await switchOff({ name: replacing, enabled: false })
-        clear()
-      }
+      const input = { text, overrides: overrides as Record<string, never>, strength: strength ?? ((now.strength as Strength) || "Prefer") }
+      if (await (replacing ? addInstead(input, replacing) : add(input))) clearOf(text)
     } finally {
       sending.current = false
     }
@@ -291,7 +324,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
     if (value !== null) set({ [part]: value })
   }
   const unanswered = failed ?? (readingQuery.error ? errorWords(readingQuery.error) : null)
-  if (editing && !yours) return <BuiltInEdit key={editing.opened} rule={editing.rule} onDone={onDone} />
+  if (editing && !yours) return <BuiltInEdit key={editing.opened} rule={editing.rule} onDone={() => onDone(editing.opened)} />
   const label = yours ? "Save" : !asking || !ai ? (all.length > 1 ? `Add ${all.length} rules` : "Add rule") : claude?.busy ? `Asking ${aiName}…` : claude?.answer?.actions.length ? `Add ${claude.kept.length > 1 ? `${claude.kept.length} rules` : "rule"}` : claude?.answer ? "Ask again" : `Ask ${aiName}`
   const blocked = half || (lacks !== undefined && !claude) ? true : yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
   return (
@@ -389,7 +422,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
               )}
               {yours && all.length > 1 && <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>An edit is one rule: say one here, and add the others as new rules.</span>}
               {lacks ? (
-                all.length === 1 && !NO_BOXES.includes(reading.kind) && <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
+                all.length === 1 && !NO_BOXES.includes(reading.kind) && !(yours && reading.kind === "spacing") && <Fields reading={reading} overrides={overrides} typedIn={typedIn} onSet={set} onType={type} onReset={uncorrect} />
               ) : all.length > 1 ? (
                 <>
                   <span className="fr-kicker">{preview.effect}{chosen === "Always" ? ", and never bends." : ", unless it has to."}</span>
@@ -584,8 +617,8 @@ function Conflict({ conflict: c, mine, theirs, onReplace }: { conflict: Schemas[
 /** Words as a reader compares them: no case, punctuation or extra spaces. */
 const same = (words: string) => words.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 
-function RuleRow(props: { rule: RuleOut; locked: boolean; byName: Map<string, RuleOut>; editing: boolean; onEdit: () => void }) {
-  const { rule, locked, byName, editing, onEdit } = props
+function RuleRow(props: { rule: RuleOut; locked: boolean; byName: Map<string, RuleOut>; editing: boolean; onEdit: () => void; onDelete: () => void }) {
+  const { rule, locked, byName, editing, onEdit, onDelete } = props
   const said = (name: string) => byName.get(name)?.sentence ?? name
   const setRule = useRuleCommand("rule_set", () => "Saved")
   const set = (input: { name: string; enabled?: boolean; strength?: Strength }) => setRule(input, changed(input.name, input))
@@ -646,14 +679,14 @@ function RuleRow(props: { rule: RuleOut; locked: boolean; byName: Map<string, Ru
           <button className="btn btn-icon btn-ghost" onClick={onEdit} aria-label="Edit rule" aria-pressed={editing} title={rule.words != null ? "Change its words, its reading or its strength" : "Change its number or its strength"} style={{ width: 28, height: 28, color: editing ? "var(--color-accent-300)" : "var(--color-neutral-500)" }}>
             <Icon name="pencil-simple" />
           </button>
-          <button className="btn btn-icon btn-ghost" onClick={() => remove({ name: rule.name })} aria-label="Delete rule" style={{ width: 28, height: 28, color: "var(--color-neutral-500)" }}>
+          <button className="btn btn-icon btn-ghost" onClick={() => (onDelete(), remove({ name: rule.name }))} aria-label="Delete rule" style={{ width: 28, height: 28, color: "var(--color-neutral-500)" }}>
             <Icon name="trash" />
           </button>
         </span>
       ) : (
         <span />
       )}
-      {asking && <Why rule={rule} onAnswer={(winner, loser) => win({ winner, loser })} />}
+      {asking && <Why rule={rule} onAnswer={async (winner, loser) => !!(await win({ winner, loser }))} />}
       {rule.enabled &&
         (rule.contradicts ?? []).map((c) => (
           <Contradiction key={c.other} rule={rule} other={byName.get(c.other)} conflict={c} locked={locked} onWin={(winner, loser) => win({ winner, loser })} onOff={() => set({ name: rule.name, enabled: false })} />
@@ -704,13 +737,15 @@ function Contradiction(props: { rule: Schemas["RuleOut"]; other?: Schemas["RuleO
  * weighed far higher (a few seconds), another rule it clashes with and why ("finishing Lab 9 2 days sooner splits it
  * into 3 sittings instead of 1"). Which should win is asked only of a clash your answer decides (15 Nov: "if clashes
  * are problematic, ask in inbox about them, else, add the because"); the Inbox asks it too. Stays open once answered. */
-function Why({ rule, onAnswer }: { rule: RuleOut; onAnswer: (winner: string, loser: string) => void }) {
+function Why({ rule, onAnswer }: { rule: RuleOut; onAnswer: (winner: string, loser: string) => Promise<boolean> }) {
   const why = useQuery({ queryKey: ["rule_why", rule.name], queryFn: () => query("rule_why", { name: rule.name }), staleTime: 30_000 })
   const found = useQuery({ queryKey: ["rule_clash", rule.name], queryFn: () => query("rule_clash", { name: rule.name }), staleTime: 60_000 })
   const [answered, setAnswered] = useState<string | null>(null)
   const clash = found.data
   const lines = why.data?.lines ?? []
-  const answer = (winner: string, loser: string, said: string) => (onAnswer(winner, loser), setAnswered(said))
+  // said once it's saved (24 Dec, the audit: "wins from now on", beside the refusal)
+  const answer = async (winner: string, loser: string, said: string) => (await onAnswer(winner, loser)) && setAnswered(said)
+  const unread = [why, found].filter((q) => q.error && !q.data) // not looked at yet, which isn't the same as not found
   return (
     <div style={{ gridColumn: "2 / -1", display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", borderRadius: "var(--radius-md)", background: "var(--color-bg)" }}>
       {why.isLoading ? (
@@ -747,9 +782,17 @@ function Why({ rule, onAnswer }: { rule: RuleOut; onAnswer: (winner: string, los
             </>
           ) : null}
         </>
-      ) : !why.isLoading && !lines.length ? (
+      ) : !why.isLoading && !lines.length && !unread.length ? (
         <span className="fr-kicker">Friday couldn’t tell what took that time in this plan.</span>
       ) : null}
+      {unread.length > 0 && (
+        <span role="alert" style={{ fontSize: 13, color: "var(--fr-due)", textWrap: "pretty" }}>
+          What took that time couldn’t be read: {errorWords(unread[0].error)}{" "}
+          <button className="fr-link" onClick={() => unread.forEach((q) => void q.refetch())}>
+            Try again
+          </button>
+        </span>
+      )}
     </div>
   )
 }

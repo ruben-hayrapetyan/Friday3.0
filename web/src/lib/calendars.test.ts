@@ -65,6 +65,33 @@ describe("two different calendars with one name are both listed", () => {
   })
 })
 
+// 24 Dec, the audit: with a "Work" in two Google accounts, both on the Mac too, the menu had three entries for the two:
+// Friday names the second account's by its address, which was read as another name
+describe("two Google accounts that each have a Work, both on the Mac too", () => {
+  const cal = (id: string, name: string, account: string, on: boolean) => ({ id, name, account, on, writable: true })
+  // the names Friday gives them (commands/fetching.py named, commands/mac.py source_names)
+  const ga = (on: boolean) => cal("Ga", "Work", "a@x.com", on)
+  const gb = (on: boolean) => cal("Gb", "Work (b@x.com)", "b@x.com", on)
+  const ma = (on: boolean) => cal("Ma", "Work (a@x.com)", "a@x.com", on)
+  const mb = (on: boolean) => cal("Mb", "Work (b@x.com)", "b@x.com", on)
+  const ways: [string, boolean, boolean][] = [["the Mac", false, true], ["Google", true, false], ["neither", false, false]]
+  for (const [wayA, aGoogle, aMac] of ways)
+    for (const [wayB, bGoogle, bMac] of ways)
+      it(`a's read through ${wayA}, b's through ${wayB}: each listed once, the way it's read`, () => {
+        const want = [aMac ? "Ma" : "Ga", bMac ? "Mb" : "Gb"]
+        for (const mac of [[ma(aMac), mb(bMac)], [mb(bMac), ma(aMac)]])
+          expect(newEventTargets([ga(aGoogle), gb(bGoogle)], mac).map((t) => t.id)).toEqual(want)
+      })
+  it("a Mac that says only “Google” can't say whose each is: all are listed, none guessed away", () => {
+    const mac = [cal("M1", "Work (Google)", "Google", true), cal("M2", "Work (Google) 2", "Google", false)]
+    expect(newEventTargets([ga(false), gb(true)], mac).map((t) => t.id)).toEqual(["Ga", "Gb", "M1", "M2"])
+  })
+  it("one account's Work isn't the other's, when only one is on the Mac", () => {
+    expect(newEventTargets([ga(true), gb(true)], [cal("Mb", "Work", "b@x.com", false)]).map((t) => t.id)).toEqual(["Ga", "Gb"])
+    expect(newEventTargets([ga(false), gb(false)], [cal("Mb", "Work", "b@x.com", true)]).map((t) => t.id)).toEqual(["Ga", "Mb"])
+  })
+})
+
 describe("the category a new event wears before the server answers", () => {
   // The categories of 28 Oct, in order: the first whose pattern finds the title wins, without regard to case.
   const categories = [

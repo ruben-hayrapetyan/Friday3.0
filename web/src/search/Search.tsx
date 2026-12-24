@@ -16,6 +16,7 @@ import { useHorizon, useProjects } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { startWhen, when } from "@/lib/format"
 import { nextBlocks } from "@/lib/todo"
+import { isWholeDay } from "@/plan/wholeDay"
 import { useLook } from "@/theme/LookProvider"
 import { draftOf } from "@/shell/EventPane"
 import { useShell } from "@/shell/ShellContext"
@@ -30,6 +31,13 @@ interface Hit {
   icon?: string
   swatch?: string
   run: () => void
+}
+
+/** When an event starts; a whole-day one's day alone (24 Dec, the audit: a holiday was "Thu 12am"). */
+function startSaid(e: { start?: string | null; end?: string | null }, today: string): string {
+  if (!e.start) return ""
+  const day = e.start.slice(0, 10)
+  return isWholeDay(e) ? (day === today ? "today" : startWhen(day, today)) : startWhen(e.start, today)
 }
 
 export function Search() {
@@ -72,7 +80,7 @@ export function Search() {
           key: `e${e.id}`,
           label: e.title,
           icon: e.series_id != null ? "repeat" : "calendar-blank",
-          meta: e.start ? startWhen(e.start, today) : "",
+          meta: startSaid(e, today),
           run: go(() => {
             const day = (e.start ?? today).slice(0, 10)
             setPlace({ view: place.view === "month" ? 1 : place.view, first: day })

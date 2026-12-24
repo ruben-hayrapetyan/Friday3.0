@@ -46,6 +46,13 @@ def when(s: dict[str, Any]) -> str:
     return s["fields"].get("start") or s["fields"].get("due") or ""
 
 
+def when_said(s: dict[str, Any]) -> str:
+    """`when`, for you to read: a whole-day event's date alone, as every list says it (core/time.py starts_local)."""
+    start, end = s["fields"].get("start") or "", s["fields"].get("end") or ""
+    whole = start.endswith("T00:00") and end.endswith("T00:00") and end > start
+    return start[:10] if whole else when(s)
+
+
 def lead(instances: list[dict[str, Any]]) -> dict[str, Any]:
     """The event itself, rather than the exam prep a repeating quiz brings along."""
     return next((s for s in instances if s["fields"].get("preset") != "Exam prep"), instances[0])
@@ -82,7 +89,7 @@ def calendar_repeats(ctx: Ctx, inp: Empty) -> list[RepeatFound]:
                 calendar=first["calendar"],
                 pattern=pattern(ctx, batch, instances),
                 count=len({when(s)[:10] for s in instances}),
-                first=when(instances[0]) or None,
+                first=when_said(instances[0]) or None,
                 tag=first["fields"].get("area") or course_tag(first["fields"].get("title", ""), tags),
                 location=first["fields"].get("location"),
             )

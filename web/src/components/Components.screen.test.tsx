@@ -266,6 +266,11 @@ describe("a due date", () => {
     expect(screen.getAllByText(/over|ago|late/).length + screen.getAllByText("not recorded").length).toBeGreaterThan(0)
     expect(screen.getByText("not recorded")).toBeTruthy()
   })
+  // 24 Dec, the audit: the row said "Due Tue, Dec 30, end of day" and its tooltip "Due Wed, Dec 31, 4am"
+  it("names one day for one due at the end of a day, in the row and on hover", () => {
+    render(<DueLabel due="2098-12-31T04:00" />, { wrapper })
+    expect(screen.getByText("Due Tue, Dec 30, end of day").getAttribute("title")).toBe("Due Tue, Dec 30, end of day")
+  })
 })
 
 describe("an estimate, nudged", () => {

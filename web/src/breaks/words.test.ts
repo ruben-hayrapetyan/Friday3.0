@@ -68,6 +68,21 @@ describe("what's due during a break", () => {
     ]
     expect(dueInside(items, "2026-11-18", "2026-11-22").map((i) => i.title)).toEqual(["Lab report"])
   })
+  // 24 Dec, the audit: "7 things: read 20 min, read 20 min, read 20 min and 4 more. Planned in the days before it
+  // starts." over "Repeating tasks: Not planned": a repeat's times in a break are left out, or planned on their own days
+  it("is no repeating to-do: the Repeating tasks row says what happens to those", async () => {
+    const { dueInside } = await import("./BreakDialog")
+    const daily = [24, 25, 26].map((d) => ({ title: "read 20 min", due: `2026-10-${d}T04:00`, preset: "Reading", when: "window", series_id: 3 }))
+    const quiz = { title: "Weekly quiz", due: "2026-10-26T10:00", preset: "Assignment", when: "window", series_id: 4 }
+    const essay = { title: "Essay", due: "2026-10-26T17:00", preset: "Assignment", when: "window", series_id: null }
+    expect(dueInside([...daily, quiz, essay], "2026-10-24", "2026-10-30").map((i) => i.title)).toEqual(["Essay"])
+  })
+  it("goes by the day its row says: the end of the last day is in it, the end of the day before it isn't", async () => {
+    const { dueInside } = await import("./BreakDialog")
+    const at = (title: string, due: string) => ({ title, due, preset: "Assignment", when: "window" })
+    const items = [at("Before", "2026-10-26T04:00"), at("First morning", "2026-10-26T09:00"), at("Last day's end", "2026-11-02T04:00"), at("After", "2026-11-02T09:00")]
+    expect(dueInside(items, "2026-10-26", "2026-11-01").map((i) => i.title)).toEqual(["First morning", "Last day's end"])
+  })
 })
 
 describe("a break day in the month (found in the review, 18 Nov: it drew planned times and paused classes)", () => {

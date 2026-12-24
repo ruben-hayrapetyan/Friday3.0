@@ -28195,6 +28195,19 @@
       "title": "Learned",
       "default": []
      },
+     "known": {
+      "items": {
+       "$ref": "#/components/schemas/MealLearnedOut"
+      },
+      "type": "array",
+      "title": "Known",
+      "default": []
+     },
+     "known_days": {
+      "type": "integer",
+      "title": "Known Days",
+      "default": 0
+     },
      "weeks": {
       "type": "integer",
       "title": "Weeks",

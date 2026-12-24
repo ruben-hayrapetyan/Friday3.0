@@ -4,7 +4,7 @@
 // has its due as a plain date (24 Dec, the audit: finished on time, it was "3d over" in red, and more every day).
 
 import { useClock } from "@/hooks/useClock"
-import { clockTime, dayLabel, dueLabel, when } from "@/lib/format"
+import { clockTime, dueLabel, fullDue, when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 
 export function DueLabel({ due, prefix = "Due ", routine = false, done = false }: { due: string; prefix?: string; routine?: boolean; done?: boolean }) {
@@ -19,7 +19,7 @@ export function DueLabel({ due, prefix = "Due ", routine = false, done = false }
     )
   const color = tone === "over" ? "var(--fr-due)" : tone === "soon" ? "var(--fr-warn)" : undefined
   return (
-    <span className="tnum" style={{ color }} title={`Due ${dayLabel(due.slice(0, 10))}, ${clockTime(due)}`}>
+    <span className="tnum" style={{ color }} title={`Due ${fullDue(due)}`}>
       {tone === "plain" ? `${prefix}${text}` : text}
     </span>
   )

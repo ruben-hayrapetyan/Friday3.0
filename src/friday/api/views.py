@@ -411,7 +411,7 @@ class WeekItem(Model):
     item_id: int
     title: str
     area: str | None
-    when: str  # local time: when it was finished, is due, or happens
+    when: str  # local time: when it was finished, is due, or happens; a whole-day event's date alone
     note: str = ""
 
 
@@ -550,7 +550,7 @@ class RepeatFound(Model):
     calendar: str
     pattern: str  # "Every Mon, Wed and Fri, 12:20–13:10"
     count: int  # how many times within the planning horizon
-    first: str | None  # the next one's start or due, local
+    first: str | None  # the next one's start or due, local; a whole-day event's date alone
     tag: str | None = None  # the course its title names, as a tag to start with ("CS 2110")
     location: str | None = None  # where it is, as the calendar says
 
@@ -883,7 +883,7 @@ class SeriesRow(Model):
     area: str | None
     fixed: bool  # a class or commitment at a set time, rather than flexible work
     pattern: str  # the repeat in words
-    next: str | None  # the next open occurrence's start or due, local
+    next: str | None  # the next open occurrence's start or due, local; a whole-day event's date alone
     source: str  # "you", or the feed or calendar it came from
     active: bool
     external: bool = False  # it repeats in a calendar, which makes its times: changed there, not here
@@ -1059,6 +1059,8 @@ class MealsOut(Model):
     again: str | None = None  # the meal you last had today, offered again when you aren't eating ("Another dinner")
     days: list[MealDayOut] = []  # the period's days, newest first
     learned: list[MealLearnedOut] = []  # what's usual in those days (the card's figures)
+    known: list[MealLearnedOut] = []  # what Friday learned from the last eight weeks: what it plans by
+    known_days: int = 0  # the days of one meal counted in those weeks, of the meal with most: `min_days` to be learned
     weeks: int = 2  # the period
     changes: list[MealChangeOut] = []  # routine lengths 10 minutes or more off what you take
     min_days: int = 4

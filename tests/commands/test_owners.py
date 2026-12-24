@@ -90,6 +90,15 @@ def test_the_timer_says_whose_it_is_too(app: App) -> None:
         ("prep for cs final", "CS Final", "prep for cs final"),
         ("Laundry", None, "Laundry"),
         ("Draft", "  Portfolio ", "Draft: Portfolio"),
+        # 24 Dec, the audit: a project "AI" was never said with "Email the TA", as "Email" has "ai" in it
+        ("Email the TA", "AI", "Email the TA: AI"),
+        ("Start outline", "Art", "Start outline: Art"),
+        ("Unit 12 notes", "Unit 1", "Unit 12 notes: Unit 1"),
+        ("Kapitel überarbeiten", "Über", "Kapitel überarbeiten: Über"),
+        ("Read about ai", "AI", "Read about ai"),
+        ("Slides (AI)", "AI", "Slides (AI)"),
+        ("Homework for C++ (draft)", "C++", "Homework for C++ (draft)"),  # not read as a pattern
+        ("Homework", "C++", "Homework: C++"),
     ],
 )
 def test_named(title: str, of: str | None, said: str) -> None:

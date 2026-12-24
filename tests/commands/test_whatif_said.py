@@ -1,6 +1,7 @@
 """What if, each kind of change said in words (a skip, a pin, a shove, a day's limits, an add that can't be made),
 a change that makes work less late, and routines left out of when work ends."""
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -114,7 +115,9 @@ def test_a_repeat_deleted_or_changed_is_tried_and_said_not_saved(app: App) -> No
     assert shown(out) == ["2026-10-19"]
     out = tried(app, ("series_edit", {"id": series, "every": "tue,thu", "from_date": "2026-10-21"}))
     assert [(c["said"], c["error"]) for c in out["changes"]] == [("Change Gym to every Tue and Thu, from Wed on", None)]
-    assert shown(out) == ["2026-10-19", "2026-10-22"]
+    # every time of it, past the days asked for too (24 Dec, the audit: the old ones were drawn)
+    assert shown(out)[:4] == ["2026-10-19", "2026-10-22", "2026-10-27", "2026-10-29"]
+    assert {date.fromisoformat(day).weekday() for day in shown(out)[1:]} == {1, 3}
     whole = tried(app, ("series_delete", {"id": series}), ("series_edit", {"id": 999, "every": "tue"}))
     assert [c["said"] for c in whole["changes"]] == [
         "Delete Gym, every time to come",

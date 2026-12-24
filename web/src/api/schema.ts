@@ -8767,6 +8767,16 @@ export interface components {
              */
             learned?: components["schemas"]["MealLearnedOut"][];
             /**
+             * Known
+             * @default []
+             */
+            known?: components["schemas"]["MealLearnedOut"][];
+            /**
+             * Known Days
+             * @default 0
+             */
+            known_days?: number;
+            /**
              * Weeks
              * @default 2
              */
