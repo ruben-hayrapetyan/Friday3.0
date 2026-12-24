@@ -60,7 +60,7 @@ const LONGEST_MIN = 4 * 60 // a meal or a nap, as Friday takes one (commands/eat
 /** Whether a meal or a nap this long can be saved. */
 export const saveable = (minutes: number | null): boolean => minutes === null || (minutes > 0 && minutes <= LONGEST_MIN)
 
-/** How long a meal or a nap was, or why it can't be saved as typed (24 Dec, the audit: Save was grey over "4h 30m" or
+/** How long a meal or a nap was, or why it can't be saved as typed (24 Dec, the audit: Save was gray over "4h 30m" or
  * "23h 30m", with no word why). */
 export function lengthSaid(minutes: number | null, what: "a meal" | "a nap"): string | undefined {
   if (minutes === null) return undefined

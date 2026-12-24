@@ -72,7 +72,7 @@ describe("a meal in Insights", () => {
     expect((screen.getByRole("textbox", { name: "Started" }) as HTMLInputElement).value).toMatch(/6:15/)
   })
 
-  // 24 Dec, the audit: Save was grey over "4h 30m" or "23h 30m", with no word why
+  // 24 Dec, the audit: Save was gray over "4h 30m" or "23h 30m", with no word why
   it.each([
     ["8pm", "12:30am", /4h 30m: a meal is at most 4 hours/],
     ["12:30pm", "12pm", /The end comes before the start/],
