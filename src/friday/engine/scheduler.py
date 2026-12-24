@@ -510,23 +510,47 @@ START_SEED_STEP = 100_003  # each start's repair seed apart from the next, so no
 def started(
     c: Compiled, built: np.ndarray, config: SchedulerConfig, cancel: np.ndarray, warm: bool, seed: int
 ) -> tuple[np.ndarray, dict[str, int]]:
-    """One start from the built plan, repaired with `seed`: late work placed again by due (warm), meals first when work
-    is late, and personal's overload start when that ends less late; with the deadlines value after each step."""
-    owner = repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
-    trace = {"repair": deadline_value(c, owner)}
-    if warm and could_be_less_late(c, owner) and (reordered := due_order(c, owner, config, cancel)) is not None:
-        owner = reordered
-        trace["due_order"] = deadline_value(c, owner)
+    """One start from the built plan, repaired with `seed`: late work placed again by due (warm), or the other
+    beginning when that ends less late (cold), then its meals put right; with the deadlines value after each step."""
+    if warm:
+        owner = repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
+        trace = {"repair": deadline_value(c, owner)}
+        if could_be_less_late(c, owner) and (reordered := due_order(c, owner, config, cancel)) is not None:
+            owner = reordered
+            trace["due_order"] = deadline_value(c, owner)
+    else:
+        owner, trace = less_late_beginning(c, built, config, cancel, seed)
     if (fed := meals_first(c, owner, config, cancel, seed)) is not None:
         owner = fed
         trace["meals_first"] = deadline_value(c, owner)
-    if not warm and trace["repair"] and trace["repair"] > c.least:
-        # personal's overload start: as many tasks on time as can be, kept only if it ends less late.
+    return owner, trace
+
+
+def less_late_beginning(
+    c: Compiled, built: np.ndarray, config: SchedulerConfig, cancel: np.ndarray, seed: int
+) -> tuple[np.ndarray, dict[str, int]]:
+    """The built plan repaired, or personal's overload start (as many tasks on time as can be) when that ends less
+    late. Side by side where there's a thread for it; the same one either way: when the first can't be bettered the
+    second isn't less late."""
+
+    def as_built() -> np.ndarray:
+        return repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
+
+    def fewest_late() -> np.ndarray:
         other = construct(c, order=fewest_late_order(c))
-        other = repair(c, other, config.repair_steps, seed, config.mending, cancel)
-        if valid(c, other) and deadline_value(c, other) < trace["repair"]:
-            owner = other
-            trace["fewest_late"] = deadline_value(c, owner)
+        return repair(c, other, config.repair_steps, seed, config.mending, cancel)
+
+    if config.sampler.threads > 1 and could_be_less_late(c, built):
+        with ThreadPoolExecutor(1) as pool:
+            second = pool.submit(fewest_late)
+            owner, other = as_built(), second.result()
+    else:
+        owner = as_built()
+        other = fewest_late() if could_be_less_late(c, owner) else owner
+    trace = {"repair": deadline_value(c, owner)}
+    if deadline_value(c, other) < trace["repair"] and valid(c, other):
+        owner = other
+        trace["fewest_late"] = deadline_value(c, owner)
     return owner, trace
 
 
