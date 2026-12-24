@@ -22,12 +22,14 @@ import os
 import sqlite3
 import threading
 from collections.abc import Callable
-from datetime import date, timedelta
+from contextlib import AbstractContextManager, nullcontext
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from friday.commands import updates
+from friday.commands.backups import backup, went_back
 from friday.commands.eating import decide
 from friday.commands.eventwrites import write_events
 from friday.commands.fetching import failing_sources, gone_calendars, returned_calendars, sync
@@ -59,8 +61,15 @@ WAKE_S = 30
 
 
 class JobLoop:
-    def __init__(self, db_path: Path, hub: Hub, supervisor: Supervisor | None, clock: Callable[[], int]):
-        self.db_path, self.hub, self.supervisor, self.clock = db_path, hub, supervisor, clock
+    def __init__(
+        self,
+        db_path: Path,
+        hub: Hub,
+        supervisor: Supervisor | None,
+        clock: Callable[[], int],
+        beside: Callable[[], AbstractContextManager[None]] = nullcontext,  # server/gate.py
+    ):
+        self.db_path, self.hub, self.supervisor, self.clock, self.beside = db_path, hub, supervisor, clock, beside
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self.loop, name="friday-jobs", daemon=True)
 
@@ -79,7 +88,8 @@ class JobLoop:
         conn = connect(self.db_path)
         while not self.stopping.is_set():
             try:
-                run_due(conn, self.clock(), self.hub, self.supervisor, self.db_path.parent / "backups")
+                with self.beside():
+                    run_due(conn, self.clock(), self.hub, self.supervisor, self.db_path.parent / "backups")
             except Exception:  # the database held too long, say: tried again next time, not the thread ended
                 log.exception("the job loop")
                 if conn.in_transaction:
@@ -239,7 +249,8 @@ def nightly(
     step("learning", lambda: learn_nightly(conn, now_utc, user_id))
     hub.publish("items.changed")
     today = to_local(now_utc, settings["time"].timezone).date()
-    step("backup", lambda: backup(conn, backups, settings["jobs"].backup_keep, today))
+    again = not went_back(conn, today, settings["time"].timezone, user_id)
+    step("backup", lambda: backup(conn, backups, settings["jobs"].backup_keep, today, again))
     if supervisor is not None:
         supervisor.request(0, warm=False, reason="nightly")
     if failed:
@@ -548,30 +559,6 @@ def boundary_passed(conn: sqlite3.Connection, now_utc: int, user_id: int) -> boo
         )
         is not None
     )
-
-
-def backup(conn: sqlite3.Connection, folder: Path, keep: int, today: date) -> Path:
-    """An online SQLite backup, one per day, keeping the newest `keep`. It's a day's backup once it's whole: a full
-    disk left an empty file by that name, which read as the day's and pushed a good one out (24 Dec, the second
-    audit); those there from before are cleared."""
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"friday-{today.isoformat()}.db"
-    unfinished = [*folder.glob("friday-*.db.part*"), *(f for f in folder.glob("friday-*.db") if not f.stat().st_size)]
-    for left in unfinished:
-        left.unlink()
-    part = target.with_name(f"{target.name}.part")
-    try:
-        copy = sqlite3.connect(part)
-        try:
-            conn.backup(copy)
-        finally:
-            copy.close()
-        part.replace(target)
-    finally:
-        part.unlink(missing_ok=True)
-    for old in sorted(folder.glob("friday-*.db"))[: -max(1, keep)]:  # today's always: `[:-0]` removed none
-        old.unlink()
-    return target
 
 
 def look_for_updates(

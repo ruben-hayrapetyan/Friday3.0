@@ -188,9 +188,15 @@ const STATES = [
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
   { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
+  // 24 Dec: Restore under "Back up": its list, what goes, and the way back to today
+  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore…"] },
+  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore…", "Wed, Dec 31, 2025, 3:30am"] },
+  { name: "restored", path: "/settings/integrations", answer: () => ({ backups: BACKUPS({ restored: "Wed, Dec 31, 2025, 3:30am", come_back: "a" }) }) },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
 ]
+
+const BACKUPS = (went = {}) => ({ backups: [["a", "today, 12:45pm", true], ["c", "last night, 3:30am", false], ["b", "Wed, Dec 31, 2025, 3:30am", false]].map(([file, name, before]) => ({ file, name, at: "2025-12-31T03:30", before })), restored: null, come_back: null, ...went })
 
 // A newer Friday to update to, as Settings → Updates would show one (a Friday run from its code never looks).
 const NOTES = (v) => ({ version: v, released: "2026-11-10", summary: `Friday ${v} plans around your shifts and reads your school's calendar feeds.`, new: ["Shifts from When I Work, Deputy and Homebase, planned around like classes"], changed: ["Settings open where you left them"], fixed: ["Sync now after the Mac wakes from sleep"] })

@@ -164,3 +164,8 @@ export async function query<N extends QueryName>(name: N, params?: QueryParams<N
   const text = search.toString()
   return inTurn(laneOf(name), async () => read(await fetch(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
 }
+
+/** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
+export async function sendBackup(file: Blob): Promise<{ file: string }> {
+  return read(await fetch("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
+}

@@ -2136,6 +2136,7 @@ Always-on targets on a Pi 5 or VM: about 3× those.
 - **A phone's browser:** Settings → Phone opens a second listener on the Mac's Tailscale address, and a phone pairs by scanning a QR code (`server/phone.py`).
 - **Data** lives in `server.data_dir` (`~/.local/share/friday/`): `friday.db`, `backups/`, `logs/`, `snapshots/` (failed solves) and `secrets.json` (Google tokens). Keys and passwords live in `secrets.toml` beside `friday.toml` (`~/.config/friday/`).
 - **Backups:** a nightly SQLite online backup, keeping `jobs.backup_keep` (14).
+- **Restore** (24 Dec, Settings → Integrations): one of those, or a file you downloaded (`POST /api/backup`, checked before anything else). `commands/restoring.py` brings a copy of it up to this version, backs up how things are now (`backups/before-*.db`, kept as many days as the nights), then swaps the rows in one SQLite transaction on the live database, so cut off anywhere it is the old one or the new. `server/gate.py` keeps commands, jobs, the planner and the placer out meanwhile, and a plan being made from before is let go. `commands/as_now.py` keeps what is true of now: tokens and paired phones, the AI, the phone and webhook settings, what was sent to your calendars (nothing is sent again; they are read again), and every number already given (none is given twice). Only you can do it: no assistant, token or phone.
 - **Always-on later:** a Pi 5 or a small Linux VM on the tailnet.
 - **Dev note:** keep the repo out of iCloud-synced `~/Documents`, or set `UV_PROJECT_ENVIRONMENT`.
 

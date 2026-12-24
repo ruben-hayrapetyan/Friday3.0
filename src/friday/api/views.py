@@ -153,7 +153,7 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
-    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
+    data_dir: str = ""  # the folder its data is kept in, your home as "~"
     generation: int
     plan_id: int | None
     plan_generation: int | None
@@ -626,6 +626,30 @@ class TestUserOut(Model):
     name: str | None = None  # the name the hub has for them, once the site knows the code or key
     known: bool | None = None  # the site knows it (True), doesn't (False), or hasn't been asked yet (None)
     device: bool = False  # joined with this device's own key (H233: an invite, or a swapped code); the key stays here
+
+
+class BackupOut(Model):
+    file: str
+    name: str  # "last night, 3:30am", "Wed, Dec 23, 3:30am"
+    at: str | None  # local; None for a new Friday's, with nothing in it
+    before: bool  # made just before you went back to another
+
+
+class BackupsOut(Model):
+    """The backups Friday keeps, newest first, and the one it went back to today, if it did."""
+
+    backups: list[BackupOut]
+    restored: str | None = None  # Friday is as it was then: "last night, 3:30am"
+    come_back: str | None = None  # the backup of today as it was before
+
+
+class BackupLook(Model):
+    """What going back to a backup would undo."""
+
+    file: str
+    name: str
+    said: str  # "What you did since then goes: 6 to-dos added, 4 ticked off."
+    nothing: bool  # you did nothing since
 
 
 class UpdateStatusOut(Model):
