@@ -38,8 +38,9 @@ The planner's search is written twice: in Python for numba (`src/friday/engine/`
 which Friday plans with, and in Rust (`search/`), for a browser or a phone, where numba can't run. They must make the
 same plan to the minute: `tests/engine/test_rust_search.py` runs the two side by side, from the random numbers up to
 whole made-up weeks, and a change to one needs the same change in the other. It builds the Rust itself and needs only
-`cargo` (without it, it's skipped); `uv run python -m tests.bench.same_search 0 100000` compares as many weeks as you
-like, about a second of one core each.
+`cargo` (without it, it's skipped, unless `FRIDAY_SEARCH_BUILT` names a library built elsewhere);
+`uv run python -m tests.bench.same_search 0 100000` compares as many weeks as you like, about a second of one core each.
+With `FRIDAY_SEARCH_LIB` naming a library, Friday itself plans by the Rust one: that's how to run any other test on it.
 
 The iPhone link (C145) is tested on both sides of iCloud: the server's in `tests/commands/test_phone_link.py` and
 `tests/system/test_phone_link_pipeline.py`, the stand-in for iCloud in `tests/phone/`, the Mac app's link in

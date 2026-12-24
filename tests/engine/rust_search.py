@@ -17,8 +17,9 @@ ENGINE = (construct, explain, gaps, least, repair, sampler, scheduler)
 
 @cache
 def library() -> Path:
-    """Built once a run; FRIDAY_SEARCH_LIB names one built elsewhere (for a server without Rust)."""
-    if given := os.environ.get("FRIDAY_SEARCH_LIB"):
+    """Built once a run; FRIDAY_SEARCH_BUILT names one built elsewhere (for a server without Rust). FRIDAY_SEARCH_LIB
+    is another thing: Friday itself plans by that one, so there'd be nothing left to compare it with."""
+    if given := os.environ.get("FRIDAY_SEARCH_BUILT"):
         return Path(given)
     if shutil.which("cargo") is None:
         pytest.skip("Rust isn't on this computer (cargo)", allow_module_level=True)

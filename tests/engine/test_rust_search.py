@@ -18,6 +18,7 @@ from friday.engine.construct import prepare_start
 from friday.engine.explain import per_rule, why_not
 from friday.engine.kernel import N_MOVES, State, item_violations, move_cumulative, new_state, protected_items
 from friday.engine.moves import add_dependents, touched_items
+from friday.engine.native import IN_RUST
 from friday.engine.problem import Problem
 from friday.engine.remake import propose
 from friday.engine.scheduler import schedule
@@ -216,6 +217,13 @@ def test_friday_makes_the_same_plan_with_either(seed: int, monkeypatch: pytest.M
     )
     mine = schedule(p, config)
     assert mine.plan == theirs.plan and mine.evaluation.rule_totals == theirs.evaluation.rule_totals
+
+
+def test_it_is_numbas_that_the_rust_search_is_held_to() -> None:
+    """With Friday planning by the Rust one already (FRIDAY_SEARCH_LIB) every test here would compare it with itself."""
+    modules = (kernel, chain, least)
+    held_to = [getattr(m, name) for name in IN_RUST for m in modules if hasattr(m, name)]
+    assert len(held_to) >= len(IN_RUST) and all(hasattr(f, "py_func") for f in held_to)
 
 
 WITHOUT_NUMBA = """
