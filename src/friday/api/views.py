@@ -42,6 +42,7 @@ class ParseOutput(Model):
     fields: dict[str, Any]
     spans: list[dict[str, Any]]
     warnings: list[str]
+    guess: GuessOut | None = None  # the length it gets when you say none, as adding it decides
 
 
 class Swap(Model):

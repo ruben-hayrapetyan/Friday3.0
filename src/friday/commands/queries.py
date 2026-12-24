@@ -37,6 +37,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
+from friday.commands.items import PARSED_UNITS, guess_before_adding
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
@@ -55,6 +56,7 @@ from friday.core.time import UNIT_MIN, format_utc, local_midnight, parse_utc, pl
 from friday.engine import executor
 from friday.engine.explain import Block
 from friday.engine.rules.prices import has_words
+from friday.estimate.durations import Guess
 from friday.planner.assemble import PlannedBlock
 from friday.planner.build import id_of, key_of
 from friday.planner.even_cut import prep_said
@@ -744,7 +746,29 @@ def parse_line(ctx: Ctx, inp: ParseInput) -> ParseOutput:
         tags = area_names(ctx.conn, ctx.user_id).values()
         if not fields.get("area") and (course := course_of(title, ctx.today.year, tags)):
             fields["area"] = course
-    return ParseOutput(fields=fields, spans=spans, warnings=result.warnings)
+    guess = guess_as_typed(ctx, inp, fields)
+    return ParseOutput(
+        fields=fields,
+        spans=spans,
+        warnings=result.warnings,
+        guess=GuessOut(minutes=guess.minutes, detail=guess.detail) if guess else None,
+    )
+
+
+def guess_as_typed(ctx: Ctx, box: ParseInput, line: dict[str, Any]) -> Guess | None:
+    """The length Friday would give the line in the add box, with what you picked beside it; none once you gave one."""
+    yours = not box.friday_decides and any(k in line for k in PARSED_UNITS)
+    if yours or "start_local" in line or not line.get("title"):
+        return None
+    return guess_before_adding(
+        ctx,
+        {
+            "title": line["title"],
+            "due": line.get("due_local"),
+            "preset": box.preset or line.get("preset"),
+            "area": box.area or line.get("area") or box.section_area,
+        },
+    )
 
 
 @query("paces")

@@ -26,6 +26,7 @@ import { Dropdown } from "@/components/fr/Dropdown"
 import { BulkBar, menuOpen, pickWith } from "./Bulk"
 import { ADD_BOX } from "./focusAdd"
 import { grouped, type SortBy } from "./groups"
+import { lengthChip } from "./lengthWords"
 import { useNameClicks } from "./nameClicks"
 import { SortPicker } from "./SortPicker"
 import { ExpiresMark, SendingRow } from "./TodoPage"
@@ -185,7 +186,7 @@ export function QuickLine({ placeholder = "Add a to-do" }: { placeholder?: strin
     ["Tag", parsed.area],
     ["On your calendar", parsed.start ? startWhen(parsed.start, today) : null], // no to-do of the list's (23 Dec, the audit)
     ["Due", parsed.due ? when(parsed.due, today) : null],
-    ["Length", parsed.duration_min ? `~${dur(parsed.duration_min)}` : null],
+    ["Length", parsed.duration_min ? lengthChip(parsed.duration_min, null) : null], // as typed, so not "about" (24 Dec),
     ["Repeats", parsed.every ? "yes" : null],
   ].filter(([, v]) => v != null) as [string, string][]
   return (

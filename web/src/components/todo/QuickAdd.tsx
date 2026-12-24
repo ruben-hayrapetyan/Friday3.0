@@ -2,7 +2,7 @@
 // (§22.7). The add box (todo/AddBox.tsx) and the drawer draw them.
 
 import { useEffect, useState } from "react"
-import { command, errorWords, query, type Schemas } from "@/api/client"
+import { command, errorWords, query, type QueryParams, type Schemas } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
 import { useCommand } from "@/hooks/useCommand"
 import { startWhen } from "@/lib/format"
@@ -10,20 +10,24 @@ import { type AddHint, addedStandIn } from "@/now/instant"
 import { useShell } from "@/shell/ShellContext"
 
 type Parsed = Schemas["ParseOutput"]
+/** What the box has beside the line, for the length Friday would give it (24 Dec, change 7): in the same answer as the
+ * rest of the line, so it's there as you type, and never a second wait. */
+type Beside = Omit<QueryParams<"parse">, "text">
 
 /** How a quick-add line reads, asked of the server 120 ms after typing stops. An answer that comes once the line has
  * changed is dropped (the audit, 12 Nov: "essay fri"'s came after the box was emptied, and showed its due on nothing). */
-export function useParsed(text: string): Parsed | null {
+export function useParsed(text: string, box: Beside = {}): Parsed | null {
   const [parsed, setParsed] = useState<Parsed | null>(null)
+  const beside = JSON.stringify(box)
   useEffect(() => {
     if (!text.trim()) return setParsed(null)
     let gone = false
-    const timer = setTimeout(() => query("parse", { text }).then((p) => gone || setParsed(p), () => gone || setParsed(null)), 120)
+    const timer = setTimeout(() => query("parse", { text, ...(JSON.parse(beside) as Beside) }).then((p) => gone || setParsed(p), () => gone || setParsed(null)), 120)
     return () => {
       gone = true
       clearTimeout(timer)
     }
-  }, [text])
+  }, [text, beside])
   return parsed
 }
 

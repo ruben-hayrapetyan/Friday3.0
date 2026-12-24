@@ -14252,6 +14252,64 @@
        "type": "string",
        "title": "Text"
       }
+     },
+     {
+      "name": "preset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Preset"
+      }
+     },
+     {
+      "name": "area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Area"
+      }
+     },
+     {
+      "name": "section_area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Section Area"
+      }
+     },
+     {
+      "name": "friday_decides",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Friday Decides"
+      }
      }
     ],
     "responses": {
@@ -30501,6 +30559,16 @@
       },
       "type": "array",
       "title": "Warnings"
+     },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,

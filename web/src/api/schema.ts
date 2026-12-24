@@ -9529,6 +9529,7 @@ export interface components {
             }[];
             /** Warnings */
             warnings: string[];
+            guess?: components["schemas"]["GuessOut"] | null;
         };
         /**
          * PauseIn
@@ -22150,6 +22151,10 @@ export interface operations {
         parameters: {
             query: {
                 text: string;
+                preset?: string | null;
+                area?: string | null;
+                section_area?: string | null;
+                friday_decides?: boolean;
             };
             header?: never;
             path?: never;

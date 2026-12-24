@@ -75,7 +75,7 @@ from friday.core.quickadd import parse
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
-from friday.estimate.durations import bias_ratio, history
+from friday.estimate.durations import Guess, bias_ratio, history
 from friday.estimate.size import size_of
 from friday.planner.progress import Done, actual_minutes, done_by_item, fridays, progress_rows, stand
 from friday.planner.store import area_names, kv_get
@@ -322,8 +322,16 @@ def friday_decides(ctx: Ctx, item: Item, changed: Item, given: dict[str, Any]) -
 
 
 def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
-    """The length Friday would give a suggested task that has none, made the way `add` makes it but without adding
-    anything (no new tag): the Inbox shows it ("1h 30m, Friday's guess") so it isn't accepted unseen."""
+    """The length Friday would give a suggested task that has none: the Inbox shows it ("1h 30m, Friday's guess") so it
+    isn't accepted unseen."""
+    guess = guess_before_adding(ctx, fields)
+    return guess.minutes if guess else None
+
+
+def guess_before_adding(ctx: Ctx, fields: dict[str, Any]) -> Guess | None:
+    """How long Friday would say a to-do not added yet takes, made the way `add` makes it but without adding anything
+    (no new tag): in the Inbox, and in the add box as you type (24 Dec, change 7). None with a length or a time of its
+    own, and for what has no one length."""
     if fields.get("duration_min") or fields.get("start") or fields.get("when") == "fixed":
         return None
     given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due", "notes") if fields.get(k)})
@@ -340,8 +348,7 @@ def guessed_minutes(ctx: Ctx, fields: dict[str, Any]) -> int | None:
         return None
     wanted = "".join(plain_words(str(given.get("area") or "")))
     area = next((n for n in area_names(ctx.conn, ctx.user_id).values() if "".join(plain_words(n)) == wanted), None)
-    guess = friday_guess(ctx, str(given.get("title") or ""), area, preset, str(given.get("notes") or ""))
-    return guess.minutes if guess else None
+    return friday_guess(ctx, str(given.get("title") or ""), area, preset, str(given.get("notes") or ""))
 
 
 # What a to-do's kind decides (DEFAULT_PRESETS' fields, less an event's): each changes with the kind while it's still
