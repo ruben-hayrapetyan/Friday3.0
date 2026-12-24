@@ -312,17 +312,20 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false }: Pr
   )
 }
 
+const TWO_LINES = 42 // px: two lines of 12px type and the box's padding
+
 /** What you're timing, from when you started to now: drawn from the timer itself, so it shows even when the plan
  * has no quarter hour for it (a few minutes before class). */
 function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; top: number; seconds: number; shown: number; lane: number; lanes: number }) {
-  const minutes = shown // the minutes of it in this column
+  const height = Math.max(LEAST_MIN, shown) * PX // the minutes of it in this column
+  const under = lanes > 1 && height >= TWO_LINES // in part of the column its time left no room for a title beside it
   return (
     <div
       style={{
         position: "absolute",
         ...laneBox(lane, lanes),
         top,
-        height: Math.max(LEAST_MIN, minutes) * PX,
+        height,
         zIndex: 1,
         pointerEvents: "none",
         borderRadius: 6,
@@ -337,9 +340,9 @@ function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; 
       }}
     >
       {/* a long title ends in an ellipsis, so its time always shows (23 Dec, the audit: a narrow column cut both) */}
-      <span data-timer-lane={lane} style={{ display: "flex" }}>
+      <span data-timer-lane={lane} style={{ display: "flex", flexDirection: under ? "column" : "row" }}>
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>● {title}</span>
-        <span className="tnum" style={{ flex: "none", whiteSpace: "pre" }}>{` · ${hms(seconds)}`}</span>
+        <span className="tnum" style={{ flex: "none", whiteSpace: "pre" }}>{under ? hms(seconds) : ` · ${hms(seconds)}`}</span>
       </span>
     </div>
   )

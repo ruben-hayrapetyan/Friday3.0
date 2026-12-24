@@ -378,10 +378,11 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
   // What's also planned next is this work (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over
   // "48m left"): how long it has left in all, as the estimate below says, not this block; "then" is the next other.
+  // Otherwise when this block ends, as an event's line says it: "left" is only ever the work's (25 Dec: "0:36 left ·
+  // then Dinner" over "about 1h left").
   const item = useItem(thenSame ? cur.item_id : null).data?.item
   const task = useItem(cur.item_id).data?.item // the line: how much of it is done, the timer's minutes in
-  const all = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
-  const left = all ?? toMin(cur.end) - nowMin
+  const allLeft = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
   const [forgot, setForgot] = useState(false)
   const [began, setBegan] = useState(false) // "Wrong start time?": when you really started (8 Dec)
   const fixStart = () => (setForgot(false), setBegan(true))
@@ -403,7 +404,7 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
               )}
             </span>
             <span style={dim}>
-              · {left > 0 ? `${span(left)} left` : "past its time"} · then {next}
+              · {(allLeft ?? toMin(cur.end) - nowMin) <= 0 ? "past its time" : allLeft == null ? `until ${clock(cur.end)}` : `${span(allLeft)} left`} · then {next}
             </span>
           </div>
           <div className="fr-h" title={cur.title} style={titleStyle}>
