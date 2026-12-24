@@ -63,6 +63,8 @@ def test_requests_arent_written_out_with_what_you_typed(tmp_path: Path, monkeypa
             made.append(options)
 
     class Quick:
+        reader = None  # what reads the desktop's calendars on Linux: none was started
+
         def __init__(self, *args: Any) -> None: ...
 
         def run(self) -> None: ...
