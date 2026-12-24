@@ -2,6 +2,7 @@
 // is planned; items with neither are Someday.
 
 import type { Block, Item } from "@/api/client"
+import { dueDay } from "./format"
 import { addDays, toMin } from "./time"
 
 export const SECTIONS = ["Today", "This week", "Later", "Someday", "Ongoing", "Waiting on"] as const
@@ -29,7 +30,7 @@ export function projectOf(item: Pick<Item, "parent_id">, items: Item[]): Item | 
 export function sectionOf(item: Item, next: Block | undefined, today: string): Section {
   if (item.waiting_on?.length) return "Waiting on"
   if (item.amount === "open") return "Ongoing"
-  const day = next?.start.slice(0, 10) ?? item.due?.slice(0, 10)
+  const day = next?.start.slice(0, 10) ?? (item.due ? dueDay(item.due) : undefined)
   if (!day) return "Someday"
   if (day <= today) return "Today"
   return day < addDays(today, 7) ? "This week" : "Later"

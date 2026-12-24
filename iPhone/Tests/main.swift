@@ -1198,6 +1198,11 @@ await test("to-do: the Mac's sections by when, and a search by words in the titl
     check(Day.section(of: t(1, "2026-10-26T09:00"), next: nil, today: today) == "Later", "a week on")
     check(Day.section(of: t(1, "2026-10-25T09:00"), next: nil, today: today) == "This week", "six days on")
     check(Day.section(of: t(1, nil), next: nil, today: today) == "Someday", "no due, no block")
+    // 24 Dec, the audit: a window ending as your day starts is the day before's, as its words say ("Mon, end of day")
+    check(Day.section(of: t(1, "2026-10-20T04:00"), next: nil, today: today) == "Today", "due as tomorrow starts")
+    check(Day.section(of: t(1, "2026-10-26T04:00"), next: nil, today: today) == "This week", "the end of the sixth day on")
+    check(Day.section(of: t(1, "2026-10-20T06:00"), next: nil, today: today, words: Words(dayStart: "06:00")) == "Today", "your own day start")
+    check(Words().dueDay("2026-11-01T04:00") == "2026-10-31" && Words().dueDay("2026-11-01T03:59") == "2026-11-01", "that minute only")
     var open = t(1, nil)
     open.amount = "open"
     check(Day.section(of: open, next: nil, today: today) == "Ongoing", "ongoing")
@@ -3775,6 +3780,18 @@ await test("an empty To-do says what the view leaves out (23 Dec, the audit)") {
     let mixed = words(list([late, far.merging(["id": 2]) { $1 }]), both)
     check(mixed == Lists.Empty(title: "Nothing due in the next week, and what's overdue is hidden", showsOverdue: true), "\(String(describing: mixed))")
     check(words(list([late]), when) == nil && words(list([late]), due) == nil, "shown: nothing to say")
+}
+
+await test("the Due view: one due as your day starts is under the day before, in its place (24 Dec, the audit)") {
+    let due = { (id: Int, at: String) -> [String: Any] in ["id": id, "title": "T\(id)", "preset": "Assignment", "due": at, "firmness": "hard"] }
+    let groups = { (todos: [[String: Any]], now: String) -> [String] in
+        snapshotOf(changed { $0["todos"] = todos; $0["next"] = [String: Any]() })
+            .todoGroups(ListView(group: "Due"), today: String(now.prefix(10)), now: now).map { "\($0.name): \($0.todos.map(\.id))" }
+    }
+    let nights = groups([due(1, "2026-10-21T03:00"), due(2, "2026-10-21T04:00"), due(3, "2026-10-21T09:00")], "2026-10-19T09:00")
+    check(nights == ["Tomorrow: [2]", "Wed 21: [1, 3]"], "\(nights)")
+    let after = groups([due(1, "2026-10-20T03:00"), due(2, "2026-10-20T04:00"), due(3, "2026-10-20T09:00")], "2026-10-20T01:00")
+    check(after == ["Today: [1, 2, 3]"], "past midnight, still today's: \(after)")
 }
 
 await test("why iCloud can't be reached is said with a plan on the phone too, and once (23 Dec, the audit)") {

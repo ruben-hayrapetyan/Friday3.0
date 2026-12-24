@@ -438,10 +438,10 @@ enum Day {
 
     /// A to-do's section (web/src/lib/todo.ts sectionOf): waiting on something, ongoing, else by its next block or
     /// its due: today, within the week, later, or someday without either.
-    static func section(of todo: Snapshot.Todo, next: String?, today: String) -> String {
+    static func section(of todo: Snapshot.Todo, next: String?, today: String, words: Words = Words()) -> String {
         if !(todo.waitingOn ?? []).isEmpty { return "Waiting on" }
         if todo.amount == "open" { return "Ongoing" }
-        guard let day = (next ?? todo.due).map({ String($0.prefix(10)) }) else { return "Someday" }
+        guard let day = next.map({ String($0.prefix(10)) }) ?? todo.due.map(words.dueDay) else { return "Someday" }
         if day <= today { return "Today" }
         return day < (Words.adding(7, to: today) ?? today) ? "This week" : "Later"
     }

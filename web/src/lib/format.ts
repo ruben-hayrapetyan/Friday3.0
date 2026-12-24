@@ -41,8 +41,16 @@ export function dayLabel(date: string, { long = false }: { long?: boolean } = {}
  * For a due or an end; when something starts is `startWhen`. */
 export function when(local: string, today: string): string {
   // A repeat's window ends as the next planning day starts (your day start): that is the end of the day before.
-  if (local.slice(11, 16) === dayStartClock()) return `${startWhen(fromMin(toMin(local.slice(0, 10)) - 1440).slice(0, 10), today)}, end of day`
+  if (local.slice(11, 16) === dayStartClock()) return `${startWhen(dueDay(local), today)}, end of day`
   return startWhen(local, today)
+}
+
+/** The day a due is on: one as a planning day starts, where a repeat's window ends, is the end of the day before, as
+ * `when` says it (24 Dec, the audit: a problem set due "Mon, end of day" was listed under Tuesday). The phone's
+ * Words.dueDay; the server marks its own (calendar.py due_shown). */
+export function dueDay(local: string): string {
+  const date = local.slice(0, 10)
+  return local.slice(11, 16) === dayStartClock() ? fromMin(toMin(date) - 1440).slice(0, 10) : date
 }
 
 /** When something starts, in the same words: at your day start too, a flight Thursday at 4am is "Thu 4am" (23 Dec, the
