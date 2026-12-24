@@ -557,15 +557,30 @@ struct EventDraft: Equatable {
         return EventDraft(start: start, end: Words.shifted(start, by: 60))
     }
 
-    /// The first and last day an all-day event covers, and the switch between all day and times (as the pane: 9 to 10).
     var day: String { String(start.prefix(10)) }
 
+    /// All day switched on, or off again, as the Mac's pane (web/src/shell/eventDraft.ts withAllDay): on, its day, or for one
+    /// of a day or more, to the last it's on; off, back to the time it had, on the day it's on now; one that never had a
+    /// time, 9am on its first day to 10am on its last (24 Dec, the audit: a look at it made a 2pm event one at nine, and a weekend away its Friday).
     mutating func setAllDay(_ on: Bool) {
         if alert == EventDraft.firstAlert(allDay: !on) { alert = EventDraft.firstAlert(allDay: on) }  // as the Mac's pane
         allDay = on
-        start = on ? "\(day)T00:00" : "\(day)T09:00"
-        end = on ? "\(Words.adding(1, to: day) ?? day)T00:00" : "\(day)T10:00"
+        // one that ends at midnight ends the day before
+        let long = Words.minutes(from: start, to: end) ?? 0 >= 1440
+        let last = long ? String(Words.shifted(end, by: -1).prefix(10)) : day
+        if on {
+            timed = Times(start: start, end: end)
+            (start, end) = ("\(day)T00:00", "\(Words.adding(1, to: last) ?? last)T00:00")
+        } else if let timed {
+            start = "\(day)T\(timed.start.suffix(5))"
+            end = Words.shifted(start, by: Words.minutes(from: timed.start, to: timed.end) ?? 60)
+        } else {
+            (start, end) = ("\(day)T09:00", "\(last)T10:00")
+        }
     }
+
+    struct Times: Equatable { let start, end: String }
+    private(set) var timed: Times? = nil  // its times before All-day went on
 
     /// Starts moved: ends with it, keeping the length (as Calendar does); a repeat goes to the new day, as the Mac's pane
     /// moves it (23 Dec, the audit: "Every week on Wednesday" moved to a Thursday still repeated on Wednesdays).

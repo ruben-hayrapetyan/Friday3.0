@@ -4460,6 +4460,37 @@ await test("a new event after 11pm starts at midnight, not in the past (24 Dec, 
     check(EventDraft.on("2026-11-01", now: "2026-10-31T23:40").start == "2026-11-01T09:00", "another day: 9am")
 }
 
+await test("All-day on and off again puts an event's times back, and on covers its days (24 Dec, the audit)") {
+    // a look at it made a 2pm event one at 9am, and a weekend away only its Friday
+    var draft = EventDraft(title: "Lab", start: "2026-10-19T14:00", end: "2026-10-19T15:30")
+    draft.setAllDay(true)
+    check(draft.start == "2026-10-19T00:00" && draft.end == "2026-10-20T00:00", "all day")
+    draft.setAllDay(false)
+    check(draft.start == "2026-10-19T14:00" && draft.end == "2026-10-19T15:30", "back: \(draft.start) to \(draft.end)")
+    draft.setAllDay(true)
+    draft.move(to: "2026-10-21T00:00")
+    draft.setAllDay(false)
+    check(draft.start == "2026-10-21T14:00" && draft.end == "2026-10-21T15:30", "on the day it's on now: \(draft.start) to \(draft.end)")
+    var away = EventDraft(title: "Retreat", start: "2026-10-23T17:00", end: "2026-10-25T14:00")
+    away.setAllDay(true)
+    check(away.start == "2026-10-23T00:00" && away.end == "2026-10-26T00:00", "Friday to Sunday: \(away.start) to \(away.end)")
+    away.setAllDay(false)
+    check(away.start == "2026-10-23T17:00" && away.end == "2026-10-25T14:00", "and back: \(away.start) to \(away.end)")
+    for end in ["2026-10-24T00:00", "2026-10-24T01:30"] {
+        var night = EventDraft(title: "Show", start: "2026-10-23T21:00", end: end)
+        night.setAllDay(true)
+        check(night.end == "2026-10-24T00:00", "an evening's, that day alone: \(night.end)")
+    }
+    var birthday = EventDraft(title: "Birthday", allDay: true, start: "2026-10-23T00:00", end: "2026-10-24T00:00")
+    birthday.setAllDay(false)
+    check(birthday.start == "2026-10-23T09:00" && birthday.end == "2026-10-23T10:00", "never had a time: 9 to 10")
+    var trip = EventDraft(title: "Trip", allDay: true, start: "2026-10-23T00:00", end: "2026-10-26T00:00")
+    trip.setAllDay(false)
+    check(trip.start == "2026-10-23T09:00" && trip.end == "2026-10-25T10:00", "its days kept: \(trip.start) to \(trip.end)")
+    trip.setAllDay(true)
+    check(trip.end == "2026-10-26T00:00", "all three, on again: \(trip.end)")
+}
+
 await test("an event that ends before it starts says why it can't be saved (24 Dec, the audit)") {
     let wrong = { (start: String, end: String) in EventDraft(title: "Lab", start: start, end: end).wrongTimes }
     check(wrong("2026-10-19T14:00", "2026-10-19T13:00") == "It ends before it starts.", wrong("2026-10-19T14:00", "2026-10-19T13:00") ?? "nil")
