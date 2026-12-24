@@ -232,7 +232,7 @@ extension Snapshot {
             return Lists.Empty(title: others ? "Nothing due in the next week, and what's overdue is hidden"
                                              : "Only overdue to-dos, and they're hidden", showsOverdue: true)
         }
-        if view.group == "Due", !todoList.isEmpty {
+        if view.group == "Due", openTodos.contains(where: { $0.preset != "Routine" && $0.preset != "Habit" }) {
             return Lists.Empty(title: "Nothing due in the next week, and nothing overdue that still matters.")
         }
         return Lists.Empty(title: "Nothing to do", words: "Add a to-do with +, as you would on your Mac.")
@@ -264,8 +264,9 @@ extension Snapshot {
         let listed = found.filter { $0.id >= 0 }  // a repeat once, at its next time (web/src/lib/todo.ts nextOccurrences)
         var out: [(name: String, todos: [Todo], red: Bool)] = sending.isEmpty ? [] : [("", sending, false)]
         if view.group == "Due" {
-            // the drawer's Due view: every deadline of the week, a repeat's each time (web/src/lib/dueSoon.ts)
-            let every = openTodos.filter { $0.id >= 0 && $0.longTerm != true && $0.preset != "Routine" && $0.preset != "Habit" && keep($0) }
+            // the drawer's Due view: every deadline of the week, a repeat's each time (web/src/lib/dueSoon.ts), a long-term
+            // one's too (24 Dec, the audit: one due tomorrow was nowhere on the phone)
+            let every = openTodos.filter { $0.id >= 0 && $0.preset != "Routine" && $0.preset != "Habit" && keep($0) }
             let open = every.filter { $0.due != nil && Lists.isDeadline($0) }
                 .sorted { ($0.due!, $0.id) < ($1.due!, $1.id) }
             let late = open.filter { overdue($0) && $0.stillMatters }

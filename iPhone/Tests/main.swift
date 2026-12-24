@@ -4342,5 +4342,19 @@ await test("Hide overdue leaves a repeat's coming time (24 Dec, the audit)") {
     }
 }
 
+await test("Due lists every deadline of the week, a long-term one's too (24 Dec, the audit)") {
+    // due tomorrow on the Long term list: under Tomorrow on the Mac, nowhere on the phone
+    let one = { (id: Int, due: String?) -> [String: Any] in
+        ["id": id, "title": "Thesis \(id)", "preset": "Assignment", "due": due.map { $0 as Any } ?? NSNull(), "firmness": "hard", "long_term": true] }
+    let list = { (todos: [[String: Any]]) in snapshotOf(changed { $0["todos"] = todos; $0["next"] = [String: Any]() }) }
+    let now = "2026-10-19T09:00", today = "2026-10-19", due = ListView(group: "Due")
+    let groups = list([one(1, "2026-10-20T17:00"), one(2, "2026-10-18T17:00")]).todoGroups(due, today: today, now: now)
+    check(groups.map(\.name) == ["Overdue", "Tomorrow"], "\(groups.map(\.name))")
+    check(list([one(1, "2026-10-20T17:00")]).todoGroups(ListView(), today: today, now: now).isEmpty, "by when: the Short term list, as before")
+    let far = list([one(3, "2027-05-01T17:00")]).todoEmpty(due, today: today, now: now)
+    check(far.title == "Nothing due in the next week, and nothing overdue that still matters.", "only a far one: \(far)")
+    check(list([]).todoEmpty(due, today: today, now: now).title == "Nothing to do", "none at all")
+}
+
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
