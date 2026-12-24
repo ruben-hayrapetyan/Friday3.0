@@ -93,7 +93,7 @@ describe("the keys from any app, in the Mac app", () => {
     const { user } = await openFriday("/settings/shortcuts")
     expect(await screen.findByText("From any app")).toBeTruthy()
     expect(within(row("open")).getAllByText(/^[⌃⌥⌘F]$/).map((k) => k.textContent)).toEqual(["⌃", "⌥", "⌘", "F"])
-    await user.click(screen.getByRole("button", { name: "Change Ask Claude" }))
+    await user.click(screen.getByRole("button", { name: "Change Ask AI" }))
     await user.keyboard("c")
     expect(within(row("ask_claude")).getByText(/Hold ⌃ or ⌘ too/)).toBeTruthy()
     await user.keyboard("{Alt>} {/Alt}") // ⌥Space types a non-breaking space: not taken either
@@ -163,7 +163,7 @@ describe("the keys from any app, in the Mac app", () => {
     await user.click(within(row("new_event")).getByRole("button", { name: "Swap New event and Open Friday, or tuck it away" }))
     await waitFor(async () => expect(await kept()).toMatchObject({ open: "ctrl+alt+cmd+KeyN", new_event: "ctrl+alt+cmd+KeyF" }))
     told.mockClear()
-    await user.click(await screen.findByRole("button", { name: "Change Ask Claude" }))
+    await user.click(await screen.findByRole("button", { name: "Change Ask AI" }))
     expect(told).toHaveBeenCalledWith({ recording: true })
     expect(told).not.toHaveBeenCalledWith({ recording: false })
     await user.click(screen.getByRole("button", { name: "Back to plan" })) // away while it waits: said too, or they'd stay off
