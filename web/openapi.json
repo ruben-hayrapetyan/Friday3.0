@@ -23053,6 +23053,16 @@
        }
       ],
       "title": "Best Hours"
+     },
+     "lengths": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LengthsJudged"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -25070,6 +25080,69 @@
      "digest"
     ],
     "title": "LearningOut"
+   },
+   "LengthsJudged": {
+    "properties": {
+     "timed": {
+      "type": "integer",
+      "title": "Timed"
+     },
+     "need": {
+      "type": "integer",
+      "title": "Need"
+     },
+     "judged": {
+      "type": "integer",
+      "title": "Judged",
+      "default": 0
+     },
+     "friday_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Friday Off"
+     },
+     "inside": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inside"
+     },
+     "typed": {
+      "type": "integer",
+      "title": "Typed",
+      "default": 0
+     },
+     "you_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "You Off"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "timed",
+     "need"
+    ],
+    "title": "LengthsJudged",
+    "description": "How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."
    },
    "LightenOption": {
     "properties": {

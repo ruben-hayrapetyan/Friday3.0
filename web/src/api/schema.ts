@@ -7010,6 +7010,7 @@ export interface components {
             heat_hours?: number[];
             /** Best Hours */
             best_hours: string | null;
+            lengths?: components["schemas"]["LengthsJudged"] | null;
         };
         /** IntegrationConnectResult */
         IntegrationConnectResult: {
@@ -7636,6 +7637,32 @@ export interface components {
                     [key: string]: number;
                 };
             };
+        };
+        /**
+         * LengthsJudged
+         * @description How well Friday's lengths did on your own finished work, each guessed only from what was timed before it.
+         */
+        LengthsJudged: {
+            /** Timed */
+            timed: number;
+            /** Need */
+            need: number;
+            /**
+             * Judged
+             * @default 0
+             */
+            judged?: number;
+            /** Friday Off */
+            friday_off?: number | null;
+            /** Inside */
+            inside?: number | null;
+            /**
+             * Typed
+             * @default 0
+             */
+            typed?: number;
+            /** You Off */
+            you_off?: number | null;
         };
         /** LightenOption */
         LightenOption: {

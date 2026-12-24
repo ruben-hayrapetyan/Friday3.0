@@ -11,13 +11,15 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Any
 
+import numpy as np
+
 from friday.core.bias import bias_ratio  # noqa: F401  (estimates and the planner's cushion share it)
 from friday.core.db import rows
 from friday.core.settings import EstimateSettings
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, format_utc
 from friday.core.vacations import on_a_break
-from friday.estimate.lengths import LATEST, Work, predict
+from friday.estimate.lengths import LATEST, Range, Work, predict, replay
 from friday.estimate.size import Size, size_of
 
 LEARNED_SOURCES = ("timer", "review", "retro")
@@ -72,13 +74,7 @@ def guess_length(
     each as much as it's like this one. The same with a deadline or without. `title` is type text; `past` is what you
     timed, newest first, each with its to-do's own title and notes, which say its size."""
     same_kind = [r["actual_minutes"] for r in past if r["preset"] == preset]
-    alike = []
-    for row in past:
-        shared = shared_words(title, area, row["norm_title"], row["area"])
-        if shared >= settings.min_similarity:
-            alike.append((shared + (settings.area_bonus if area is not None and row["area"] == area else 0), row))
-    # sorting is stable and `past` newest first: among those as like it, the latest
-    best = [row for _, row in sorted(alike, key=lambda pair: -pair[0])[: settings.k]]
+    best = most_like(title, area, past, settings)
 
     def starts(kind: str | None, sized: Size | None) -> float:
         """Its size's minutes, its kind's usual ones, else what that kind took you."""
@@ -116,9 +112,54 @@ def guess_length(
         kind_min := median(same_kind) if len(same_kind) >= settings.min_samples else usual.get(preset or "")
     ):
         detail["kind_min"] = round(kind_min)  # in the length too, so the details can say so
-    middle = quarters(found.middle)
-    detail["range"] = [min(middle, max(1, int(found.low // UNIT_MIN)) * UNIT_MIN), max(middle, quarters(found.high))]
+    middle, detail["range"] = in_quarters(found)
     return Guess(middle, detail)
+
+
+def most_like(title: str, area: str | None, past: list[dict[str, Any]], settings: EstimateSettings) -> list[dict]:
+    """The few most like it of what you timed (`past`, newest first)."""
+    alike = []
+    for row in past:
+        shared = shared_words(title, area, row["norm_title"], row["area"])
+        if shared >= settings.min_similarity:
+            alike.append((shared + (settings.area_bonus if area is not None and row["area"] == area else 0), row))
+    # sorting is stable and `past` newest first: among those as like it, the latest
+    return [row for _, row in sorted(alike, key=lambda pair: -pair[0])[: settings.k]]
+
+
+def in_quarters(found: Range) -> tuple[int, list[int]]:
+    """A length and its range as Friday says them, in whole quarter hours."""
+    middle = quarters(found.middle)
+    return middle, [min(middle, max(1, int(found.low // UNIT_MIN)) * UNIT_MIN), max(middle, quarters(found.high))]
+
+
+def guessed_in_turn(
+    timed: list[dict[str, Any]], usual: Mapping[str, int], settings: EstimateSettings
+) -> list[tuple[int, list[int]] | None]:
+    """What `guess_length` would have said of each of these finished to-dos (oldest first) from only the ones before
+    it: a length and its range, or None where it would have had nothing to go on. The same rule, worked out all at
+    once (`lengths.replay`): 200 of them one by one take minutes."""
+    n = len(timed)
+    starts, unknown, works = np.ones((n, n)), set(), []
+    for j, row in enumerate(timed):
+        size = size_of(row.get("title") or "", row.get("notes") or "")
+        fixed = (size and size.minutes) or usual.get(row["preset"] or "")
+        works.append((Work(row["preset"], row["area"], row["norm_title"], 1.0, size is not None),
+                      max(1.0, row["actual_minutes"])))  # fmt: skip
+        if fixed:
+            starts[j, :] = max(1.0, fixed)
+            continue
+        # a kind with no usual length starts from what you'd timed of it by then, else from the ones most like it
+        own = [r["actual_minutes"] for r in timed[:j] if r["preset"] == row["preset"]] or [
+            r["actual_minutes"] for r in most_like(row["norm_title"], row["area"], timed[:j][::-1], settings)
+        ]
+        if own:
+            starts[j, j] = max(1.0, median(own))
+        else:
+            unknown.add(j)
+        for i in range(j + 1, n):
+            starts[j, i] = max(1.0, median(r["actual_minutes"] for r in timed[:i] if r["preset"] == row["preset"]))
+    return [None if i in unknown else in_quarters(found) for i, found in enumerate(replay(works, like_words, starts))]
 
 
 def like_words(a: Work, b: Work) -> float:

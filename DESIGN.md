@@ -1754,7 +1754,8 @@ mustn't teach Friday that you're slow). Both are new modules of the learned prof
 (`learn.durations`, `learn.energy`: off / suggest / auto, default suggest) and their own reset.
 
 **Durations.** Friday's lengths read what you timed directly (§6.6), from the first thing timed, on until you switch it
-off (`learn.durations` off, or the switch in Insights; the two are one switch). Off, every new length is its kind's usual one.
+off (`learn.durations` off, or the switch in Insights; the two are one switch). Off, every new length is its size's or its kind's usual one,
+and Insights judges none.
 Until 22 Dec a model was fitted here nightly (log minutes by area, preset and title cluster, empirical Bayes; the 80th
 percentile for hard deadlines) and offered once it scored better on held-out work. In real use its guesses ran about twice
 too long: its clusters matched titles by their letters, and it showed the cautious end as the guess.

@@ -7,6 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from friday.estimate import lengths
 from friday.estimate.durations import shared_words
 from friday.estimate.lengths import Range, Work, predict, still_to_do
 
@@ -165,3 +166,17 @@ def test_worked_on_past_what_was_said_something_is_always_left(
 ) -> None:
     left = still_to_do(Range(120, 120 / off, 120 * off), said_at + since, share, said_at)
     assert 0 < left.middle < math.inf
+
+
+# --- how well it does, each guessed from only those before it ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_all_of_them_guessed_at_once_are_what_each_alone_would_be(seed: int) -> None:
+    """Insights says how well the guesses did: the very rule, not another one that could drift from it."""
+    rng = random.Random(seed)
+    kinds = [work("problem set"), work("reading response", start=60), work("lab report", course="PHYS", sized=True)]
+    timed = [(rng.choice(kinds), rng.uniform(10, 600)) for _ in range(30)]
+    for i, found in enumerate(lengths.replay(timed, shared)):
+        alone = guess(timed[i][0], timed[:i])
+        assert (found.middle, found.low, found.high) == pytest.approx((alone.middle, alone.low, alone.high), rel=1e-6)

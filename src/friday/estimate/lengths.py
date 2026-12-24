@@ -59,15 +59,10 @@ def learned(timed: tuple[tuple[Work, float], ...], shared: Shared) -> tuple[floa
     """The spread and chance that make what you timed likeliest, those near what's usual first; how far each was from
     its start; and what turns a new one's likeness to each into its weights. Kept, as every to-do's guess asks."""
     n = len(timed)
-    alike = np.zeros((n, n))
-    for i, (a, _) in enumerate(timed):
-        for j, (b, _) in enumerate(timed[: i + 1]):
-            alike[i, j] = alike[j, i] = likeness(a, b, shared, same=i == j)
+    alike = likenesses(tuple(w for w, _ in timed), shared)
     off = np.array([math.log(minutes / w.start) for w, minutes in timed])
     best = (-math.inf, 1.0, CHANCE)
-    for spread, times in product(SPREADS, CHANCES):
-        chance = CHANCE * times
-        likely = -(math.log(spread) ** 2 + math.log(times) ** 2) / (2 * LIKELY**2)
+    for spread, chance, likely in to_try():
         if n:
             low = np.linalg.cholesky(spread**2 * alike + chance**2 * np.eye(n))
             white = np.linalg.solve(low, off)
@@ -75,3 +70,46 @@ def learned(timed: tuple[tuple[Work, float], ...], shared: Shared) -> tuple[floa
         best = max(best, (likely, spread, chance))
     _, spread, chance = best
     return spread, chance, off, np.linalg.inv(spread**2 * alike + chance**2 * np.eye(n))
+
+
+def to_try() -> list[tuple[float, float, float]]:
+    """Each spread and chance, and how likely they are before anything is timed (its log)."""
+    return [
+        (spread, CHANCE * times, -(math.log(spread) ** 2 + math.log(times) ** 2) / (2 * LIKELY**2))
+        for spread, times in product(SPREADS, CHANCES)
+    ]
+
+
+@lru_cache(maxsize=4)
+def likenesses(works: tuple[Work, ...], shared: Shared) -> np.ndarray:
+    """How alike each two are."""
+    out = np.zeros((len(works), len(works)))
+    for i, a in enumerate(works):
+        for j, b in enumerate(works[: i + 1]):
+            out[i, j] = out[j, i] = likeness(a, b, shared, same=i == j)
+    return out
+
+
+def replay(timed: Sequence[tuple[Work, float]], shared: Shared, starts: np.ndarray | None = None) -> list[Range]:
+    """What `predict` would have said of each of these (oldest first) from only the ones before it, all worked out at
+    once: the first i rows of a Cholesky factor are the factor of the first i alone, so one factor of each spread and
+    chance holds every guess (Rasmussen and Williams, algorithm 2.1). `starts[j, i]`: where j started from when i was
+    guessed, for a kind with no usual length, which starts from what you'd timed of it by then."""
+    n = len(timed)
+    if not n:
+        return []
+    alike = likenesses(tuple(w for w, _ in timed), shared)
+    start = np.log(np.tile([[w.start] for w, _ in timed], (1, n)) if starts is None else starts)
+    off = np.log([[minutes] for _, minutes in timed]) - start  # a column for each guess
+    before = np.triu(np.ones((n, n)), 1)  # which rows came before each guess
+    best, middle, unsure = np.full(n, -math.inf), np.zeros(n), np.zeros(n)
+    for spread, chance, likely in to_try():
+        low = np.linalg.cholesky(spread**2 * alike + chance**2 * np.eye(n))
+        white = np.linalg.inv(low) @ off * before
+        so_likely = likely - (white**2).sum(0) / 2 - np.log(np.diag(low)) @ before
+        better = so_likely >= best
+        best = np.where(better, so_likely, best)
+        middle = np.where(better, np.diag(start) + (low.T * white).sum(0), middle)
+        unsure = np.where(better, np.diag(low), unsure)
+    each_way = TWO_IN_THREE * unsure
+    return [Range(*np.exp([m, m - e, m + e]).tolist()) for m, e in zip(middle, each_way, strict=True)]

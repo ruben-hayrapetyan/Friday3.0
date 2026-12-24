@@ -206,6 +206,18 @@ class KindAccuracy(Model):
     high: float
 
 
+class LengthsJudged(Model):
+    """How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."""
+
+    timed: int  # finished and timed, the latest 200 at most
+    need: int  # how many it takes to say anything
+    judged: int = 0  # of `timed`, those guessed: the first ones are only learned from
+    friday_off: float | None = None  # how many times too long or too short it typically was; 1.0 is spot on
+    inside: float | None = None  # the share of them that took a time within the range it gave
+    typed: int = 0  # of those judged, the ones you typed a length for yourself
+    you_off: float | None = None  # and how far off yours typically was; None: too few to say
+
+
 class InsightsOut(Model):
     weeks: int
     done: int
@@ -218,6 +230,7 @@ class InsightsOut(Model):
         range(8, 24)
     )  # each column's hour: 8 to 23, and earlier or past midnight if you work then
     best_hours: str | None  # when you get the most done, in words
+    lengths: LengthsJudged | None = None  # None: "Adjust new estimates" is off, so there's no guess from your own work
 
 
 class StatsOut(Model):

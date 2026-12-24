@@ -5,13 +5,15 @@ from collections import defaultdict
 from typing import Any
 
 from friday.api.commands import InsightsInput
-from friday.api.views import InsightsOut, KindAccuracy
+from friday.api.views import InsightsOut, KindAccuracy, LengthsJudged
+from friday.commands.estimates import learns_lengths, timed_to_learn, usual_lengths
 from friday.commands.registry import Ctx, query
 from friday.core.db import rows
 from friday.core.settings import minutes_of
-from friday.core.time import clock_time, format_utc, parse_utc, to_local
+from friday.core.time import UNIT_MIN, clock_time, format_utc, parse_utc, to_local
 from friday.core.vacations import on_a_break
-from friday.estimate.durations import LEARNED_SOURCES
+from friday.estimate.durations import LEARNED_SOURCES, guessed_in_turn
+from friday.estimate.lengths import LATEST
 from friday.planner.progress import minutes_by_item
 
 FIRST_HOUR, LAST_HOUR = 8, 23  # the heatmap's columns at least: more when you work earlier, or past midnight
@@ -57,7 +59,42 @@ def insights(ctx: Ctx, inp: InsightsInput) -> InsightsOut:
         heat=heat,
         heat_hours=heat_hours,
         best_hours=best_hours(heat, heat_hours),
+        lengths=lengths_judged(ctx),
     )
+
+
+LEARN_FROM = 10  # the first ones timed: a guess from fewer says little of the rule, so they're only learned from
+JUDGE_BY = 20  # then this many guessed: with fewer, the share inside the range could be off by more than ten in 100
+TYPED_ENOUGH = 5  # lengths you typed, to say how far off yours are
+
+
+def lengths_judged(ctx: Ctx) -> LengthsJudged | None:
+    """How well Friday's lengths do on your own finished work, beside the lengths you typed (24 Dec, change 7): each
+    guessed as it would have been then, only from what was timed before it. All you timed lately, whatever the weeks
+    shown. Meals and habits are learned from, and not judged: nobody asks how long they take."""
+    if not learns_lengths(ctx.conn, ctx.settings, ctx.user_id):
+        return None
+    timed = timed_to_learn(ctx.conn, ctx.settings, ctx.now_utc, ctx.user_id)[0][-LATEST:]
+    work = [i for i, r in enumerate(timed) if r["preset"] not in ("Routine", "Habit")]
+    out = LengthsJudged(timed=len(work), need=LEARN_FROM + JUDGE_BY)
+    if len(work) < out.need:
+        return out
+    guesses = guessed_in_turn(timed, usual_lengths(ctx), ctx.settings["estimate"])
+    judged = [(timed[i], guess) for i in work[LEARN_FROM:] if (guess := guesses[i]) is not None]
+    typed = [(r, r["your_estimate_units"] * UNIT_MIN) for r, _ in judged if r["your_estimate_units"]]
+    out.judged, out.typed = len(judged), len(typed)
+    if judged:
+        out.friday_off = typically_off([(r["actual_minutes"], minutes) for r, (minutes, _) in judged])
+        inside = sum(low <= r["actual_minutes"] <= high for r, (_, (low, high)) in judged)
+        out.inside = round(inside / len(judged), 2)
+    if len(typed) >= TYPED_ENOUGH:
+        out.you_off = typically_off([(r["actual_minutes"], minutes) for r, minutes in typed])
+    return out
+
+
+def typically_off(pairs: list[tuple[int, int]]) -> float:
+    """How many times too long or too short, the middle one of them: half are closer."""
+    return round(statistics.median(max(took / said, said / took) for took, said in pairs), 2)
 
 
 def accuracy(kind: str, ratios: list[float]) -> KindAccuracy:
