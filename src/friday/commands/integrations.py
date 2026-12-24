@@ -224,6 +224,7 @@ def integration_set(ctx: Ctx, inp: ArrivalInput) -> Connected:
 @command("integration_disconnect", affects_plan=True)
 def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
     source = require(ctx, inp.id)
+    config = json.loads(source["config"] or "{}")
     if not inp.keep:
         from friday.api.commands import ItemRef
         from friday.commands.items import drop  # in this command's own transaction, so one undo brings them back
@@ -233,9 +234,10 @@ def integration_disconnect(ctx: Ctx, inp: DisconnectInput) -> Connected:
     # what it still offers in the Inbox goes with it, kept or removed (23 Dec, the audit: it stayed, from nowhere)
     let_go(ctx, rows(ctx.conn, "SELECT DISTINCT r.id FROM raw_inputs r JOIN suggestions s ON s.raw_input_id = r.id "
                      "WHERE r.source_id = ? AND s.status = 'pending'", [inp.id]))  # fmt: skip
-    ctx.db.update("sources", {"id": inp.id}, {"enabled": 0})
-    ctx.conn.execute("UPDATE source_writes SET done_utc = ? WHERE source_id = ? AND done_utc IS NULL",
-                     [ctx.now_text, inp.id])  # fmt: skip
+    ctx.db.update("sources", {"id": inp.id}, {"enabled": 0, "config": json.dumps(config)})
+    # what waited to go there won't; an undo has it wait again (24 Dec, the audit: a tick made offline never went)
+    for w in rows(ctx.conn, "SELECT id FROM source_writes WHERE source_id = ? AND done_utc IS NULL", [inp.id]):
+        ctx.db.update("source_writes", {"id": w["id"]}, {"done_utc": ctx.now_text})
     sync.forget_token(int(source["id"]))
     return connected(ctx, inp.id)
 

@@ -50,6 +50,7 @@ def undo(ctx: Ctx, inp: UndoInput) -> Changed:
     else:
         tell_calendars(ctx, changes, [c["after"] for c in sent])
     tell_its_app(ctx, changes)
+    drop_overtaken(ctx, changes)
     # The log isn't undo data, so these two marks are kept by hand.
     ctx.conn.execute("UPDATE command_log SET undone_by = ? WHERE id = ?", [ctx.command_id, inp.command_id])
     if logged["command"] == "undo":
@@ -69,6 +70,18 @@ def tell_its_app(ctx: Ctx, changes: list[dict[str, Any]]) -> None:
     for item, (was, then) in sorted(ticked.items()):
         if was != then:
             back_to_its_app(ctx, item, "done" if was else "reopen")
+
+
+def drop_overtaken(ctx: Ctx, changes: list[dict[str, Any]]) -> None:
+    """Disconnecting an app undone, the ticks that waited to go there wait again; but not one you've taken back here
+    since, while there was no app to tell (24 Dec)."""
+    for c in changes:
+        if c["table"] != "source_writes" or c["op"] != "update":
+            continue
+        write = ctx.db.fetch("source_writes", c["key"]) or {}
+        item = ctx.db.fetch("items", {"id": write.get("item_id")}) or {}
+        if write and write["done_utc"] is None and (item.get("status") == "done") != (write["op"] == "done"):
+            ctx.db.update("source_writes", c["key"], {"done_utc": ctx.now_text})
 
 
 # Changed how, by which command; any other "changed" it.

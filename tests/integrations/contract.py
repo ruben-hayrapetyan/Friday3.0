@@ -861,6 +861,28 @@ def check_undoing_a_disconnect_asks_to_sign_in_again_then_reconnects_the_same(w:
     assert [i["title"] for i in w.items()].count("Brought in") == 1
 
 
+@pytest.mark.parametrize("since", ["nothing", "opened again"])
+def check_undoing_a_disconnect_sends_the_ticks_that_waited(w: World, since: str) -> None:
+    """24 Dec, the audit: a tick made offline waited, Disconnect marked it as sent, and Undo left it so: done here,
+    open there for good. One you opened again here meanwhile has nothing left to send."""
+    if not w.h.two_way:
+        pytest.skip("read only")
+    task = w.h.add(w.fake, "Pay rent", THU)
+    source = w.connect()
+    w.sync()
+    w.did("done", "Pay rent")
+    out = w.app.full("integration_disconnect", payload={"id": source, "keep": True}, provisional=False)
+    if since == "opened again":
+        w.did("reopen", "Pay rent")
+    w.app.do("undo", command_id=out.command_id)
+    if not w.h.on_mac:
+        assert w.connect() == source
+    w.send()
+    w.sync()
+    assert w.h.is_done(w.fake, task) == (since == "nothing")
+    assert len(w.items()) == (since != "nothing") and w.box()["last_error"] is None
+
+
 def check_until_the_mac_app_is_heard_from_nothing_is_taken_as_done(w: World) -> None:
     """A Mac-fed integration (Apple Reminders) not yet read: no to-do it brought in is marked done for missing."""
     if not w.h.on_mac:
