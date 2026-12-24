@@ -163,3 +163,28 @@ def test_one_of_two_google_accounts_removed_the_other_is_still_asked_for(app: Ap
 
 
 GONE = "RefreshError: ('invalid_grant: Token has been expired or revoked.', {'error': 'invalid_grant'})"
+
+
+def gmail_failing(app: App, account: str) -> None:
+    app.conn.execute(
+        "INSERT INTO sources (user_id, kind, name, config, last_error, failures) VALUES (1, 'gmail', 'Gmail', ?, ?, ?)",
+        [f'{{"account": "{account}"}}', GONE, FAILURES_FOR_BANNER],
+    )
+
+
+def test_with_read_my_gmail_off_its_trouble_isnt_said_any_more(app: App) -> None:
+    """24 Dec, the audit: switched off because it couldn't be read, the banner went on saying it can't for good."""
+    switch(app, True)
+    gmail_failing(app, ME)
+    assert [s[:20] for s in failing_sources(app.conn, 1)] == ["Gmail can't be read:"]
+    switch(app, False)
+    assert failing_sources(app.conn, 1) == []
+    switch(app, True)
+    assert len(failing_sources(app.conn, 1)) == 1
+
+
+def test_a_gmail_by_app_password_that_fails_is_said_whatever_the_switch(app: App) -> None:
+    connect(app, "gmail")
+    gmail_failing(app, "me@gmail.com")
+    switch(app, False)
+    assert len(failing_sources(app.conn, 1)) == 1

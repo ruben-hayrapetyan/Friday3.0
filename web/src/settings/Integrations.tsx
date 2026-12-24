@@ -99,10 +99,11 @@ export type Status = [string, string, boolean, boolean?] | null // what it says,
 function useStatuses(): (e: Entry) => Status {
   const settings = useSettings().data as Record<string, unknown> | undefined
   const mac = useMacCalendars().data ?? []
-  const sources = (useInbox().data?.sources ?? []) as { kind: string; enabled: boolean; last_error: string | null; service?: string | null }[]
+  const sources = (useInbox().data?.sources ?? []) as { kind: string; enabled: boolean; last_error: string | null; service?: string | null; account?: string | null }[]
   const ai = useAi()
   const integrations = useIntegrations().data ?? []
   const mailboxes = useMailAccounts().data ?? []
+  const byPassword = useGmailAppAccounts().data ?? []
   const ok = "var(--color-accent-300)"
   const warn = "var(--fr-warn)"
   // `service`: only the links added from that box; null, only plain ones (the Calendar links box)
@@ -111,6 +112,15 @@ function useStatuses(): (e: Entry) => Status {
     if (!mine.length) return null
     return mine.some((x) => x.last_error) ? ["Needs a look", warn, true] : [mine.length > 1 ? `${mine.length} connected` : "Connected", ok, true]
   }
+  // Google's connection's mail only while "Read my Gmail" is on, as its card has it (24 Dec, the audit: off, the box went
+  // on saying Connected, or Needs a look); one by app password whatever that says.
+  const gmail = (): Status => {
+    const on = (settings?.gmail as { enabled?: boolean } | undefined)?.enabled
+    const read = sources.filter((x) => x.kind === "gmail" && x.enabled && (on || (x.account ? byPassword.includes(x.account.toLowerCase()) : byPassword.length > 0)))
+    const n = Math.max(read.length, byPassword.length)
+    if (!n) return null
+    return read.some((x) => x.last_error) ? ["Needs a look", warn, true] : [n > 1 ? `${n} connected` : "Connected", ok, true]
+  }
   return (e) => {
     if (e.id === "mac-plan") return settings?.mac_plan === true ? ["On", ok, true] : null
     if (e.id === "mac-calendars") return mac.some((c) => c.on) ? [`Reading ${mac.filter((c) => c.on).length}`, ok, true] : null
@@ -118,7 +128,7 @@ function useStatuses(): (e: Entry) => Status {
     if (e.link) return of("ics", e.id)
     if (e.mail) return mailboxesSay(mailboxes.filter((a) => a.provider === e.mail!.provider))
     if (e.id === "google") return of("gcal")
-    if (e.id === "gmail") return of("gmail")
+    if (e.id === "gmail") return gmail()
     if (e.id === "ai") return ai.ready ? ["Ready", ok, true] : ["Not set up", warn, false]
     if (e.id === "outlook_mail") return mailboxesSay(mailboxes.filter((a) => a.provider === "outlook"))
     if (e.token || e.onMac || e.signIn || e.script) return integrationStatus(integrations.filter((c) => c.kind === e.id))
@@ -341,7 +351,7 @@ function MacCalendars() {
 }
 
 /** Whether Google's own connection opens by itself: when it's in use; in your own Friday also while Gmail is on or there
- * are no Mac calendars. Not for Gmail by app password in a download, which switches Gmail on too (C81). */
+ * are no Mac calendars. Not for Gmail by app password in a download, which switched Gmail on too until 24 Dec (C81). */
 export function advancedOpens(p: { direct: boolean; googleCalendar: boolean; gmailOn: boolean; macCalendars: boolean }): boolean {
   return p.googleCalendar || (p.direct && (p.gmailOn || !p.macCalendars))
 }
@@ -355,7 +365,7 @@ function GoogleDirect() {
   // their own, so it stays closed until used.
   const way = googleWay(!!access?.client_file)
   const direct = way.direct
-  // Gmail by app password switches `gmail.enabled` on too, so in a download only Google's own connection opens it
+  // Gmail by app password switched `gmail.enabled` on too, so in a download only Google's own connection opens it
   // (C81: a user who connected Gmail properly then saw the key-file card and took Google for calendar-only).
   const used = advancedOpens({ direct, googleCalendar: !!access?.calendar, gmailOn: !!gmail?.enabled, macCalendars: inMacApp() || mac.length > 0 })
   const [open, setOpen] = useState(used)

@@ -16,7 +16,7 @@ from friday.commands import ahead
 from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
-from friday.commands.mail import read_mail
+from friday.commands.mail import read_mail, switched_off
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.core.db import one, rows
@@ -639,13 +639,16 @@ def returned_calendars(conn: sqlite3.Connection, user_id: int) -> list[tuple[str
 def failing_sources(conn: sqlite3.Connection, user_id: int) -> list[str]:
     """Sources still read that failed often enough in a row for a banner, in words that say what to do (2 Nov: the
     banner read "RefreshError: ('invalid_grant: Token has been expired or revoked.', …)"); with no internet, one line
-    for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read")."""
+    for all. One you stopped reading isn't said (12 Dec: switched off, it was still "can't be read"), nor Gmail while
+    "Read my Gmail" is off (24 Dec, the audit)."""
+    settings = load_settings(conn, user_id)
     found = rows(
         conn,
         "SELECT kind, name, config, last_error FROM sources WHERE user_id = ? AND enabled = 1 AND failures >= ? "
         "ORDER BY id",
         [user_id, FAILURES_FOR_BANNER],
     )
+    found = [r for r in found if not switched_off(r, settings)]
     away = [r["name"] for r in found if is_offline(r["last_error"])]
     said = [
         f"{r['name']} can't be read: {why(r['last_error'], r['kind'] in GOOGLES)}"

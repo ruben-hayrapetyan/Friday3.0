@@ -318,13 +318,19 @@ def mail_log(ctx: Ctx, inp: MailLogInput) -> list[MailOut]:
     ]
 
 
+def switched_off(source: dict[str, Any], settings: dict[str, Any]) -> bool:
+    """Whether a source is a Gmail through Google's connection while "Read my Gmail" is off: that switch is Google's
+    connection's alone, and one by app password is read until it's removed."""
+    account = str(json.loads(source["config"] or "{}").get("account", "")).lower()
+    return source["kind"] == "gmail" and not settings["gmail"].enabled and account not in imap_mail.accounts()
+
+
 def not_read(ctx: Ctx, source: dict[str, Any]) -> str | None:
     """Why Friday doesn't read this mailbox now: removed, or a Gmail through Google's connection while "Read my Gmail"
     is off."""
     if not source["enabled"]:
         return "Friday no longer reads this mailbox: connect it again first"
-    account = str(json.loads(source["config"] or "{}").get("account", "")).lower()
-    if source["kind"] == "gmail" and not ctx.settings["gmail"].enabled and account not in imap_mail.accounts():
+    if switched_off(source, ctx.settings):
         return "Friday doesn't read this mailbox while “Read my Gmail” is off: switch it on first"
     return None
 
