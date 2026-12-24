@@ -3,6 +3,7 @@
 // follows the calendar: moved to another week or month, it shows that month (the audit, 12 Nov: it stayed where it
 // opened); its own arrows look around until the calendar moves again.
 
+import type { Schemas } from "@/api/client"
 import { useShownPlan } from "@/plan/shown"
 import { useState } from "react"
 import { useNavigate } from "react-router"
@@ -12,6 +13,8 @@ import { useCalendar, useSettings } from "@/hooks/queries"
 import { useDate } from "@/hooks/useClock"
 import { addDays, toMin } from "@/lib/time"
 import { monthStart } from "@/plan/MonthView"
+import { dayLabel } from "@/lib/format"
+import { isListed } from "./DayAgenda"
 import { type CalendarPlace, useShell } from "./ShellContext"
 import { inSpan, spanDay, useSpan } from "@/breaks/daySpan"
 
@@ -22,6 +25,18 @@ const MONTHS = ["January", "February", "March", "April", "May", "June", "July", 
  * are centered on (today, when it's on today). */
 export function followedMonth(place: CalendarPlace, today: string): string {
   return monthStart(place.first ?? today)
+}
+
+/** How much of a day is taken, none to all: the hours its events have on it (those on the day's list), and the work
+ * planned on it (24 Dec, the audit: one you're not going to counted, and a trip's 45 hours were all its first day's). */
+export function fullness(date: string, plan: Schemas["PlanOut"] | undefined, day: Schemas["CalendarDay"] | undefined): number {
+  const cap = day?.cap_hours ?? 8
+  const midnight = toMin(date)
+  const fixed = (plan?.fixed ?? [])
+    .filter((f) => isListed(f, date, !!day?.vacation))
+    .filter((f) => !(f.start.endsWith("T00:00") && f.end.endsWith("T00:00")))
+    .reduce((sum, f) => sum + (Math.min(toMin(f.end), midnight + 1440) - Math.max(toMin(f.start), midnight)) / 60, 0)
+  return Math.min(1, ((plan?.day_hours[date] ?? 0) + fixed) / Math.max(cap + 4, 1))
 }
 
 export function MiniMonth() {
@@ -49,13 +64,6 @@ export function MiniMonth() {
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   const calendar = useCalendar(gridStart, 42).data
   const plan = useShownPlan(`${gridStart}T00:00`, `${addDays(gridStart, 42)}T00:00`, { quiet: true }).data
-  const fullness = (date: string) => {
-    const cap = calendar?.days.find((d) => d.date === date)?.cap_hours ?? 8
-    const fixed = (plan?.fixed ?? [])
-      .filter((f) => f.start?.startsWith(date) && f.end && !(f.start.endsWith("T00:00") && f.end.endsWith("T00:00")))
-      .reduce((sum, f) => sum + (toMin(f.end as string) - toMin(f.start as string)) / 60, 0)
-    return Math.min(1, ((plan?.day_hours[date] ?? 0) + fixed) / Math.max(cap + 4, 1))
-  }
   const shown = agendaDay ?? dated
   const open = (date: string) => {
     setAgendaDay(date)
@@ -93,7 +101,7 @@ export function MiniMonth() {
           const isShown = date === shown
           const isToday = date === dated
           const target = !!drag?.moved && drag.over === "day" && drag.day === date
-          const full = fullness(date)
+          const full = fullness(date, plan, calendar?.days.find((d) => d.date === date))
           return (
             <button
               key={date}
@@ -103,7 +111,8 @@ export function MiniMonth() {
               data-spanned={inSpan(span, date) ? "" : undefined}
               onClick={() => open(date)}
               className="fr-plain tnum"
-              aria-label={date}
+              aria-label={dayLabel(date, { long: true })}
+              aria-pressed={isShown}
               aria-current={isToday ? "date" : undefined}
               style={{
                 height: 26,

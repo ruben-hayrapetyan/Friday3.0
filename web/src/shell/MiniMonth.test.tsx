@@ -7,7 +7,8 @@ import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { followedMonth, MiniMonth } from "./MiniMonth"
+import type { Schemas } from "@/api/client"
+import { followedMonth, fullness, MiniMonth } from "./MiniMonth"
 import { type CalendarPlace, ShellProvider, useShell } from "./ShellContext"
 
 vi.mock("@/theme/LookProvider", () => ({ useLook: () => ({ light: true, look: { showing: [], showFiltered: false } }) }))
@@ -103,7 +104,48 @@ describe("today's mark", () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date(2026, 10, 15, 0, 30)) // 12:30am on the 15th, the 14th's planning day until its day start
     open("2026-11-14")
-    expect(screen.getByRole("button", { name: "2026-11-15" }).getAttribute("aria-current")).toBe("date")
-    expect(screen.getByRole("button", { name: "2026-11-14" }).getAttribute("aria-current")).toBeNull()
+    expect(screen.getByRole("button", { name: "Sunday, November 15" }).getAttribute("aria-current")).toBe("date")
+    expect(screen.getByRole("button", { name: "Saturday, November 14" }).getAttribute("aria-current")).toBeNull()
+  })
+})
+
+// 24 Dec, the audit: a day was read out as "2026-12-24", and the one shown was told only by its color
+describe("a day of it, read out", () => {
+  it("is its name, and says it's the day shown", async () => {
+    const user = open()
+    const day = (name: string) => screen.getByRole("button", { name })
+    expect(day("Thursday, November 12").getAttribute("aria-pressed")).toBe("true")
+    await user.click(day("Friday, November 20"))
+    expect(day("Friday, November 20").getAttribute("aria-pressed")).toBe("true")
+    expect(day("Thursday, November 12").getAttribute("aria-pressed")).toBe("false")
+    expect(day("Thursday, November 12").getAttribute("aria-current")).toBe("date") // still today
+  })
+})
+
+// 24 Dec, the audit: an event you're not going to still shaded its day, and a trip's 45 hours were all its first day's
+describe("how full a day is", () => {
+  const event = (start: string, end: string, more: object = {}) => ({ id: 1, title: "Trip", start, end, event_kind: "other", left_out: null, ...more })
+  const plan = (fixed: object[], day_hours: Record<string, number> = {}) => ({ blocks: [], sessions: [], fixed, day_hours }) as unknown as Schemas["PlanOut"]
+  const full = (date: string, p: Schemas["PlanOut"] | undefined, day: object = {}) => fullness(date, p, { date, cap_hours: 8, ...day } as unknown as Schemas["CalendarOut"]["days"][number])
+  it("counts each day's own hours of an event over several", () => {
+    const trip = plan([event("2026-11-13T17:00", "2026-11-15T14:00")])
+    expect(full("2026-11-13", trip)).toBeCloseTo(7 / 12)
+    expect(full("2026-11-14", trip)).toBe(1)
+    expect(full("2026-11-15", trip)).toBe(1) // 14 of its hours
+    expect(full("2026-11-16", trip)).toBe(0)
+    const late = plan([event("2026-11-13T22:00", "2026-11-14T01:00")])
+    expect([full("2026-11-13", late), full("2026-11-14", late)]).toEqual([2 / 12, 1 / 12])
+  })
+  it("leaves out what the day's list does: skipped, paused for a break, time shoved, and whole days", () => {
+    const six = (more: object) => plan([event("2026-11-14T10:00", "2026-11-14T16:00", more)])
+    expect(full("2026-11-14", six({}))).toBe(0.5)
+    expect(full("2026-11-14", six({ left_out: "skipped" }))).toBe(0)
+    expect(full("2026-11-14", six({ event_kind: "shove" }))).toBe(0)
+    expect(full("2026-11-14", six({ left_out: "paused" }), { vacation: { name: "Winter" } })).toBe(0)
+    expect(full("2026-11-14", plan([event("2026-11-14T00:00", "2026-11-15T00:00")]))).toBe(0)
+  })
+  it("with the work planned that day; nothing read yet, nothing", () => {
+    expect(full("2026-11-14", plan([event("2026-11-14T10:00", "2026-11-14T13:00")], { "2026-11-14": 3 }))).toBe(0.5)
+    expect(full("2026-11-14", undefined)).toBe(0)
   })
 })
