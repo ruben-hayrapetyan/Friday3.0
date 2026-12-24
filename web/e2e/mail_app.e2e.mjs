@@ -66,6 +66,9 @@ export default [
       await click("Other mail (IMAP), Connected")
       await has(`Reading ${ADDRESS}`)
       await click("Stop reading")
+      await has(`Stop reading ${ADDRESS}? Friday deletes its app password`) // it can't be undone, so it asks first (23 Dec)
+      expect((await q("mail_app_accounts")).length === 1, "forgotten before Stop reading was answered")
+      await click("Stop reading")
       for (let i = 0; i < 40 && (await q("mail_app_accounts")).length; i++) await new Promise((r) => setTimeout(r, 250))
       expect((await q("mail_app_accounts")).length === 0, "Stop reading didn't forget it on the server")
       expect(!readFileSync(secrets, "utf8").includes(ADDRESS), "secrets.toml still has it")
@@ -85,6 +88,8 @@ export default [
       await open("/settings/integrations")
       await click("Other mail (IMAP), Connected")
       await has(`Reading ${ADDRESS}`)
+      await click("Stop reading")
+      await has(`Stop reading ${ADDRESS}?`)
       await click("Stop reading")
       expect(await until(`!document.body.innerText.includes(${JSON.stringify(`Reading ${ADDRESS}`)})`), "still says it's reading")
     },
