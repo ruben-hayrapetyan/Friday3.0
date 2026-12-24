@@ -268,8 +268,8 @@ class CommandFailed(AISaid):
 
 
 class CantBeHanded(AISaid):
-    """Something this AI can't be given (a scan, a photo, a PDF with nothing to read its text): that input's own
-    trouble, in words to act on."""
+    """Something this AI can't be given (a scan, a photo): that input's own trouble, in words to act
+    on."""
 
 
 class APIConnectionError(AISaid):
@@ -336,7 +336,7 @@ class OpenAIClient:
                 text = pdf_text(base64.b64decode(source.get("data", "")))
                 if not text:
                     scan = "This AI service can't be handed a PDF, and this one has no text to read out"
-                    raise no_text("This AI service", scan)
+                    raise CantBeHanded(scan)
                 out.append({"type": "text", "text": f"The attached PDF, as text:\n\n{text}"})
         if all(p["type"] == "text" for p in out):
             return "\n\n".join(p["text"] for p in out)
@@ -442,14 +442,6 @@ class Routed:
 def has_files(messages: list[dict[str, Any]]) -> bool:
     return any(
         isinstance(block, dict) and block.get("type") in ("document", "image")
-        for m in messages
-        for block in (m.get("content") if isinstance(m.get("content"), list) else [])
-    )
-
-
-def has_pdf(messages: list[dict[str, Any]]) -> bool:
-    return any(
-        isinstance(block, dict) and block.get("type") == "document"
         for m in messages
         for block in (m.get("content") if isinstance(m.get("content"), list) else [])
     )
@@ -605,7 +597,7 @@ class CodexClient:
             messages, files = as_files(messages, folder)
             if any(f.suffix == ".pdf" for f in files):
                 scan = "The codex command can't be handed a scanned PDF (no text in it): it needs a key"
-                raise no_text("The codex command", scan)
+                raise CantBeHanded(scan)
             text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
             said = self.ask(folder, f"{system}\n\n{text}", explicit(model), schema, files)
             if said is None:  # the schema turned down: once more, the JSON asked for in words
@@ -649,9 +641,7 @@ class GeminiCliClient:
                **_: Any) -> Any:  # fmt: skip
         messages = [pdfs_as_text(m) for m in messages]
         if has_files(messages):
-            who = f"The {self.path.name} command"
-            cant = f"{who} can't be handed images or scanned PDFs: it needs a key"
-            raise no_text(who, cant) if has_pdf(messages) else CantBeHanded(cant)
+            raise CantBeHanded(f"The {self.path.name} command can't be handed images or scanned PDFs: it needs a key")
         schema = (output_config or {}).get("format", {}).get("schema")
         text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
         agy = self.path.name.startswith("agy")
@@ -688,23 +678,13 @@ class GeminiCliClient:
 
 
 PDFTOTEXT = (Path("/opt/homebrew/bin/pdftotext"), Path("/usr/local/bin/pdftotext"))
+PDF_TIMEOUT_S = 180  # a textbook of a thousand pages takes a while
 
 
 def pdftotext_path() -> Path | None:
     """Poppler's `pdftotext`, if it's installed (Homebrew puts it in one of these)."""
     found = shutil.which("pdftotext")
     return Path(found) if found else next((p for p in PDFTOTEXT if p.exists()), None)
-
-
-def no_text(who: str, scan: str) -> CantBeHanded:
-    """Why a PDF can't be read by an AI that takes only its text: `scan`'s words when there's none in it, or the
-    program that reads it is missing (23 Dec, the audit: an ordinary PDF was called a scan, and you were sent for a
-    key, when only `pdftotext` was missing, which no Mac comes with)."""
-    if pdftotext_path() is not None:
-        return CantBeHanded(scan)
-    how = "on a Mac, `brew install poppler`" if sys.platform == "darwin" else "install poppler-utils"
-    return CantBeHanded(f"{who} takes a PDF's text only, and the program that reads it, pdftotext (from poppler), "
-                        f"isn't on this computer: {how}, then read this again")  # fmt: skip
 
 
 def pdfs_as_text(message: dict[str, Any]) -> dict[str, Any]:
@@ -729,17 +709,31 @@ def pdfs_as_text(message: dict[str, Any]) -> dict[str, Any]:
     return message | {"content": out}
 
 
-def pdf_text(data: bytes, run: Any = subprocess.run) -> str | None:
-    """A PDF's text, its layout kept (tables of due dates stay in rows); None without pdftotext or any text."""
+def pdf_readers(path: str) -> list[list[str]]:
+    """What prints the words of the PDF at `path`, the best first: `pdftotext` where it's installed, then Friday's own
+    (pdf_reader.py; the user's answer 22, 24 Dec: no Mac comes with pdftotext)."""
     tool = pdftotext_path()
-    if tool is None or not data:
+    own = [sys.executable, "-I", "-m", "friday.ingest.pdf_reader", path]
+    return [[str(tool), "-layout", "-enc", "UTF-8", path, "-"], own] if tool else [own]
+
+
+def pdf_text(data: bytes, run: Any = subprocess.run) -> str | None:
+    """A PDF's text, its layout kept (tables of due dates stay in rows); None when there's none to read in it (a scan)
+    or nothing here can open it."""
+    if not data:
         return None
     with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
         f.write(data)
         f.flush()
-        out = run([str(tool), "-layout", "-enc", "UTF-8", f.name, "-"], capture_output=True, timeout=60)
-    text = out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
-    return text or None
+        for reader in pdf_readers(f.name):
+            try:
+                out = run(reader, capture_output=True, timeout=PDF_TIMEOUT_S)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            text = out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
+            if text:
+                return text
+    return None
 
 
 def text_of(content: Any) -> str:
