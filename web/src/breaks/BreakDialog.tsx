@@ -102,7 +102,10 @@ export function BreakDialog({ edit, onClose }: { edit: BreakEdit; onClose: () =>
         placeholder="Name this break"
         aria-label="Name"
         onChange={(e) => (isNew ? setDraft({ ...draft, name: e.target.value }) : (typedName.current = e.target.value))}
-        onBlur={() => saveName.current()}
+        onBlur={(e) => {
+          saveName.current()
+          if (!isNew && !e.target.value.trim()) e.target.value = v.name // blank isn't a name: it keeps the one it has (24 Dec, the audit)
+        }}
         onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         style={{ fontSize: 28, lineHeight: 1.15, width: "100%", background: "transparent", border: 0, outline: 0, padding: "4px 0", color: "var(--color-text)" }}
       />
