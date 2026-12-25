@@ -20,6 +20,7 @@ LAYERS = {
     "sim": 3,
     "server": 4,
     "cli": 5,
+    "page": 5,  # the server's answers without the server, inside a page (change 1)
 }
 PURE_CORE_MODULES = {"friday.core.time", "friday.core.items", "friday.core.textnorm", "friday.core.pace",
                      "friday.core.together"}  # fmt: skip

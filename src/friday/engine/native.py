@@ -5,7 +5,8 @@ Rust (search/), for where numba can't be: a browser, a phone (change 1, 25 Dec).
 in `IN_RUST` are its own, and the rest, asked for only now and then from outside the search, stay plain Python. Both
 give the same plan to the minute (tests/engine/test_rust_search.py).
 
-numba is used unless FRIDAY_SEARCH_LIB names a Rust library, or one lies beside this file.
+numba is used unless FRIDAY_SEARCH_LIB names a Rust library, or one lies beside this file. With neither, all of it runs
+as the Python it's written in, some hundred times slower.
 """
 
 import ctypes
@@ -95,7 +96,10 @@ def compiler() -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     if library := rust_library():
         rust = Rust(library)
         return lambda f: getattr(rust, f.__name__) if f.__name__ in IN_RUST else in_python(f)
-    from numba import njit
+    try:
+        from numba import njit
+    except ImportError:  # a page whose Rust search isn't in it: right, but slow
+        return in_python
 
     # Without numba's reference-counting runtime, helper calls are 10–15× cheaper (research report §5).
     return njit(cache=True, nogil=True, _nrt=False)

@@ -1,0 +1,127 @@
+"""Friday inside a page (change 1): what the web app asks of the server, answered here instead, in the same words. Every
+command and question runs through the server's own `execute` and `run` (server/app.py); only what FastAPI does around
+them is done here: reading the address and the body, saying what's wrong with them, and writing the answer down.
+tests/page/test_serve.py asks both the same and holds them equal.
+"""
+
+import json
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from pydantic import BaseModel, TypeAdapter, ValidationError, create_model
+
+from friday.api.types import CommandResult
+from friday.commands.all import REGISTRY
+from friday.commands.registry import Spec
+from friday.server import app as server
+from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
+from friday.server.events import Hub
+
+NO_PLUGINS = Path("/nowhere")
+
+
+class Telling(Hub):
+    """The server's events, told to the page as they happen (it listens to nothing over a wire)."""
+
+    def __init__(self, tell: Callable[[str, Any], None]) -> None:
+        super().__init__()
+        self.tell = tell
+
+    def publish(self, event: str, data: Any = None) -> None:
+        self.tell(event, {} if data is None else data)
+
+
+@dataclass
+class Asked:
+    """A question as the server's own functions read one: its headers, by their small-letter names."""
+
+    headers: Mapping[str, str] = field(default_factory=dict)
+
+
+class Wrong(Exception):
+    """What was sent can't be read as what the command takes: said as FastAPI says it."""
+
+    def __init__(self, where: str, errors: list[Any]) -> None:
+        self.detail = [e | {"loc": [where, *e["loc"]]} for e in errors]
+
+
+class Page:
+    def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock):
+        self.services = Services(db_path, clock, NO_PLUGINS, Telling(tell))
+
+    def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str]) -> tuple[int, str]:
+        """The status and the JSON for what the web app asked."""
+        parts = urlsplit(url)
+        asked = Asked({k.lower(): v for k, v in headers.items()})
+        try:
+            status, said = self.found(method, unquote(parts.path), parts.query, body, asked)
+        except Wrong as wrong:
+            status, said = 422, {"detail": wrong.detail}
+        except Exception as error:  # noqa: BLE001 (said to you, and kept in Settings → Advanced → Diagnose)
+            status, said = server.refused(error) or server.failed(self.services, method, parts.path, 1, error)
+        return status, json.dumps(said, ensure_ascii=False, separators=(",", ":"))
+
+    def found(self, method: str, path: str, address: str, body: str | None, asked: Asked) -> Answer:
+        _, _, kind, name = path.split("/", 3) if path.count("/") == 3 else ("", "", "", "")
+        spec = REGISTRY.get(name)
+        if spec is None or spec.mutates != (kind == "c") or kind not in ("c", "q"):
+            return 404, {"detail": "Not Found"}
+        by_get = not spec.mutates and query_by_get(spec)
+        if method != ("GET" if by_get else "POST"):
+            return 405, {"detail": "Method Not Allowed"}
+        given = parse_qs(address, keep_blank_values=True)
+        if spec.mutates:
+            how = read(Preview, given.get("preview", ["false"])[-1], "query", "preview")
+            out = server.execute(self.services, spec, asked, sent(spec, body), PREVIEW[how],
+                                 asked.headers.get("idempotency-key"))  # fmt: skip
+        else:
+            inp = read(spec.input_type, in_address(spec.input_type, given), "query") if by_get else sent(spec, body)
+            out = server.look(self.services, spec, asked, inp)
+        return 200, written(spec).dump_python(written(spec).validate_python(out, from_attributes=True), mode="json",
+                                              by_alias=True)  # fmt: skip
+
+
+def in_address(model: type[BaseModel], given: Mapping[str, list[str]]) -> dict[str, Any]:
+    """What an address says of each field: all of it where the field is a list, else the last."""
+    lists = {f.alias or name for name, f in model.model_fields.items() if "list[" in str(f.annotation)}
+    return {k: v if k in lists else v[-1] for k, v in given.items()}
+
+
+def sent(spec: Spec, body: str | None) -> Any:
+    """The body as the command takes it; {} for none where nothing has to be said."""
+    if not body:
+        if has_required(spec.input_type):
+            raise Wrong("body", [{"type": "missing", "loc": (), "msg": "Field required", "input": None}])
+        return {}
+    try:
+        said = json.loads(body)
+    except json.JSONDecodeError as e:
+        raise Wrong("body", [{"type": "json_invalid", "loc": (e.pos,), "msg": "JSON decode error", "input": {},
+                              "ctx": {"error": e.msg}}]) from None  # fmt: skip
+    return read(spec.input_type, said, "body") if said is not None or has_required(spec.input_type) else {}
+
+
+def read(kind: Any, said: Any, where: str, *name: str) -> Any:
+    try:
+        return adapter(kind).validate_python(said)
+    except ValidationError as e:
+        raise Wrong(where, [w | {"loc": (*name, *w["loc"])} for w in e.errors(include_url=False)]) from None
+
+
+@cache
+def adapter(kind: Any) -> TypeAdapter:
+    return TypeAdapter(kind)
+
+
+@cache
+def written(spec: Spec) -> TypeAdapter:
+    """How its answer is written down: a command's, with what came of it around what it gives."""
+    if not spec.mutates:
+        return TypeAdapter(spec.output_type)
+    return TypeAdapter(
+        create_model(f"{camel(spec.name)}Result", __base__=CommandResult, result=(spec.output_type, ...))
+    )
