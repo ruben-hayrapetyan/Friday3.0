@@ -119,8 +119,8 @@ export default [
     async run({ open, click, has, until, q, day, evaluate, expect }) {
       let date = null
       let gap = null
-      for (const d of [day(-1), day(0), day(-2)]) {
-        gap = ((await q("review", { date: d })).gaps ?? []).find((g) => !g.answer && g.planned_min >= 15)
+      for (const d of [day(-1), day(0)]) { // what the Inbox asks about (inbox/queries.ts), of work not checked off
+        gap = ((await q("review", { date: d })).gaps ?? []).find((g) => !g.answer && !g.finished && g.planned_min >= 15)
         if (gap) {
           date = d
           break
