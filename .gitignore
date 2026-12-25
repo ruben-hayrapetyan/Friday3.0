@@ -8,6 +8,7 @@ __pycache__/
 node_modules
 web/dist/
 search/target/
+web/pyodide/
 # Your own config and secrets, if copied into the repo by mistake
 friday.toml
 secrets.toml
