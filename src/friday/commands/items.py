@@ -60,7 +60,7 @@ from friday.commands.settings import write_setting
 from friday.commands.taken_off import put_back
 from friday.commands.timer import done_said, stop_timer, stop_when_done, tapped_seconds, write_progress
 from friday.core.db import one, rows
-from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there
+from friday.core.guess import course_of, fallback_kind, guess_preset, kind_there, tag_in
 from friday.core.items import (
     FieldError,
     Item,
@@ -179,7 +179,11 @@ def excepted(ctx: Ctx, series_id: int, change: OccurrenceChange) -> str | None:
 
 
 def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
-    """A kind and a course tag read from the title when you gave neither; events are left alone."""
+    """A kind and a tag read from the title when you gave neither; events are left alone. A tag of "" is No tag, picked:
+    none, whatever the title names (25 Dec: the tag taken off in the add box came back)."""
+    no_tag = given.get("area") == ""
+    if no_tag:
+        given = given | {"area": None}
     title = given.get("title") or ""
     if not title or given.get("when") == "fixed" or given.get("start"):
         return given
@@ -188,11 +192,15 @@ def with_guesses(ctx: Ctx, given: dict[str, Any]) -> dict[str, Any]:
         guessed = guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
         if guessed:
             out["preset"] = guessed
-    if not out.get("area"):
-        course = course_of(title, ctx.today.year, area_names(ctx.conn, ctx.user_id).values())
-        if course:
-            out["area"] = course
+    if not out.get("area") and not no_tag and (tag := tag_said(ctx, title)):
+        out["area"] = tag
     return out
+
+
+def tag_said(ctx: Ctx, title: str) -> str | None:
+    """The tag a title says without a #: a course's code, or one of your tags by its name alone."""
+    tags = list(area_names(ctx.conn, ctx.user_id).values())
+    return course_of(title, ctx.today.year, tags) or tag_in(title, tags)
 
 
 def named_kind(ctx: Ctx, title: str) -> str | None:
@@ -346,7 +354,10 @@ def guess_before_adding(
     own, and for what has no one length."""
     if fields.get("duration_min") or fields.get("start") or fields.get("when") == "fixed":
         return None
-    given = with_guesses(ctx, {k: fields[k] for k in ("title", "preset", "area", "due", "notes") if fields.get(k)})
+    said = {k: fields[k] for k in ("title", "preset", "due", "notes") if fields.get(k)}
+    if fields.get("area") is not None:  # "", No tag picked, too
+        said["area"] = fields["area"]
+    given = with_guesses(ctx, said)
     presets = ctx.settings["presets"]
     title = str(given.get("title") or "")
     tags = area_names(ctx.conn, ctx.user_id).values()

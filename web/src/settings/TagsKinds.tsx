@@ -40,7 +40,7 @@ export function TagsKinds() {
       {areas.map((a, i) => {
         const hue = hueOf(a.color, i)
         return (
-          <div key={a.id} className="fr-row fr-tag-row" style={{ display: "grid", gridTemplateColumns: "28px minmax(0,180px) minmax(0,1fr)", gap: "10px 16px", alignItems: "center", padding: "14px 0" }}>
+          <div key={a.id} className="fr-row fr-tag-row" style={{ display: "grid", gridTemplateColumns: "28px minmax(0,min(180px,30%)) minmax(0,1fr)", gap: "10px 16px", alignItems: "center", padding: "14px 0" }}>
             <span style={{ width: 28, height: 28, borderRadius: 8, background: paintOf(hue, light) }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, gridColumn: "2" }}>
               <NameInput key={a.name} name={a.name} archived={archived} onSave={(name) => edit({ id: a.id, name })} onBringBack={bringBack} />
@@ -61,7 +61,8 @@ export function TagsKinds() {
             <button className="fr-link" onClick={() => archive({ id: a.id, archived: true })} style={{ fontSize: 11, color: "var(--color-neutral-500)", justifySelf: "start" }}>
               Archive
             </button>
-            <span style={{ gridColumn: 3, display: "flex", alignItems: "center", gap: 8 }}>
+            {/* in a narrow window its choices go under the word, whole (25 Dec: "Default" ran 5px past its button at 720) */}
+            <span style={{ gridColumn: 3, display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 8px", minWidth: 0 }}>
               <span style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>Buffer</span>
               <Seg
                 options={[{ value: "default", label: "Default" }, ...bufferChoices(buffers.by_area[a.name], BUFFER_OPTIONS.slice(1)).map((v) => ({ value: v, label: bufferLabel(v) }))]}

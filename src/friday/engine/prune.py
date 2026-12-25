@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable
 
+from friday.engine.late_anyway import weigh_late_anyway
 from friday.engine.problem import Problem
 
 
@@ -109,3 +110,4 @@ def demote_locks(problem: Problem, keys: Iterable[str]) -> None:
         item.locked = frozenset()
     problem.refresh_locks()
     prune(problem)
+    weigh_late_anyway(problem)

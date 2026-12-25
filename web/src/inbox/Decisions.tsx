@@ -114,9 +114,10 @@ function Late({ decision, onDone }: { decision: Decision; onDone: Done }) {
       <div style={{ display: "flex", flexDirection: "column" }}>
         {items.map((i) => (
           <div key={i.item_id} style={{ display: "flex", flexDirection: "column" }}>
-            <button className="fr-plain fr-hover fr-row" onClick={() => navigate(`/todo?item=${i.item_id}`)} style={{ display: "flex", gap: 10, alignItems: "baseline", textAlign: "left", padding: "8px 2px" }}>
-              <span style={{ flex: 1, minWidth: 0, fontWeight: 500 }}>{i.title}</span>
-              <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)", whiteSpace: "nowrap" }}>
+            <button className="fr-plain fr-hover fr-row" onClick={() => navigate(`/todo?item=${i.item_id}`)} style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", alignItems: "baseline", textAlign: "left", padding: "8px 2px" }}>
+              {/* its due under it where they don't fit side by side (25 Dec: in a narrow window "gym" was under its due) */}
+              <span style={{ flex: "1 1 auto", minWidth: 0, fontWeight: 500 }}>{i.title}</span>
+              <span className="tnum" style={{ fontSize: 12, color: "var(--color-neutral-400)" }}>
                 {i.due ? `due ${when(i.due, today)}, ` : ""}{i.planned === false ? "not planned" : `about ${lateBy(i.hours)} late`}
               </span>
             </button>

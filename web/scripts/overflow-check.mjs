@@ -53,6 +53,21 @@ const lateNow = async (base) => {
     },
   }
 }
+/** The same while Friday works out a new plan: the note with "Replanning…" beside it, at every width (25 Dec: at 720 the
+ * note was squeezed to its icon, its count under the word). */
+const lateReplanning = async (base) => {
+  const { status } = await lateNow(base)
+  return { status: { ...status, plan_generation: status.generation - 1 } }
+}
+/** The Inbox's question about late work: a short name and a long one, each with its due (25 Dec: at 720 "gym" was under
+ * "due Wed, Dec 23, end of day"). */
+const lateAsked = async (base) => {
+  const { status } = await lateNow(base)
+  const due = new Date(Date.now() - 9 * 86400000).toISOString().slice(0, 10) // said in full: "due Wed, Dec 23, end of day"
+  const item = (id, title, hours) => ({ item_id: id, title, due: `${due}T04:00`, hours, planned: true, waiting: [], waits_for: null })
+  const asked = { key: "late", kind: "late", title: "2 things will be late", detail: "Friday can make room (skip an event, a later night, something softer later), or leave it late.", hours: 26, items: [item(1, "gym", 24), item(2, "Psychology research methods final paper draft", 2)], options: [], evidence: [] }
+  return { status: { ...status, decisions: [asked] } }
+}
 // Nights kept (23 Dec, the audit): the sample never tracks sleep, so each night's four times, drawn over one another
 // at a phone's width, were never looked at.
 const nightsKept = async (base) => {
@@ -130,13 +145,15 @@ const STATES = [
   { name: "what if tried, replanning", path: "/", answer: replanningNow, click: ["Plan…", "What if", "Show the changes?", "dinner with Sam", "Try"] },
   { name: "plan week, replanning", path: "/", answer: replanningNow, keys: ["w"] },
   { name: "plan week, late work", path: "/", answer: lateNow, keys: ["w"] },
+  { name: "plan week, late work, replanning", path: "/", answer: lateReplanning, keys: ["w"], also: [720, 1000] },
+  { name: "inbox, late work asked about", path: "/inbox", answer: lateAsked, waits: "2 things will be late", click: ["2 things will be late"], also: [720, 1000] },
   { name: "what if, late work", path: "/", answer: lateNow, click: ["Plan…", "What if"] },
   // 24 Dec: what you type read as a to-do or a rule, a shove that asks first, a whole day you skip, and each view while
   // its days load
   { name: "what if, read as", path: "/", click: ["Plan…", "What if", "Show the changes?", "dinner with Sam"] },
   { name: "what if, shove asks", path: "/", answer: shoveAsks, click: ["Plan…", "What if", "Plan…", "Shove", "Next hour"] },
   { name: "whole day skipped", path: (base) => withWholeDay(base), keys: ["w"], each: '.fr-whole-day[title^="Career fair"]', most: 1, after: "Skip it|I'm going" },
-  { name: "plan week, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["w"], waits: "Reading your week…" },
+  { name: "plan week, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["w"], waits: "Reading your " },
   { name: "plan day, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["d"], waits: "Reading your day…" },
   { name: "plan month, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["m"], waits: "Reading your month…" },
   { name: "event calendar menu", path: (base) => withEvent(base), answer: staysBehind, keys: ["w"], get each() { return `[data-block-key="F${eventMade}"]` }, most: 1, after: ["Edit", "Calendar"] },
@@ -197,6 +214,8 @@ const STATES = [
   // 22 Nov, the user's screenshot: the week, a break and the To-do list open: the band wrapped over five lines
   { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"] },
   { name: "break day list", path: (base) => onBreak(base), keys: ["d"] }, // beside its hours since 20 Dec (breaks/BreakLane)
+  // 25 Dec: the hours had 26 px of a phone's 390 while the day's plan was on its way
+  { name: "break day, its plan on the way", path: (base) => onBreak(base), answer: () => ({ plan: HELD }), keys: ["d"] },
   { name: "break popup", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1 },
   { name: "break popup pauses", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1, after: "Every repeating event" },
   { name: "take a break", path: "/", click: ["Plan…", "Pace", "Take a break"] },
@@ -223,9 +242,9 @@ const STATES = [
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
   { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
-  // 24 Dec: Restore under "Back up": its list, what goes, and the way back to today
-  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore…"] },
-  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore…", "Wed, Dec 31, 2025, 3:30am"] },
+  // 24 Dec: Restore… under "Back up": its list, what goes, and the way back to today (a "…" here would be a menu's)
+  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore"] },
+  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore", "Wed, Dec 31, 2025, 3:30am"] },
   { name: "restored", path: "/settings/integrations", answer: () => ({ backups: BACKUPS({ restored: "Wed, Dec 31, 2025, 3:30am", come_back: "a" }) }) },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
@@ -382,12 +401,16 @@ async function visit(page, base, state, width, findings) {
   const steps = async () => {
     for (const k of state.keys ?? []) await press(page, k), await evaluate(page, SETTLE)
     if (state.pick) {
-      await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
-      // the last ones: a past block (done or missed) can't be picked
-      const picked = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
-      if (!picked) throw new Error(`nothing matches ${state.pick}`)
-      await evaluate(page, SETTLE)
-      if (!(await until(page, `!!document.querySelector('[aria-label$=" picked"]')`))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
+      const picked = `!!document.querySelector('[aria-label$=" picked"]')`
+      const pick = async () => {
+        await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
+        // the last ones: a past block (done or missed) can't be picked
+        const some = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
+        if (some) await evaluate(page, SETTLE)
+        return some && (await until(page, picked))
+      }
+      // late in the evening a day has none left to pick (25 Dec): the next page's
+      if (!(await pick()) && !((await until(page, CLICK("Next"))) && (await evaluate(page, SETTLE), await pick()))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
     }
     for (const name of state.click ?? []) {
       if (name.endsWith("?") && !name.endsWith("Why?")) {
@@ -405,7 +428,7 @@ async function visit(page, base, state, width, findings) {
   if (state.open) await evaluate(page, `document.querySelectorAll(${JSON.stringify(`${scope} [aria-expanded="false"]:not([aria-haspopup])`)}).forEach((b) => b.click())`).then(() => evaluate(page, SETTLE))
   await steps()
   if (state.type) {
-    if (!(await until(page, TYPE('input[aria-label^="Add a to-do"], textarea[aria-label^="Add a to-do"]', state.type)))) throw new Error("no add box to type in")
+    if (!(await until(page, TYPE('input[aria-label^="Add a"], textarea[aria-label^="Add a"]', state.type)))) throw new Error("no add box to type in")
     await wait(600) // read, and its length back
     await evaluate(page, SETTLE)
   }

@@ -40,7 +40,7 @@ from friday.planner.holds import all_given
 from friday.planner.progress import minutes_by_item
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
-from friday.planner.store import current_plan, kv_get, load_item
+from friday.planner.store import current_plan, generation, kv_get, load_item
 from friday.planner.views import UnderWay, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
@@ -313,7 +313,8 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     # late now is the plan's, as the Plan page says it; each option is still tried on a quick copy (24 Nov, the
     # agreement check: Triage's own quick plan listed work late the plan didn't)
     saved = current_plan(ctx.conn, ctx.user_id)
-    items, slipped = late_work(ctx, saved, json.loads(saved["report"]) if saved else {})
+    report = json.loads(saved["report"]) if saved else {}
+    items, slipped = late_work(ctx, saved, report)
     late = {i.item_id: i.hours for i in items}
     # Also what sends you here without being late itself (23 Dec, the audit: "See options" on a reading with no room
     # before its due opened "Everything fits. Nothing is going late."): the Plan page's note, the Inbox's question.
@@ -323,6 +324,9 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
         late=hours_by_name(ctx, late),
         late_ids=list(late),
         late_items=items,
+        # of the plan as things stand: with something changed since, another plan may be less late
+        no_less_late=bool(items and saved and report.get("no_less_late"))
+        and saved["generation"] == generation(ctx.conn, ctx.user_id),
         slipping=[*slipped, *held_up],
         events=pickable_events(ctx, snapshot, late),
         options=[

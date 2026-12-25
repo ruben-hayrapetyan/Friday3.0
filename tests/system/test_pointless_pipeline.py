@@ -43,7 +43,9 @@ def made(friday: Friday) -> dict[str, int]:
         "pset": add(title="Problem set 6", due=past),
         "tomorrow": add(title="Final exam study", preset="Exam prep", due=later),
     }
-    friday.until(lambda: len(archived(friday)) == 2, WAIT)
+    # The Inbox's note is written just before the work goes (pointless.py), so both are waited for
+    gone = (out["quiz"], out["reading"])
+    friday.until(lambda: len(archived(friday)) == 2 and all(status(friday, i) == "dropped" for i in gone), WAIT)
     return out
 
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { dayLabel, dueDay, dueLabel, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
+import { dayLabel, dueDay, dueLabel, greeting, hours, lateBy, monthDay, named, parseLength, sittings, startWhen, when } from "./format"
 import { setDayStart } from "./dayStart"
 import { toMin } from "./time"
 
@@ -181,4 +181,18 @@ describe("startWhen", () => {
   it("is when() for every other time", () => {
     for (const at of ["2026-12-24T04:01", "2026-12-23T14:00", "2026-12-22T14:00", "2027-02-01T09:30", "2026-12-24"]) expect(startWhen(at, "2026-12-23")).toBe(when(at, "2026-12-23"))
   })
+})
+
+// 25 Dec: the brief, opened from the Plan menu in the evening, said "Good morning"
+describe("greeting", () => {
+  it.each([
+    ["03:59", "Good evening"],
+    ["04:00", "Good morning"],
+    ["11:59", "Good morning"],
+    ["12:00", "Good afternoon"],
+    ["16:59", "Good afternoon"],
+    ["17:00", "Good evening"],
+    ["23:30", "Good evening"],
+    ["00:10", "Good evening"],
+  ])("at %s: %s", (time, said) => expect(greeting(`2026-12-25T${time}`)).toBe(said))
 })

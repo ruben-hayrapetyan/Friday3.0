@@ -15,12 +15,13 @@ import numpy as np
 from friday.core.time import UNIT_MIN
 from friday.core.together import side_by_side
 from friday.engine.checker import check
-from friday.engine.compile import Compiled
+from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import construct, fewest_late_order, prepare_start
 from friday.engine.evaluate import Evaluation, evaluate
 from friday.engine.executor import remaining_minutes
 from friday.engine.gaps import closed_gaps
 from friday.engine.kernel import init_state, new_state, protected_items, total_violations
+from friday.engine.late_anyway import count_in_full, weigh_late_anyway
 from friday.engine.problem import STAGES, Problem
 from friday.engine.repair import MEALS_KEPT, deadline_value, repair
 from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal, least_late, rank
@@ -87,6 +88,7 @@ class Schedule:
     deadlines_after: dict[str, int] = field(default_factory=dict)  # the deadlines value after each step
     cancelled: bool = False
     least: int = 0  # the least lateness any plan could have (least.py), worked out when some was late
+    no_less_late: bool = False  # some work is late, and no plan could make it less late: proven, else False
 
     @property
     def stage_values(self) -> dict[str, int]:
@@ -189,6 +191,7 @@ def schedule(
     result = verified(c, owner, protected, fallback, start.demoted, seconds, config, steps)
     result.cancelled = bool(cancel[0])
     result.least = least
+    result.no_less_late = no_less_late(c, owner)
     result.deadlines_after = trace | {"final": result.stage_values["deadlines"]}
     seconds["total"] = time.perf_counter() - began
     return result
@@ -198,6 +201,23 @@ def could_be_less_late(c: Compiled, owner: np.ndarray) -> bool:
     """Some work is late, and more so than it need be as far as is known (Compiled.least)."""
     late = deadline_value(c, owner)
     return late > 0 and late > c.least
+
+
+def no_less_late(c: Compiled, owner: np.ndarray) -> bool:
+    """Some work is late, and it's proven that no plan is less late: every late hour counted in full, those of work
+    late whatever the plan too (engine/late_anyway.py)."""
+    if deadline_value(c, owner) == 0:
+        return False
+    problem, plan = c.problem, c.plan_from_owner(owner)
+    if any(i.late_share < 1 for i in problem.items.values()):
+        count_in_full(problem)
+        c = compile_problem(problem)
+        proven = no_less_late(c, c.owner_from_plan(plan))
+        weigh_late_anyway(problem)
+        return proven
+    st = new_state(c.m)
+    init_state(c.m, st, owner)
+    return 0 < int(st.stage_value[0] - st.besides_late[0]) <= c.least
 
 
 def due_order(c: Compiled, owner: np.ndarray, config: SchedulerConfig, cancel: np.ndarray) -> np.ndarray | None:

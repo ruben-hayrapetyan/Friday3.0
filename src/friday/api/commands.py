@@ -773,7 +773,8 @@ class WeekNoteInput(Model):
 class ParseInput(Model):
     text: str
     # What the add box has beside the line, for the length Friday would give it (`guess`): the kind and tag you picked,
-    # over the line's; its section's tag, under it; and "Friday decides" picked, over a length in the line.
+    # over the line's (a tag of "" is No tag, picked); its section's tag, under it; and "Friday decides" picked, over a
+    # length in the line.
     preset: str | None = None
     area: str | None = None
     section_area: str | None = None
@@ -843,6 +844,7 @@ class TriageOut(Model):
     options: list[TriageOption]
     late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
     late_items: list[LateItem] = []  # the same work, each with its id and due, as status has it
+    no_less_late: bool = False  # proven that no plan is less late (engine/least.py); False when it can't be told
     # Work the plan plans after its due or has no room for without calling it late (soft dues, and work steps wait
     # behind): the Plan page and the Inbox send you here about it too, so it's named here, never "Everything fits".
     slipping: list[LateItem] = []
@@ -1158,6 +1160,7 @@ class MacCalendar(Model):
     type: Literal["local", "caldav", "exchange", "subscription", "birthday", "other"] = "other"
     color: str | None = None  # "#rrggbb"
     writable: bool = False
+    unread: bool = False  # listed but not read this time (Linux/calendars.py): what Friday has of it stays
 
 
 class MacEvent(Model):
@@ -1197,6 +1200,7 @@ class MacWrittenInput(Model):
     ok: bool
     error: str | None = None  # why not, when it couldn't
     gone: bool = False  # the event wasn't on its calendar any more
+    later: bool = False  # not made, for now: its calendar can't be reached (Friday for Linux); asked for again
     notes: str | None = None  # its description there, when it was deleted to be made elsewhere (`moving`)
     event: MacEvent | None = None  # the event as it is after the change (its id moves with a one-off event's start)
 

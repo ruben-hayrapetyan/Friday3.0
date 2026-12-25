@@ -76,11 +76,49 @@ def test_evenings_and_weekends_are_two_rules_named_in_the_message_and_one_undo(a
     assert app.do("rules") == before
 
 
-def test_one_you_have_already_is_named_and_nothing_is_added_twice(app: App) -> None:
-    """As a sentence with several stretches is (30 Nov: "two of the same rule")."""
+@pytest.mark.parametrize("have", [0, 1])
+def test_the_one_you_dont_have_is_added_and_the_other_named(app: App, have: int) -> None:
+    """25 Dec, the user's yes: with one of the two there already, the sentence was refused whole."""
+    app.do("rule_add", text=BOTH[have])
+    before, new = app.do("rules"), BOTH[1 - have]
+    preview = app.do("rule_read", text="keep evenings and weekends free")
+    each = [preview, *preview["also"]]
+    assert [r["sentence"] for r in each] == BOTH and [r["have"] for r in each] == [n == have for n in range(2)]
+    added = app.full("rule_add", payload={"text": "keep evenings and weekends free"})
+    assert added.result["message"] == f"Added: {new}. You already have “{BOTH[have]}”"
+    assert sorted(mine(app)) == sorted(BOTH)  # one of each (30 Nov: "two of the same rule")
+    app.do("undo", command_id=added.command_id)
+    assert app.do("rules") == before
+
+
+def test_one_of_them_switched_off_is_said_to_be(app: App) -> None:
     app.do("rule_add", text="keep weekends free")
-    with pytest.raises(FieldError, match=f"Friday already has this rule: “{BOTH[1]}”"):
+    name = next(r["name"] for r in app.do("rules") if r["name"].startswith("you:"))
+    app.do("rule_set", name=name, enabled=False)
+    said = app.do("rule_add", text="keep evenings and weekends free")["message"]
+    assert said == f"Added: {BOTH[0]}. You already have “{BOTH[1]}”, switched off: switch it on in your rules"
+
+
+def test_with_both_there_it_is_refused_and_nothing_changes(app: App) -> None:
+    app.do("rule_add", text="keep evenings and weekends free")
+    before = app.do("rules")
+    with pytest.raises(FieldError, match=f"Friday already has these rules: “{BOTH[0]}” and “{BOTH[1]}”"):
         app.do("rule_add", text="keep evenings and weekends free")
+    assert app.do("rules") == before
+
+
+def test_several_stretches_the_same_way(app: App) -> None:
+    app.do("rule_add", text="no work between 7:30 and 7:40 am")
+    assert app.do("rule_add", text=YOURS)["message"] == (
+        "Added: No work between 7:10am and 7:20am. You already have “No work between 7:30am and 7:40am”"
+    )
+
+
+def test_one_rule_you_have_is_refused_as_before(app: App) -> None:
+    app.do("rule_add", text="keep weekends free")
+    assert app.do("rule_read", text="keep weekends free")["have"]
+    with pytest.raises(FieldError, match=f"Friday already has this rule: “{BOTH[1]}”"):
+        app.do("rule_add", text="keep weekends free")
     assert mine(app) == [BOTH[1]]
 
 

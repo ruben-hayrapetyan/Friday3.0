@@ -760,7 +760,7 @@ export function addedStandIn(client: QueryClient, input: Record<string, unknown>
   const due = said("due") ?? hint.due ?? null
   const minutes = typeof input?.duration_min === "number" ? input.duration_min : null
   const standIn = {
-    id: -Date.now(), title, status: "todo", when: due ? "window" : "anytime", amount: said("amount") ?? "fixed", preset: said("preset"), area: said("area"), due,
+    id: -Date.now(), title, status: "todo", when: due ? "window" : "anytime", amount: said("amount") ?? "fixed", preset: said("preset"), area: said("area") || null, due,
     duration_min: minutes, done_min: 0, remaining_min: minutes, long_term: input?.long_term === true, tags: [], series_id: null,
     parent_id: null, notes: "",
   } as unknown as Item

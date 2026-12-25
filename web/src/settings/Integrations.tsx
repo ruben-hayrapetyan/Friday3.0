@@ -14,7 +14,7 @@ import { spoken } from "@/lib/aiName"
 import { when } from "@/lib/format"
 import { useInbox } from "@/inbox/InboxPage"
 import { useShell } from "@/shell/ShellContext"
-import { Accounts, ACCOUNTS, inMacApp, PRIVACY } from "./MacAccounts"
+import { Accounts, ACCOUNTS, inMacApp, LibraryNeeded, PRIVACY } from "./MacAccounts"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { AccountList, signInAgain } from "./GoogleAccounts"
 import { AskRemove } from "./AskRemove"
@@ -23,13 +23,14 @@ import { accountName, ConnectGoogle, GmailConnect, GmailSwitch, googleWay, offli
 import { MailLog } from "./MailLog"
 import { AiConnect, NoAi, useAi } from "./AiConnect"
 import { SectionHead } from "./SettingsPage"
-import { CATALOG, type Entry, grouped, search } from "./gallery"
+import { CATALOG, type Entry, grouped, onThisComputer, search } from "./gallery"
 import { freeName, LinkIntegration, useLinkSources, ViaMac } from "./LinkIntegration"
 import { mailboxesSay, MailIntegration, useMailAccounts } from "./MailIntegration"
 import { OutlookMail, Spinner, TokenIntegration, useIntegrations } from "./TokenIntegration"
 import { HeldRange, useOnce } from "./Held"
 import { BackupRow, Restore } from "./Restore"
 import { useDialogKeys } from "@/dialogs/Dialogs"
+import { keyWords, leftOut, useOnLinux } from "@/host"
 import { useUnsaved } from "@/dialogs/unsaved"
 
 export function Integrations() {
@@ -67,8 +68,12 @@ function Gallery() {
     setAsked({}, { replace: true })
   }, [wanted, setAsked])
   const status = useStatuses()
-  const found = search(CATALOG, text)
-  const { connected, sections } = grouped(found, new Set(CATALOG.filter((e) => status(e)?.[2]).map((e) => e.id)))
+  // Friday for Linux: nothing only the Mac app connects, but the desktop's own calendars where it has them (host.ts)
+  const linux = useOnLinux()
+  const here = (useMacCalendars().data ?? []).length > 0
+  const catalog = linux ? CATALOG.filter((e) => !leftOut(e.id, linux, here)).map(onThisComputer) : CATALOG
+  const found = search(catalog, text)
+  const { connected, sections } = grouped(found, new Set(catalog.filter((e) => status(e)?.[2]).map((e) => e.id)))
   const rows: [string, Entry[]][] = [...(connected.length ? [["Connected", connected] as [string, Entry[]]] : []), ...sections]
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -92,7 +97,7 @@ function Gallery() {
           </div>
         </section>
       ))}
-      {open && <Panel entry={open} from={from} status={status(open)} onClose={() => setOpen(null)} onOpen={(id) => setOpen(CATALOG.find((e) => e.id === id) ?? null)} />}
+      {open && <Panel entry={open} from={from} status={status(open)} onClose={() => setOpen(null)} onOpen={(id) => setOpen(catalog.find((e) => e.id === id) ?? null)} />}
     </div>
   )
 }
@@ -277,11 +282,12 @@ function PanelBody({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => vo
 /** Nothing to connect, only how to use it (Homebase): its steps, and links when it has any. */
 function HowTo({ entry }: { entry: Entry }) {
   const how = entry.howTo!
+  const linux = useOnLinux()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
         {how.steps.map((s) => (
-          <li key={s}>{s}</li>
+          <li key={s}>{keyWords(s, linux)}</li>
         ))}
       </ol>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -326,8 +332,25 @@ function MacPlan() {
 function MacCalendars() {
   const navigate = useNavigate()
   const mac = useMacCalendars().data ?? []
+  const linux = useOnLinux()
   const onMac = inMacApp() || mac.length > 0
   const reading = mac.filter((c) => c.on)
+  const state: [string, string] = reading.length ? [`Reading ${reading.length}`, "var(--color-accent-300)"] : ["None yet", "var(--fr-warn)"]
+  const choose = (
+    <button className="fr-link" onClick={() => navigate("/settings/calendars")} style={{ fontSize: 12 }}>
+      Choose which calendars count
+    </button>
+  )
+  if (linux)
+    return (
+      <Card icon="calendar-dots" title="Calendars on this computer" status={state} note="Friday reads every calendar your desktop has. Add Google, Microsoft or Nextcloud to this computer to bring them in.">
+        <Accounts calendars={mac} />
+        <span>{choose}</span>
+        <span className="fr-kicker" style={{ textWrap: "pretty" }}>
+          In Settings → Online Accounts, choose the account, sign in and keep Calendar on; its calendars appear here within a minute.
+        </span>
+      </Card>
+    )
   if (!onMac)
     return (
       <Card icon="calendar-dots" title="Your calendars" note="The Mac app reads every calendar on your Mac, with nothing to connect. In a browser, paste a calendar’s private link under Calendar links.">
@@ -337,15 +360,13 @@ function MacCalendars() {
       </Card>
     )
   return (
-    <Card icon="calendar-dots" title="Calendars on this Mac" status={reading.length ? [`Reading ${reading.length}`, "var(--color-accent-300)"] : ["None yet", "var(--fr-warn)"]} note="Friday reads every calendar in your Mac’s Calendar app. Add Google, iCloud or Outlook to the Mac to bring them in.">
+    <Card icon="calendar-dots" title="Calendars on this Mac" status={state} note="Friday reads every calendar in your Mac’s Calendar app. Add Google, iCloud or Outlook to the Mac to bring them in.">
       {mac.length > 0 && <Accounts calendars={mac} />}
       <span style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 12 }}>
         <a className="fr-link" href={ACCOUNTS}>
           Add an account to this Mac…
         </a>
-        <button className="fr-link" onClick={() => navigate("/settings/calendars")} style={{ fontSize: 12 }}>
-          Choose which calendars count
-        </button>
+        {choose}
       </span>
       <span className="fr-kicker" style={{ textWrap: "pretty" }}>
         In System Settings, choose the account, sign in and keep Calendars on; its calendars appear here in seconds.
@@ -478,6 +499,8 @@ function Google() {
   const reading = calendars.filter((c) => c.on)
   const connected = !!access?.calendar
   const asking = !access?.justNow && accounts.some((a) => signInAgain(a, calendars)) // until the next sync, after a new sign-in
+  const linux = useOnLinux()
+  const here = (useMacCalendars().data ?? []).length > 0 // the desktop's own calendars (Linux/calendars.py)
   const wanted = !!gcal && (calendars.length > 0 || gcal.read.length > 0 || gcal.publish)
   const state: [string, string] = !connected ? (wanted ? ["Not connected", "var(--fr-warn)"] : ["Off", "var(--color-neutral-500)"]) : asking ? ["Connect again", "var(--fr-warn)"] : reading.some((c) => c.error && !offline(c.error)) ? ["Trouble reading", "var(--fr-due)"] : reading.some((c) => offline(c.error)) ? ["Offline", "var(--fr-warn)"] : ["Connected", "var(--color-accent-300)"]
   const last = reading.map((c) => c.last_sync).filter(Boolean).sort().at(-1)
@@ -492,11 +515,12 @@ function Google() {
   )
   return (
     <Card icon="google-logo" title="Google Calendar" status={state} note="Events become fixed time. Friday plans around them.">
-      {!access?.client_file && !connected && (
+      {access && !access.client_file && !connected && (
         <span className="fr-kicker" style={{ color: "var(--fr-warn)", textWrap: "pretty" }}>
-          Most people don't need this: add your Google account to this Mac for its calendars (Calendars on this Mac, at the top), and connect Gmail with an app password (the Gmail card). This is only for someone with a Google Cloud project of their own.
+          Most people don't need this: {!linux ? "add your Google account to this Mac for its calendars (Calendars on this Mac, at the top)" : here ? "add your Google account to this computer for its calendars (Calendars on this computer, at the top)" : "paste your calendar's private link instead (Calendar links, under Calendars)"}, and connect Gmail with an app password (the Gmail card). This is only for someone with a Google Cloud project of their own.
         </span>
       )}
+      <LibraryNeeded className="fr-kicker" />
       {connected && <AccountList accounts={accounts} calendars={calendars} demo={!!status?.demo} justNow={access?.justNow} />}
       {access && !status?.demo && <ConnectGoogle why={connected ? another : undefined} done="Switch on the calendars Friday should read below." />}
       {connected && <Calendars />}

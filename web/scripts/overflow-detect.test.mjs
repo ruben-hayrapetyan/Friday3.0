@@ -42,6 +42,8 @@ const menu = (width, label = "Rocketry") => `<button style="display:inline-flex;
 const cases = [
   ["the label 6px past the diamond's center is over it (the screenshot)", timeline(6), true, MARK],
   ["the label 12px past it is clear of it", timeline(12), false, MARK],
+  ["a long name cut short with an ellipsis before a mark is clear of it", `<div style="position:relative;font:12px sans-serif"><div style="width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Prep: PHYS 1112 Prelim 2</div><span data-mark style="position:absolute;left:104px;top:2px;width:10px;height:10px;background:#7c6"></span></div>`, false, MARK],
+  ["the same name whole runs over it", `<div style="position:relative;font:12px sans-serif"><div style="white-space:nowrap">Prep: PHYS 1112 Prelim 2</div><span data-mark style="position:absolute;left:104px;top:2px;width:10px;height:10px;background:#7c6"></span></div>`, true, MARK],
   ["a dot with a gap before its words is fine", `<span style="display:inline-flex;gap:6px;align-items:center"><span data-mark style="width:7px;height:7px;border-radius:50%;background:#7c6"></span>Lunch</span>`, false, MARK],
   ["words drawn over a marked dot are found", `<div style="position:relative"><span data-mark style="position:absolute;left:0;top:2px;width:8px;height:8px;border-radius:50%;background:#7c6"></span><span style="position:absolute;left:3px;top:0">Due</span></div>`, true, MARK],
   ["a shape not marked as a mark is left alone (a checkbox beside its row's words)", `<div style="position:relative"><span style="position:absolute;left:0;top:2px;width:8px;height:8px;background:#7c6"></span><span style="position:absolute;left:3px;top:0">Done</span></div>`, false, MARK],

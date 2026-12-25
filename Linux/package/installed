@@ -1,0 +1,9 @@
+#!/bin/sh
+# After the package goes in, as root: the window's sandbox on Ubuntu 23.10 and newer (allow-window.sh). Only there: an
+# older AppArmor can't read the profile, and would say so at every start.
+if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ -d /etc/apparmor.d ]; then
+  cp /opt/friday/apparmor-profile /etc/apparmor.d/friday-window
+  apparmor_parser -r /etc/apparmor.d/friday-window 2>/dev/null || true
+fi
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/share/applications || true
+exit 0

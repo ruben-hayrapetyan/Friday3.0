@@ -25,6 +25,7 @@ import { EndsChoice, endOf } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
 import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { keyWords, useOnLinux } from "@/host"
 import { alertQuick, firstAlert, isQuick, otherAlerts } from "./alerts"
 
 export { draftAt, draftOf } from "./eventDraft"
@@ -65,6 +66,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
 /** The event open in the drawer. Each opening is its own pane (keyed by `draft.opened`): what an earlier one was
  * asking or sending isn't this one's. */
 export function EventPane({ draft }: { draft: EventDraft }) {
+  const linux = useOnLinux()
   const { setEvent, closeEvent, today } = useShell()
   const { light } = useLook()
   const add = useCommand("add", { label: () => `Added ${draft.title || "the event"}`, optimistic: (c, input) => placeEvent(c, input, standIn()) })
@@ -449,7 +451,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             </button>
           ))}
       </div>
-      <span className="fr-kicker">⌘↩ saves · Esc closes</span>
+      <span className="fr-kicker">{keyWords("⌘↩", linux)} saves · Esc closes</span>
     </div>
   )
 }

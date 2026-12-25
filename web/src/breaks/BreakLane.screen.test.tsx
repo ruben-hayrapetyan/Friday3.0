@@ -37,9 +37,9 @@ describe("a break day in the day view", () => {
     await dayView()
     const list = await lane()
     expect(list.textContent).toMatch(/Winter break · day 1 of 3/)
-    expect(within(list).getAllByRole("checkbox").length).toBeGreaterThan(0)
+    expect((await within(list).findAllByRole("checkbox", {}, { timeout: 15_000 })).length).toBeGreaterThan(0) // its rows, once read
     expect(within(list).queryByRole("button", { name: "Close" })).toBeNull() // it can be narrowed, not closed
-    expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull() // the hours, beside it
+    await waitFor(() => expect(document.querySelector('[data-tour="calendar"]')).not.toBeNull(), { timeout: 15_000 }) // the hours, beside it, once planned
   })
 
   it("has a slider between the hours and the list that keeps its place for the day view only", async () => {

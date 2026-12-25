@@ -38,11 +38,11 @@ export function tickedNow(client: QueryClient, input: { date: string; item_id: n
 
 /** A break day's list: what it is, how far along, each thing to tick or time: the day view's lane inside the
  * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar). */
-export function BreakDayList({ date, onClose }: { date: string; onClose?: () => void }) {
+export function BreakDayList({ date, on, onClose }: { date: string; on?: Schemas["VacationDay"]; onClose?: () => void }) {
   const { setBreakEdit, today } = useShell()
   const read = useBreakDay(date)
   const day = read.data
-  const v = day?.vacation
+  const v = day ? day.vacation : on // the calendar's word for it till its list is read (25 Dec: "A break day")
   const items = day?.items ?? []
   const done = items.filter((t) => t.ticked).length
   return (
@@ -65,7 +65,7 @@ export function BreakDayList({ date, onClose }: { date: string; onClose?: () => 
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <H size={24}>{date === today ? `Today, ${dayWords(date)}` : dayWords(date)}</H>
         <span style={{ fontSize: 12.5, color: "var(--color-neutral-400)" }}>
-          {!v ? "" : v.mode === "off" ? "Off: nothing to do" : items.length ? `${done} of ${things(items.length)} done · whenever suits, no set times` : date === today ? "Nothing to do today" : "Nothing to do this day"}
+          {!v || !day ? "" : v.mode === "off" ? "Off: nothing to do" : items.length ? `${done} of ${things(items.length)} done · whenever suits, no set times` : date === today ? "Nothing to do today" : "Nothing to do this day"}
           {/* while it's read, or can't be, it says so (23 Dec, the audit: it said "Not on a break") */}
           {!day && !read.isError && "Reading the day’s list…"}
         </span>

@@ -4,6 +4,7 @@ and one had not run since versions got their fourth number)."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -255,9 +256,18 @@ def live_check(fake: FakeAsana) -> subprocess.CompletedProcess:
 # signing and the notarizing are tried in tests/system/test_prepare_release.py, on a Mac)
 
 
+DISK_IMAGES = """case $1 in
+  create) while [ "$1" != -srcfolder ]; do shift; done; echo image > "${!#}"; cp -R "$2" "${!#}.holds" ;;
+  attach) while [ "$1" != -mountpoint ]; do shift; done; cp -R "$3.holds/." "$2"
+    printf 'Checksumming\\n/dev/disk9 \\tGUID_partition_scheme\\n/dev/disk10s1 \\t41504653 \\t%s\\n' "$2" ;;
+  detach) here="$(dirname "$0")"; echo "$*" >> "$here/detached"
+    [ "$(wc -l < "$here/detached")" -gt "$(cat "$here/busy" 2>/dev/null || echo 0)" ] ;;
+esac"""
+
+
 @pytest.fixture
 def anywhere(setup: dict[str, Path]) -> dict[str, Path]:  # noqa: F811
-    for name, does in (("ditto", 'cp -R "$1" "$2"'), ("hdiutil", 'echo image > "${!#}"'), ("stat", "echo 6"),
+    for name, does in (("ditto", 'cp -R "$1" "$2"'), ("hdiutil", DISK_IMAGES), ("stat", "echo 6"),
                        ("shasum", 'echo "abc123  $3"')):  # fmt: skip
         tool = setup["bin"] / name
         tool.write_text(f"#!/bin/bash\n{does}\n")
@@ -276,6 +286,17 @@ def add(repo: Path, name: str, says: str) -> None:
     (repo / name).write_text(f"{says}\n")
     git(repo, "add", name)
     git(repo, "commit", "-qm", says)
+
+
+@pytest.mark.parametrize(("busy", "starts"), [(0, True), (2, True), (0, False)])
+def test_the_disk_image_it_tries_is_let_go_of_by_its_disk(anywhere: dict[str, Path], busy: int, starts: bool) -> None:
+    """25 Dec: by its folder, a busy Mac could keep the disk, its image deleted: one more after each release."""
+    (anywhere["bin"] / "busy").write_text(str(busy))
+    if not starts:
+        (anywhere["tmp"] / "wont-start").write_text("1")
+    done = prepare(anywhere, "0.2.0.0")
+    assert (done.returncode == 0) is starts, done.stderr
+    assert (anywhere["bin"] / "detached").read_text().splitlines() == ["detach -quiet /dev/disk9"] * (busy + 1)
 
 
 def test_a_file_never_committed_stops_a_release_and_is_named(anywhere: dict[str, Path]) -> None:
@@ -349,3 +370,23 @@ def test_a_hub_that_cant_be_asked_stops_a_version_that_goes_with_everyones(anywh
     done = prepare(anywhere, "0.3.1.1", more=("--with", "0.2.1.0"))
     assert done.returncode != 0 and "the hub couldn't be asked" in done.stderr
     assert git(anywhere["repo"], "log", "-1", "--format=%s") == "signing is a stand-in"
+
+
+def test_installing_waits_for_friday_to_quit_whatever_else_is_running(tmp_path: Path) -> None:
+    """25 Dec: pgrep gave an error, not an answer (a program's command line had bytes that aren't text), and it was
+    taken for "Friday has quit": the app was replaced under the running server, whose planner then failed 67 times."""
+    script = (REPO / "Mac" / "build.sh").read_text()
+    wait = re.search(r"^  for _ in \{1\.\.150\}; do\n.*?^  done\n", script, re.M | re.S)
+    assert wait and "pgrep" in wait[0]
+    asked = tmp_path / "asked"
+    fake = (
+        tmp_path / "pgrep"
+    )  # an error, then Friday there twice, then gone; bytes that aren't text only trip a UTF-8 one
+    fake.write_text(
+        f'#!/bin/bash\necho "$LC_ALL" >> "{asked}"\n'
+        f'case $(wc -l < "{asked}" | tr -d " ") in 1) exit 3;; 2|3) exit 0;; esac\nexit 1\n'
+    )
+    fake.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "LC_ALL": "en_US.UTF-8", "APP_NAME": "Friday"}
+    subprocess.run(["bash", "-euo", "pipefail", "-c", wait[0]], env=env, check=True, timeout=30)
+    assert asked.read_text().split() == ["C"] * 4

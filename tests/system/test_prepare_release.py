@@ -6,9 +6,11 @@ stapled, and leaves it waiting with its notes, candidate.json last."""
 
 import hashlib
 import json
+import plistlib
 import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="hdiutil makes the disk image")
 NOTES = {"summary": "Friday updates itself.", "new": ["An update popup."], "changed": [], "fixed": []}
+
+LINUX_OUTPUTS = ("Linux/build/", "tests/linux/results/")  # what remote-run brings back from debian (H254)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -30,6 +34,7 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     shutil.copy2(REPO / "scripts" / "set_version.py", repo / "scripts")
     shutil.copytree(REPO / "Mac" / "entitlements", repo / "Mac" / "entitlements")
     shutil.copy2(REPO / "Mac" / "sign.sh", repo / "Mac")
+    shutil.copy2(REPO / "Mac" / "try.sh", repo / "Mac")
     (repo / "VERSION").write_text("0.1.0\n")
     # every file that names the version (H174), as small as set_version needs them
     for name, package in (("", "friday"),):  # the hub numbers its own, in Friday-admin (C80)
@@ -42,7 +47,10 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     (repo / "web" / "package.json").write_text('{\n  "name": "friday-web",\n  "version": "0.1.0"\n}\n')
     (repo / "Mac" / "google_client.json").write_text("{}")  # a stand-in: the real one is never read
     (repo / "Mac" / "app_keys.json").write_text('{"trello_client_id": "stand-in"}')  # downloads carry it (11 Nov)
-    (repo / ".gitignore").write_text("app_keys.json\n")  # and, as in Friday's repo, git never does
+    (repo / "Linux").mkdir()
+    (repo / "Linux" / "build.sh").write_text("#!/bin/bash\n")  # what debian runs: a stand-in below
+    # as in Friday's repo, git never has the app keys, nor what debian built and said for Friday for Linux
+    (repo / ".gitignore").write_text("app_keys.json\n" + "".join(f"{p}\n" for p in LINUX_OUTPUTS))
     git(repo, "init", "-q")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A")
     git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start")
@@ -50,8 +58,18 @@ def setup(tmp_path: Path) -> dict[str, Path]:
     git(repo, "config", "user.email", "t@t")
     app = tmp_path / "Friday.app" / "Contents"
     app.mkdir(parents=True)
-    (app / "Info.plist").write_text("<plist/>")
+    (app / "Info.plist").write_bytes(plistlib.dumps({"LSMinimumSystemVersion": "14.0"}))
     (app / "MacOS").mkdir()
+    # its program: it writes down what it was tried on, and starts unless wont-start says otherwise
+    (app / "MacOS" / "Friday").write_text(f"""#!/bin/bash
+echo "$* ${{FRIDAY_DATA_DIR:-as it opens}} in $(cd "$(dirname "$0")/../.." && pwd)" >> "{tmp_path}/tried.txt"
+[ -f "{tmp_path}/wont-start" ] || exit 0
+echo "friday: the server stopped: ImportError" >&2; exit "$(cat "{tmp_path}/wont-start")"
+""")
+    (app / "MacOS" / "Friday").chmod(0o755)
+    knows = app / "Resources" / "friday" / "python" / "lib" / "python3.12" / "site-packages" / "friday" / "server"
+    knows.mkdir(parents=True)
+    (knows / "tryout.py").write_text("")
     laptop = tmp_path / "laptop"
     laptop.mkdir()
     bin_ = tmp_path / "bin"
@@ -74,7 +92,36 @@ case "$1 $2" in
   "notarytool log") echo "The binary is not signed with a valid Developer ID certificate." ;;
 esac
 """)
-    for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun"):
+    # debian, for Friday for Linux (H251–H254): a stand-in build of this version, unless linux-fails says no
+    (bin_ / "remote-run").write_text(f"""#!/bin/sh
+echo "remote-run $*" >> "{tmp_path}/debian.txt"
+[ -f "{tmp_path}/linux-fails" ] && {{ echo "Ubuntu 24.04: FAIL libraries missing"; exit 1; }}
+v="$(tr -d '[:space:]' < VERSION)"
+mkdir -p Linux/build tests/linux/results
+# as Linux/build.sh packs it: the app keys are in it when they came whole. A link comes over as a link (tar), to a place
+# debian doesn't have.
+share="friday-$v/friday/python/share/friday"
+mkdir -p "$share"
+for keys in Linux/app_keys.json Mac/app_keys.json; do
+  [ -f "$keys" ] && [ ! -L "$keys" ] && [ ! -f "{tmp_path}/loses-the-keys" ] && cp "$keys" "$share/"
+done
+case "$*" in *FRIDAY_GOOGLE_CLIENT=0*) client="" ;; *) client=Linux/google_client.json ;; esac
+[ ! -f "$client" ] || cp "$client" "$share/"
+[ ! -f "{tmp_path}/with-a-client" ] || echo '{{}}' > "$share/google_client.json"
+tar -czf "Linux/build/Friday-$v-linux-x86_64.tar.gz" "friday-$v"
+rm -r "friday-$v"
+case "$*" in *--keep-packages*)
+  printf 'the .deb' > "Linux/build/friday_${{v}}_amd64.deb"
+  [ -f "{tmp_path}/no-rpm" ] || printf 'the .rpm' > "Linux/build/friday-$v.x86_64.rpm" ;;
+esac
+for f in Linux/build/*; do (cd Linux/build && shasum -a 256 "$(basename "$f")" > "$(basename "$f").sha256"); done
+cut="$(cat "{tmp_path}/cut-short" 2>/dev/null)"  # on its way back, one arrived with its end missing
+[ -z "$cut" ] || for f in Linux/build/*."$cut"; do printf 'F' > "$f"; done
+[ -f "{tmp_path}/no-sums" ] && rm Linux/build/*.sha256
+true
+echo "OK every system" > tests/linux/results/fresh.txt
+""")
+    for tool in ("ssh", "scp", "security", "codesign", "spctl", "xcrun", "remote-run"):
         (bin_ / tool).chmod(0o755)
     notes = tmp_path / "notes.json"
     notes.write_text(json.dumps(NOTES))
@@ -117,6 +164,62 @@ def test_a_prepared_version_waits_on_the_laptop_with_its_notes_and_checksum(setu
     assert json.loads((repo / "web" / "package.json").read_text())["version"] == "0.2.0"  # npm takes three numbers
     assert not git(repo, "status", "--porcelain")
     assert image[-512:-508] == b"koly"  # a real disk image (UDIF), not a copy of the folder
+
+
+def tried(setup: dict[str, Path]) -> list[str]:
+    file = setup["tmp"] / "tried.txt"
+    return file.read_text().splitlines() if file.exists() else []
+
+
+def still_attached(setup: dict[str, Path]) -> bool:
+    """Whether the disk image it was tried from is attached still, opened or not (another run's may be)."""
+    folder = tried(setup)[0].split(" in ")[1].removesuffix("/mounted/Friday.app")
+    return folder.removeprefix("/private") in subprocess.run(["hdiutil", "info"], capture_output=True, text=True).stdout
+
+
+# 25 Dec, the user: "there shouldn't be a version that doesn't start on a mac unless the mac itself doesn't have up to
+# date software"
+def test_the_app_is_tried_from_its_disk_image_before_apple_or_anyone_gets_it(setup: dict[str, Path]) -> None:
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 0 and "It starts on a new user's data" in done.stdout, done.stdout + done.stderr
+    (only,) = tried(setup)
+    assert not still_attached(setup)
+    assert only.startswith("--try ") and only.endswith("/mounted/Friday.app"), only
+    assert "/new in " in only and "this Mac's data" not in done.stdout, "there's no Friday here but the one tried"
+    candidate = json.loads((setup["laptop"] / "friday-releases/candidates/0.2.0.0/candidate.json").read_text())
+    assert candidate["minimum_macos"] == "14.0"  # the hub tells each Mac, and an older one isn't offered it
+
+
+@pytest.mark.parametrize("folder", [".local/share/friday", "Library/Application Support/Friday"])
+def test_its_tried_on_this_macs_data_too(setup: dict[str, Path], folder: str) -> None:
+    (setup["laptop"] / folder).mkdir(parents=True)
+    (setup["laptop"] / folder / "friday.db").write_text("yours")
+    done = prepare(setup, "0.2.0.0", extra={"FRIDAY_DATA_DIR": "/somewhere", "FRIDAY_CONFIG": "/else"})
+    assert done.returncode == 0 and "It starts on a copy of this Mac's data" in done.stdout, done.stderr
+    assert [line.split(" in ")[0] for line in tried(setup)][1:] == ["--try as it opens"], "as the app finds it"
+
+
+@pytest.mark.parametrize(("ends", "said"), [("1", "doesn't start on"), ("3", "couldn't be tried on")])
+def test_one_that_doesnt_start_is_never_sent(setup: dict[str, Path], ends: str, said: str) -> None:
+    (setup["tmp"] / "wont-start").write_text(ends)
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and said in done.stderr and "ImportError" in done.stderr, done.stderr
+    assert "this Friday doesn't start on this Mac" in done.stderr
+    assert not any("notarytool submit" in call for call in apple_calls(setup)), "Apple was never asked"
+    assert not (setup["laptop"] / "friday-releases").exists()
+    assert not still_attached(setup), "and its disk image let go of"
+
+
+def test_one_that_cant_be_tried_or_wont_say_its_macos_is_never_sent(setup: dict[str, Path]) -> None:
+    knows = next((setup["app"] / "Contents").rglob("tryout.py"))
+    knows.unlink()
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and "nothing to try it with" in done.stderr and not tried(setup), done.stderr
+    knows.write_text("")
+    (setup["app"] / "Contents" / "Info.plist").write_bytes(plistlib.dumps({}))
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and "doesn't say which macOS it needs" in done.stderr, done.stderr
+    assert not (setup["laptop"] / "friday-releases").exists()
 
 
 @pytest.mark.parametrize(("version", "notes", "said"), [
@@ -326,11 +429,12 @@ def two_lines(setup: dict[str, Path], approved: bool = True, clash: bool = False
     return tested
 
 
-def train(setup: dict[str, Path], version: str, tested: str) -> subprocess.CompletedProcess:
+def train(setup: dict[str, Path], version: str, tested: str, *more: str) -> subprocess.CompletedProcess:
     env = {"PATH": f"{setup['bin']}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(setup["laptop"]),
            "FRIDAY_PREPARE_APP": str(setup["app"]), "FRIDAY_RELEASE_HOST": "laptop"}  # fmt: skip
     script = str(setup["repo"] / "scripts" / "prepare-release.sh")
-    return subprocess.run([script, version, "--train", tested], env=env, capture_output=True, text=True, timeout=300)
+    return subprocess.run([script, version, "--train", tested, *more], env=env, capture_output=True, text=True,
+                          timeout=300)  # fmt: skip
 
 
 def test_the_train_prepares_test_users_version_under_everyones_number(setup: dict[str, Path]) -> None:
@@ -372,3 +476,201 @@ def test_the_train_refuses_what_it_cant_do(setup: dict[str, Path], case: str, sa
     assert done.returncode != 0 and said in done.stderr, done.stderr
     assert git(setup["repo"], "rev-parse", "HEAD") == before and not git(setup["repo"], "status", "--porcelain")
     assert not (setup["laptop"] / "friday-releases" / "candidates").exists()
+
+
+# Friday for Linux (H251–H254): built and tried on debian beside the Mac app, uploaded beside the disk image
+
+
+def on_test_users_line(setup: dict[str, Path]) -> None:
+    """Friday for Linux is test users' (H252): its versions are prepared on their line, ending in .1 (16 Dec)."""
+    git(setup["repo"], "branch", "-M", "main")
+    git(setup["repo"], "checkout", "-qb", "next")
+
+
+def test_friday_for_linux_is_built_on_debian_and_waits_beside_the_disk_image(setup: dict[str, Path]) -> None:
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    linux = (folder / "Friday-0.2.0-test-linux-x86_64.tar.gz").read_bytes()  # named as the hub names it (16 Dec)
+    assert linux == (setup["repo"] / "Linux" / "build" / "Friday-0.2.0.1-linux-x86_64.tar.gz").read_bytes()
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["linux"] == {"sha256": hashlib.sha256(linux).hexdigest(), "bytes": len(linux)}
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert ran.count("remote-run ") == 1
+    for step in ("tests/linux/all.sh", "-o Linux/build"):  # what all.sh does: tests/test_linux_release.py
+        assert step in ran, step
+
+
+def test_everyones_version_brings_linux_with_its_packages_and_no_google_sign_in(setup: dict[str, Path]) -> None:
+    """22 Dec, the user: "we make the linux app, then poublish the new website and everything with both big chagnes for
+    all public users": the hub puts these on the site. Google's client stays out, as in the Mac's download (C77)."""
+    git(setup["repo"], "branch", "-M", "main")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
+    built = (setup["repo"] / "Linux" / "build" / "Friday-0.2.0.0-linux-x86_64.tar.gz").read_bytes()
+    files = {"tar.gz": built, "deb": b"the .deb", "rpm": b"the .rpm"}
+    for kind, body in files.items():  # named as the hub names them
+        assert (folder / f"Friday-0.2.0-linux-x86_64.{kind}").read_bytes() == body
+    said = {kind: {"sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)} for kind, body in files.items()}
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["linux"] == {**said["tar.gz"], "deb": said["deb"], "rpm": said["rpm"]}
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert "FRIDAY_GOOGLE_CLIENT=0" in ran and "tests/linux/all.sh --keep-packages" in ran
+
+
+def test_test_users_linux_has_no_packages_and_keeps_google_sign_in(setup: dict[str, Path]) -> None:
+    on_test_users_line(setup)
+    assert prepare(setup, "0.2.0.1").returncode == 0
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    assert not [p.name for p in folder.iterdir() if p.suffix in (".deb", ".rpm")]
+    ran = (setup["tmp"] / "debian.txt").read_text()
+    assert "FRIDAY_GOOGLE_CLIENT=0" not in ran and "--keep-packages" not in ran
+
+
+def test_test_users_line_whose_keys_are_a_link_still_sends_them(setup: dict[str, Path]) -> None:
+    """23 Dec, an audit: their checkout keeps the keys as a link to main's. The Mac's build followed it; debian was sent
+    the link itself, so every Linux download since 0.9.0.1 said Trello, Microsoft, TickTick and Slack weren't ready."""
+    on_test_users_line(setup)
+    keys = setup["repo"] / "Mac" / "app_keys.json"
+    elsewhere = setup["tmp"] / "main" / "app_keys.json"
+    elsewhere.parent.mkdir()
+    keys.rename(elsewhere)
+    keys.symlink_to(elsewhere)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 0, done.stderr
+    download = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1" / "Friday-0.2.0-test-linux-x86_64.tar.gz"
+    with tarfile.open(download) as packed:
+        inside = packed.extractfile("friday-0.2.0.1/friday/python/share/friday/app_keys.json")
+        assert inside is not None and inside.read() == elsewhere.read_bytes()
+    assert keys.is_symlink() and not (setup["repo"] / "Linux" / "app_keys.json").exists()  # its copy is gone after
+    assert "FRIDAY_RELEASE=1" in (setup["tmp"] / "debian.txt").read_text()  # Linux/bundle.sh stops without them
+
+
+@pytest.mark.parametrize("version", ["0.2.0.0", "0.2.0.1"])
+def test_a_linux_download_without_the_app_keys_is_never_released(setup: dict[str, Path], version: str) -> None:
+    (setup["tmp"] / "loses-the-keys").write_text("")
+    if version.endswith(".1"):
+        on_test_users_line(setup)
+    done = prepare(setup, version)
+    assert done.returncode == 1 and "has no app keys" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / version / "candidate.json").exists()
+
+
+def test_everyones_linux_download_with_googles_client_is_never_released(setup: dict[str, Path]) -> None:
+    """Google lets in only the test users listed there (C77): anyone else would meet its refusal."""
+    (setup["tmp"] / "with-a-client").write_text("")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "holds Google's client" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
+
+
+@pytest.mark.parametrize("has", [True, False])
+def test_test_users_linux_says_whether_google_can_be_signed_in_to(setup: dict[str, Path], has: bool) -> None:
+    """H253 gives it to them; three versions went out without, unsaid (23 Dec, an audit)."""
+    if not has:
+        git(setup["repo"], "rm", "-q", "Mac/google_client.json")
+        git(setup["repo"], "commit", "-qm", "no client")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 0, done.stderr
+    assert ("Google sign-in isn't in test users' Linux download" in done.stdout) is not has
+
+
+def test_the_keys_copy_for_debian_goes_even_when_the_build_fails(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "linux-fails").write_text("")
+    assert prepare(setup, "0.2.0.0").returncode == 1
+    assert not (setup["repo"] / "Linux" / "app_keys.json").exists()
+
+
+def test_a_release_that_stops_here_stops_the_build_on_debian_and_waits_for_it_to_clean_up(
+    setup: dict[str, Path],
+) -> None:
+    """23 Dec, the second look: only the shell around remote-run was told to stop. The build went on for half an hour,
+    the app keys' copy with it, and brought its files back into Linux/build, over whatever was built there since."""
+    (setup["tmp"] / "verdict").write_text("Invalid")  # Apple says no while debian is still building
+    (setup["bin"] / "remote-run").write_text(f"""#!/bin/sh
+trap 'kill $!; sleep 1; echo "cleaned up" > "{setup["tmp"]}/ended.txt"; exit 130' TERM
+sleep 12 & wait
+echo "went on" > "{setup["tmp"]}/ended.txt"
+""")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "didn't notarize it" in done.stderr, done.stderr
+    assert (setup["tmp"] / "ended.txt").exists() and (setup["tmp"] / "ended.txt").read_text() == "cleaned up\n"
+    assert not (setup["repo"] / "Linux" / "app_keys.json").exists()
+
+
+def test_a_train_takes_only_what_a_train_can(setup: dict[str, Path]) -> None:
+    """What came after --train was dropped unread."""
+    two_lines(setup)
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--with", "0.2.2.0")
+    assert done.returncode == 1 and "--with is for test users' versions" in done.stderr
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--nolinux")
+    assert done.returncode == 1 and "unknown option --nolinux" in done.stderr
+
+
+def test_a_train_can_leave_linux_out(setup: dict[str, Path]) -> None:
+    """23 Dec, an audit: --no-linux after --train was dropped, and Linux built all the same."""
+    two_lines(setup)
+    done = train(setup, "0.2.1.0", "0.3.0.1", "--no-linux")
+    assert done.returncode == 0, done.stderr
+    assert not (setup["tmp"] / "debian.txt").exists()
+
+
+def test_everyones_version_with_a_package_missing_isnt_prepared(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "no-rpm").write_text("")
+    git(setup["repo"], "branch", "-M", "main")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "debian built no Linux/build/friday-0.2.0.0.x86_64.rpm" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
+
+
+def test_no_linux_leaves_it_out_and_never_asks_debian(setup: dict[str, Path]) -> None:
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1", more=("--no-linux",))
+    assert done.returncode == 0, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1"
+    assert sorted(p.name for p in folder.iterdir()) == ["Friday-0.2.0-test.dmg", "candidate.json"]
+    assert "linux" not in json.loads((folder / "candidate.json").read_text())
+    assert not (setup["tmp"] / "debian.txt").exists()
+
+
+@pytest.mark.parametrize("cut", ["tar.gz", "deb", "rpm"])
+def test_a_linux_download_cut_short_on_its_way_back_is_never_released(setup: dict[str, Path], cut: str) -> None:
+    """22 Dec, the review: remote-run only warns when what it brings back stops halfway, and the hub was told the short
+    one's own sum, so every computer would have found it right and then broken."""
+    (setup["tmp"] / "cut-short").write_text(cut)
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "isn't the file debian made" in done.stderr and cut in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0" / "candidate.json").exists()
+
+
+def test_a_linux_download_with_no_sum_from_debian_is_never_released(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "no-sums").write_text("")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 1 and "isn't the file debian made" in done.stderr
+
+
+def test_a_linux_build_that_fails_its_systems_stops_the_release_with_nothing_uploaded(setup: dict[str, Path]) -> None:
+    (setup["tmp"] / "linux-fails").write_text("")
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 1
+    assert "Friday for Linux didn't build or didn't pass on fresh systems" in done.stderr
+    assert "--no-linux leaves it out" in done.stderr and "libraries missing" in done.stderr
+    assert not (setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.1" / "candidate.json").exists()
+
+
+def test_without_remote_run_it_says_how_to_go_on(setup: dict[str, Path]) -> None:
+    (setup["bin"] / "remote-run").unlink()
+    on_test_users_line(setup)
+    done = prepare(setup, "0.2.0.1")
+    assert done.returncode == 1 and "remote-run, which isn't here: --no-linux leaves it out" in done.stderr
+
+
+def test_what_debian_brings_back_is_kept_out_of_git_in_fridays_repo() -> None:
+    """So preparing leaves the repo as clean as the tests above find it."""
+    asked = ["git", "-C", str(REPO), "check-ignore", "--no-index", *LINUX_OUTPUTS]
+    ignored = subprocess.run(asked, capture_output=True, text=True).stdout.split()
+    assert ignored == list(LINUX_OUTPUTS)

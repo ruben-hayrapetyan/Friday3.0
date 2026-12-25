@@ -18,6 +18,7 @@ import { useSettings } from "@/hooks/queries"
 import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
 import { inAnotherDialog } from "@/lib/focusTrap"
 import { useShell } from "@/shell/ShellContext"
+import { keyWords, useOnLinux } from "@/host"
 import { type Applied, asking, useAsking, useTakenBack, waiting } from "./asking"
 import { useCloseMine, useDialogKeys } from "./Dialogs"
 
@@ -93,6 +94,7 @@ export const ticked = (actions: Schemas["ProposedAction"][], now: number[] = [])
 const inOrder = (kept: number[]) => [...new Set(kept)].sort((a, b) => a - b)
 
 export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
+  const linux = useOnLinux()
   const { ask, askClaude } = useShell()
   const client = useQueryClient()
   const toast = useToast()
@@ -234,7 +236,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
                 <button className="btn btn-primary" onClick={run} disabled={!text.trim()}>
                   Ask
                 </button>
-                <span className="fr-kicker">⌘↩ asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
+                <span className="fr-kicker">{keyWords("⌘↩", linux)} asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
               </>
             )}
           </div>

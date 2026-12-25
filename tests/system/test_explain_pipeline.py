@@ -69,7 +69,8 @@ def today() -> str:
     return (datetime.now(ZoneInfo(TZ)) - timedelta(hours=4)).date().isoformat()
 
 
-NOTHING_LATE = {"late": {}, "late_ids": [], "late_items": [], "slipping": [], "options": [], "events": []}
+NOTHING_LATE = {"late": {}, "late_ids": [], "late_items": [], "slipping": [], "options": [], "events": [],
+                "no_less_late": False}  # fmt: skip
 
 
 def test_triage_offers_nothing_when_nothing_is_late(friday: Friday) -> None:

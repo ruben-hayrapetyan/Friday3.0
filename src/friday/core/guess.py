@@ -132,6 +132,30 @@ def course_of(title: str, year: int | None = None, tags: Iterable[str] = ()) -> 
     return code
 
 
+NUMBERED = re.compile(r"([A-Z]{2,})\s?\d{1,4}")  # a tag that is a name in capitals and a number, nothing else
+# In capitals by anyone, whatever it's about: "US visa form" isn't the US 1010 tag's, nor is "call IT".
+EVERYDAY = frozenset(
+    "US UK EU TV PC ID IT HR PR AI AC PO OK AM PM TA OH PS HW CV VR DIY PDF FAQ USB GPS ATM ASAP".split()
+)
+
+
+def tag_in(title: str, tags: Iterable[str]) -> str | None:
+    """The tag a title names by its name alone: "CHEM problems 1-8" with a CHEM 2090 tag (25 Dec, the user: "yes but
+    again, classes might not be the only thing this is used for so be careful with this"). Only a tag that is a name in
+    capitals and a number, a course or not; written as it is there; the only tag that starts so, and the only one the
+    title names. Nothing else is read from it: that it's schoolwork, say."""
+    names = {w for w in re.findall(r"[A-Za-z0-9]+", title) if w.isupper() and w.isalpha()} - EVERYDAY
+    if title.isupper() and len(title.split()) > 1:  # a line all in capitals says nothing by them
+        return None
+    tags = list(tags)
+    named = [t for t in tags if (m := NUMBERED.fullmatch(t.strip())) and m.group(1) in names]
+    if len(named) != 1:
+        return None
+    name = named[0].strip().rstrip("0123456789 ").lower()
+    others = [t for t in tags if t != named[0] and re.match(rf"{name}(?![a-z])", t.strip().lower())]
+    return None if others or COURSE.search(title) else named[0]
+
+
 EXAM = re.compile(r"\b(exam|prelim|midterm|final|quiz)\b", re.IGNORECASE)
 
 

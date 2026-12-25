@@ -2792,6 +2792,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/update_install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). */
+        post: operations["update_install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/update_later": {
         parameters: {
             query?: never;
@@ -8108,6 +8125,11 @@ export interface components {
              * @default false
              */
             writable?: boolean;
+            /**
+             * Unread
+             * @default false
+             */
+            unread?: boolean;
         };
         /**
          * MacEvent
@@ -8411,6 +8433,11 @@ export interface components {
              * @default false
              */
             gone?: boolean;
+            /**
+             * Later
+             * @default false
+             */
+            later?: boolean;
             /** Notes */
             notes?: string | null;
             event?: components["schemas"]["MacEvent"] | null;
@@ -11421,6 +11448,11 @@ export interface components {
              */
             also?: components["schemas"]["RuleReadOut"][];
             /**
+             * Have
+             * @default false
+             */
+            have?: boolean;
+            /**
              * Starts Over
              * @default false
              */
@@ -12848,6 +12880,10 @@ export interface components {
              * @default false
              */
             server_orphan?: boolean;
+            /** Host */
+            host?: "linux" | null;
+            /** Desktop Calendars */
+            desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**
              * Data Dir
              * @default
@@ -13637,6 +13673,11 @@ export interface components {
              */
             late_items?: components["schemas"]["LateItem"][];
             /**
+             * No Less Late
+             * @default false
+             */
+            no_less_late?: boolean;
+            /**
              * Slipping
              * @default []
              */
@@ -13778,6 +13819,27 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** UpdateInstallResult */
+        UpdateInstallResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["UpdateStatusOut"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** UpdateLaterResult */
         UpdateLaterResult: {
             /** Command Id */
@@ -13843,8 +13905,15 @@ export interface components {
              * @default 0
              */
             progress?: number;
+            /**
+             * Trying
+             * @default false
+             */
+            trying?: boolean;
             /** Message */
             message?: string | null;
+            /** Held */
+            held?: string | null;
             /**
              * Versions
              * @default []
@@ -20746,6 +20815,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateCheckResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_install: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Empty"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstallResult"];
                 };
             };
             /** @description Validation Error */

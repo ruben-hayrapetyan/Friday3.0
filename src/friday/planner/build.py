@@ -38,6 +38,7 @@ from friday.core.time import (
     wake_utc,
 )
 from friday.core.vacations import is_meal
+from friday.engine.late_anyway import weigh_late_anyway
 from friday.engine.problem import DepSpec, EngineItem, FixedOcc, Night, Problem
 from friday.engine.prune import demote_unusable_locks, let_timed_work_be_short, locked_runs, prune
 from friday.engine.rules import RULE_TYPES, Scope, build_rules
@@ -275,6 +276,7 @@ def build_problem(inp: BuildInput) -> Problem:
     if demote_unusable_locks(problem):
         prune(problem)
     let_timed_work_be_short(problem)
+    weigh_late_anyway(problem)
     return problem
 
 

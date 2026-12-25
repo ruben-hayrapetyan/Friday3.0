@@ -124,6 +124,17 @@ def test_two_that_are_no_hours_are_still_no_day_of_the_month(text: str) -> None:
     assert fields["dtstart_local"] == "2026-12-24T04:00"
 
 
+@pytest.mark.parametrize("said", ["1-24 every mon,wed", "every mon,wed 02-11", "every thursday 12-25", "2-28 daily",
+                                  "every tue and thu 01-04", "mondays 1-31"])  # fmt: skip
+def test_two_numbers_that_cant_be_hours_are_still_a_day(said: str) -> None:
+    """25 Dec, found by the random lines: since "lab every thursday 1-4", any two numbers beside a repeat stayed in the
+    title, dates too."""
+    fields = quick(f"essay {said}")
+    assert fields["title"] == "essay" and "rrule" in fields
+    month, day = re.search(r"(\d+)-(\d+)", said).groups()
+    assert fields["due_local"][5:] == f"{int(month):02}-{int(day):02}T23:59"
+
+
 def test_a_due_said_beside_a_repeat_is_its_due() -> None:
     fields = quick("report every thursday due 1-4")
     assert (fields["title"], fields["due_local"]) == ("report", "2027-01-04T23:59")

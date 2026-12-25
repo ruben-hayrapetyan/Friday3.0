@@ -128,7 +128,7 @@ describe("search", () => {
     await user.keyboard("{Escape}")
     await search(user, "brief")
     await user.click(dialog().getByRole("button", { name: /Morning brief/ }))
-    expect(await screen.findByText("Good morning")).toBeTruthy()
+    expect(await screen.findByText(/^Good (morning|afternoon|evening)$/)).toBeTruthy()
     await user.keyboard("{Escape}")
     await search(user, "what gives")
     await user.click(dialog().getByRole("button", { name: /What gives when it can't all fit/ }))

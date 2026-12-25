@@ -8,6 +8,7 @@
 // "i don't like the fact that you have to click into each box"). One with no due date asks first, in the box: Enter or
 // Yes adds it as it is (an assignment can have none), or type when it's due ("today") and Enter adds it with that.
 
+import { keyWords } from "@/host"
 import { type KeyboardEvent, useRef, useState } from "react"
 import type { CommandInput } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
@@ -69,7 +70,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const sending = useRef(false)
   const reading = useParsed(text, {
     ...(manual.preset || fill.preset ? { preset: ("preset" in manual ? manual.preset : null) ?? fill.preset } : {}),
-    ...(manual.area ? { area: manual.area } : {}),
+    ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked
     ...(fill.area ? { section_area: fill.area } : {}),
     ...("duration_min" in manual && !manual.duration_min ? { friday_decides: true } : {}), // over a length in the line
   })
@@ -116,7 +117,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
       ...(fill.preset ? { preset: fill.preset } : {}),
       ...(fill.area && said.area == null ? { area: fill.area } : {}),
       ...("preset" in manual ? { preset: manual.preset } : {}),
-      ...("area" in manual ? { area: manual.area } : {}),
+      ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked, whatever the line names (null isn't said)
       ...("due" in manual ? { due: manual.due } : {}),
       ...("duration_min" in manual ? { duration_min: manual.duration_min } : {}),
       ...(manual.repeat ? { every: manual.repeat.every, per_window: manual.repeat.perWindow } : {}),
@@ -321,7 +322,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
           {field}
           {text && (
             <span className="fr-mono" style={{ fontSize: 11, color: "var(--color-neutral-500)", paddingLeft: 8 }}>
-              ↵ add · ⇧↵ from any field
+              {keyWords("↵ add · ⇧↵ from any field")}
             </span>
           )}
         </div>

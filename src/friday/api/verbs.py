@@ -1753,6 +1753,14 @@ VERBS = {
     "update_check": Verb(
         "POST", "/api/c/update_check", commands.Empty, True, False, "Look for a newer Friday now (Settings → Updates)."
     ),
+    "update_install": Verb(
+        "POST",
+        "/api/c/update_install",
+        commands.Empty,
+        True,
+        False,
+        "Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in).",
+    ),
     "update_later": Verb(
         "POST",
         "/api/c/update_later",

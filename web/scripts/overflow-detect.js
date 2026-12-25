@@ -252,6 +252,22 @@
       }
     }
   }
+  // Up to the first scroll area only: what's scrolled out of it is laid out where scrolling brings it, and boxes round
+  // the scroll area cut the area, not what's in it (4 Dec's row sat under the fold of Settings' scrolling column).
+  // `upTo`: no further out than that element (a control's own box, for rule 11)
+  const cutTo = (el, r, upTo = null) => {
+    let box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom } // a DOMRect has nothing of its own to spread
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const s = css(e)
+      if (scrolls(s)) break
+      if (clips(s)) {
+        const c = e.getBoundingClientRect()
+        box = { left: Math.max(box.left, c.left), right: Math.min(box.right, c.right), top: Math.max(box.top, c.top), bottom: Math.min(box.bottom, c.bottom) }
+      }
+      if (e === upTo) break
+    }
+    return box
+  }
   // 9. words over a mark (30 Nov, the user's screenshot: the Projects timeline's "Exam Sun 13" began on its diamond's
   // corner): a shape drawn to mark a place (`data-mark`, the timeline's `data-milestone` diamonds), its ring counted,
   // and words laid over it. Rules 1–8 held text to its box and controls apart, so a label on a mark went unseen. Marked,
@@ -271,7 +287,8 @@
       if (!t.textContent.trim() || !t.parentElement || !shown(t.parentElement)) continue
       const range = document.createRange()
       range.selectNodeContents(t)
-      for (const tr of range.getClientRects()) {
+      for (const whole of range.getClientRects()) {
+        const tr = cutTo(t.parentElement, whole) // what shows of it: a long name ends in its ellipsis (25 Dec)
         for (const m of marks) {
           // a popup's words over a mark on the page under it are in a layer of their own (5 Dec: every exam and project
           // popup's title "over" the Projects page's deadline marks beneath)
@@ -295,22 +312,6 @@
       if ((s.clip && s.clip !== "auto") || (s.clipPath && s.clipPath !== "none")) return true
     }
     return false
-  }
-  // Up to the first scroll area only: what's scrolled out of it is laid out where scrolling brings it, and boxes round
-  // the scroll area cut the area, not what's in it (4 Dec's row sat under the fold of Settings' scrolling column).
-  // `upTo`: no further out than that element (a control's own box, for rule 11)
-  const cutTo = (el, r, upTo = null) => {
-    let box = { ...r }
-    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
-      const s = css(e)
-      if (scrolls(s)) break
-      if (clips(s)) {
-        const c = e.getBoundingClientRect()
-        box = { left: Math.max(box.left, c.left), right: Math.min(box.right, c.right), top: Math.max(box.top, c.top), bottom: Math.min(box.bottom, c.bottom) }
-      }
-      if (e === upTo) break
-    }
-    return box
   }
   const inkOf = (node, upTo = null) => {
     const el = node.parentElement

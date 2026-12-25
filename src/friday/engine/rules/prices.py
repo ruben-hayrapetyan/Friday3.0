@@ -28,8 +28,8 @@ def lateness_price(rule: Rule, item: Any, s: int, extra_hours: float) -> float:
     if s == grid.S:
         due = item.own_due if item.own_due is not None else item.due_utc
         extra = extra_hours if due <= grid.horizon_end else 0.0  # due after it: unplaced isn't late yet
-        return item.importance * (hours_late(item, grid.horizon_end) + extra)
-    return item.importance * hours_late(item, int(grid.end[s]))
+        return item.importance * item.late_share * (hours_late(item, grid.horizon_end) + extra)
+    return item.importance * item.late_share * hours_late(item, int(grid.end[s]))
 
 
 WANTED = 0.1  # what an hour past the lock that wants work sooner costs, of an hour past its own due
@@ -40,6 +40,7 @@ def hours_late(item: Any, t: int) -> float:
     hour in between counts a tenth: it's done by the lock when there's room, and no other work is made late for it when
     there isn't."""
     own = item.own_due if item.own_due is not None else item.due_utc  # with no due of its own, the lock is its only one
+    t -= item.late_past
     return max(0, t - own) / 60 + WANTED * max(0, min(t, own) - item.due_utc) / 60
 
 
@@ -64,7 +65,8 @@ class LateTasks(Rule):
     that is late at all, since people count late tasks and late_work alone prefers many tasks a little late to one;
     and a price that grows with the square of the hours late, so one task very late costs more than several a little.
     `hours`: what a late task costs, in hours late of one unit of its work; `square_hours`: h² / square_hours per unit
-    (0 switches it off). Work left unplaced counts as late, so leaving it off the plan never dodges the count."""
+    (0 switches it off). Work left unplaced counts as late, so leaving it off the plan never dodges the count. Work
+    late whatever the plan counts a tenth or less beside work that needn't be (engine/late_anyway.py)."""
 
     default_stage = "deadlines"
     applies_to = {"fixed"}
@@ -83,8 +85,8 @@ class LateTasks(Rule):
         if s == grid.S and item.own_due > grid.horizon_end:
             return 0.0  # due after the horizon: unplaced isn't late yet
         end = grid.horizon_end + 48 * 60 if s == grid.S else int(grid.end[s])  # unplaced: the horizon and two days
-        hours = max(0.0, (end - item.own_due) / 60)
-        return item.importance * hours * hours / self.p.square_hours
+        hours = max(0.0, (end - item.late_past - item.own_due) / 60)
+        return item.importance * item.late_share * hours * hours / self.p.square_hours
 
     def measures(self, ctx):
         grid = ctx.grid
@@ -92,11 +94,11 @@ class LateTasks(Rule):
             if item.own_due > grid.horizon_end:
                 continue
             late = [(item.key, s) for s in item.allowed if int(grid.end[s]) > item.own_due]
+            counts = item.importance * item.late_share * self.p.hours
             expr = ctx.any_of(f"lt:{self.name}:{item.key}", late)
             if not expr.is_const():
-                yield Measure(f"{item.key}", expr, "count", (Hinge("above", 0, item.importance * self.p.hours),))
-            yield Measure(f"{item.key}:over", ctx.over(item.key), "units",
-                          (Hinge("above", 0, 4 * item.importance * self.p.hours),))  # fmt: skip
+                yield Measure(f"{item.key}", expr, "count", (Hinge("above", 0, counts),))
+            yield Measure(f"{item.key}:over", ctx.over(item.key), "units", (Hinge("above", 0, 4 * counts),))
 
 
 @rule_type("soft_late")

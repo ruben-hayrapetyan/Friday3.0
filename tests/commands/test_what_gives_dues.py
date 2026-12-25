@@ -192,8 +192,8 @@ def test_the_sleep_margin_is_not_an_option(app: App) -> None:
 
 
 def test_two_late_to_dos_of_one_title_are_both_counted(app: App) -> None:
-    for day in ("19", "20"):
-        app.do("add", title="Reading response", duration_min=17 * 60, due=f"2026-10-{day}T23:00", firmness="hard")
+    for day, hours in (("19", 17), ("20", 40)):  # neither can be on time, whatever the plan (engine/late_anyway.py)
+        app.do("add", title="Reading response", duration_min=hours * 60, due=f"2026-10-{day}T23:00", firmness="hard")
     replan(app.conn, app.now_utc)
     late = {i["item_id"]: i["hours"] for i in app.do("status")["late_items"]}
     assert len(late) == 2

@@ -11,6 +11,7 @@ from friday.core.guess import (
     guess_preset,
     subject_of,
     subjects,
+    tag_in,
 )
 
 PRESETS = {"Assignment", "Reading", "Exam prep", "Project", "Errand"}
@@ -228,3 +229,55 @@ def test_a_course_numbered_like_a_year_is_one_once_it_has_its_tag() -> None:
     assert fallback_kind("CS 2027 quizlet", True, PRESETS | {"Task"}, year=2026, tags=["CS 2027"]) == "Assignment"
     assert course_of("CS 2110 HW 1", year=2026) == "CS 2110"
     assert course_of("MATH 2024 HW 1", year=2026) == "MATH 2024"  # two years ago: no year you'd plan for
+
+
+# --- a tag from its name alone (25 Dec, the user: "yes but again, classes might not be the only thing this is used for
+# so be careful with this") -------------------------------------------------------------------------------------------
+
+TAGS = ["CHEM 2090", "MATH 2940", "Gym", "Home", "ACME redesign", "US 1010", "Chores"]
+
+
+@pytest.mark.parametrize(
+    "title", ["CHEM problems 1-8", "Read CHEM ch 4", "lab report (CHEM)", "CHEM: problem set", "CHEM"]
+)
+def test_a_tag_that_is_a_name_and_a_number_is_known_by_its_name(title: str) -> None:
+    assert tag_in(title, TAGS) == "CHEM 2090"
+
+
+@pytest.mark.parametrize(
+    ("title", "tags"),
+    [
+        ("CHEM problems 1-8", ["CHEM 2090", "CHEM 3570"]),  # which of the two?
+        ("CHEM problems 1-8", ["CHEM 2090", "Chem club"]),
+        ("CHEM problems 1-8", ["CHEM 2090", "chem"]),
+        ("CHEM 3570 lab", TAGS),  # another course's own code
+        ("CHEM3570 lab", TAGS),
+        ("Chem problems 1-8", TAGS),  # a word like any other, unless it's written as the tag is
+        ("chemistry set for Leo", TAGS),
+        ("CHEMISTRY notes", TAGS),
+        ("ALCHEM reading", TAGS),
+        ("ACME invoice", TAGS),  # a tag of words is known by all of them
+        ("Home insurance", TAGS),
+        ("Gym shoes", TAGS),
+        ("US visa form", TAGS),  # what anyone writes in capitals
+        ("Call IT about the laptop", ["IT 1010"]),
+        ("RETURN THE CHEM GOGGLES", TAGS),  # a line all in capitals says nothing by them
+        ("Groceries", TAGS),
+        ("", TAGS),
+        ("CHEM problems 1-8", []),
+    ],
+)
+def test_and_never_guessed_at(title: str, tags: list[str]) -> None:
+    assert tag_in(title, tags) is None
+
+
+def test_two_names_in_a_line_are_neither() -> None:
+    assert tag_in("Print CHEM and MATH notes", TAGS) is None
+    assert tag_in("CHEM notes for the CHEM lab", TAGS) == "CHEM 2090"
+
+
+def test_a_tag_that_isnt_a_course_works_the_same() -> None:
+    """A client by year, a team by number: nothing here is about school, and nothing but the tag is read from it."""
+    assert tag_in("Invoice for ACME", ["ACME 2027", "Gym"]) == "ACME 2027"
+    assert tag_in("Pack kit for BSA", ["BSA 114"]) == "BSA 114"
+    assert fallback_kind("Invoice for ACME", True, PRESETS | {"Task"}, year=2026, tags=["ACME 2027"]) == "Task"

@@ -5,6 +5,7 @@ import re
 import sqlite3
 from typing import Any
 
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.plain import OFFLINE, SIGN_IN_GONE
 from friday.core.time import format_utc
@@ -19,6 +20,7 @@ FOR_THE_MAC = (
     "Open the Friday app. If it's open, let it use Calendars in System Settings → Privacy & Security, or switch on "
     '"Send this Mac\'s calendars to Friday" in its settings.'
 )
+FOR_LINUX = "Friday goes on trying. If it stays here, check that calendar's account in the computer's settings."
 # As `plain` has said what passes by itself, in the errors kept by a Friday from before (`passed_by_itself`)
 PASSED = re.compile(
     r"didn't answer in time|couldn't be reached|asked Friday to slow down|had a problem on its side|"
@@ -131,7 +133,9 @@ def waiting_writes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> 
             by_reason.setdefault(job["error"], {})[job["item_id"]] = job["title"]
     said = [waiting_line(list(titles.values()), error) for error, titles in by_reason.items()]
     if left := {job["item_id"]: job["title"] for job in for_the_mac(conn, user_id) if left_alone(job, before)}:
-        said.append(f"{whose_change(list(left.values()))}n't on this Mac's calendar yet. {FOR_THE_MAC}")
+        where = linux_app.computer_words("on this Mac's calendar")
+        what_to_do = FOR_LINUX if linux_app.is_linux_app() else FOR_THE_MAC
+        said.append(f"{whose_change(list(left.values()))}n't {where} yet. {what_to_do}")
     return said
 
 
