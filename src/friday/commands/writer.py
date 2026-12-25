@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Any
 
 from friday.core.db import joined, one
+from friday.core.numbers import number_for
 
 # What Friday's own jobs keep in a row beside what a command wrote there: when a calendar was last read and how that
 # went, how sending a change to it goes, the rule a calendar gives its repeat, what it says of an event. When a job
@@ -107,6 +108,8 @@ class Writer:
 
     def insert(self, table: str, values: Row) -> int:
         values = {"user_id": self.user_id} | values
+        if (number := number_for(self.conn, table, values)) is not None:
+            values = values | {"id": number}
         columns = ", ".join(values)
         cursor = self.conn.execute(
             f"INSERT INTO {table} ({columns}) VALUES ({', '.join('?' * len(values))})", list(values.values())

@@ -7,6 +7,7 @@ from typing import Any
 
 from friday.commands.backups import RESTORED, YOU
 from friday.commands.eventwrites import event_body, event_digest, own
+from friday.core import numbers
 from friday.core.db import one, rows
 from friday.integrations import sync
 from friday.planner.store import event_links, kv_get, kv_set, load_item, load_settings
@@ -20,7 +21,7 @@ KV = frozenset({
     "agent_tokens", "phones", "phone_codes", "iphone_link", "shortcuts_taken", "terms_accepted",  # yours to give
     "google_calendars", "mac_calendars", "mac_events", "mac_window", "gcal_publish",  # what your calendars have
     "ai_command", "local_models", "llm_usage", "mac_plan_problem", "publish_failing",  # this computer
-    "client_reports", "problems", "server_problems", "demo", "sample_day",
+    "device", "client_reports", "problems", "server_problems", "demo", "sample_day",
 })  # fmt: skip
 FORGOTTEN = ("provisional", "config_stamp")  # a quick placement, and that friday.toml was read: it's read again
 
@@ -180,6 +181,8 @@ class Now:
     def numbers(self, now_text: str) -> None:
         for table, columns in NUMBERED.items():
             last = self.last[table]
+            if table in numbers.NUMBERED and numbers.device(self.conn, self.user_id):
+                continue  # it keeps what it has given by itself (core/numbers.py)
             if last > held(self.conn, f"SELECT max(id) FROM main.{table}"):
                 self.conn.execute(f"INSERT INTO main.{table} (id, user_id, {columns}", {"id": last, "now": now_text})
         last = max(self.write, held(self.conn, "SELECT max(seq) FROM old.sqlite_sequence WHERE name = 'event_writes'"))

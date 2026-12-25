@@ -18,6 +18,7 @@ LAYERS = {
     "sync": 3,
     "integrations": 3,  # C96: to-do apps and other services, on the Inbox's own pieces
     "sim": 3,
+    "devices": 3,  # your devices in step (change 1): over the tables, knowing no command
     "server": 4,
     "cli": 5,
     "page": 5,  # the server's answers without the server, inside a page (change 1)

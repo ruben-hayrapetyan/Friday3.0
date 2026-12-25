@@ -1,0 +1,34 @@
+-- Your devices in step (25 Dec, change 1): empty, and nothing read of it, until this Friday has a number among them.
+
+-- The last number this device gave a row of each table (core/numbers.py): one of a row that's gone isn't given again.
+-- Beside them, the last moment and the last place given in `in_step`.
+CREATE TABLE numbered (
+  tbl TEXT PRIMARY KEY,
+  last INTEGER NOT NULL
+) STRICT;
+
+-- What each part of each row is, when that was said and on which device (devices/changes.py). More than one line of a
+-- part: said apart, on devices that hadn't heard of each other's; the latest stands. `seen`: the latest it replaced, by
+-- device. `arrived`: in which order they came here, for what's still to send.
+CREATE TABLE in_step (
+  tbl TEXT NOT NULL,
+  key TEXT NOT NULL,
+  part TEXT NOT NULL,
+  at_ms INTEGER NOT NULL,
+  device INTEGER NOT NULL,
+  said TEXT,  -- NULL: not there any more
+  seen TEXT NOT NULL,
+  arrived INTEGER NOT NULL,
+  apart INTEGER NOT NULL DEFAULT 0 CHECK (apart IN (0, 1)),  -- one of several, and they differ
+  PRIMARY KEY (tbl, key, part, at_ms, device)
+) STRICT;
+CREATE INDEX in_step_arrived ON in_step (arrived);
+CREATE INDEX in_step_apart ON in_step (tbl, key, part) WHERE apart = 1;
+CREATE INDEX in_step_once ON in_step (tbl, said) WHERE part = 'once';
+
+-- Rows written since what they are was last looked at; filled by triggers (devices/changes.py) once devices are joined.
+CREATE TABLE touched (
+  tbl TEXT NOT NULL,
+  key TEXT NOT NULL,
+  PRIMARY KEY (tbl, key)
+) STRICT;

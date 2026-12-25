@@ -22,6 +22,7 @@ from friday.core.dates import day_words
 from friday.core.db import MIGRATIONS, one, rows
 from friday.core.items import FieldError
 from friday.core.time import clock_time, device_zone, format_local, parse_utc, to_local
+from friday.devices.changes import TRIGGERS
 from friday.planner.store import event_links, kv_get
 
 CHOSEN = "chosen.db"  # a file you chose, brought here to look at (server/app.py): one at a time
@@ -102,9 +103,11 @@ def checked(path: Path) -> None:
     try:
         with closing(opened(path)) as conn:
             made = {(r["type"], r["name"]) for r in conn.execute("SELECT type, name FROM sqlite_master")}
+            triggers = {tuple(r) for r in conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")}
             if not {("table", t) for t in ("items", "command_log", "settings", "kv")} <= made:
                 raise FieldError("file", NOT_ONE)
-            if any(kind in ("trigger", "view") for kind, _ in made):  # Friday has none: these would run in a migration
+            # Any but Friday's own (your devices' changes, noted): they would run in a migration
+            if any(kind == "view" for kind, _ in made) or triggers - {(n, t.sql) for n, t in TRIGGERS.items()}:
                 raise FieldError("file", NOT_ONE)
             if [r[0] for r in conn.execute("PRAGMA integrity_check(1)")] != ["ok"]:
                 raise FieldError("file", DAMAGED)
