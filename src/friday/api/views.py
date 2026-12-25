@@ -49,6 +49,21 @@ class ParseOutput(Model):
     guess: GuessOut | None = None  # the length it gets when you say none, as adding it decides
 
 
+class PlateLineOut(Model):
+    """How a line of what's on your plate reads (commands/plate.py)."""
+
+    kind: Literal["every", "once", "plan"]  # every week, on a day, or work Friday finds the time for
+    title: str
+    doubt: str | None = None  # a question only you can answer, before it can be added
+    days: list[int] = []  # 0: Monday
+    date: str | None = None  # the day, or the first of them
+    start: str | None = None
+    end: str | None = None
+    due: str | None = None
+    minutes: int | None = None
+    guessed: bool = False  # the length is Friday's guess
+
+
 class Swap(Model):
     item_id: int
     title: str

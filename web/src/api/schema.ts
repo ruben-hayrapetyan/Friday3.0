@@ -1619,6 +1619,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/plate_save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day. */
+        post: operations["plate_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/progress": {
         parameters: {
             query?: never;
@@ -3926,6 +3943,23 @@ export interface paths {
         };
         /** Blocks and fixed items in a range, with hours per day. */
         get: operations["plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/plate_line": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How one line of what's on your plate reads: every week, on a day or work to plan, or the question it needs. */
+        get: operations["plate_line"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10176,6 +10210,83 @@ export interface components {
              */
             paused?: number[];
         };
+        /** PlateInput */
+        PlateInput: {
+            /** Lines */
+            lines: components["schemas"]["PlateLineInput"][];
+            /** Wake */
+            wake: string;
+            /** Bedtime */
+            bedtime: string;
+            /** Most Hours */
+            most_hours: number;
+        };
+        /**
+         * PlateLineInput
+         * @description A line of what's on your plate, and the day you answered when it was asked about.
+         */
+        PlateLineInput: {
+            /** Text */
+            text: string;
+            /** Day */
+            day?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun") | null;
+        };
+        /**
+         * PlateLineOut
+         * @description How a line of what's on your plate reads (commands/plate.py).
+         */
+        PlateLineOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "every" | "once" | "plan";
+            /** Title */
+            title: string;
+            /** Doubt */
+            doubt?: string | null;
+            /**
+             * Days
+             * @default []
+             */
+            days?: number[];
+            /** Date */
+            date?: string | null;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Due */
+            due?: string | null;
+            /** Minutes */
+            minutes?: number | null;
+            /**
+             * Guessed
+             * @default false
+             */
+            guessed?: boolean;
+        };
+        /** PlateSaveResult */
+        PlateSaveResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** PreviewWeightsInput */
         PreviewWeightsInput: {
             /**
@@ -12881,7 +12992,7 @@ export interface components {
              */
             server_orphan?: boolean;
             /** Host */
-            host?: "linux" | null;
+            host?: ("linux" | "page") | null;
             /** Desktop Calendars */
             desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**
@@ -18275,6 +18386,43 @@ export interface operations {
             };
         };
     };
+    plate_save: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateSaveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     progress: {
         parameters: {
             query?: {
@@ -22666,6 +22814,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plate_line: {
+        parameters: {
+            query: {
+                text: string;
+                day?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateLineOut"];
                 };
             };
             /** @description Validation Error */

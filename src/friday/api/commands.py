@@ -621,6 +621,20 @@ class SetupInput(Model):
     calendars: list[SetupCalendar] = []
 
 
+class PlateLineInput(Model):
+    """A line of what's on your plate, and the day you answered when it was asked about."""
+
+    text: str
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None
+
+
+class PlateInput(Model):
+    lines: list[PlateLineInput]
+    wake: str = Field(pattern=r"^\d{2}:\d{2}$")
+    bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")
+    most_hours: float = Field(gt=0, le=24)  # the most work in a day
+
+
 class ImportPersonalInput(Model):
     todos_path: str | None = None  # Todo List's tasks; ~/Documents/Todo List/todos.json when left out
     categories_path: str | None = None  # Chroma's rules; ~/Library/Application Support/Chroma/categories.json

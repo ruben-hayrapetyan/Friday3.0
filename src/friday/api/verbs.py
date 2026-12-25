@@ -1102,6 +1102,22 @@ VERBS = {
         False,
         "Blocks and fixed items in a range, with hours per day.",
     ),
+    "plate_line": Verb(
+        "GET",
+        "/api/q/plate_line",
+        commands.PlateLineInput,
+        False,
+        False,
+        "How one line of what's on your plate reads: every week, on a day or work to plan, or the question it needs.",
+    ),
+    "plate_save": Verb(
+        "POST",
+        "/api/c/plate_save",
+        commands.PlateInput,
+        True,
+        True,
+        "Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day.",
+    ),
     "preview_weights": Verb(
         "POST",
         "/api/q/preview_weights",

@@ -342,7 +342,7 @@ pages = ["/settings"]
 [[feature]]
 id = "setup"
 name = "Setup and the tour"
-commands = ["setup", "setup_save", "tour_offered"]
+commands = ["plate_line", "plate_save", "setup", "setup_save", "tour_offered"]
 pages = ["/"]
 
 [[feature]]

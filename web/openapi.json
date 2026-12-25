@@ -6869,6 +6869,77 @@
     }
    }
   },
+  "/api/c/plate_save": {
+   "post": {
+    "summary": "Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day.",
+    "operationId": "plate_save",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlateInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlateSaveResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/progress": {
    "post": {
     "summary": "Set progress as a share of the amount (\"about half done\").",
@@ -14633,6 +14704,70 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PlanOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/plate_line": {
+   "get": {
+    "summary": "How one line of what's on your plate reads: every week, on a day or work to plan, or the question it needs.",
+    "operationId": "plate_line",
+    "parameters": [
+     {
+      "name": "text",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Text"
+      }
+     },
+     {
+      "name": "day",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Day"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlateLineOut"
         }
        }
       }
@@ -32358,6 +32493,251 @@
     ],
     "title": "PlanOut"
    },
+   "PlateInput": {
+    "properties": {
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/PlateLineInput"
+      },
+      "type": "array",
+      "title": "Lines"
+     },
+     "wake": {
+      "type": "string",
+      "pattern": "^\\d{2}:\\d{2}$",
+      "title": "Wake"
+     },
+     "bedtime": {
+      "type": "string",
+      "pattern": "^\\d{2}:\\d{2}$",
+      "title": "Bedtime"
+     },
+     "most_hours": {
+      "type": "number",
+      "maximum": 24.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Most Hours"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "lines",
+     "wake",
+     "bedtime",
+     "most_hours"
+    ],
+    "title": "PlateInput"
+   },
+   "PlateLineInput": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "day": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "mon",
+         "tue",
+         "wed",
+         "thu",
+         "fri",
+         "sat",
+         "sun"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Day"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "PlateLineInput",
+    "description": "A line of what's on your plate, and the day you answered when it was asked about."
+   },
+   "PlateLineOut": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "every",
+       "once",
+       "plan"
+      ],
+      "title": "Kind"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "doubt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Doubt"
+     },
+     "days": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Days",
+      "default": []
+     },
+     "date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minutes"
+     },
+     "guessed": {
+      "type": "boolean",
+      "title": "Guessed",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "kind",
+     "title"
+    ],
+    "title": "PlateLineOut",
+    "description": "How a line of what's on your plate reads (commands/plate.py)."
+   },
+   "PlateSaveResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "PlateSaveResult"
+   },
    "PreviewWeightsInput": {
     "properties": {
      "weights": {
@@ -40479,7 +40859,10 @@
       "anyOf": [
        {
         "type": "string",
-        "const": "linux"
+        "enum": [
+         "linux",
+         "page"
+        ]
        },
        {
         "type": "null"
