@@ -360,9 +360,12 @@ class Link:
             self.plan_heard(conn, step, message["plan"], told)
 
     def plan_heard(self, conn: sqlite3.Connection, step: Step, plan: dict[str, Any], told: Told) -> None:
-        if plan["for"] != step.digest() or plan["made"] <= self.state(conn)["made"]:
+        """Another's plan, taken when it's for this week, and made after the one here where that is too: of two made at
+        once the later stands on every device. One here for the week as it was before says nothing of this one's."""
+        now, here = generation(conn, self.user_id), current_plan(conn, self.user_id)
+        for_this_week = here is not None and here["generation"] == now
+        if plan["for"] != step.digest() or (for_this_week and plan["made"] <= self.state(conn)["made"]):
             return
-        now = generation(conn, self.user_id)
         plan_id = take_plan(conn, plan, now, self.user_id)
         self.keep(conn, plan=plan_id, made=plan["made"])
         if self.supervisor is not None:

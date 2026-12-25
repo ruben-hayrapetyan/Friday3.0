@@ -163,6 +163,22 @@ def settled(devices: list[Device]) -> None:
         share(devices)
 
 
+@pytest.mark.parametrize("smaller", [True, False])
+def test_a_plan_for_this_week_is_taken_whatever_one_for_the_week_before_said(around: Around, smaller: bool) -> None:
+    """The laptop planned its own week in the very moment the phone joined and planned both of theirs."""
+    laptop, phone = sorted((around.device(), around.device()), key=lambda d: d.step.device, reverse=not smaller)
+    laptop.do("add", text="essay due tue 17:00 ~2h")
+    phone.do("add", text="milk ~15m")
+    join(laptop, phone)
+    phone.makes_its_plan()
+    Time.now += 5
+    laptop.makes_its_plan()
+    laptop.post.send()
+    laptop.made = 0
+    settled([laptop, phone])
+    assert laptop.blocks() == phone.blocks() == {"essay", "milk"} and laptop.made == 0
+
+
 @pytest.mark.parametrize("bring", [True, False])
 def test_a_device_joins_with_what_it_has_or_without(around: Around, bring: bool) -> None:
     """ "Join and bring them", "Join without them"."""
