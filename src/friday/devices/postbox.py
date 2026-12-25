@@ -1,0 +1,200 @@
+"""The postbox: a small server that keeps sealed letters for your devices until each has read them (25 Dec, change 1).
+It isn't part of Friday on your computer; it runs somewhere all of them can reach.
+
+It can't read a letter, nor say whose it is. A box's address is a number of 256 bits that only your devices have, made
+from the same secret as the key they seal with (server/link.py), and all that's kept of the address is its digest: who
+takes the server's files can neither open a letter nor ask for more. It knows when a box was last read and how much is
+in it, and forgets one nobody has read for a year.
+
+    python -m friday.devices.postbox --data DIR --port N
+"""
+
+import argparse
+import asyncio
+import base64
+import math
+import re
+import secrets
+import sqlite3
+import time
+from collections import Counter, defaultdict
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from hashlib import sha256
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+DAY, YEAR = 86400, 365 * 86400
+INVITED_S = 15 * 60
+MB = 2**20
+LETTER, BOX, INVITATION = 16 * MB, 64 * MB, 4096  # bytes
+NEW_BOXES = 40  # a day from one place: a school's whole network is one
+WAIT_S = 50.0  # the longest one asks to wait: under what's between here and there gives up at
+TABLES = """
+CREATE TABLE IF NOT EXISTS boxes (
+  box BLOB PRIMARY KEY, born TEXT NOT NULL, last INTEGER NOT NULL, read_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS letters (
+  box BLOB NOT NULL REFERENCES boxes ON DELETE CASCADE, n INTEGER NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (box, n));
+CREATE TABLE IF NOT EXISTS invitations (box BLOB PRIMARY KEY, sealed BLOB NOT NULL, until INTEGER NOT NULL);
+"""
+
+
+class Postbox:
+    def __init__(self, kept: Path, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        # one connection, used on the server's one thread
+        self.conn = sqlite3.connect(kept, isolation_level=None, check_same_thread=False)
+        for how in ("journal_mode = WAL", "foreign_keys = ON", "secure_delete = ON"):
+            self.conn.execute(f"PRAGMA {how}")
+        self.conn.executescript(TABLES)
+        self.came: dict[bytes, asyncio.Event] = defaultdict(asyncio.Event)  # by box, for those waiting
+        self.day, self.begun = 0, Counter[str]()  # boxes begun today, by where they're asked from
+
+    def sweep(self) -> None:
+        """Once a day: the boxes nobody has read for a year."""
+        today = int(self.clock() // DAY)
+        if today != self.day:
+            self.day = today
+            self.begun.clear()
+            self.conn.execute("DELETE FROM boxes WHERE read_at < ?", [self.clock() - YEAR])
+        self.conn.execute("DELETE FROM invitations WHERE until < ?", [self.clock()])
+
+    # ---- letters ----
+
+    async def put(self, asked: Request) -> Response:
+        box, upto = address(asked), number(asked, "upto")
+        sealed = await body(asked, LETTER)
+        self.sweep()
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            there = self.conn.execute("SELECT born, last FROM boxes WHERE box = ?", [box]).fetchone()
+            if there is None:
+                there = (self.begin(box, asked.client.host if asked.client else ""), 0)
+            born, n = there[0], there[1] + 1
+            self.conn.execute("DELETE FROM letters WHERE box = ? AND n <= ?", [box, upto])
+            held = self.conn.execute("SELECT total(length(sealed)) FROM letters WHERE box = ?", [box]).fetchone()[0]
+            if held and held + len(sealed) > BOX:
+                raise HTTPException(507, "This box is full.")
+            self.conn.execute("INSERT INTO letters VALUES (?, ?, ?)", [box, n, sealed])
+            self.conn.execute("UPDATE boxes SET last = ?, read_at = ? WHERE box = ?", [n, self.clock(), box])
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+        if box in self.came:
+            self.came.pop(box).set()
+        return JSONResponse({"n": n, "born": born})
+
+    def begin(self, box: bytes, place: str) -> str:
+        if self.begun[place] >= NEW_BOXES:
+            raise HTTPException(429, "Too many new boxes today.")
+        self.begun[place] += 1
+        born = secrets.token_hex(8)
+        self.conn.execute("INSERT INTO boxes VALUES (?, ?, 0, ?)", [box, born, self.clock()])
+        return born
+
+    async def get(self, asked: Request) -> Response:
+        """The letters after the last one read, once there's one or the wait is over."""
+        box, after = address(asked), number(asked, "after")
+        until = time.monotonic() + min(WAIT_S, seconds(asked, "wait"))
+        while not (found := self.letters(box, after)) and (left := until - time.monotonic()) > 0:
+            try:
+                await asyncio.wait_for(self.came[box].wait(), left)
+            except TimeoutError:
+                break
+        there = self.conn.execute("UPDATE boxes SET read_at = ? WHERE box = ? RETURNING born",
+                                  [self.clock(), box]).fetchall()  # fmt: skip
+        return JSONResponse({"born": there[0][0] if there else None, "letters": found})
+
+    def letters(self, box: bytes, after: int) -> list[tuple[int, str]]:
+        found = self.conn.execute("SELECT n, sealed FROM letters WHERE box = ? AND n > ? ORDER BY n", [box, after])
+        return [(n, base64.b64encode(sealed).decode()) for n, sealed in found]
+
+    # ---- invitations ----
+
+    async def invite(self, asked: Request) -> Response:
+        box, sealed = address(asked), await body(asked, INVITATION)
+        self.sweep()
+        kept = self.conn.execute("INSERT OR IGNORE INTO invitations VALUES (?, ?, ?)",
+                                 [box, sealed, self.clock() + INVITED_S]).rowcount  # fmt: skip
+        return JSONResponse({}, 200 if kept else 409)
+
+    async def invited(self, asked: Request) -> Response:
+        """Handed out once."""
+        self.sweep()
+        found = self.conn.execute("DELETE FROM invitations WHERE box = ? RETURNING sealed", [address(asked)]).fetchall()
+        if not found:
+            raise HTTPException(404, "No such invitation, or it was used or is over.")
+        return Response(found[0][0], media_type="application/octet-stream")
+
+
+def address(asked: Request) -> bytes:
+    """What's kept of the address one asks with."""
+    said = asked.headers.get("authorization", "")
+    if not re.fullmatch("[0-9a-f]{64}", said):
+        raise HTTPException(401, "No address.")
+    return sha256(bytes.fromhex(said)).digest()
+
+
+async def body(asked: Request, most: int) -> bytes:
+    """What's sent, read no further than there's room for."""
+    said = bytearray()
+    async for part in asked.stream():
+        said += part
+        if len(said) > most:
+            raise HTTPException(413, "Too long.")
+    return bytes(said)
+
+
+def number(asked: Request, name: str) -> int:
+    said = asked.query_params.get(name, "0")
+    if not re.fullmatch(r"\d{1,15}", said, re.ASCII):
+        raise HTTPException(400, f"{name}: a number")
+    return int(said)
+
+
+def seconds(asked: Request, name: str) -> float:
+    try:
+        said = float(asked.query_params.get(name, "0"))
+    except ValueError:
+        said = math.nan
+    if not 0 <= said < math.inf:
+        raise HTTPException(400, f"{name}: seconds")
+    return said
+
+
+def served(kept: Path, clock: Callable[[], float] = time.time) -> Starlette:
+    box = Postbox(kept, clock)
+
+    @asynccontextmanager
+    async def life(_: Starlette) -> AsyncIterator[None]:
+        yield
+        box.conn.close()
+
+    return Starlette(lifespan=life, routes=[
+        Route("/post/letters", box.get, methods=["GET"]),
+        Route("/post/letters", box.put, methods=["POST"]),
+        Route("/post/invitations", box.invite, methods=["POST"]),
+        Route("/post/invitations/open", box.invited, methods=["POST"]),
+    ])  # fmt: skip
+
+
+def main() -> None:
+    import uvicorn
+
+    said = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    said.add_argument("--data", type=Path, required=True, help="the folder its letters are kept in")
+    said.add_argument("--port", type=int, required=True)
+    given = said.parse_args()
+    given.data.mkdir(parents=True, exist_ok=True)
+    # no list of who asked for what, nor when
+    uvicorn.run(served(given.data / "postbox.db"), host="127.0.0.1", port=given.port, access_log=False)
+
+
+if __name__ == "__main__":
+    main()
