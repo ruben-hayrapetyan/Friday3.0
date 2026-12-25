@@ -5,13 +5,16 @@ Every hard item's units are given to quarter hours at what they'd cost there lat
 over its most, or left out at what that costs. Forgotten are the walls about pieces, sittings and waits, and every rule
 that isn't lateness, all of which only add: so no plan can be less late than the cheapest such giving-out, found exactly
 as a flow (a unit at a time by the cheapest path, others moved over when that costs less). A late task's one-time charge
-counts by the share of it that's late, which is never more than the charge.
+counts by the share of it that's late, which is never more than the charge; whole for one that's late whatever the plan
+(late_anyway.soonest_done), which pays it in every plan (25 Dec: a paper with half its hours on time was never proven to
+be as little late as can be).
 """
 
 import numpy as np
 
 from friday.engine.compile import Compiled, Model
 from friday.engine.kernel import kernel
+from friday.engine.late_anyway import soonest_done
 
 FAR = 1 << 60
 
@@ -21,6 +24,9 @@ def least_lateness(c: Compiled) -> int:
     M = c.m
     lateness, left_out = M.price[0, :, : M.S] - M.price[3, :, : M.S], M.over_cost[0] - M.over_cost[3]
     at_once, per_unit = late_charges(M)
+    whole = in_every_plan(c, at_once, per_unit)
+    at_once[whole > 0] = 0
+    per_unit -= whole  # left out, a unit costs several times the charge: the charge, and the rest of it
     late = [i for i in range(M.I) if M.amount_kind[i] == 0 and M.need[i] > 0 and (
         lateness[i].any() or left_out[i] or at_once[i].any() or per_unit[i])]  # fmt: skip
     if not late:
@@ -36,7 +42,22 @@ def least_lateness(c: Compiled) -> int:
     most = M.day_cap.astype(np.int64) if M.capped[late].all() else np.full(M.D, FAR, dtype=np.int64)
     holder, used = np.full(len(cells), -1, dtype=np.int64), np.zeros(M.D, dtype=np.int64)
     work = tuple(np.zeros(len(late) + M.D, dtype=np.int64) for _ in range(5))
-    return int(cheapest(price, over, M.day[cells].astype(np.int64), most, need, holder, used, *work) // 1000)
+    rest = int(cheapest(price, over, M.day[cells].astype(np.int64), most, need, holder, used, *work) // 1000)
+    return int(whole.sum()) + rest
+
+
+def in_every_plan(c: Compiled, at_once: np.ndarray, per_unit: np.ndarray) -> np.ndarray:
+    """The one-time charge of each item that can't be on time however the rest is planned; 0 for the others, and where
+    leaving a unit out costs less than the charge."""
+    whole = np.zeros(c.m.I, dtype=np.int64)
+    if at_once.any():
+        soonest = soonest_done(c.problem)
+        for i, key in enumerate(c.keys):
+            own_due = c.problem.items[key].own_due
+            if c.m.amount_kind[i] == 0 and c.m.need[i] > 0 and own_due is not None and soonest[key] > own_due:
+                charge = int(at_once[i].max())
+                whole[i] = charge if per_unit[i] >= charge else 0
+    return whole
 
 
 def late_charges(M: Model) -> tuple[np.ndarray, np.ndarray]:

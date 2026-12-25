@@ -474,6 +474,8 @@ export function TriageDialog({ onClose }: { onClose: () => void }) {
           <span style={{ color: "var(--color-neutral-300)", textWrap: "pretty" }}>
             {late ? `Late now: ${lateOnes.map((i) => `${i.title} (${lateBy(i.hours)})`).join(", ")}. Each option was tried on a copy of your plan.` : working ? "Trying options…" : slipping.length ? "Nothing that has to be on time is late, so nothing has to give." : data ? "Nothing is going late." : ""}
           </span>
+          {/* only when it's proven; when it can't be told, nothing is said (UI/least-late, the user's yes, 25 Dec) */}
+          {late > 0 && data?.no_less_late && <span style={{ fontWeight: 600, marginTop: 4, textWrap: "pretty" }}>No plan can make this less late. Something has to give.</span>}
         </div>
         <Close onClose={onClose} />
       </div>

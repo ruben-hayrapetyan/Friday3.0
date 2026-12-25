@@ -843,6 +843,7 @@ class TriageOut(Model):
     options: list[TriageOption]
     late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
     late_items: list[LateItem] = []  # the same work, each with its id and due, as status has it
+    no_less_late: bool = False  # proven that no plan is less late (engine/least.py); False when it can't be told
     # Work the plan plans after its due or has no room for without calling it late (soft dues, and work steps wait
     # behind): the Plan page and the Inbox send you here about it too, so it's named here, never "Everything fits".
     slipping: list[LateItem] = []

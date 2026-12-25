@@ -13637,6 +13637,11 @@ export interface components {
              */
             late_items?: components["schemas"]["LateItem"][];
             /**
+             * No Less Late
+             * @default false
+             */
+            no_less_late?: boolean;
+            /**
              * Slipping
              * @default []
              */

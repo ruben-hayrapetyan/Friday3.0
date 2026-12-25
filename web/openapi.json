@@ -42625,6 +42625,11 @@
       "title": "Late Items",
       "default": []
      },
+     "no_less_late": {
+      "type": "boolean",
+      "title": "No Less Late",
+      "default": false
+     },
      "slipping": {
       "items": {
        "$ref": "#/components/schemas/LateItem"

@@ -177,6 +177,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "even_cut": problem.even_cut.report() if problem.even_cut is not None else None,  # planner/even_cut.py
         "overflow_hours": {id_of(k): v * UNIT_MIN / 60 for k, v in evaluation.over_units.items() if v},
         "late_hours": late_hours(problem, result.plan, evaluation.over_units),
+        "no_less_late": result.no_less_late,  # proven that no plan is less late: What gives says so
         "notices": notices(problem, result.demoted_locks, held_by(snapshot))
         + clashes(problem, snapshot.settings["time"].timezone)
         + given_way(problem, blocks, snapshot.settings["time"].timezone, snapshot.now_utc)
