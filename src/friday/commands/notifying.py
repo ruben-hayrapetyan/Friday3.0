@@ -17,6 +17,7 @@ from friday.commands.queries import plan, status
 from friday.commands.registry import Ctx, query
 from friday.core.db import rows
 from friday.core.time import format_utc, parse_local, to_utc
+from friday.planner.elsewhere import ASKED
 from friday.planner.store import load_item
 
 AHEAD_DAYS = 14  # how far ahead the devices are told: they hear again well before then
@@ -76,7 +77,7 @@ def waiting(ctx: Ctx) -> list[InboxWaiting]:
     out = [InboxWaiting(key=f"decision:{d.key}", title=d.title) for d in said.decisions]
     for r in rows(
         ctx.conn,
-        "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' "
+        f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'pending' "
         "AND (batch IS NULL OR batch NOT LIKE 'repeat:%') ORDER BY id",
         [ctx.user_id],
     ):

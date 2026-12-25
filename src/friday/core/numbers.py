@@ -24,7 +24,7 @@ FIRST_DAY = date(2000, 1, 1).toordinal()
 
 NUMBERED = {
     "areas", "items", "series", "dependencies", "pins", "progress", "completions", "meals", "naps", "sleep_marks",
-    "vacations", "vacation_ticks", "pace_periods", "zones", "event_writes",
+    "vacations", "vacation_ticks", "pace_periods", "zones", "event_writes", "suggestions",
 }  # fmt: skip
 # What makes a row the same thing on any device, where that's known
 SAME = {

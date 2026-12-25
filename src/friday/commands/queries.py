@@ -63,6 +63,7 @@ from friday.engine.rules.prices import has_words
 from friday.estimate.durations import Guess
 from friday.planner.assemble import PlannedBlock
 from friday.planner.build import id_of, key_of
+from friday.planner.elsewhere import ASKED
 from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
 from friday.planner.progress import Done, done_by_item, left_if, left_of
@@ -933,7 +934,7 @@ def waiting_count(ctx: Ctx) -> int:
     nor a hidden calendar's (planner/hidden.py)."""
     found = rows(
         ctx.conn,
-        "SELECT id FROM suggestions WHERE user_id = ? AND status = 'pending' "
+        f"SELECT id FROM {ASKED} WHERE user_id = ? AND status = 'pending' "
         "AND (batch IS NULL OR batch NOT LIKE 'repeat:%')",
         [ctx.user_id],
     )

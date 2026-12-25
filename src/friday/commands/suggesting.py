@@ -24,6 +24,7 @@ from friday.commands.lastread import (
 from friday.commands.registry import run
 from friday.core.db import one, rows
 from friday.core.items import FieldError
+from friday.core.numbers import number_for
 from friday.core.plain import kept, plain
 from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_local, parse_utc, planning_date, to_utc
@@ -110,7 +111,9 @@ def write_raw(conn: sqlite3.Connection) -> duplicates.Write:
 
     def write(suggestion_id: int, fields: dict[str, Any]) -> None:
         sets = ", ".join(f"{k} = ?" for k in fields)
-        conn.execute(f"UPDATE suggestions SET {sets} WHERE id = ?", [*fields.values(), suggestion_id])
+        for table in ("suggestions", "cards"):  # another device's, where it isn't one of this one's (commands/asked.py)
+            if conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", [*fields.values(), suggestion_id]).rowcount:
+                return
 
     return write
 
@@ -551,10 +554,10 @@ def propose(
     status: str = "pending",
 ) -> int:
     cursor = conn.execute(
-        "INSERT INTO suggestions (user_id, raw_input_id, batch, command, input, quotes, confidence, duplicate_of, "
-        "created_utc, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [user_id, raw_id, batch, command, json.dumps(fields), json.dumps(quotes or {}), confidence, duplicate,
-         format_utc(now_utc), status],
+        "INSERT INTO suggestions (id, user_id, raw_input_id, batch, command, input, quotes, confidence, duplicate_of, "
+        "created_utc, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [number_for(conn, "suggestions", {}), user_id, raw_id, batch, command, json.dumps(fields),
+         json.dumps(quotes or {}), confidence, duplicate, format_utc(now_utc), status],
     )  # fmt: skip
     return int(cursor.lastrowid or 0)
 

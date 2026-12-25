@@ -26,6 +26,7 @@ from friday.commands.lastread import last_read
 from friday.core.db import one, rows
 from friday.core.sameness import Reading, numbered, read_title, same_reading
 from friday.core.time import format_utc, parse_local, parse_utc, to_utc
+from friday.planner.elsewhere import ASKED
 from friday.planner.hidden import CALENDAR_KINDS, marks
 from friday.planner.store import kv_get
 
@@ -136,7 +137,7 @@ def turned_down(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc:
     since = format_utc(now_utc - REMEMBERED_DAYS * 1440)
     found = rows(
         conn,
-        "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'rejected' AND command = 'add' "
+        f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'rejected' AND command = 'add' "
         "AND decided_utc >= ?",
         [user_id, since],
     )
@@ -233,10 +234,10 @@ def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> in
     times, and is open while any of it is."""
     settled = rows(
         conn,
-        "SELECT s.id FROM suggestions s JOIN items i ON i.id = json_extract(s.input, '$.id') "
+        f"SELECT s.id FROM {ASKED} s JOIN items i ON i.id = json_extract(s.input, '$.id') "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         "WHERE s.user_id = ? AND s.status = 'pending' AND s.command IN ('edit', 'drop') AND i.status != 'todo' "
-        "AND NOT (coalesce(src.kind, '') = 'ics' AND EXISTS "
+        "AND NOT (coalesce(src.kind, json_extract(s.origin, '$.kind'), '') = 'ics' AND EXISTS "
         "(SELECT 1 FROM items o WHERE o.series_id = i.series_id AND o.status = 'todo'))",
         [user_id],
     )
@@ -252,7 +253,8 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
     found = candidates(conn, settings, user_id, now_utc)
     waiting = rows(
         conn,
-        "SELECT s.id, s.input, s.duplicate_of, s.batch, src.kind FROM suggestions s LEFT JOIN raw_inputs r "
+        "SELECT s.id, s.input, s.duplicate_of, s.batch, coalesce(src.kind, json_extract(s.origin, '$.kind')) AS kind "
+        f"FROM {ASKED} s LEFT JOIN raw_inputs r "
         "ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? "
         "AND s.status = 'pending' AND s.command = 'add' ORDER BY s.id",
         [user_id],

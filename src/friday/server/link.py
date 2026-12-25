@@ -20,6 +20,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+from friday.commands.cards import answers_heard, tags_heard, tell_cards
 from friday.commands.kinds import without_removed
 from friday.commands.places import own_to_send, tell
 from friday.commands.registry import bump_generation
@@ -34,7 +35,7 @@ from friday.core.time import format_utc
 from friday.devices.changes import TABLES, Said, Step
 from friday.devices.words import WORDS
 from friday.planner.service import plan_as_sent, take_plan
-from friday.planner.store import current_plan, generation, kv_get, kv_set
+from friday.planner.store import area_names, current_plan, generation, kv_get, kv_set
 from friday.server.events import Hub
 from friday.server.worker import Supervisor
 
@@ -196,6 +197,7 @@ class Link:
                     self.plan_heard(conn, step, message["plan"], told)
             own_to_send(conn, step.device)
             tell(conn, self.user_id)
+            tell_cards(conn, self.clock_ms() // 60_000, self.user_id)
             step.watch()
             brought = step.say(self.clock_ms())
             if brought:  # not in their plan, nor any of yours: it's planned, and the others told so
@@ -262,6 +264,7 @@ class Link:
 
     def letter(self, conn: sqlite3.Connection, step: Step, state: dict[str, Any]) -> Letter | None:
         tell(conn, self.user_id)
+        tell_cards(conn, self.clock_ms() // 60_000, self.user_id)
         step.say(self.clock_ms())
         said, upto = step.mine_since(state["sent"])
         if whole := state["letters"] >= MANY:
@@ -331,10 +334,15 @@ class Link:
         if message["v"] > VERSION:
             raise Newer
         said = [Said(*one) for one in message["said"]]
-        wanted = plan_wanted(conn, self.user_id)
-        with calendars_told(conn, said, self.clock_ms() // 60_000, self.user_id):
+        wanted, now = plan_wanted(conn, self.user_id), self.clock_ms() // 60_000
+        tags = area_names(conn, self.user_id)
+        if any(s.tbl == "cards" for s in said):  # what you answered here is said before it's weighed against theirs
+            tell_cards(conn, now, self.user_id)
+        with calendars_told(conn, said, now, self.user_id):
             changed = step.hear(said, self.clock_ms())
-            without_removed(conn, self.clock_ms() // 60_000, self.user_id)
+            without_removed(conn, now, self.user_id)
+        tags_heard(conn, tags, now, self.user_id)
+        answers_heard(conn, step, said, now, self.user_id)
         loosened_too(conn, wanted, self.user_id)
         if message["whole"]:
             self.keep(conn, letters=0)

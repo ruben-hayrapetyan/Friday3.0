@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from friday.commands.asked import Origin
 from friday.commands.fetching import sync
 from friday.commands.inbox import source_named_it
 from friday.commands.registry import Ctx
@@ -80,12 +81,16 @@ def suggestion(**row: object) -> dict:
     return {"id": 0, "raw_input_id": 0, "duplicate_of": None, "command": "edit", "input": "{}"} | row
 
 
+def named(app: App, card: dict, title: str) -> bool:
+    return source_named_it(Origin(ctx(app), card), card, title)
+
+
 def test_a_match_to_yours_never_names_it(app: App) -> None:
-    assert not source_named_it(ctx(app), suggestion(duplicate_of=1, command="add"), "Chem 2090 Problem Set 11")
+    assert not named(app, suggestion(duplicate_of=1, command="add"), "Chem 2090 Problem Set 11")
 
 
 def test_no_earlier_reading_means_no_rename(app: App) -> None:
-    assert not source_named_it(ctx(app), suggestion(raw_input_id=999), "Office hours")
+    assert not named(app, suggestion(raw_input_id=999), "Office hours")
 
 
 def test_the_name_the_last_reading_gave_may_change(app: App) -> None:
@@ -93,8 +98,8 @@ def test_the_name_the_last_reading_gave_may_change(app: App) -> None:
     app.do("settings_set", key="gcal", value={"read": ["Work"], "trusted": ["Work"]})
     sync(app.conn, app.now_utc, google=FakeGoogle({"Work@group": [e]}))
     (raw,) = app.table("raw_inputs")
-    assert source_named_it(ctx(app), suggestion(raw_input_id=raw["id"]), "Office hours")
-    assert not source_named_it(ctx(app), suggestion(raw_input_id=raw["id"]), "CS office hours")
+    assert named(app, suggestion(raw_input_id=raw["id"]), "Office hours")
+    assert not named(app, suggestion(raw_input_id=raw["id"]), "CS office hours")
 
 
 # The whole system: the server, as the Inbox's Update it button calls it.

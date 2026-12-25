@@ -27,7 +27,7 @@ from typing import Any
 
 from friday.commands import sizes
 from friday.commands.ai import toml_of
-from friday.commands.inbox import source_said
+from friday.commands.asked import source_said
 from friday.commands.registry import run
 from friday.commands.suggesting import accept_trusted, made_items, store, suggest
 from friday.core import problems

@@ -27,6 +27,7 @@ from friday.core.db import joined, one, rows
 from friday.core.items import would_create_cycle
 
 Row = dict[str, Any]
+ANSWER = "answer"  # of a card: what you said to it
 THERE, ONCE, REST = "there", "once", "rest"  # parts every table has: is it, what makes it that one, what's not named
 QUIET = frozenset({"updated", "order"})  # said apart, nothing you'd be asked about
 
@@ -66,8 +67,8 @@ CHOSEN = frozenset({
     "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept",
     "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "pointless_archived", "project_options",
     "project_order", "project_rest", "rule_readings", "rule_wins", "rules_held", "rules_learned_free",
-    "series_calendars", "setup_done", "sleep_skipped", "step_waits", "steps_any_time", "terms_accepted",
-    "tips_closed", "tour_offered", "week_notes", "went_back",
+    "series_calendars", "setup_done", "sleep_skipped", "step_waits", "steps_any_time", "suggestions_restored",
+    "terms_accepted", "tips_closed", "tour_offered", "week_notes", "went_back",
 })  # fmt: skip
 # Settings of one device: what runs it, and what it's connected to
 OWN = frozenset({
@@ -114,6 +115,8 @@ TABLES: dict[str, Table] = {
     # the changes to them, with how the sending went, which that device says
     "event_places": Table(key=("item_id", "device")),
     "event_writes": Table(parts={"went": ("calendar_id", "rule", "tries", "error", "taken_utc", "done_utc")}),
+    # What waits in the Inbox of the device that read it, answered on any (commands/cards.py)
+    "cards": Table(parts={"input": ("input",), ANSWER: ("status", "duplicate_of", "item_id", "decided_utc")}),
     # Which calendars a device reads is its own; where the events you make go is one choice
     "settings": Table(key=("key",), here=("version", "updated_utc"), never=OWN, by_entry=True,
                       some={"gcal": ("new_events_to",)}),

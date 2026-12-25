@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any
 
 from friday.api.commands import Changed, KindAddInput, KindRemoveInput
+from friday.commands.asked import write_asked
 from friday.commands.fields import update_item
 from friday.commands.items import of_kind
 from friday.commands.project_steps import keep_rest
@@ -18,6 +19,7 @@ from friday.core.guess import kind_there
 from friday.core.items import FieldError
 from friday.core.rows import item_from_row
 from friday.core.rule_text import presets_in
+from friday.planner.elsewhere import ASKED
 from friday.planner.store import load_settings
 
 READ_INTO = ("Assignment", "Exam prep", "Class", "Exam", "Event")  # calendars and mail are read into these
@@ -110,12 +112,10 @@ def move_items(ctx: Ctx, name: str, move_to: str) -> int:
         template = json.loads(s["template"])
         if template.get("preset") == name:
             ctx.db.update("series", {"id": s["id"]}, {"template": json.dumps(template | {"preset": move_to})})
-    for s in rows(
-        ctx.conn, "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending'", [ctx.user_id]
-    ):
+    for s in rows(ctx.conn, f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'pending'", [ctx.user_id]):
         fields = json.loads(s["input"])
         if fields.get("preset") == name:
-            ctx.db.update("suggestions", {"id": s["id"]}, {"input": json.dumps(fields | {"preset": move_to})})
+            write_asked(ctx)(s["id"], {"input": json.dumps(fields | {"preset": move_to})})
     return len(found)
 
 

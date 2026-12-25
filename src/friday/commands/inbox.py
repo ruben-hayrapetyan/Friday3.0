@@ -32,12 +32,12 @@ from friday.api.types import Empty
 from friday.api.views import DocumentOut, InboxOut, SetAsideOut, SourceOut, SuggestionOut
 from friday.commands import copies
 from friday.commands.ai_command import AiCommand
+from friday.commands.asked import CALENDARS, Origin, origin_of, write_asked
 from friday.commands.changed_there import marks_changed
-from friday.commands.duplicates import RESTORED, returning, set_aside_waiting
+from friday.commands.duplicates import RESTORED, set_aside_waiting
 from friday.commands.feeds import as_it_began, coming, follow
 from friday.commands.fields import require_item
 from friday.commands.items import add, drop, edit, find_item, guessed_minutes
-from friday.commands.lastread import last_read
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import attach_to_series, imported_fields, load_series, repeat, series_stop
 from friday.commands.sizes import kept
@@ -50,6 +50,7 @@ from friday.core.textnorm import course_tag
 from friday.core.time import clock_time, format_utc
 from friday.ingest import extract, llm
 from friday.integrations.links import LINKS
+from friday.planner.elsewhere import ASKED
 from friday.planner.store import area_names, kv_get
 
 FIXED_FIRST = ("Class", "Exam", "Meeting", "Appointment", "Event")  # events before the prep that comes `before:` them
@@ -308,18 +309,15 @@ def document_retry(ctx: Ctx, inp: ItemRef) -> Changed:
 def suggestion_accept(ctx: Ctx, inp: SuggestionInput) -> Changed:
     """Accept a suggestion (with your edits): its item is added, or the item it duplicates or changes is edited,
     or, for an event that was cancelled, dropped."""
-    found = one(ctx.conn, "SELECT * FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
+    found = one(ctx.conn, f"SELECT * FROM {ASKED} WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
     said = as_shown(ctx, found)
     item_id = apply(ctx, found | {"input": json.dumps(said)}, said | inp.edits, inp.edits)
-    ctx.db.update(
-        "suggestions", {"id": inp.id}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
-    )
+    write = write_asked(ctx)
+    write(inp.id, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id})
     # What it made may be what another suggestion proposes too (the same assignment from mail and from Canvas).
-    gone = set_aside_waiting(
-        ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, lambda i, f: ctx.db.update("suggestions", {"id": i}, f)
-    )
+    gone = set_aside_waiting(ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, write)
     return Changed(message=f"Accepted; set aside {gone} you now have" if gone else "Accepted")
 
 
@@ -335,10 +333,10 @@ def as_shown(ctx: Ctx, suggestion: dict[str, Any]) -> dict[str, Any]:
 def suggestion_restore(ctx: Ctx, inp: SuggestionInput) -> Changed:
     """Ask about a suggestion set aside as a duplicate after all ("Add anyway"): back in the inbox, never set aside
     again."""
-    found = one(ctx.conn, "SELECT status FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
+    found = one(ctx.conn, f"SELECT status FROM {ASKED} WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "superseded":
         raise FieldError("id", f"no suggestion {inp.id} set aside")
-    ctx.db.update("suggestions", {"id": inp.id}, {"status": "pending", "duplicate_of": None})
+    write_asked(ctx)(inp.id, {"status": "pending", "duplicate_of": None})
     kept = [*(kv_get(ctx.conn, RESTORED, [], ctx.user_id) or []), inp.id]
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": RESTORED}, {"value": json.dumps(kept)})
     return Changed(message="Back in your inbox")
@@ -360,12 +358,6 @@ def with_end(fields: dict[str, Any], presets: dict[str, Any]) -> dict[str, Any]:
     return fields | {"end": (start + timedelta(minutes=EVENT_MIN)).isoformat(timespec="minutes")}
 
 
-def said_there(ctx: Ctx, raw_id: int | None) -> dict[str, float] | None:
-    """The size the instructions of what was brought say (commands/sizes.py)."""
-    found = one(ctx.conn, "SELECT counted FROM raw_inputs WHERE id = ?", [raw_id]) if raw_id else None
-    return kept(found["counted"]).size if found else None
-
-
 def apply(
     ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any], yours: dict[str, Any] | None = None
 ) -> int | None:
@@ -374,7 +366,8 @@ def apply(
     before = fields.pop("before_title", None)
     # A feed's repeat changed or gone is the whole repeat, not its first time (audit, 8 Nov); Google's and the Mac's
     # say each time on its own, so a moved time there is that time.
-    calendar = source_kind(ctx, suggestion)
+    origin = origin_of(ctx, suggestion)
+    calendar = origin.kind
     whole = calendar == "ics"
     if suggestion["command"] == "drop":
         item = require_item(ctx, fields["id"])
@@ -384,7 +377,7 @@ def apply(
         if item.status != "todo":  # done or deleted while the card was open: as you left it
             return item.id
         return drop(ctx, ItemRef(id=fields["id"])).item.id
-    back = came_back(ctx, suggestion, fields) if calendar in CALENDARS and suggestion["command"] == "add" else None
+    back = came_back(ctx, origin, fields) if suggestion["command"] == "add" else None
     if back is not None:  # on a calendar again: the same event, as that calendar has it now
         suggestion, fields = suggestion | {"command": "edit"}, fields | {"id": back}
     began = as_it_began(fields, json.loads(suggestion["input"]), ctx.tz)  # a repeat's, from its first (feeds.py)
@@ -398,17 +391,17 @@ def apply(
         if calendar in CALENDARS and suggestion["command"] == "edit":
             # timed or all day, free or busy, when the calendar changed that (audit, 8 Nov: made all day there, it
             # stayed 9–5 here; made busy there, it stayed free)
-            keep |= marks_changed(ctx.conn, suggestion["raw_input_id"], target, fields, suggestion["id"])
+            keep |= marks_changed(fields, lambda: origin.marks(target))
         # what you set on the card, whatever it is (23 Dec, the audit: a kind, tag or place set there was thrown away)
         keep |= {k: v for k, v in (yours or {}).items() if k in ItemFields.model_fields and k != "every"}
         item = require_item(ctx, target)
         typed = keep.get("title") != json.loads(suggestion["input"]).get("title")  # a name you typed is yours
-        if "title" in keep and not typed and not source_named_it(ctx, suggestion, item.title, target):
+        if "title" in keep and not typed and not source_named_it(origin, suggestion, item.title, target):
             del keep["title"]  # your name for it stays (9 Nov: "Chem 2090 Problem Set 11" became the mail's "PS11")
         if suggestion["command"] == "edit" and is_todo_app(calendar):
             # a to-do app owns these too (its docstring); your own notes on it stay yours, as a name you gave it does
             keep |= {k: v for k, v in fields.items() if k == "firmness"}
-            had = source_said(ctx.conn, suggestion["raw_input_id"]).get("notes")
+            had = origin.notes()
             if "notes" in fields and (item.notes or "").strip() == (had or "").strip():
                 keep["notes"] = fields["notes"]
         if whole and suggestion["command"] == "edit" and began.get("every"):  # when it repeats has changed
@@ -435,7 +428,7 @@ def apply(
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
     fields |= {k: began[k] for k in ("start", "end", "due", "every") if "first" in fields and began.get(k)}
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
-    made = add(ctx, given, zone=fields.get("zone"), instructions=said_there(ctx, suggestion["raw_input_id"]))
+    made = add(ctx, given, zone=fields.get("zone"), instructions=origin.size)
     if made.item and repeating:
         attach_to_series(ctx, made.item.id, suggestion["batch"], no_tag=no_tag)
     if made.item is None and made.series_id is not None:  # a repeat: tied to its first time, so a later reading finds
@@ -458,20 +451,17 @@ def repeat_as_said(ctx: Ctx, item: Item, keep: dict[str, Any], began: dict[str, 
     return follow(ctx, series_id, began) or item.id
 
 
-def came_back(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any]) -> int | None:
+def came_back(ctx: Ctx, origin: Origin, fields: dict[str, Any]) -> int | None:
     """The event a calendar has again after it left with one (commands/copies.py), open again and read from there."""
-    raw_id = suggestion["raw_input_id"]
-    item_id = returning(ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, raw_id, fields)
-    if item_id is None:
+    back = origin.back(fields)
+    if back is None:
         return None
-    copies.come_back(ctx, item_id, raw_id)
+    item_id: int = back["items"][0]
+    copies.come_back(ctx, back["items"], origin.raw_id)
     alert = fields.get("alert_min")
-    if "alert_min" in fields and (last_read(ctx.conn, item_id) or {}).get("alert_min", -1) != alert:
+    if "alert_min" in fields and back["alert"] != alert:
         ctx.db.update("items", {"id": item_id}, {"alert_min": alert})  # changed there meanwhile
     return item_id
-
-
-CALENDARS = ("ics", "gcal", "mac")
 
 
 def is_todo_app(kind: str | None) -> bool:
@@ -480,55 +470,25 @@ def is_todo_app(kind: str | None) -> bool:
     return kind is not None and is_integration(kind)
 
 
-def source_said(conn: sqlite3.Connection, raw_id: int) -> dict[str, Any]:
-    """What a source said of a to-do as you have it: each field as it last came in (one set aside as the same as yours
-    said it too)."""
-    said: dict[str, Any] = {}
-    for s in rows(
-        conn,
-        "SELECT input FROM suggestions WHERE raw_input_id = ? AND (status = 'accepted' "
-        "OR (status = 'superseded' AND duplicate_of IS NOT NULL)) ORDER BY id",
-        [raw_id],
-    ):
-        said |= json.loads(s["input"])
-    return said
-
-
-def source_named_it(ctx: Ctx, suggestion: dict[str, Any], title: str, item_id: int | None = None) -> bool:
+def source_named_it(origin: Origin, suggestion: dict[str, Any], title: str, item_id: int | None = None) -> bool:
     """The item still has the name its source gave it, so a new reading may rename it: an event a calendar renamed is
     renamed here. One you named, or renamed since, keeps your name: a match to something you already have (an email's
     "PS11" for your "Chem 2090 Problem Set 11") never renames it."""
     if suggestion["duplicate_of"] and suggestion["command"] != "edit":
         return False
-    earlier = one(
-        ctx.conn,
-        "SELECT input FROM suggestions WHERE raw_input_id = ? AND id != ? AND status = 'accepted' "
-        "AND (? IS NULL OR item_id = ?) ORDER BY id DESC",  # an exam's own, not its prep's
-        [suggestion["raw_input_id"], suggestion["id"], item_id, item_id],
-    )
-    return earlier is not None and json.loads(earlier["input"]).get("title") == title
-
-
-def source_kind(ctx: Ctx, suggestion: dict[str, Any]) -> str | None:
-    found = one(
-        ctx.conn,
-        "SELECT src.kind FROM raw_inputs r JOIN sources src ON src.id = r.source_id WHERE r.id = ?",
-        [suggestion["raw_input_id"]],
-    )
-    return found["kind"] if found else None
+    return origin.named(item_id) == title
 
 
 @command("suggestion_reject")
 def suggestion_reject(ctx: Ctx, inp: SuggestionInput) -> Changed:
     """Turn a suggestion down."""
-    found = one(ctx.conn, "SELECT status FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
+    found = one(ctx.conn, f"SELECT status FROM {ASKED} WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
-    ctx.db.update("suggestions", {"id": inp.id}, {"status": "rejected", "decided_utc": ctx.now_text})
+    write = write_asked(ctx)
+    write(inp.id, {"status": "rejected", "decided_utc": ctx.now_text})
     # its copies waiting from other sources go with it: you said no to the thing, not to one letter about it (23 Nov)
-    gone = set_aside_waiting(
-        ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, lambda i, f: ctx.db.update("suggestions", {"id": i}, f)
-    )
+    gone = set_aside_waiting(ctx.conn, ctx.settings, ctx.user_id, ctx.now_utc, write)
     return Changed(message=f"Rejected, with {gone} more of the same" if gone else "Rejected")
 
 
@@ -553,9 +513,7 @@ def batch_accept(ctx: Ctx, inp: BatchInput) -> BatchOut:
         except ValueError as error:  # one the AI wrote wrong waits, the rest go in (23 Dec, the audit: it refused all)
             refused[s["id"]] = f"{name} couldn't be added: {why_not(error)}"
             continue
-        ctx.db.update(
-            "suggestions", {"id": s["id"]}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
-        )
+        write_asked(ctx)(s["id"], {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id})
     if len(refused) == len(found):
         raise FieldError("batch", "; ".join(refused.values()))
     words = "; ".join([f"Accepted {len(found) - len(refused)}", *refused.values()])
@@ -574,7 +532,7 @@ def why_not(error: ValueError) -> str:
 def pending_batch(ctx: Ctx, batch: str) -> list[dict[str, Any]]:
     found = rows(
         ctx.conn,
-        "SELECT * FROM suggestions WHERE user_id = ? AND batch = ? AND status = 'pending' ORDER BY id",
+        f"SELECT * FROM {ASKED} WHERE user_id = ? AND batch = ? AND status = 'pending' ORDER BY id",
         [ctx.user_id, batch],
     )
     if not found:
@@ -635,9 +593,6 @@ def record_spend(conn: Any, user_id: int, day: str, tokens: int) -> None:
             "DO UPDATE SET value = excluded.value",
             [user_id, json.dumps(usage)],
         )
-
-
-CALENDARS = ("ics", "gcal", "mac")
 
 
 def source_text(s: dict[str, Any], tz: str | None = None) -> str | None:
@@ -701,15 +656,16 @@ def set_aside_of(ctx: Ctx) -> list[SetAsideOut]:
     since = format_utc(ctx.now_utc - SET_ASIDE_DAYS * 1440)
     found = rows(
         ctx.conn,
-        "SELECT s.id, s.input, s.created_utc, s.duplicate_of, i.title AS of_title, i.status AS of_status "
-        "FROM suggestions s LEFT JOIN items i ON i.id = s.duplicate_of WHERE s.user_id = ? AND s.status = 'superseded' "
+        "SELECT s.id, s.input, s.created_utc, s.duplicate_of, s.origin, i.title AS of_title, i.status AS of_status "
+        f"FROM {ASKED} s LEFT JOIN items i ON i.id = s.duplicate_of WHERE s.user_id = ? AND s.status = 'superseded' "
         "AND s.created_utc >= ? AND s.command IN ('add', 'edit') ORDER BY s.id DESC LIMIT 60",
         [ctx.user_id, since],
     )
     out = []
     away, left = ctx.hidden.suggestions, copies.leavers(ctx.conn, ctx.user_id)
     for r in found:
-        if r["duplicate_of"] is None and str(r["id"]) not in twins:
+        told = json.loads(r["origin"] or "{}")
+        if r["duplicate_of"] is None and str(r["id"]) not in twins and not told.get("twin"):
             continue  # set aside by a newer reading of the same mail or feed, not as a duplicate
         if r["id"] in away:
             continue  # a hidden calendar's, or what it has too (planner/hidden.py)
@@ -723,7 +679,7 @@ def set_aside_of(ctx: Ctx) -> list[SetAsideOut]:
             else f"You skipped {r['of_title']}"
             if r["of_status"] == "skipped"
             else f"It left your calendar: {r['of_title']}"
-            if r["duplicate_of"] in left
+            if r["duplicate_of"] in left or told.get("left") == r["duplicate_of"]
             else f"You deleted {r['of_title']}"
         )
         title = json.loads(r["input"] or "{}").get("title") or ""
@@ -731,23 +687,44 @@ def set_aside_of(ctx: Ctx) -> list[SetAsideOut]:
     return out
 
 
+def waiting(ctx: Ctx) -> list[dict[str, Any]]:
+    """Every suggestion to show, with where it came from, whichever of your devices read it: the newest reads first
+    and each read's in date order."""
+    found = [
+        s | {"text": source_text(s, ctx.tz), "size": kept(s["counted"]).size}
+        for s in read_here(ctx, "pending")
+        if s["id"] not in ctx.hidden.suggestions  # a hidden calendar's, or an invitation it has too: out of sight
+    ]
+    for s in rows(
+        ctx.conn,
+        f"SELECT * FROM {ASKED} WHERE user_id = ? AND status = 'pending' AND origin IS NOT NULL",
+        [ctx.user_id],
+    ):
+        found.append(s | json.loads(s["origin"]))
+    found.sort(key=lambda s: ((at := json.loads(s["input"])).get("due") or at.get("start") or "9999", s["id"]))
+    return sorted(found, key=lambda s: s["created_utc"][:16], reverse=True)
+
+
+def read_here(ctx: Ctx, *status: str) -> list[dict[str, Any]]:
+    """This device's own suggestions with what each was read from; not a repeating event's times, which wait in
+    Settings."""
+    return rows(
+        ctx.conn,
+        # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
+        "SELECT s.*, r.title AS of, CASE WHEN r.media_type LIKE 'text/%' OR src.kind IN ('ics', 'gcal', 'mac') "
+        "THEN r.content END AS content, r.media_type, r.counted, src.name AS source, src.kind FROM suggestions s "
+        "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
+        f"WHERE s.user_id = ? AND s.status IN ({', '.join('?' * len(status))}) "
+        "AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%')",
+        [ctx.user_id, *status],
+    )
+
+
 @query("inbox")
 def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
     """Pending suggestions, the newest reads first and each read's in date order, with where each came from; the
     sources and today's AI spend."""
-    found = rows(
-        ctx.conn,
-        # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
-        "SELECT s.*, r.title AS origin, CASE WHEN r.media_type LIKE 'text/%' OR src.kind IN ('ics', 'gcal', 'mac') "
-        "THEN r.content END AS content, r.media_type, r.counted, src.name AS source, src.kind FROM suggestions s "
-        "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
-        "WHERE s.user_id = ? AND s.status = 'pending' AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%') "
-        "ORDER BY substr(s.created_utc, 1, 16) DESC, "
-        "coalesce(json_extract(s.input, '$.due'), json_extract(s.input, '$.start'), '9999'), s.id",
-        [ctx.user_id],
-    )
-    away = ctx.hidden.suggestions  # a hidden calendar's, or an invitation it has too: out of sight (planner/hidden.py)
-    found = [s for s in found if s["id"] not in away]
+    found = waiting(ctx)
     repeats = rows(  # waiting to be imported in Settings → Repeating, not here
         ctx.conn,
         "SELECT id, batch FROM suggestions WHERE user_id = ? AND status = 'pending' AND batch LIKE 'repeat:%'",
@@ -758,7 +735,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
         SuggestionOut(
             id=s["id"],
             source=s["source"] or "",
-            origin=s["origin"] or "",
+            origin=s["of"] or "",
             command=s["command"],
             input={k: v for k, v in as_shown(ctx, s).items() if k != "times"},  # (Friday's own note: lastread.py)
             quotes=json.loads(s["quotes"]),
@@ -768,10 +745,8 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             created=ctx.local(s["created_utc"]) or "",
             repeat=repeat_words(json.loads(s["input"]).get("every")),
             source_kind=s["kind"] or "",
-            source_text=source_text(s, ctx.tz),
-            guess_min=guessed_minutes(ctx, json.loads(s["input"]), kept(s["counted"]).size)
-            if s["command"] == "add"
-            else None,
+            source_text=s["text"],
+            guess_min=guessed_minutes(ctx, json.loads(s["input"]), s["size"]) if s["command"] == "add" else None,
         )
         for s in found
     ]
@@ -807,5 +782,5 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
         suggestions=suggestions,
         sources=sources,
         llm=llm_state,
-        repeats=len({r["batch"] for r in repeats if r["id"] not in away}),
+        repeats=len({r["batch"] for r in repeats if r["id"] not in ctx.hidden.suggestions}),
     )

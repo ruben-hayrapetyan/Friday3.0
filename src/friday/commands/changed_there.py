@@ -5,6 +5,7 @@ calendar changed that too. A kind and an alert are never a question: an alert is
 
 import json
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 from friday.commands.lastread import input_times
@@ -113,14 +114,12 @@ def marks_of(said: dict[str, Any]) -> dict[str, bool]:
     return {k: bool(said.get(k, v)) for k, v in usual.items()}
 
 
-def marks_changed(
-    conn: sqlite3.Connection, raw_id: int | None, item_id: int, fields: dict[str, Any], suggestion: int
-) -> dict[str, bool]:
+def marks_changed(fields: dict[str, Any], before: Callable[[], dict[str, bool]]) -> dict[str, bool]:
     """Timed or a whole day, free or busy, where its calendar says otherwise than before: a new room there left an
-    event you chose to skip, or to work through, taking its time again (24 Dec, the audit)."""
+    event you chose to skip, or to work through, taking its time again (24 Dec, the audit). `before`: as it said."""
     if "start" not in fields:
         return {k: bool(fields[k]) for k in MARKS if k in fields}
-    was, now = marks_of(said_before(conn, raw_id, item_id, suggestion)), marks_of(fields)
+    was, now = before(), marks_of(fields)
     return {k: v for k, v in now.items() if v != was[k]}
 
 

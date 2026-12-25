@@ -117,7 +117,8 @@ def test_a_number_thats_taken_by_something_else_isnt_given(app: App) -> None:
 def test_everything_your_devices_share_is_numbered(app: App) -> None:
     """A table with an `id` that devices keep in step has to be here, or two devices' rows would take one number."""
     keyed = {t for t in TABLES if "id" in {r[1] for r in app.conn.execute(f"PRAGMA table_info({t})")}}
-    assert keyed == numbers.NUMBERED
+    assert "cards" in keyed  # each is a suggestion's, by its number
+    assert keyed - {"cards"} | {"suggestions"} == numbers.NUMBERED
 
 
 def test_the_numbers_are_kept_when_friday_starts_again(app: App, tmp_path: Path) -> None:

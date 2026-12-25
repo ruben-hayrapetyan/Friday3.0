@@ -164,16 +164,20 @@ def left_with(ctx: Ctx, exam: dict[str, Any]) -> list[int]:
     return [p["id"] for p in found if p.pop("its") or same_course(event, item_from_row(p))]
 
 
-def come_back(ctx: Ctx, item_id: int, raw_id: int) -> None:
+def come_back(ctx: Ctx, back: list[int], raw_id: int | None) -> None:
     """An event that left with its calendar, on a calendar again (`raw_id`): the same one, open again with the prep
-    that went with it, and read from there. Not reopened as you would: nothing of it is written to the calendar."""
-    before = ctx.db.fetch("items", {"id": item_id})
-    assert before is not None
-    back = [item_id, *left_with(ctx, before)]
+    that went with it (`left_with`), and read from there. Not reopened as you would: nothing of it is written to the
+    calendar."""
     for i in back:
         opened = {"status": "todo", "completed_utc": None, "updated_utc": ctx.now_text}
         ctx.db.update("items", {"id": i}, opened)
-        tie(ctx.conn, i, raw_id, writer(ctx))
+    read_from(ctx, back, raw_id)
+
+
+def read_from(ctx: Ctx, back: list[int], raw_id: int | None) -> None:
+    if raw_id is not None:  # on another device's calendar, that one ties it (commands/cards.py)
+        for i in back:
+            tie(ctx.conn, i, raw_id, writer(ctx))
     let_out(ctx, "items", back)
 
 

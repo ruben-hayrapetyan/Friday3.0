@@ -55,5 +55,24 @@ CREATE TABLE event_places (
   PRIMARY KEY (item_id, device)
 ) STRICT;
 
+-- What waits in the Inbox of the device that read it, as another shows and answers it (commands/cards.py): a row of
+-- `suggestions`, and `origin`, what it was read from as its card shows it and what accepting it takes.
+CREATE TABLE cards (
+  id INTEGER PRIMARY KEY,  -- the suggestion's
+  user_id INTEGER NOT NULL DEFAULT 1,
+  device INTEGER NOT NULL,
+  batch TEXT,
+  command TEXT NOT NULL,
+  input TEXT NOT NULL,
+  quotes TEXT NOT NULL DEFAULT '{}',
+  confidence REAL NOT NULL DEFAULT 1.0,
+  duplicate_of INTEGER REFERENCES items (id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'superseded')),
+  created_utc TEXT NOT NULL,
+  decided_utc TEXT,
+  item_id INTEGER REFERENCES items (id) ON DELETE SET NULL,
+  origin TEXT NOT NULL
+) STRICT;
+
 -- Which of your devices sends a change to a calendar: the one that has it. NULL: a Friday on its own.
 ALTER TABLE event_writes ADD COLUMN device INTEGER;

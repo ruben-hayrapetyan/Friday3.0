@@ -39,7 +39,7 @@ from friday.commands.writer import Writer
 from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text
 from friday.core.items import Item
-from friday.core.numbers import device
+from friday.core.numbers import device, number_for
 from friday.core.plain import kept, passing, status_of
 from friday.core.recurrence import local_rule
 from friday.core.time import all_day_dates, format_utc, parse_utc
@@ -710,9 +710,9 @@ def tie_new(
     fields |= {"blocks_time": False} if "date" in (event.get("start") or {}) else {}  # a whole day takes no time
     now = format_utc(now_utc)
     conn.execute(
-        "INSERT INTO suggestions (user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
-        "item_id) VALUES (?, ?, 'add', ?, 'accepted', ?, ?, ?)",
-        [user_id, raw_id, json.dumps(fields), now, now, item.id],
+        "INSERT INTO suggestions (id, user_id, raw_input_id, command, input, status, created_utc, decided_utc, "
+        "item_id) VALUES (?, ?, ?, 'add', ?, 'accepted', ?, ?, ?)",
+        [number_for(conn, "suggestions", {}), user_id, raw_id, json.dumps(fields), now, now, item.id],
     )
 
 

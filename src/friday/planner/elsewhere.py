@@ -1,7 +1,8 @@
 """The calendars your other devices have, and what's on them (25 Dec, change 1). A phone's page can't see your Google
 calendars, nor a second computer the first one's Mac calendars: the device that can says which calendar each event is
 on (`event_places`) and what calendars there are (kv `calendars_of`), and every other one shows it, plans by it, and
-queues what you change for that device to send (commands/places.py). Nothing here on a Friday of its own."""
+queues what you change for that device to send (commands/places.py). What waits in the Inbox goes the same way
+(`ASKED`). Nothing here on a Friday of its own."""
 
 import json
 import sqlite3
@@ -11,6 +12,15 @@ from friday.core import numbers
 from friday.core.db import one, rows
 
 CALENDARS_OF = "calendars_of"  # kv: each device's calendars, by its number
+ITS_CARD = ("id", "user_id", "batch", "command", "input", "quotes", "confidence", "duplicate_of", "status",
+            "created_utc", "decided_utc", "item_id")  # fmt: skip
+# What waits in the Inbox, or did (a table, in SQL): the suggestions of what this device reads itself, and the cards of
+# what another does (commands/cards.py), which have an `origin` instead of an input here.
+ASKED = (
+    f"(SELECT {', '.join(ITS_CARD)}, raw_input_id, NULL AS origin FROM suggestions UNION ALL "
+    f"SELECT {', '.join(ITS_CARD)}, NULL, origin FROM cards "
+    "WHERE device IS NOT (SELECT CAST(value AS INTEGER) FROM among WHERE name = 'number'))"
+)
 
 
 class Listed(NamedTuple):
