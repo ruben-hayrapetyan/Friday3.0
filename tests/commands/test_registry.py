@@ -509,6 +509,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "integration_list_set": lambda app: {"id": connected_notion(app), "list": "ds-projects", "on": False},
     "other_way_pick": lambda app: {"weights": {"energy": 2.0}, "seed": 1, "rule_totals": {"energy": 100}},
     "add": add_sample,
+    "plate_save": lambda app: {"lines": [{"text": "Work 9-5 weekdays"}, {"text": "essay due friday ~2h"}]},
     "edit": lambda app: {"id": essay(app), "title": "long essay", "duration_min": 180},
     "drop": lambda app: {"id": essay(app)},
     "reopen": reopen_sample,
