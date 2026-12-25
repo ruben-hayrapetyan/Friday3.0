@@ -22,7 +22,8 @@ const aBlock = async ({ q, evaluate }) => {
   return found
 }
 const pinOf = async (q, item) => (await q("plan")).blocks.filter((b) => b.item_id === item).map((b) => b.pinned)
-const openBlock = async ({ evaluate, has }, key, title) => {
+const openBlock = async ({ evaluate, has, until }, key, title) => {
+  await until(`!!document.querySelector('[data-block-key="${key}"]')`, 30_000, `${title} on the page`) // a moment after it opens
   await evaluate(`document.querySelector('[data-block-key="${key}"]').click()`)
   await has(title, ".fr-block-card")
 }
