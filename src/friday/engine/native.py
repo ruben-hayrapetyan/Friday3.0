@@ -10,6 +10,7 @@ page has (web/src/page/search.ts). With neither, all of it runs as the Python it
 slower.
 """
 
+import contextlib
 import ctypes
 import functools
 import importlib
@@ -19,8 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
-from friday.core.in_page import in_page
 
 IN_PIECES = "the Rust search reads each array as one run of memory"
 BESIDE = Path(__file__).with_name("friday_search")  # .so, .dylib or .dll
@@ -160,11 +159,8 @@ def in_python(f: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def rust_here() -> Rust | None:
-    if in_page():
-        try:
-            return InAPage(importlib.import_module(PAGES))
-        except ImportError:  # the page's own Friday: another plans (web/src/page/planner.ts)
-            return None
+    with contextlib.suppress(ImportError):  # only the worker that plans in a page has it (web/src/page/planner.ts)
+        return InAPage(importlib.import_module(PAGES))
     library = rust_library()
     return Rust(library) if library else None
 

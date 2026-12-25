@@ -111,7 +111,6 @@ def test_one_in_pieces_is_refused_rather_than_read_wrong() -> None:
 
 def test_a_page_whose_search_is_there_plans_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, native.PAGES, APage())
-    monkeypatch.setenv("FRIDAY_APP_HOST", "page")
 
     def init_state() -> None: ...
 
@@ -120,5 +119,5 @@ def test_a_page_whose_search_is_there_plans_with_it(monkeypatch: pytest.MonkeyPa
     kernel = native.compiler()
     assert isinstance(kernel(init_state).__self__, InAPage)
     assert kernel(another).__wrapped__ is another, "the rest is the Python it's written in"
-    monkeypatch.delenv("FRIDAY_APP_HOST")
+    monkeypatch.delitem(sys.modules, native.PAGES)  # as anywhere else, the page's own Friday included
     assert not isinstance(getattr(native.compiler()(init_state), "__self__", None), InAPage)
