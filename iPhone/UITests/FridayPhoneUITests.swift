@@ -233,13 +233,15 @@ final class FridayPhoneUITests: XCTestCase {
         XCTAssert(containing("will be late").waitForExistence(timeout: 30), "the late work the test added")
         XCTAssert(containing("Seminar paper").exists)
         shot("5-inbox")
+        // one late or several: Friday words its answer for as many (25 Dec: the sample's homework came to be late too)
+        let several = containing("things will be late").exists
         app.buttons["Leave it late"].firstMatch.tap()
         XCTAssert(app.buttons["Leave it late"].waitForNonExistence(timeout: 2), "answered at once")
         // the sample's suggestions still wait on the Mac: never as if none did (23 Dec, the audit)
         XCTAssert(containing("suggestions wait in Friday's Inbox on your Mac").exists)
         XCTAssertFalse(containing("No questions for you here").exists)
         XCTAssert(app.descendants(matching: .any)["toast"].waitForExistence(timeout: 90), "the Mac's answer")
-        XCTAssert(containing("Left it late").exists, "in its words")
+        XCTAssert(containing(several ? "Left late" : "Left it late").exists, "in its words")
     }
 
     func test6_theTimerStartsFromABlockAndPausesFromTheNowBar() {
