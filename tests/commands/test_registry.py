@@ -14,12 +14,15 @@ from friday.commands.all import REGISTRY
 from friday.commands.registry import tried, tried_many
 from friday.core.db import connect
 from friday.core.items import FieldError
+from friday.core.numbers import begin
 from friday.core.time import parse_local, to_utc
+from friday.devices.changes import Said, Step
 from friday.planner.service import replan
 from tests.commands.helpers import MONDAY_9, TZ, App, new_app
 
 # Tables a command's undo doesn't restore: the log itself, the plan generation, and derived plans.
 DERIVED = {"command_log", "kv", "plans", "blocks", "users", "sqlite_sequence"}
+DERIVED |= {"in_step", "touched", "numbered"}  # what your devices were told, which an undo adds to
 KV_STATE = {
     "event_calendar",  # an event kept only in Friday is listed in kv: moved onto a calendar, it leaves the list
     "sleep_skip",
@@ -278,6 +281,20 @@ def late_accept_sample(app: App) -> dict[str, Any]:
     replan(app.conn, app.now_utc)
     in_report(app, "$.late_hours", f'{{"{item}": 2.5}}')
     return {"item_ids": [item]}
+
+
+def said_apart(app: App) -> dict[str, Any]:
+    """A to-do named here and on your phone while neither had heard of the other's."""
+    begin(app.conn, 7)
+    step, now = Step(app.conn), app.now_utc * 60_000
+    step.watch()
+    item = essay(app)
+    step.say(now)
+    app.do("edit", id=item, title="History essay")
+    step.say(now + 1)
+    step.hear([Said("items", f"[{item}]", "title", now + 2, 8, '{"title":"Essay on Hume"}', {"7": now})], now + 3)
+    (asked,) = app.do("apart")["asked"]
+    return {"key": asked["key"], "said": asked["choices"][0]["said"]}
 
 
 def compare_sample(app: App) -> dict[str, Any]:
@@ -637,6 +654,7 @@ SAMPLES: dict[str, Callable[[App], dict[str, Any]]] = {
     "template_apply": lambda app: {"template": "Essay", "title": "essay", "hours": 6, "due": "2026-10-30T17:00"},
     "template_save": lambda app: {"name": "Mine", "project_id": template_project(app)},
     "undo": lambda app: {"command_id": app.full("add", payload={"text": "x ~30m"}).command_id},
+    "apart_say": said_apart,
     "learn_order": lambda app: {"first": "Reading", "then": "Assignment", "use": True},
     "whatif_keep": lambda app: {
         "changes": [
