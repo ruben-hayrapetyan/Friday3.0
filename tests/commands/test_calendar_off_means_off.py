@@ -122,6 +122,7 @@ def test_other_hidden_calendars_keep_their_buttons(app: App) -> None:
     assert toolbar(app) == ["Home"]
 
 
+@pytest.mark.usefixtures("each_sqlite")
 def test_a_friday_already_hidden_and_off_is_put_right(tmp_path: Path) -> None:
     """Migration 053: a calendar hidden and switched off before this (the user's Family calendars, 23 Oct) leaves Show,
     kept as hidden for when it's switched back on; one still read, or hidden with a read namesake, keeps its button."""

@@ -59,7 +59,7 @@ def test_a_job_that_runs_uv_has_set_it_up_first() -> None:
     for started in ("web/src/test/server.ts", "web/scripts/browser.mjs"):
         assert 'spawn("uv"' in (ROOT / started).read_text(), f"{started} starts Friday with uv"
     for name, steps in jobs().items():
-        needs = [i for i, s in enumerate(steps) if s.startswith("uv ") or s == "pnpm --dir web test"]
+        needs = [i for i, s in enumerate(steps) if s.startswith(("uv ", "pnpm --dir web test"))]
         if not needs:
             continue
         assert "uses astral-sh/setup-uv" in steps, f"{name} runs {steps[needs[0]]!r} with no uv on the machine"
@@ -92,7 +92,28 @@ def test_the_checks_run_what_check_sh_runs() -> None:
     for line in script:
         if line == "uv run pytest":
             continue  # in two jobs there: test_between_them_the_two_pytest_jobs_run_every_python_test
+        if line == "pnpm --dir web test":
+            continue  # in parts there: test_the_web_tests_run_in_parts_that_together_are_all_of_them
         assert line in on_github, f"check.sh runs {line!r}; GitHub's checks don't"
+
+
+def test_the_web_tests_run_in_parts_that_together_are_all_of_them() -> None:
+    """25 Dec: GitHub stopped the web job at its 40 minutes with 51 of the 72 screen files done, so nothing said whether
+    the rest passed. Now they run in parts at the same time, each on a machine of its own, every part to its end."""
+    web = WORKFLOW.read_text().split("\n  web:\n")[1]
+    parts = [int(n) for n in re.search(r"\n        part: \[([\d, ]+)\]\n", web)[1].split(",")]
+    of = re.findall(r"- run: pnpm --dir web test --shard=\$\{\{ matrix\.part \}\}/(\d+)\n", web + "\n")
+    assert of == [str(len(parts))] and parts == list(range(1, len(parts) + 1)), "every part, none twice"
+    assert len(parts) >= 3
+    assert "      fail-fast: false" in web, "one part failing doesn't stop the others from saying what they found"
+
+
+def test_the_checks_use_the_uv_friday_is_built_with() -> None:
+    """25 Dec: with no version named, GitHub's machines took the newest uv, and with it a newer Python and SQLite than
+    Friday ships with: main failed there on code that passed here. The version changes here, on purpose."""
+    text = WORKFLOW.read_text()
+    named = re.findall(r"uses: astral-sh/setup-uv@\S+[^\n]*\n        with:\n          version: \"([\d.]+)\"", text)
+    assert len(named) == text.count("uses: astral-sh/setup-uv@") == 3 and len(set(named)) == 1, named
 
 
 def test_the_web_tests_give_each_worker_two_cores() -> None:
@@ -106,7 +127,7 @@ def test_the_web_tests_give_each_worker_two_cores() -> None:
 
 
 def test_each_job_has_time_for_what_it_took_on_four_cores() -> None:
-    """Measured on four of debian's cores (6 Dec): python 26 min, system 23 min, web 14 min; GitHub's are slower."""
+    """Measured on GitHub's (25 Dec): python 32 min, system 29 min, and web, in one part, stopped at its 40."""
     assert limits() == {"python": 45, "system": 45, "web": 40}
 
 
