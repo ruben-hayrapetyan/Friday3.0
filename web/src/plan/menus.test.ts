@@ -29,7 +29,8 @@ describe("the header (black box)", () => {
   })
   it("shows ten controls while What if is off, one fewer than before", () => {
     // what's drawn: buttons, menus, the view switch and the lateness note; the What if bar draws nothing while off
-    const controls = header.match(/<(button|IconButton|Seg|ShowMenu|PlanMenu|BreaksButton|Attention)\b/g) ?? []
+    const computers = header.slice(header.indexOf("\n  return (")) // a phone's is its own (phone/PlanHead.tsx)
+    const controls = computers.match(/<(button|IconButton|Seg|ShowMenu|PlanMenu|BreaksButton|Attention)\b/g) ?? []
     expect(controls.length).toBe(10)
   })
 })
