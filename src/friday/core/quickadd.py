@@ -1079,8 +1079,8 @@ class Parser:
         self.fields["start_local"] = format_local(moved)
 
     def finish(self) -> None:
-        # "lab every thursday 1-4" may be its hours, not January 4 (24 Dec, the audit)
-        hours = bool(DASHED.match(self.due_word)) and names_days(self.fields.get("rrule", ""))
+        # "lab every thursday 1-4" may be its hours, not January 4 (24 Dec, the audit); "11-02" and "10-30" can't be
+        hours = bool(BARE_HOURS.match(self.due_word)) and names_days(self.fields.get("rrule", ""))
         # "flowers tomorrow for the party sat 3pm": the time has its own day
         if self.bare_day and (self.event_word or hours):
             self.fields.pop("due_local")
