@@ -342,6 +342,48 @@ def test_a_repeat_yet_to_begin_changed_on_both_has_its_times_as_it_stands(two: l
     same(two)
 
 
+@pytest.mark.parametrize("to", ["2026-10-27", "2026-10-28"])
+@pytest.mark.parametrize("back", [False, True])
+def test_a_repeat_moved_by_a_day_moves_on_the_other(two: list[Device], to: str, back: bool) -> None:
+    """Each time takes the day the next one has: written one at a time, two of them are on one day for a moment (25
+    Dec: the other device could read none of it)."""
+    laptop, phone = two
+    day = "2026-10-26" if not back else to
+    laptop.do("series_add", title="Gym", start=f"{day}T17:00", end=f"{day}T18:00", every="day")
+    share(two)
+    to = to if not back else "2026-10-26"
+    laptop.do("edit", id=item_of(laptop, "Gym")["id"], start=f"{to}T17:00", end=f"{to}T18:00", from_date=day)
+    share(two)
+    days = [r[0] for r in phone.conn.execute("SELECT occurrence_date FROM items WHERE title = 'Gym' ORDER BY 1")]
+    assert days[0] == to and len(set(days)) == len(days) > 5
+    same(two)
+
+
+def test_two_repeats_times_and_two_waits_trade_places(two: list[Device]) -> None:
+    """Whatever can be there once only: each has taken what the other had."""
+    laptop, phone = two
+    laptop.do("series_add", title="Gym", start="2026-10-26T17:00", end="2026-10-26T18:00", every="day")
+    a, b, c = (add(laptop, t) for t in "abc")
+    laptop.do("depend", item_id=a, depends_on_id=b)
+    laptop.do("depend", item_id=a, depends_on_id=c)
+    share(two)
+    gyms = [r["id"] for r in laptop.conn.execute("SELECT id FROM items WHERE title = 'Gym' ORDER BY id LIMIT 2")]
+    waits = [r["id"] for r in laptop.conn.execute("SELECT id FROM dependencies ORDER BY id")]
+    for tbl, column, (one, other) in (("items", "occurrence_date", gyms), ("dependencies", "depends_on_id", waits)):
+        was = {r["id"]: r[column] for r in laptop.conn.execute(f"SELECT * FROM {tbl} WHERE id IN (?, ?)", [one, other])}
+        kept = dict(laptop.conn.execute(f"SELECT * FROM {tbl} WHERE id = ?", [one]).fetchone())
+        laptop.conn.execute("PRAGMA foreign_keys = OFF")
+        laptop.conn.execute(f"DELETE FROM {tbl} WHERE id = ?", [one])
+        laptop.conn.execute(f"UPDATE {tbl} SET {column} = ? WHERE id = ?", [was[one], other])
+        kept[column] = was[other]
+        laptop.conn.execute(f"INSERT INTO {tbl} ({', '.join(kept)}) VALUES ({', '.join('?' * len(kept))})",
+                            [*kept.values()])  # fmt: skip
+        laptop.conn.execute("PRAGMA foreign_keys = ON")
+    laptop.step.say(laptop.ms)
+    share(two)
+    same(two)
+
+
 def item_of(device: Device, title: str) -> dict:
     return dict(device.conn.execute("SELECT * FROM items WHERE title = ? ORDER BY id", [title]).fetchone())
 

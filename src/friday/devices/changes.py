@@ -491,8 +491,8 @@ class Step:
             if now is None:
                 clause, params = self.where(tbl, key)
                 self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
-            elif was is not None and tbl == "areas" and was["name"] != now["name"]:  # two may have changed names
-                self.conn.execute("UPDATE areas SET name = ? WHERE id = ?", [f"\x00{key}", *json.loads(key)])
+            elif was is not None and any(was[c] != now[c] for c in TABLES[tbl].parts.get(ONCE, ())):
+                self.set_free(tbl, key)
         for (tbl, key), (_, now) in changes.items():
             if now is not None:
                 self.write_row(tbl, key, now)
@@ -504,6 +504,17 @@ class Step:
         if "value" in now:
             return json.loads(was["value"]) != json.loads(now["value"])
         return any(was[c] != v for c, v in now.items())
+
+    def set_free(self, tbl: str, key: str) -> None:
+        """What a row is alone in having, let go of before others are written: two tags may have changed names, and a
+        repeat moved by a day has each time take the next one's date."""
+        clause, params = self.where(tbl, key)
+        if tbl == "areas":
+            self.conn.execute(f"UPDATE areas SET name = ? WHERE {clause}", [f"\x00{key}", *params])
+        elif tbl == "items":
+            self.conn.execute(f"UPDATE items SET occurrence_date = NULL WHERE {clause}", params)
+        else:  # nothing names these: made again as it's now said
+            self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
 
     def write_row(self, tbl: str, key: str, now: Row) -> None:
         clause, params = self.where(tbl, key)
