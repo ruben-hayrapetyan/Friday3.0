@@ -1,7 +1,7 @@
 -- Your devices in step (25 Dec, change 1): empty, and nothing read of it, until this Friday has a number among them.
 
 -- The last number this device gave a row of each table (core/numbers.py): one of a row that's gone isn't given again.
--- Beside them, the last moment and the last place given in `in_step`.
+-- Beside them, the last moment and the last place given in `in_step`, and one number for all of it (its digest).
 CREATE TABLE numbered (
   tbl TEXT PRIMARY KEY,
   last INTEGER NOT NULL
@@ -23,6 +23,7 @@ CREATE TABLE in_step (
   PRIMARY KEY (tbl, key, part, at_ms, device)
 ) STRICT;
 CREATE INDEX in_step_arrived ON in_step (arrived);
+CREATE INDEX in_step_latest ON in_step (at_ms, device);
 CREATE INDEX in_step_apart ON in_step (tbl, key, part) WHERE apart = 1;
 CREATE INDEX in_step_once ON in_step (tbl, said) WHERE part = 'once';
 

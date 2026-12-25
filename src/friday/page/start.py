@@ -2,7 +2,9 @@
 
 import json
 import os
+import secrets
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,16 @@ def first_answers(db_path: str) -> str:
     return json.dumps({name: json.loads(page.answer("GET", f"/api/q/{name}", None, {})[1]) for name in FIRST_ASKED})
 
 
+def numbered(week: Path) -> None:
+    """Its number among your devices, from the start: what you add before joining them stays as it is when you do."""
+    from friday.core import numbers
+    from friday.core.db import connect
+
+    with closing(connect(week)) as conn:
+        if numbers.device(conn) is None:
+            numbers.begin(conn, 1 + secrets.randbelow(numbers.MOST_DEVICES))
+
+
 def start(
     db_path: str, tell: Callable[[str, str], None], other: Any = None, clock: Callable[[], int] | None = None
 ) -> Any:
@@ -44,4 +56,5 @@ def start(
 
     week = Path(db_path)
     initialize(week, device_zone() or "UTC", BEDTIME, WAKE, MARGIN_MIN)
+    numbered(week)
     return Page(week, lambda event, data: tell(event, json.dumps(data)), clock or wall_clock, other)

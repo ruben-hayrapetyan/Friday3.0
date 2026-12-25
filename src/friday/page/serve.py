@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -21,6 +21,7 @@ from friday.commands.backups import CHOSEN, backup
 from friday.commands.registry import Spec
 from friday.commands.whatif import REPLACED
 from friday.core.items import FieldError
+from friday.devices.changes import Step
 from friday.page.asked import Question, Questions
 from friday.page.planner import Other, PagesSupervisor
 from friday.planner.store import generation
@@ -28,6 +29,7 @@ from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
 from friday.server.events import Hub
 from friday.server.jobs import PLANNING, run_due
+from friday.server.link import Link
 
 NO_PLUGINS = Path("/nowhere")
 LATER = (0, "")  # no answer yet
@@ -135,6 +137,31 @@ class Page:
         target.parent.mkdir(exist_ok=True)
         return str(target)
 
+    # ---- your other devices (server/link.py): what's to send them, and what they sent ----
+
+    @cached_property
+    def link(self) -> Link:
+        return Link(self.services.hub, self.planner)
+
+    def note_changes(self) -> None:
+        with self.services.connection() as conn:
+            if Step(conn).joined():
+                self.link.noted(conn)
+
+    def to_send(self) -> bytes | None:
+        with self.services.connection() as conn:
+            return self.link.to_send(conn) if Step(conn).joined() else None
+
+    def arrived(self) -> None:
+        with self.services.connection() as conn:
+            self.link.arrived(conn)
+
+    def heard(self, sent: bytes) -> float | None:
+        """What another device sent; in how many seconds there's more of a plan to do, as `planning` says it."""
+        with self.services.connection() as conn:
+            self.link.heard(conn, bytes(sent))
+        return self.planning()
+
     def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str],
                later: Callable[[int, str], None] | None = None) -> tuple[int, str]:  # fmt: skip
         """The status and the JSON for what the web app asked; `LATER` when it waits for a plan, and `later` is given
@@ -158,6 +185,8 @@ class Page:
         asked = Asked({k.lower(): v for k, v in headers.items()})
         try:
             status, said = self.found(method, unquote(parts.path), parts.query, body, asked)
+            if parts.path.startswith("/api/c/"):
+                self.note_changes()
         except Wrong as wrong:
             status, said = 422, {"detail": wrong.detail}
         except Exception as error:  # noqa: BLE001 (said to you, and kept in Settings → Advanced → Diagnose)

@@ -40,7 +40,7 @@ class Here:
         self.page = Page(folder / "friday.db", lambda *event: self.told.append(event), lambda: self.app.now_utc,
                          self.other)  # fmt: skip
 
-    def do(self, name: str, **body: Any) -> dict:
+    def do(self, name: str, /, **body: Any) -> dict:
         status, said = self.page.answer("POST", f"/api/c/{name}", json.dumps(body), {})
         assert status == 200, said
         return json.loads(said)

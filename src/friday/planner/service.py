@@ -7,11 +7,12 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 
 from friday.api.types import BlockOut
-from friday.core.db import begin_write, held
+from friday.core.db import begin_write, held, transaction
 from friday.core.time import UNIT_MIN, format_local, format_utc, parse_utc, to_local
 from friday.engine.construct import prepare_start
 from friday.engine.evaluate import evaluate
@@ -28,7 +29,7 @@ from friday.planner.made import made
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
 from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, due_of, read_snapshot, take_snapshot
-from friday.planner.store import current_plan, generation, kv_get, kv_set
+from friday.planner.store import current_plan, generation, kv_get, kv_set, settings_version
 from friday.planner.timed import is_sitting
 
 MAX_PIN_CHECKS = 10
@@ -155,6 +156,38 @@ def write_plan(
         remember_late(conn, snapshot.user_id, late, snapshot.now_utc)
     if plan.status == "current" and saved is not None:
         record_drag(conn, snapshot, json.loads(saved["report"]), report)
+    return plan_id
+
+
+PLAN = ("created_utc", "reason", "stage_values", "solve_seconds", "report")
+BLOCK = ("item_id", "start_utc", "end_utc", "cost", "tentative")
+
+
+def plan_as_sent(conn: sqlite3.Connection, plan: dict[str, Any]) -> dict[str, Any]:
+    """A saved plan for your other devices (server/link.py): all but what's this device's own, its number and which of
+    its changes it has seen."""
+    blocks = conn.execute(f"SELECT {', '.join(BLOCK)} FROM blocks WHERE plan_id = ? ORDER BY start_utc, item_id",
+                          [plan["id"]])  # fmt: skip
+    return {column: plan[column] for column in PLAN} | {"blocks": [list(b) for b in blocks]}
+
+
+def take_plan(conn: sqlite3.Connection, plan: dict[str, Any], generation: int, user_id: int = 1) -> int:
+    """A plan one of your other devices made of this same week, saved as this one's own."""
+    report = json.loads(plan["report"]) | {"settings_version": settings_version(conn, user_id)}
+    with transaction(conn):
+        conn.execute("UPDATE plans SET status = 'replaced' WHERE user_id = ? AND status IN ('current', 'waiting')",
+                     [user_id])  # fmt: skip
+        conn.execute("DELETE FROM kv WHERE user_id = ? AND key IN ('next_stability', 'next_cold')", [user_id])
+        plan_id = int(conn.execute(
+            f"INSERT INTO plans (user_id, generation, status, {', '.join(PLAN)}) VALUES (?, ?, 'current', "
+            f"{', '.join('?' * len(PLAN))})",
+            [user_id, generation, *(({**plan, "report": json.dumps(report)})[c] for c in PLAN)],
+        ).lastrowid or 0)  # fmt: skip
+        conn.executemany(
+            f"INSERT INTO blocks (plan_id, user_id, {', '.join(BLOCK)}) VALUES (?, ?, {', '.join('?' * len(BLOCK))})",
+            [[plan_id, user_id, *block] for block in plan["blocks"]],
+        )
+        remember_late(conn, user_id, report.get("late_hours", {}), parse_utc(plan["created_utc"]))
     return plan_id
 
 

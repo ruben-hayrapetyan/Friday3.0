@@ -256,6 +256,7 @@ def test_a_devices_own_settings_stay_its_own(two: list[Device]) -> None:
 # What one device finds out or is told by itself, or keeps of its own calendars, services and version
 HERE = {
     "agent_tokens", "ai_command", "calendar_ahead", "client_reports", "config_keys", "config_stamp", "config_zone",
+    "in_step_with",
     "demo", "device", "device_zone", "event_ratings", "event_ratings_retried", "gcal_publish", "generation",
     "google_calendars", "integrations_now", "iphone_link", "learned_energy", "learned_weights_since", "llm_usage",
     "local_models", "mac_calendars", "mac_events", "mac_plan_problem", "mac_reminders", "mac_sync_now", "mac_window",

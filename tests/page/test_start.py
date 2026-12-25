@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from friday.core import time as friday_time
+from friday.core.numbers import EACH
 from friday.page.start import first_answers, start
 from tests.page.test_absent import in_a_page
 
@@ -118,3 +119,14 @@ def test_what_the_page_comes_with_is_what_a_new_friday_says(tmp_path: Path, zone
     friday = Kept(tmp_path / "another")
     for asked in ("settings", "terms", "setup"):
         assert first[asked] == friday.ask(f"/api/q/{asked}")
+
+
+def test_it_has_a_number_among_devices_from_the_start(week: Kept, tmp_path: Path) -> None:
+    """So what you add before joining your other devices keeps its number when you do, and it's another's nowhere."""
+    essay = week.ask("/api/c/add", {"title": "essay", "duration_min": 60})["result"]["item"]["id"]
+    week.open()
+    milk = week.ask("/api/c/add", {"title": "milk", "duration_min": 15})["result"]["item"]["id"]
+    assert milk == essay + 1 > EACH
+    (tmp_path / "another").mkdir()
+    another = Kept(tmp_path / "another")
+    assert another.ask("/api/c/add", {"title": "essay", "duration_min": 60})["result"]["item"]["id"] != essay

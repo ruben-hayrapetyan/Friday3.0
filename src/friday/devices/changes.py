@@ -16,9 +16,10 @@ What only one device has stays there: its calendars and what they brought, its A
 import json
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from hashlib import blake2b
 from typing import Any, NamedTuple
 
 from friday.core import numbers
@@ -337,7 +338,22 @@ class Step:
         self.conn.execute("INSERT INTO numbered (tbl, last) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET "
                           "last = max(last, excluded.last)", [name, last])  # fmt: skip
 
-    def put(self, said: Said, instead_of: Iterable[Said]) -> None:
+    def digest(self) -> int:
+        """One number for all that's said here: the same on two devices when they've heard the same."""
+        return self.last("digest")
+
+    def mark(self, said: Said) -> None:
+        """Into the digest, or out of it again, in whatever order."""
+        of = int.from_bytes(blake2b(text(said[:5]).encode(), digest_size=8).digest()) >> 2
+        self.conn.execute("INSERT INTO numbered (tbl, last) VALUES ('digest', ?) ON CONFLICT (tbl) DO UPDATE SET "
+                          "last = (last | excluded.last) - (last & excluded.last)", [of])  # fmt: skip
+
+    def last_by(self) -> int | None:
+        """The device that spoke last of all."""
+        found = one(self.conn, "SELECT device FROM in_step ORDER BY at_ms DESC, device DESC LIMIT 1")
+        return found["device"] if found else None
+
+    def put(self, said: Said, instead_of: Sequence[Said]) -> None:
         for old in instead_of:
             self.conn.execute("DELETE FROM in_step WHERE tbl = ? AND key = ? AND part = ? AND at_ms = ? AND device = ?",
                               [*old[:5]])  # fmt: skip
@@ -345,6 +361,8 @@ class Step:
             "INSERT INTO in_step (tbl, key, part, at_ms, device, said, seen, arrived) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [*said[:6], json.dumps(said.seen), self.next("arrived")],
         )
+        for one_ in (*instead_of, said):
+            self.mark(one_)
         self.conn.execute(
             "UPDATE in_step SET apart = (SELECT count(DISTINCT coalesce(said, '')) > 1 FROM in_step s WHERE s.tbl = "
             "in_step.tbl AND s.key = in_step.key AND s.part = in_step.part) WHERE tbl = ? AND key = ? AND part = ?",
@@ -541,6 +559,10 @@ class Step:
             self.conn.execute("DELETE FROM touched")
 
     # ---- the triggers ----
+
+    def joined(self) -> bool:
+        """Whether this Friday is one of several: until then nothing it does is noted."""
+        return one(self.conn, "SELECT 1 FROM sqlite_master WHERE type = 'trigger'") is not None
 
     def watch(self) -> None:
         """Notes from now on which rows are written. A table made anew since (a migration that rebuilds one drops its

@@ -141,6 +141,16 @@ class Supervisor:
             self.warm = self.warm and warm
             self.reason = reason
 
+    def planned_elsewhere(self, plan_id: int, generation: int) -> None:
+        """Another of your devices made the plan (server/link.py): what was asked for here, or is being made, isn't
+        needed any more."""
+        with self.lock:
+            self.due, self.warm = None, True
+            if self.job is not None and not self.job.cancelled:
+                self.job.cancelled = True
+                self.cut_short()
+        self.release(plan_id, generation)
+
     def solve_now(self, reason: str, generation: int, timeout_s: float = 300) -> int | None:
         """Solve at once and wait for a plan that has seen `generation`; None if the solve failed."""
         waiter = Waiter(generation)
