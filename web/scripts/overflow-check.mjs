@@ -422,7 +422,7 @@ async function visit(page, base, state, width, findings) {
   if (state.open) await evaluate(page, `document.querySelectorAll(${JSON.stringify(`${scope} [aria-expanded="false"]:not([aria-haspopup])`)}).forEach((b) => b.click())`).then(() => evaluate(page, SETTLE))
   await steps()
   if (state.type) {
-    if (!(await until(page, TYPE('input[aria-label^="Add a to-do"], textarea[aria-label^="Add a to-do"]', state.type)))) throw new Error("no add box to type in")
+    if (!(await until(page, TYPE('input[aria-label^="Add a"], textarea[aria-label^="Add a"]', state.type)))) throw new Error("no add box to type in")
     await wait(600) // read, and its length back
     await evaluate(page, SETTLE)
   }
