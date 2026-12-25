@@ -13,7 +13,7 @@ import pytest
 SCRIPT = Path(__file__).parents[1] / "web" / "get-pyodide.sh"
 CORE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip"]
 PACKAGES = ["numpy", "pydantic", "pydantic-core", "annotated-types", "typing-extensions", "typing-inspection",
-            "python-dateutil", "tzdata", "six"]  # fmt: skip
+            "python-dateutil", "tzdata", "six", "scipy"]  # fmt: skip
 
 
 def release(at: Path, wrong: str = "", missing: str = "") -> Path:

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Fetches Python for the browser, which Friday in a page runs on: Pyodide 314.0.8, and numpy, pydantic and dates for it,
-# from the Pyodide project's own address, into web/pyodide (not in git). Each package is held against the sum the
+# from the Pyodide project's own address, into web/pyodide (not in git); and scipy, which shares work out over the days
+# when a whole plan is made (engine/linear.py) and which a page asks for only then. Each is held against the sum the
 # release's own list gives; if any part isn't right, nothing is kept.
 #
 #   bash web/get-pyodide.sh
@@ -9,7 +10,7 @@ cd "$(dirname "$0")"
 BASE="${PYODIDE_BASE:-https://cdn.jsdelivr.net/pyodide/v314.0.8/full}"
 OUT="${PYODIDE_OUT:-$PWD/pyodide}"
 CORE=(pyodide-lock.json pyodide.mjs pyodide.asm.mjs pyodide.asm.wasm python_stdlib.zip)
-PACKAGES=(numpy pydantic pydantic-core annotated-types typing-extensions typing-inspection python-dateutil tzdata six)
+PACKAGES=(numpy pydantic pydantic-core annotated-types typing-extensions typing-inspection python-dateutil tzdata six scipy)
 WORK="$(mktemp -d)"
 finish() {
   local code=$?
