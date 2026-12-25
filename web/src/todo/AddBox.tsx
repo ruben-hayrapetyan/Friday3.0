@@ -8,6 +8,7 @@
 // "i don't like the fact that you have to click into each box"). One with no due date asks first, in the box: Enter or
 // Yes adds it as it is (an assignment can have none), or type when it's due ("today") and Enter adds it with that.
 
+import { keyWords } from "@/host"
 import { type KeyboardEvent, useRef, useState } from "react"
 import type { CommandInput } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
@@ -321,7 +322,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
           {field}
           {text && (
             <span className="fr-mono" style={{ fontSize: 11, color: "var(--color-neutral-500)", paddingLeft: 8 }}>
-              ↵ add · ⇧↵ from any field
+              {keyWords("↵ add · ⇧↵ from any field")}
             </span>
           )}
         </div>

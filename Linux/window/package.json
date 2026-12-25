@@ -1,0 +1,10 @@
+{
+  "name": "friday-window",
+  "productName": "Friday",
+  "description": "Friday for Linux: its window, tray and keys, around the server the browser uses too",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

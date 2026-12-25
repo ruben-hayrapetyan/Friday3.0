@@ -1,0 +1,96 @@
+#!/bin/bash
+# Opens Friday: the app menu's Friday (Linux/service.sh menu), a friday:// link, and login (--hidden, when Settings says
+# so). In its own window (Linux/window), which starts Friday's service if it isn't running; in the browser where a Linux
+# can't show the window: no desktop, a library missing, or a sandbox it isn't allowed (allow-window.sh).
+#
+#   friday-open [PAGE | friday://… | --hidden]   PAGE: plan, todo, projects, inbox, insights, rules, settings
+#   friday-open --browser [PAGE]                 in the browser, whatever this Linux can show
+#   friday-open --serve                          only starts Friday and waits until it answers; says why if it doesn't
+ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+UNIT="${FRIDAY_UNIT:-friday}"
+unset PYTHONPATH PYTHONHOME  # yours, not Friday's Python's (as run.sh)
+export PYTHONNOUSERSITE=1
+PY="$ROOT/current/friday/python/bin/python3.12"
+WINDOW="$ROOT/current/window/friday-window"
+
+# From the .deb or .rpm (Linux/package): one installed since that's newer than this goes in first (it opens Friday
+# then). Once: a lower number than the package's here since is everyone's version, for someone who left the test users
+# (23 Dec, the audit: the package's test version was put back over it at every opening). So one that isn't newer than
+# this, and needn't go in, is written down as seen too (24 Dec, the audit: it went in once they had left)
+PACKAGE="${FRIDAY_PACKAGE:-/opt/friday}"
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+if [ -z "${FRIDAY_FROM_PACKAGE:-}" ] && [ -x "$PACKAGE/open" ] && [ -f "$PACKAGE/VERSION" ] \
+  && newer "$(cat "$PACKAGE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)"; then
+  newer "$(cat "$PACKAGE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)" && exec "$PACKAGE/open" "$@"
+  cat "$PACKAGE/VERSION" > "$ROOT/package-version"
+fi
+
+port() {  # yours: run.sh picks it as Friday starts (ask.py port)
+  local kept="${FRIDAY_PORT:-$(cat "$ROOT/port" 2>/dev/null)}"
+  [[ "$kept" =~ ^[0-9]+$ ]] && echo "$kept" || echo 8765
+}
+ask() { "$PY" "$ROOT/current/ask.py" "$1" "$(port)" "${@:2}"; }
+answering() { [ -n "$(ask status)" ]; }
+# Friday's first start, as the Mac app makes it (Mac/Sources/Server.swift setUp): this computer's time zone and sleep
+# from 11:30pm to 7:30am, which Setup then asks about; only once Friday says it isn't set up (ask.py's 4), never over
+# what you chose (init writes only what isn't there).
+set_up() {
+  ask ready
+  if [ $? -eq 4 ]; then
+    "$PY" -P -m friday.server.main init --bedtime 23:30 --wake 07:30 >/dev/null 2>&1 \
+      || "$PY" -P -m friday.server.main init --bedtime 23:30 --wake 07:30 \
+        --timezone "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)" >/dev/null 2>&1
+  fi
+}
+serve() {  # Friday answering, started if it wasn't; else why not, on stderr
+  if ! answering; then
+    # a new version that hangs is started again: its third start puts back the one before (start.sh)
+    for how in start restart restart; do
+      systemctl --user "$how" "$UNIT.service" 2>/dev/null
+      # by the clock: asking one that hangs takes seconds by itself, and the window waits ten minutes for all of this
+      until=$((SECONDS + ${FRIDAY_PATIENCE:-180}))
+      while :; do answering && break 2; [ $SECONDS -lt $until ] || break; sleep 0.5; done
+      [ -e "$ROOT/trying" ] || [ -L "$ROOT/trying" ] || break  # a link on a full disk (start.sh)
+    done
+    if ! answering; then
+      if ask taken; then echo "Another program is using Friday's port ($(port)), so Friday can't start." >&2
+      else echo "Friday didn't start. What it said: journalctl --user -u $UNIT" >&2; fi
+      return 1
+    fi
+  fi
+  set_up || true
+}
+can_show() {
+  [ -x "$WINDOW" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && "$ROOT/current/allow-window.sh" --allowed \
+    && ! ldd "$WINDOW" 2>/dev/null | grep -q "not found"
+}
+
+case "${1:-}" in
+  --serve) serve; exit ;;
+  --browser) shift; BROWSER=true ;;
+  *) BROWSER=false ;;
+esac
+PAGE=""
+case "${1:-}" in plan | todo | projects | inbox | insights | rules | settings) PAGE="$1" ;; esac
+
+if ! $BROWSER && [ -z "${FRIDAY_NO_BROWSER:-}" ] && can_show; then
+  began=$SECONDS
+  "$WINDOW" ${PAGE:+--page="$PAGE"} "$@" && exit 0
+  code=$?
+  # closed by its person, or by a signal long after: over. One that fell over at once can't show here: the browser
+  [ $((SECONDS - began)) -ge 10 ] && exit "$code"
+fi
+[ "${1:-}" != --hidden ] || exit 0  # at login, with no window to wait in the top bar: Friday's service is already on
+refuse() {
+  echo "$1" >&2
+  command -v notify-send >/dev/null && notify-send -a Friday Friday "$1" 2>/dev/null
+  exit 1
+}
+why="$(serve 2>&1 >/dev/null)" || refuse "$why"
+WHERE="${PAGE:+/${PAGE#plan}}"
+case "${1:-}" in friday://*)  # done here as the window does it (Linux/window/link.js); "-" when there's no page to open
+  WHERE="$(ask link "$1")" || refuse "$WHERE"
+  [ "$WHERE" != - ] || exit 0 ;;
+esac
+[ -n "${FRIDAY_NO_BROWSER:-}" ] && exit 0  # the tests: started and answering is all
+exec xdg-open "http://127.0.0.1:$(port)/${WHERE:+#$WHERE}" >/dev/null 2>&1

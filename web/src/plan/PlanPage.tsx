@@ -37,6 +37,7 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { keyWords, useOnLinux } from "@/host"
 import { slippingLine, slippingSaid } from "@/lib/slipping"
 import { BreakLane, useLane } from "@/breaks/BreakLane"
 
@@ -164,6 +165,7 @@ function Days({ first, view, drawer, main, aside }: { first: string; view: 1 | 3
 }
 
 function Header(props: { view: View; first: string; onView: (v: View) => void; onStep: (by: number) => void; onToday: () => void }) {
+  const linux = useOnLinux()
   const { view, first, onView, onStep, onToday } = props
   const { setDialog, drawer, setDrawer, layout } = useShell()
   const keys = useKeymap()
@@ -209,7 +211,7 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
         {!below && <WhatIfBar tight={layout.tight || layout.main < WHAT_IF_FULL} />}
         <ShowMenu />
         <PlanMenu views={folded ? { options: views, value: view, onPick: onView, onToday } : undefined} breaks={layout.main < BREAKS_BUTTON_MIN} search={layout.main < SEARCH_BUTTON_MIN} today={!layout.tight && layout.main < BREAKS_WORD_MIN ? onToday : undefined} />
-        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette)})`} onClick={() => setDialog("search")} />}
+        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette, linux)})`} onClick={() => setDialog("search")} />}
         {layout.main >= BREAKS_BUTTON_MIN && <BreaksButton square={layout.main < BREAKS_WORD_MIN} />}
         <button
           className="btn btn-icon btn-secondary"
@@ -303,6 +305,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
 /** personal's title-row toggles, in one menu: the calendars you gave a button and what the filter
  * matches (office hours) stay off the calendar until switched on here. They change what's drawn, not what's planned. */
 function ShowMenu() {
+  const linux = useOnLinux()
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { look, light, setLook } = useLook()
   const toolbar = (settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []
@@ -359,7 +362,7 @@ function ShowMenu() {
               {/* a long name ends in "…" on its line, whole on hover (27 Nov, a user's notes: "anonymous.dragon.888@gmail.com"
                   ran out of the menu over its shortcut) */}
               <span title={name} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>}
+              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>{keyWords(`⌥⌘${i + 1}`, linux)}</span>}
             </label>
           ))}
         </>

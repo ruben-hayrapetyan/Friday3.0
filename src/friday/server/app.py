@@ -49,7 +49,7 @@ from friday.commands.integrations import signed_in
 from friday.commands.registry import PHONE, Spec, run
 from friday.commands.tokens import agent
 from friday.commands.updates import run_for
-from friday.core import problems
+from friday.core import linux_app, problems
 from friday.core.db import connect
 from friday.core.items import FieldError
 from friday.integrations import sync as integrations
@@ -59,7 +59,7 @@ from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
 from friday.server.gate import Gate
 from friday.server.jobs import JobLoop
-from friday.server.phone import PAIR_PAGE, Tailnet, another_accounts, refusal
+from friday.server.phone import Tailnet, another_accounts, pairing_page, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
 from friday.server.worker import Supervisor, set_problem
@@ -199,7 +199,8 @@ def create_app(
                 return actor_of(request, conn, services.clock()) not in (PHONE,) and bearer(request) is None
 
         if not await anyio.to_thread.run_sync(yours):
-            raise FieldError("file", "Only you can go back to a backup: do it in Friday's Settings on your Mac")
+            said = linux_app.computer_words("Only you can go back to a backup: do it in Friday's Settings on your Mac")
+            raise FieldError("file", said)
         target = db_path.parent / "backups" / CHOSEN
         target.parent.mkdir(exist_ok=True)
         part = target.with_name(f"{CHOSEN}.part")
@@ -263,7 +264,7 @@ def create_app(
 
     @app.get("/pair", response_class=HTMLResponse)
     def pair_page() -> HTMLResponse:
-        return HTMLResponse(PAIR_PAGE)
+        return HTMLResponse(pairing_page())
 
     @app.post("/api/pair")
     def pair(body: Annotated[dict[str, Any], Body()], request: Request) -> JSONResponse:
@@ -272,7 +273,9 @@ def create_app(
         with services.gate.beside(), services.connection() as conn:
             session = phones.pair(conn, 1, str(body.get("code") or ""), device, services.clock())
         if session is None:
-            words = "That pairing code has expired or was used. On your Mac, open Settings → Phone and pair again."
+            words = linux_app.computer_words(
+                "That pairing code has expired or was used. On your Mac, open Settings → Phone and pair again."
+            )
             return JSONResponse({"field": "code", "message": words}, status_code=403)
         answer = JSONResponse({"paired": True})
         answer.set_cookie(phones.COOKIE, session, max_age=10 * 365 * 86400, httponly=True, samesite="lax",

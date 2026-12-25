@@ -538,6 +538,27 @@ def test_a_change_the_mac_app_doesnt_ask_for_is_said(app: App) -> None:
     assert waiting_writes(app.conn, late) == [] and len(mac.held) == 2  # made there: nothing left to say
 
 
+def test_on_linux_a_change_whose_calendar_cant_be_reached_is_said(app: App, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Friday for Linux asks for each one every twenty seconds, and says when it can't make it now: its account is
+    offline. It isn't made, so it's as it was: it can be taken back, and is said to wait."""
+    monkeypatch.setenv("FRIDAY_APP_HOST", "linux")
+    TheMac(app)
+    app.do("edit", id=dentist(app)["id"], title="Dentist (Dr. Lee)")
+    edit = app.results[-1].command_id
+    late = app.now_utc + 10
+    for _ in range(7):  # it's never given up on
+        (job,) = app.do("mac_writes")
+        app.now_utc += 1
+        app.do("mac_write_start", id=job["id"])
+        app.do("mac_written", id=job["id"], ok=False, later=True)
+    assert waiting_writes(app.conn, late) == [
+        "Your change to Dentist (Dr. Lee) isn't on this computer's calendar yet. Friday goes on trying. If it stays "
+        "here, check that calendar's account in the computer's settings."
+    ]
+    app.do("undo", command_id=edit)
+    assert app.do("mac_writes") == [] and waiting_writes(app.conn, late) == []
+
+
 def test_only_what_the_mac_is_still_to_do_is_said(app: App) -> None:
     TheMac(app)
     late = app.now_utc + 10

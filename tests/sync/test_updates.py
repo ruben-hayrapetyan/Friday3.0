@@ -108,15 +108,21 @@ def test_a_full_disk_is_said_as_one_not_as_the_connection(tmp_path: Path) -> Non
 
 
 class Hdiutil:
-    """hdiutil and ditto, stood in for: attaching "mounts" `holds` (a folder standing for the image's contents)."""
+    """hdiutil and ditto, stood in for: attaching "mounts" `holds` (a folder standing for the image's contents) as
+    disk9. `busy`: how many times it won't let go of it."""
 
-    def __init__(self, holds: Path, fails: str | None = None) -> None:
-        self.holds, self.fails = holds, fails
+    def __init__(self, holds: Path, fails: str | None = None, busy: int = 0) -> None:
+        self.holds, self.fails, self.busy = holds, fails, busy
         self.ran: list[str] = []
+        self.detached: list[str] = []
 
-    def __call__(self, command: list[str], **kwargs: object) -> None:
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
         verb = command[1] if command[0] == "hdiutil" else command[0]
         self.ran.append(verb)
+        if verb == "detach":
+            self.detached.append(" ".join(command[2:]))
+            self.busy -= 1
+            return subprocess.CompletedProcess(command, 16 if self.busy >= 0 else 0, "", "")
         if verb == self.fails:
             raise subprocess.CalledProcessError(1, command)
         if verb == "attach":
@@ -125,6 +131,8 @@ class Hdiutil:
                 (mount / part.name).symlink_to(part)
         if verb == "ditto" and Path(command[1]).exists():
             shutil.copytree(Path(command[1]).resolve(), command[2])
+        said = "Checksumming…\n/dev/disk9 \tGUID_partition_scheme \t\n/dev/disk10s1 \t41504653 \t/somewhere\n"
+        return subprocess.CompletedProcess(command, 0, said if verb == "attach" else "", "")
 
 
 def contents(tmp_path: Path, with_friday: bool) -> Path:
@@ -156,6 +164,25 @@ def test_an_image_that_cant_be_opened_or_copied_says_press_update_again(tmp_path
     with pytest.raises(UpdateError, match="press Update to try again"):
         updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=run)
     assert run.ran == (["attach"] if fails == "attach" else ["attach", "ditto", "detach"])  # let go once attached
+
+
+@pytest.mark.parametrize(("busy", "asked"), [
+    (0, ["-quiet /dev/disk9"]),
+    (2, ["-quiet /dev/disk9"] * 3),
+    (9, ["-quiet /dev/disk9"] * 4 + ["-quiet -force /dev/disk9"]),
+])  # fmt: skip
+def test_the_image_is_let_go_of_by_its_disk_until_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, busy: int, asked: list[str]
+) -> None:
+    """25 Dec: let go of by its folder on a busy Mac, the folder went and the disk stayed, of an image deleted since:
+    one more left behind by each update until the Mac was restarted."""
+    waited: list[float] = []
+    monkeypatch.setattr(updates.time, "sleep", waited.append)
+    run = Hdiutil(contents(tmp_path, with_friday=True), busy=busy)
+    assert updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=run).is_dir(), (
+        "the version is there all the same"
+    )
+    assert run.detached == asked and sum(waited) < 10
 
 
 def disk_image(tmp_path: Path, with_friday: bool) -> Path:
@@ -284,10 +311,11 @@ def test_a_whole_download_of_another_file_is_still_said_to_be_one(tmp_path: Path
 
 def test_a_full_disk_while_unpacking_is_said_as_one_and_leaves_nothing(tmp_path: Path) -> None:
     class NoRoom(Hdiutil):
-        def __call__(self, command: list[str], **kwargs: object) -> None:
-            super().__call__(command, **kwargs)
+        def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+            done = super().__call__(command, **kwargs)
             if command[0] == "ditto":  # half of it copied
                 raise subprocess.CalledProcessError(1, command, stderr=b"ditto: /x/Friday: No space left on device")
+            return done
 
     with pytest.raises(UpdateError, match="disk is full; free some space and press Update again"):
         updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=NoRoom(contents(tmp_path, with_friday=True)))
@@ -296,10 +324,11 @@ def test_a_full_disk_while_unpacking_is_said_as_one_and_leaves_nothing(tmp_path:
 
 def test_a_copy_that_failed_half_way_leaves_nothing(tmp_path: Path) -> None:
     class Broken(Hdiutil):
-        def __call__(self, command: list[str], **kwargs: object) -> None:
-            super().__call__(command, **kwargs)
+        def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+            done = super().__call__(command, **kwargs)
             if command[0] == "ditto":
                 raise subprocess.TimeoutExpired(command, 600)
+            return done
 
     with pytest.raises(UpdateError, match="press Update to try again"):
         updates.unpack(tmp_path / "Friday.dmg", tmp_path / "out", run=Broken(contents(tmp_path, with_friday=True)))

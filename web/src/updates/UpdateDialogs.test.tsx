@@ -3,6 +3,7 @@
 // download that fails after you closed it says so, and where nothing restarts Friday by itself it says what to do.
 import { act, cleanup, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useShell } from "@/shell/ShellContext"
 import { onePage } from "@/test/onePage"
@@ -30,6 +31,7 @@ function Page() {
       <button onClick={() => setDialog(null)}>Close Setup</button>
       <button onClick={() => setDialog("brief")}>Open the brief</button>
       {dialog === "setup" && <input aria-label="An answer" autoFocus />}
+      <output aria-label="Where">{useLocation().pathname}</output>
       <UpdateDialogs />
     </>
   )
@@ -47,6 +49,7 @@ function page(first: UpdateStatus, more: Record<string, unknown> = {}) {
     })
   return { ...p, user: userEvent.setup(), says }
 }
+const where = () => screen.getByLabelText("Where").textContent
 const popup = () => screen.queryByRole("dialog", { name: "Update Friday" })
 const press = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("button", { name }))
 
@@ -105,6 +108,28 @@ describe("a download", () => {
     expect(screen.getByText("The download came out wrong")).toBeTruthy()
     await says(status({ state: "failed", message: "The download came out wrong", popup: true, progress: 0 }))
     expect(screen.queryAllByText("Friday 0.8.3 couldn't be downloaded").length).toBeLessThanOrEqual(1)
+  })
+
+  // 25 Dec: a version that doesn't start here isn't put in; nothing is left to show in the window, which closes
+  it("tried and not starting here says so, and opens on why", async () => {
+    const { user, says } = page(status({ state: "downloading", progress: 1, trying: true }))
+    expect(await screen.findByText("Trying Friday 0.8.3")).toBeTruthy()
+    expect(screen.getByText(/^Making sure it starts here, on a copy of your data/)).toBeTruthy()
+    await says(status({ versions: [], held: "Friday 0.8.3 doesn't start on this Mac", message: "It wasn't put in." }))
+    expect(popup()).toBeNull()
+    expect(await screen.findByText("Friday 0.8.3 doesn't start on this Mac")).toBeTruthy()
+    expect(screen.queryByText(/couldn't be downloaded/)).toBeNull()
+    await press(user, "See why")
+    expect(where()).toBe("/settings/updates")
+  })
+
+  it("stopped says nothing of a version that was never for this Mac", async () => {
+    const held = "Friday 0.9.0 needs a newer macOS"
+    const { user, says } = page(status({ state: "downloading", progress: 0.4, held }))
+    await screen.findByText("Downloading Friday 0.8.3")
+    await user.click(screen.getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement)
+    await says(status({ held, message: "Stopped. Nothing was changed." }))
+    expect(screen.queryByText(held)).toBeNull()
   })
 
   it("that fails in front of you says so there, and nowhere else", async () => {

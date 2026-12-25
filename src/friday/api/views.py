@@ -161,6 +161,12 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
+    # Friday for Linux (FRIDAY_APP_HOST=linux, H251): Friday's server in the browser, no Mac app around it,
+    # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
+    host: Literal["linux"] | None = None
+    # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
+    # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
+    desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
     data_dir: str = ""  # the folder its data is kept in, your home as "~"
     generation: int
     plan_id: int | None
@@ -682,7 +688,9 @@ class UpdateStatusOut(Model):
     last_checked: str | None = None  # Friday's clock with its zone: 2026-11-19T13:40+09:00
     state: Literal["idle", "checking", "downloading", "ready", "failed"]
     progress: float = 0.0  # while downloading, 0 to 1
+    trying: bool = False  # downloaded, and tried on a copy of your data before it's ready (sync/trying.py)
     message: str | None = None  # why it failed, or that it stopped, in a sentence
+    held: str | None = None  # a version that's out but not for this computer: "Friday 0.9.5 needs a newer macOS"
     versions: list[UpdateVersionOut] = []  # newer than yours, newest first: each one's notes
     popup: bool = False  # ask about it now: newer, not put off with Later this launch (H124, H145)
     whats_new: list[UpdateVersionOut] = []  # what changed in the version you now have, until you've read it (H118)

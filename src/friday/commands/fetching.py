@@ -20,6 +20,7 @@ from friday.commands.mail import MAIL_KINDS, read_mail, switched_off
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.commands.underway import ids_on_the_way
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
@@ -197,9 +198,14 @@ WHO = {
     "gmail": "Gmail",
     "mail": "Your mail",
     "gcal": "Google Calendar",
-    "mac": "Your Mac's calendars",
+    "mac": "Your Mac's calendars",  # said through `whose`
     "canvas": "Canvas",
 }
+
+
+def whose(kind: str) -> str:
+    """What can't be read, as its error says it."""
+    return linux_app.computer_words(WHO.get(kind, "It"))
 
 
 def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, read: Callable[[], int]) -> int:
@@ -210,7 +216,7 @@ def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, rea
         conn.execute(
             "UPDATE sources SET last_error = ?, failures = failures + 1, last_sync_utc = ? "
             "WHERE user_id = ? AND kind = ?",
-            [kept(error, WHO.get(kind, "It")), format_utc(now_utc), user_id, kind],
+            [kept(error, whose(kind)), format_utc(now_utc), user_id, kind],
         )
         return 0
 
@@ -303,7 +309,7 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
 
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
-                raise LookupError("no longer on your Mac")
+                raise LookupError(linux_app.computer_words("no longer on your Mac"))
             # as it is now, not as the sync began: what the Mac app made or moved since is in it (23 Dec, the audit)
             mine = kv_get(conn, "mac_events", {}, user_id).get(calendar_id, [])
             rules = {

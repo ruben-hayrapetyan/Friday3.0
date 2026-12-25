@@ -44,6 +44,7 @@ from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
 from friday.commands.vacations import paused_events
+from friday.core import linux_app
 from friday.core.calendars import calendar_counts, is_filtered
 from friday.core.db import rows
 from friday.core.guess import guess_preset
@@ -917,6 +918,8 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         server_pid=os.getpid(),
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
+        host="linux" if linux_app.is_linux_app() else None,
+        desktop_calendars=linux_app.desktop_calendars if linux_app.is_linux_app() else None,
         data_dir=data_folder(ctx.conn),
         suggestions=waiting_count(ctx),
     )

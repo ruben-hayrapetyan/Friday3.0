@@ -1,7 +1,7 @@
 // What this window keeps for itself: its glow, its Now bar, the drawer's width, where its splits sit. The browser keeps
-// them at Friday's address, so in the Mac app, moved to another port, they were gone (24 Dec, the user's answer: keep a
-// copy). Each is written here, and told to the Mac app, which puts them back at the new address before the page starts
-// (Mac/Sources/WindowKeeps.swift, which knows the same names).
+// them at Friday's address, so in Friday's own window, moved to another port, they were gone (24 Dec, the user's answer:
+// keep a copy). Each is written here, and told to the window, which puts them back at the new address before the page
+// starts (Mac/Sources/WindowKeeps.swift and Linux/window/keeps.js, which know the same names).
 
 const MINE = /^friday-(look-v8|drawer-width|drawer-view|ui|split-.+)$/
 
@@ -18,7 +18,7 @@ export function keep(name: string, value: string | null): void {
   tellWindow()
 }
 
-/** All of them, to the Mac app: as one changes, and as the window opens. */
+/** All of them, to Friday's own window: as one changes, and as it opens. */
 export function tellWindow(): void {
   const app = (window as unknown as App).webkit?.messageHandlers?.friday
   if (!app) return

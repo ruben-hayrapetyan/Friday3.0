@@ -7,11 +7,20 @@ final class Server: ObservableObject {
     enum State: Equatable {
         case looking
         case starting
+        case goingBack(String)  // to the version before, which this one took the place of (Comeback.swift)
         case ready
         case failed(String)
     }
 
     static let shared = Server()
+
+    init(comeback: Comeback? = Comeback.here(ThisApp.running), made: (() -> Launcher?)? = nil,
+         bringBack: @escaping @MainActor (Comeback) -> Bool = { Updater.shared.bring(back: $0) }) {
+        self.comeback = comeback
+        self.made = made
+        self.bringBack = bringBack
+    }
+
     /// Where the server listens: Friday Test's own (TestUser); yours 8765, or the port Friday moved to when another app
     /// had that one (PortChoice, 19 Nov).
     nonisolated static var port: Int {
@@ -27,6 +36,10 @@ final class Server: ObservableObject {
     private var log = ""
     private var restarts: [Date] = []
     private var watching: Task<Void, Never>?  // a server this app didn't start, looked at now and then
+    private let comeback: Comeback?
+    private let bringBack: @MainActor (Comeback) -> Bool
+    private let made: (() -> Launcher?)?  // a test's own server
+    private var stopped: Process?  // the last one this app stopped itself
     private var heldBy: String?  // what held the port when Friday last had to move or couldn't start: "Anki"
 
     /// Where `fridayd` may be: what you chose in Settings, then the usual places.
@@ -173,6 +186,7 @@ final class Server: ObservableObject {
     }
 
     var launcher: Launcher? {
+        if let made { return made() }
         let files = FileManager.default
         return Self.launcher(chosen: UserDefaults.standard.string(forKey: "fridaydPath"),
                              bundled: Self.bundledPython(resources: Bundle.main.resourceURL, isExecutable: Self.isProgram),
@@ -218,6 +232,15 @@ final class Server: ObservableObject {
             // left the first running when Friday quit (audit, 12 Nov).
             started = running
         } else {
+            if launcher.bundled, let comeback {  // the first starts of an update: the version before may come back
+                switch comeback.next {
+                case .back: return await goBack(comeback, launcher)
+                case .start(let copy):
+                    if copy { await comeback.data("copy", environment: Self.environment(launcher)) }
+                    comeback.begun += 1
+                case .asEver: break
+                }
+            }
             started = Process()
             // on the port chosen here: yours, or the one moved to (Friday Test adds its own in TestUser.launch)
             Self.prepare(started, launcher, TestUser.current == nil ? ["serve", "--port", String(Self.port)] : ["serve"])
@@ -225,15 +248,16 @@ final class Server: ObservableObject {
             let pipe = Pipe()
             started.standardOutput = pipe
             started.standardError = pipe
-            pipe.fileHandleForReading.readabilityHandler = Self.reader { text in
-                Task { @MainActor in Server.shared.keep(text) }
+            pipe.fileHandleForReading.readabilityHandler = Self.reader { [weak self] text in
+                Task { @MainActor in self?.keep(text) }
             }
-            started.terminationHandler = { ended in
-                Task { @MainActor in Server.shared.ended(ended) }
+            started.terminationHandler = { [weak self] ended in
+                Task { @MainActor in self?.ended(ended) }
             }
             do {
                 try started.run()
             } catch {
+                if await startsAgain(launcher, after: error.localizedDescription) { return }
                 state = .failed(Self.startupWords(started: false, log: error.localizedDescription))
                 return
             }
@@ -243,13 +267,16 @@ final class Server: ObservableObject {
                     Self.dataFolder(launcher, home: FileManager.default.homeDirectoryForCurrentUser), forKey: Self.dataKey)
             }
         }
-        for tick in 0 ..< 120 {
+        let updated = launcher.bundled && (comeback?.next ?? .asEver) != .asEver  // an update has two minutes before it's given up on
+        for tick in 0 ..< (updated ? 240 : 120) {
             slow = tick >= 16  // its first start compiles the scheduler: up to a minute
             if let found = await Self.status() {
                 await setUp(found)
                 return
             }
             if !started.isRunning {
+                if started === stopped { return }  // by this app: quitting, or starting another in its place
+                if await startsAgain(launcher, after: log) { return }
                 // The Friday you just quit can take a few seconds to let go of the port; wait for it, then start.
                 if log.contains("already in use"), attempt < 20 {
                     try? await Task.sleep(for: .seconds(1))
@@ -266,9 +293,44 @@ final class Server: ObservableObject {
             }
             try? await Task.sleep(for: .milliseconds(500))
         }
+        if updated, let comeback {
+            comeback.begun = Comeback.allowed
+            return await goBack(comeback, launcher)
+        }
         state = .failed("Friday's server didn't answer within a minute. Your Mac may be very busy: wait a moment and "
             + "press Try again. If it keeps happening, quit Friday and open it again.\n\nWhat it said last:\n"
             + log.suffix(600))
+    }
+
+    /// An update's server stopped while starting: whether it was started again, or the version before is on its way back.
+    /// Not when any version would have stopped (its port taken, a full disk), which doesn't count as a start.
+    private func startsAgain(_ launcher: Launcher, after log: String) async -> Bool {
+        guard launcher.bundled, let comeback, comeback.next != .asEver else { return false }
+        guard Comeback.itsOwn(log) else {
+            comeback.begun -= 1
+            return false
+        }
+        process = nil
+        self.log = ""
+        await ensureRunning()
+        return true
+    }
+
+    /// This version doesn't start: your data as it was before it, then the version before, which opens. Tried once: a
+    /// version before that can't be moved back leaves this one, and what it says.
+    private func goBack(_ comeback: Comeback, _ launcher: Launcher) async {
+        state = .goingBack(comeback.oldShown)
+        stop()
+        await comeback.data("back", environment: Self.environment(launcher))
+        comeback.begun = Comeback.allowed + 1
+        if !bringBack(comeback) { await ensureRunning() }
+    }
+
+    /// What the server has around it, for what's run on your data in its stead.
+    nonisolated static func environment(_ launcher: Launcher, user: TestUser? = TestUser.current,
+                                        base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        let own = launcher.environment(base)
+        return user.map { $0.launch([], environment: own).environment } ?? own
     }
 
     /// The server this app started stopped. Once Friday was running, it's started again (audit, 12 Nov: nothing did,
@@ -403,6 +465,9 @@ final class Server: ObservableObject {
             return
         }
         state = .ready
+        if process != nil, let launcher, launcher.bundled, let comeback {  // its own server answered: this version came up
+            Task { await comeback.cameUp(python: launcher.executable, environment: Self.environment(launcher)) }
+        }
         watch()
         await tellServerItsPort()
     }
@@ -466,7 +531,9 @@ final class Server: ObservableObject {
     /// port free rather than "Friday's server isn't running" (28 Oct: quitting took about three seconds).
     func stop() {
         guard let running = process else { return }
+        if state == .starting, let comeback, comeback.next != .asEver { comeback.begun -= 1 }  // you quit: no fault of its
         process = nil
+        stopped = running
         running.terminate()
         let deadline = Date().addingTimeInterval(1.5)
         while running.isRunning, Date() < deadline { usleep(50_000) }

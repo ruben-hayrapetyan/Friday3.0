@@ -17,9 +17,10 @@ def disk(app: str = "new", watch: Callable[[], None] = lambda: None, breaks: boo
     """`hdiutil` and `ditto` stood in for: the image holds a Friday of three files, copied one by one, `watch` called
     between them; `breaks`: the copy fails after the first."""
 
-    def run(command: list[str], **_: Any) -> None:
+    def run(command: list[str], **_: Any) -> subprocess.CompletedProcess:
+        done = subprocess.CompletedProcess(command, 0, "", "")
         if command[0] != "ditto":
-            return
+            return done
         target = Path(command[2])
         for n, name in enumerate(("Contents/MacOS/Friday", "Contents/Resources/a", "Contents/Resources/b")):
             if breaks and n:
@@ -27,6 +28,7 @@ def disk(app: str = "new", watch: Callable[[], None] = lambda: None, breaks: boo
             (target / name).parent.mkdir(parents=True, exist_ok=True)
             (target / name).write_text(app)
             watch()
+        return done
 
     return run
 
@@ -66,10 +68,11 @@ def test_a_copy_that_breaks_off_leaves_the_one_that_was_waiting(tmp_path: Path) 
 
 
 def test_what_an_interrupted_unpacking_left_is_cleared_by_the_next(tmp_path: Path) -> None:
-    def stopped(command: list[str], **_: Any) -> None:
+    def stopped(command: list[str], **_: Any) -> subprocess.CompletedProcess:
         if command[0] == "ditto":
             (Path(command[2]) / "Contents").mkdir(parents=True)
             raise KeyboardInterrupt  # Friday quit meanwhile
+        return subprocess.CompletedProcess(command, 0, "", "")
 
     with pytest.raises(KeyboardInterrupt):
         net.unpack(tmp_path / "Friday.dmg", tmp_path, stopped)
@@ -79,9 +82,10 @@ def test_what_an_interrupted_unpacking_left_is_cleared_by_the_next(tmp_path: Pat
 
 
 def test_an_image_without_friday_leaves_nothing(tmp_path: Path) -> None:
-    def empty(command: list[str], **_: Any) -> None:
+    def empty(command: list[str], **_: Any) -> subprocess.CompletedProcess:
         if command[0] == "ditto":
             (Path(command[2]) / "Contents").mkdir(parents=True)
+        return subprocess.CompletedProcess(command, 0, "", "")
 
     with pytest.raises(net.UpdateError, match="didn't hold Friday"):
         net.unpack(tmp_path / "Friday.dmg", tmp_path, empty)

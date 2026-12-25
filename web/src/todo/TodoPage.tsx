@@ -41,6 +41,7 @@ import { SortPicker } from "./SortPicker"
 import { TodoDetail } from "./TodoDetail"
 import { dockRoom } from "@/now/dockRoom"
 import { usePlannedWhen } from "@/breaks/usePlannedWhen"
+import { keyWords, useOnLinux } from "@/host"
 
 const DRAG = "text/x-friday-item" // tasks dragged to another section: their ids, comma-separated
 
@@ -83,6 +84,7 @@ const SHORT_LISTS = LISTS.map((l) => ({ value: l, label: l.replace(" term", ""),
 type List = (typeof LISTS)[number]
 
 export function TodoPage() {
+  const linux = useOnLinux()
   const { today, layout } = useShell()
   const { look, setLook, light } = useLook()
   const copies = useDuplicates().data?.groups.length ?? 0
@@ -269,7 +271,7 @@ export function TodoPage() {
             {!loaded && read.isError && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}><Unread of="your to-dos" error={read.error} /></div>}
             {loaded && !groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; ⌘-click or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
+              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; {keyWords("⌘-click", linux)} or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
             </span>
           </div>
         </div>

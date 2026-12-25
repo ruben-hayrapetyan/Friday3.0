@@ -25,7 +25,7 @@ LINE = f"curl -fsSL {ADDRESS}/install.sh | sh"
 def made(tmp_path: Path, *args: str) -> str:
     """make-install.sh run on a copy of the release folder, with a stand-in disk image."""
     (tmp_path / "release").mkdir()
-    for name in ("install-template.sh", "make-install.sh"):
+    for name in ("install-template.sh", "linux-template.sh", "make-install.sh"):
         shutil.copy2(ROOT / "release" / name, tmp_path / "release" / name)
     (tmp_path / "site" / "downloads").mkdir(parents=True)
     (tmp_path / "site" / "downloads" / "Friday-9.9.9.dmg").write_bytes(b"a disk image")

@@ -7,7 +7,7 @@ import { useState } from "react"
 import { type Output, query } from "@/api/client"
 import { useCommand } from "@/hooks/useCommand"
 import { monthDay } from "@/lib/format"
-import { inMacApp } from "@/settings/MacAccounts"
+import { theApp } from "@/host"
 import { blocks, inline } from "./markdown"
 
 export type Terms = Output<"terms">
@@ -21,12 +21,11 @@ export function longDate(version: string): string {
   return Number.isNaN(d.getTime()) ? version : monthDay(day, { long: true, year: true })
 }
 
-type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unknown) => void } } } }
-
-/** Quit: the Mac app closes; a browser tab closes if it can, else says it may be closed. */
+/** Quit: the Mac app closes, as Friday for Linux's window does; a browser tab closes if it can, else says it may be closed. */
 function quit(): boolean {
-  if (inMacApp()) {
-    ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage({ quit: true })
+  const app = theApp()
+  if (app) {
+    app.postMessage({ quit: true })
     return true
   }
   window.close()

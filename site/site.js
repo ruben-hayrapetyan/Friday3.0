@@ -54,3 +54,22 @@
     stored(function (s) { s.setItem(KEPT, JSON.stringify(written)); });
   });
 })();
+
+// The Features page's recordings play while they're in view and pause when they leave it, so only the ones being looked
+// at run (and load: preload is none). With reduced motion they stay on their still, with controls to play by hand.
+(function () {
+  var clips = document.querySelectorAll("video[data-loop]");
+  if (!clips.length) return;
+  if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    clips.forEach(function (clip) { clip.controls = true; });
+    return;
+  }
+  var seen = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      var clip = entry.target;
+      if (entry.isIntersecting) { var playing = clip.play(); if (playing && playing.catch) playing.catch(function () {}); }
+      else clip.pause();
+    });
+  }, { threshold: 0.4 });
+  clips.forEach(function (clip) { seen.observe(clip); });
+})();

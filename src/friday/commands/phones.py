@@ -21,6 +21,7 @@ from friday.commands.phone_link import iphone_link_of
 from friday.commands.registry import Ctx, command, query
 from friday.commands.settings import write_setting
 from friday.commands.updates import is_test_user
+from friday.core import linux_app
 from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.planner.store import kv_get
@@ -28,12 +29,11 @@ from friday.planner.store import kv_get
 PAIR_MINUTES = 10
 COOKIE = "friday_phone"
 
-# Friday for iPhone on the App Store (14 Dec, the user: "release the app to only test users first", "i just care if the
-# app is not advertised to non-test users"). It's public on the App Store, but only a test user's Friday says where to
-# get it (Settings → Phone), until it's offered to everyone: IPHONE_APP_FOR_EVERYONE, with the website, at the user's
-# word.
+# Friday for iPhone on the App Store. Settings → Phone says where to get it: only a test user's Friday until 25 Dec
+# (14 Dec, the user: "i just care if the app is not advertised to non-test users"), everyone's since ("both regular and
+# test get the linux and the phone now").
 IPHONE_APP_ID = "6846520990"  # its Apple ID in App Store Connect (App Information), all digits
-IPHONE_APP_FOR_EVERYONE = False
+IPHONE_APP_FOR_EVERYONE = True
 
 
 def digest(secret: str) -> str:
@@ -66,7 +66,11 @@ def phone_set(ctx: Ctx, inp: PhoneSetInput) -> Changed:
     write_setting(ctx, "phone", ctx.settings["phone"].model_dump() | {"on": inp.on})
     if inp.on:
         return Changed(message="Friday answers on your tailnet now: pair your phone with the code in Settings → Phone")
-    return Changed(message="Friday answers on this Mac alone now; paired phones stay paired for when it's back on")
+    return Changed(
+        message=linux_app.computer_words(
+            "Friday answers on this Mac alone now; paired phones stay paired for when it's back on"
+        )
+    )
 
 
 # Unlogged: the command log keeps every result, and this one holds the code.
@@ -80,7 +84,10 @@ def phone_pair(ctx: Ctx, inp: Empty) -> PairCode:
 
     where = name() or address()
     if where is None:
-        raise FieldError("phone", "This Mac isn't on Tailscale right now: open Tailscale and sign in, then try again")
+        words = linux_app.computer_words(
+            "This Mac isn't on Tailscale right now: open Tailscale and sign in, then try again"
+        )
+        raise FieldError("phone", words)
     code = secrets.token_urlsafe(18)
     # alone: a code a phone used a moment ago isn't written back, to work again (audit, 12 Nov)
     with alone(ctx.conn):

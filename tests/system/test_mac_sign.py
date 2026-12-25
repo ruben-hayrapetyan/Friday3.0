@@ -140,6 +140,14 @@ def test_build_sh_gives_your_friday_its_profile_only_when_installing_it() -> Non
     assert "Mac/build.sh --install" not in release and "Mac/build.sh --test" not in release
 
 
+def test_your_friday_is_replaced_only_by_one_that_starts() -> None:
+    """25 Dec: `--install` quit yours and put the new one in its place, whether or not it started."""
+    script = (REPO / "Mac" / "build.sh").read_text()
+    tried = script.index('./try.sh "$APP" ||')
+    assert tried < script.index("\" to quit'") and tried < script.index('rm -r "/Applications/$APP_NAME.app"')
+    assert "exit 1" in script[tried : script.index("\n", tried)]
+
+
 # Your iPhone (C145; 14 Dec, the user: "ok lets do that"): your Friday signed with a Developer ID links through iCloud's
 # Production side, its Developer ID profile embedded, once Mac/profile_check.py finds it fits
 

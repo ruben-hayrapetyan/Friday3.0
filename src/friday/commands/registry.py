@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
+from friday.core import linux_app
 from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
@@ -262,7 +263,8 @@ def run(
 YOURS_ONLY = frozenset({
     "token_add", "token_remove", "phone_set", "phone_pair", "phone_forget", "ai_key_set", "ai_check", "ai_models",
     "gmail_app_set", "google_connect", "google_connect_cancel", "google_remove", "google_client_save",
-    "local_model_use", "local_model_cancel", "update_start", "update_stop", "import_personal", "terms_accept",
+    "local_model_use", "local_model_cancel", "update_start", "update_install", "update_stop", "import_personal",
+    "terms_accept",
     "integration_connect", "integration_disconnect", "mail_app_set", "mail_app_forget",
     # which versions this Friday is offered (H224): yours to choose, however you join
     "update_test_join", "update_test_invite", "update_test_leave",
@@ -288,7 +290,10 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
             why = f"undoing {undone['command']}"
     if why:
         raise FieldError(
-            "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            "command",
+            linux_app.computer_words(
+                f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            ),
         )
 
 

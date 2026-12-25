@@ -134,6 +134,18 @@ describe("one from any app, as the same press is in Friday (22 Dec: the two were
     for (const key of ["ctrl+KeyK", "ctrl+alt+KeyK", "shift+cmd+KeyK", "ctrl+shift+cmd+KeyK", "cmd+F5"]) expect(asInApp(key), key).toBeNull()
   })
 
+  it("on Linux: with Ctrl or Alt, never with Super", () => {
+    expect(asInApp("ctrl+KeyK", true)).toBe("cmd+k")
+    expect(asInApp("ctrl+alt+Digit1", true)).toBe("alt+cmd+1") // Ctrl+Alt+1, a hidden calendar's
+    for (const key of ["ctrl+alt+cmd+KeyF", "cmd+KeyK", "ctrl+shift+KeyK"]) expect(asInApp(key, true), key).toBeNull()
+  })
+
+  it("the Go menu's are the Mac app's alone: nothing holds them on Linux, whose menus have none", () => {
+    expect(stays("undo", "ctrl+cmd+1", false)).toMatch(/^Plan, To-do/)
+    expect(stays("undo", "ctrl+cmd+1", true)).toBeNull()
+    expect(stays("undo", "alt+cmd+1", true)).toMatch(/hidden calendar/)
+  })
+
   it("every one of Friday's own is free of every in-app key", () => {
     const mine = [...IN_APP.map((k) => k.key), ...FIXED.flatMap((f) => f.holds)]
     expect(ANYWHERE.filter((a) => mine.includes(asInApp(a.key) ?? ""))).toEqual([])

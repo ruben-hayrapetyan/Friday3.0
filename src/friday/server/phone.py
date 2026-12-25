@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from friday.core import linux_app
 from friday.server import mac_connections
 
 log = logging.getLogger("friday.phone")
@@ -96,13 +97,17 @@ def refusal(path: str, host_header: str | None, client: str | None, tailnet: set
     if path in ("/pair", "/api/pair", "/manifest.webmanifest"):
         return None
     if path.startswith("/mcp"):  # assistants run on this Mac; the tailnet's listener has no MCP session of its own
-        return 403, "Assistants connect to Friday on this Mac, not over the tailnet."
+        return 403, linux_app.computer_words("Assistants connect to Friday on this Mac, not over the tailnet.")
     if paired():
         return None
-    return 401, (
+    return 401, linux_app.computer_words(
         "This device isn't paired with your Friday. On your Mac, open Friday → Settings → Phone and scan the code "
         "shown there with this phone's camera."
     )
+
+
+def pairing_page() -> str:
+    return linux_app.computer_words(PAIR_PAGE)
 
 
 PAIR_PAGE = """<!doctype html>

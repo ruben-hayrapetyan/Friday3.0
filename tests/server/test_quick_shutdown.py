@@ -32,3 +32,21 @@ def test_asking_the_server_to_stop_ends_the_live_streams_at_once() -> None:
 
     assert asyncio.run(scenario()) == ["plan.changed"]
     assert server.should_exit
+
+
+def test_the_linux_updaters_stop_ends_the_streams_too_and_sends_no_signal() -> None:
+    """Friday for Linux's updater shuts the server down without a signal (core/linux_app.py restart), from its timer's
+    thread: the streams end as for a signal."""
+    hub = Hub()
+    server = Quick(uvicorn.Config(FastAPI()), hub)
+
+    async def scenario() -> bool:
+        async def listen() -> int:
+            return len([m async for m in hub.stream()])
+
+        task = asyncio.create_task(listen())
+        await asyncio.sleep(0)
+        await asyncio.to_thread(server.stop)
+        return await asyncio.wait_for(task, timeout=1) == 0
+
+    assert asyncio.run(scenario()) and server.should_exit

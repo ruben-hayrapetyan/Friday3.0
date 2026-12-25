@@ -18,6 +18,13 @@ app's, which also need Xcode, an iOS simulator and xcodegen. The tests through r
 profiles (`Mac/provision.sh`), so only he runs them. A pull request's checks (`.github/workflows/checks.yml`) run the
 Python, headless, site and website tests on GitHub's Linux machines.
 
+Friday for Linux is built and tried on Linux with podman: `tests/linux/all.sh` builds it, packs its .deb and .rpm, then
+side by side runs it on five fresh systems (`fresh-systems.sh`), as a person's own service through its updates, a version
+that doesn't start and its removal (`systemd.sh`), its real window on a made-up desktop (`window.sh`), and the packages
+installed, used and taken off on Ubuntu, Debian, Fedora and openSUSE (`packages.sh`). It says which part failed on its last line;
+`scripts/prepare-release.sh` runs it for every version. What these can't show, a real desktop's own top bar, its asking
+for keys, and Ubuntu's rule for apps like it, is looked at on real ones before a change to them goes out.
+
 ## The layers
 
 | Layer | What it proves | Where | Run |
