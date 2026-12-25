@@ -14,6 +14,12 @@ export type Wire = {
   events: () => Stream
 }
 
+/** This page runs a Friday of its own (`vite build --mode page`). */
+export const IN_PAGE = import.meta.env.MODE === "page"
+
+/** The Friday in the page couldn't start; its message says why, and only opening the page again tries again. */
+export class CouldNotStart extends Error {}
+
 export const THE_SERVER: Wire = {
   ask: (...given) => fetch(...given),
   events: () => new EventSource("/events"),

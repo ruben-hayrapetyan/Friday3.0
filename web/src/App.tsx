@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tan
 import { useEffect, useState } from "react"
 import { HashRouter } from "react-router"
 import { useServerEvents } from "@/api/events"
+import { CouldNotStart, IN_PAGE } from "@/api/wire"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Toasts } from "@/components/Toasts"
 import { readStatus, useCalendar, useSettings } from "@/hooks/queries"
@@ -67,11 +68,12 @@ function Root() {
   // Only when it has never answered: one failed read took the whole page away, and with it what you were writing (23
   // Dec, the audit). With a page to show, it stays, and says it's reconnecting (shell/ReplanStatus).
   if (!status.data && status.errorUpdateCount > 0) {
+    const unstarted = status.error instanceof CouldNotStart ? status.error : null // inside this page: opened again, not asked again
     return (
       <Notice>
         <span style={{ display: "grid", gap: 14, justifyItems: "center" }}>
-          Friday isn't answering. It may be starting again.
-          <button className="btn btn-secondary" onClick={() => void status.refetch()}>
+          {unstarted ? unstarted.message : "Friday isn't answering. It may be starting again."}
+          <button className="btn btn-secondary" onClick={() => (unstarted ? location.reload() : void status.refetch())}>
             Try again
           </button>
         </span>
@@ -81,7 +83,7 @@ function Root() {
   // on Linux opening Friday sets it up (Linux/friday-open): a page from before that has to say so (23 Dec, the audit)
   if (status.data && !status.data.ready) return <Notice>{onLinux ? "Friday isn't set up yet: open it from your app menu." : "Friday is getting ready…"}</Notice>
   // Friday's terms come first, for everyone (C71): nothing else shows until they're accepted.
-  if (terms.isPending) return <Notice>{null}</Notice>
+  if (terms.isPending) return <Notice>{IN_PAGE ? "Starting Friday…" : null}</Notice>
   if (terms.data?.needed) return <TermsGate terms={terms.data} />
   return (
     <ShellProvider today={today}>

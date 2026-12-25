@@ -1,7 +1,7 @@
 // Friday, running in the page's worker (change 1): the browser's Python, Friday's own code and your week, with no
 // server and nothing sent anywhere. One tab at a time runs it, for all of them (tabs.ts).
 import { keepFiles, KEPT, type FileSystem, type Handle } from "./files"
-import type { ToFriday } from "./link"
+import type { ToFriday } from "./messages"
 import { oneForAll, type Answer, type Between, type Tab } from "./tabs"
 
 /** The browser's Python (web/get-pyodide.sh), as much of it as is used. */
@@ -15,6 +15,7 @@ type Python = {
 type Page = { minute: () => void; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
 
 const LIBRARIES = ["numpy", "pydantic", "python-dateutil", "tzdata"]
+const NOT_LOADED = "Friday didn't load all the way. Check your internet, then try again."
 const NO_ROOM = "This window can't keep anything, so Friday can't keep your week here. A private window does that: open Friday in an ordinary one."
 
 self.onmessage = ({ data }: MessageEvent<ToFriday>) => ask(data)
@@ -26,7 +27,10 @@ const ask = oneForAll({
 })
 
 async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFriday) => Answer> {
-  const [files, python, code] = await Promise.all([openFiles(), openPython(), fetch("/friday.zip").then((r) => r.arrayBuffer())])
+  const files = await openFiles()
+  const [python, code] = await Promise.all([openPython(), openCode()]).catch((e) => {
+    throw new Error(NOT_LOADED, { cause: e })
+  })
   python.unpackArchive(code, "zip", { extractDir: "/friday" })
   hereIs(python)
   const settle = keepFiles(python.FS, "/data", files)
@@ -58,6 +62,12 @@ async function openPython(): Promise<Python> {
   const python = await loadPyodide({ indexURL: at, env: { HOME: "/home/friday", FRIDAY_CONFIG: "/nowhere" } })
   await python.loadPackage(LIBRARIES, { messageCallback: () => undefined })
   return python
+}
+
+async function openCode(): Promise<ArrayBuffer> {
+  const code = await fetch("/friday.zip")
+  if (!code.ok) throw new Error(`friday.zip: ${code.status}`)
+  return code.arrayBuffer()
 }
 
 async function openFiles(): Promise<Record<string, Handle>> {

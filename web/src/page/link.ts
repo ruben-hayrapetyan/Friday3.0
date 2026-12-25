@@ -1,13 +1,7 @@
 // The app's side of the Friday inside its page: questions go to the worker it runs in (worker.ts) and come back by
 // number, as they'd go to the server, and what it tells is heard as the server's live updates are.
-import type { Stream, Wire } from "../api/wire"
-
-export type ToFriday = { id: number; method: string; url: string; headers: Record<string, string>; body: string | null }
-export type FromFriday =
-  | { id: number; status: number; body: string }
-  | { event: string; data: string }
-  | { ready: true }
-  | { failed: string }
+import { CouldNotStart, type Stream, type Wire } from "../api/wire"
+import type { FromFriday, ToFriday } from "./messages"
 
 /** The worker, as much of one as is used. */
 export type Port = { postMessage: (message: ToFriday) => void; onmessage: ((e: MessageEvent<FromFriday>) => void) | null }
@@ -31,7 +25,7 @@ export function linkTo(port: Port): Wire {
       ready = true
       for (const s of streams) s.opened()
     } else {
-      failure = new Error(said.failed)
+      failure = new CouldNotStart(said.failed)
       for (const w of waiting.values()) w.failed(failure)
       waiting.clear()
     }

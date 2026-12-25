@@ -2,7 +2,9 @@
 // back reads as the server's answer. The other side here is made up; the real one is asked in a real Chrome
 // (e2e/page.e2e.mjs).
 import { describe, expect, it, vi } from "vitest"
-import { linkTo, type FromFriday, type Port, type ToFriday } from "./link"
+import { CouldNotStart } from "../api/wire"
+import { linkTo, type Port } from "./link"
+import type { FromFriday, ToFriday } from "./messages"
 
 function madeUp() {
   const sent: ToFriday[] = []
@@ -52,7 +54,7 @@ describe("a question to the Friday in the page", () => {
     const { ask } = linkTo(friday.port)
     const waiting = ask("/api/q/status")
     friday.says({ failed: "Python didn't load" })
-    await expect(waiting).rejects.toThrow("Python didn't load")
+    await expect(waiting).rejects.toThrow(new CouldNotStart("Python didn't load"))
     await expect(ask("/api/q/status")).rejects.toThrow("Python didn't load")
   })
 })

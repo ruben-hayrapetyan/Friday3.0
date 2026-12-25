@@ -1,7 +1,7 @@
 // One Friday for every tab (change 1): the first tab runs it, the others ask it, and the next one takes over when that
 // tab closes. Each tab here is its worker's part, over a made-up channel and turn; the Friday counts what it's asked.
 import { describe, expect, it, vi } from "vitest"
-import type { FromFriday, ToFriday } from "./link"
+import type { FromFriday, ToFriday } from "./messages"
 import { oneForAll, type Between, type Told } from "./tabs"
 
 const settled = () => new Promise<void>((done) => setTimeout(done, 5))

@@ -1,7 +1,7 @@
 // One Friday for all the tabs: only one can have the week's files open, so the first tab's worker runs Friday and the
 // others' ask it, over the browser's channel between tabs. When that tab closes, the next in line starts it, and what
 // was left unanswered is asked again (a change sent twice is made once: each has a key of its own, api/client.ts).
-import type { FromFriday, ToFriday } from "./link"
+import type { FromFriday, ToFriday } from "./messages"
 
 export type Answer = Extract<FromFriday, { id: number }>
 export type Told = Exclude<FromFriday, Answer>

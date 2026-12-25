@@ -15,10 +15,12 @@ const DIST = path.join(REPO, "web/dist-page")
 const KINDS = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" }
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null
 
+let missing = "" // a file the server hasn't got just now
 const asked = [] // what the page asked its server for that isn't a file it has
 const files = createServer((request, answer) => {
   const { pathname } = new URL(request.url, "http://here")
   const file = path.join(DIST, pathname === "/" ? "index.html" : pathname)
+  if (pathname === missing) return answer.writeHead(404).end()
   if (!file.startsWith(DIST) || !existsSync(file)) {
     if (pathname !== "/favicon.ico") asked.push(pathname)
     return answer.writeHead(404).end()
@@ -74,8 +76,16 @@ async function step(name, run) {
 
 const first = await person(await chrome.newTab())
 let second
-await step("opens at Friday's terms, and at your week once they're accepted", async () => {
+await step("says so when it didn't load all the way, and tries again", async () => {
+  missing = "/friday.zip"
   await first.open("/")
+  await first.shows("Friday didn't load all the way. Check your internet, then try again.")
+  await picture(first, "not-loaded")
+  missing = ""
+  await first.click("Try again")
+  await first.shows("Starting Friday…", 3_000)
+})
+await step("opens at Friday's terms, and at your week once they're accepted", async () => {
   await first.shows("Before you start, read Friday's terms")
   await first.click("Accept")
   await first.click("Skip")
