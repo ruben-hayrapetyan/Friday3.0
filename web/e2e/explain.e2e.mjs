@@ -40,7 +40,7 @@ export default [
   {
     name: "Try elsewhere offers the cheapest other place; Move there moves it, and History says it was pinned",
     async run(t) {
-      const { open, click, has, q, c, planned, expect } = t
+      const { open, click, has, until, q, c, planned, day, expect } = t
       await planned()
       await open("/")
       const b = await openBlock(t, async (x) => !!(await q("why_not", { key: x.key })).to_start)
@@ -55,7 +55,10 @@ export default [
       await open("/")
       const moved = (await q("plan")).blocks.find((x) => x.item_id === b.item_id && x.pinned === "preferred")
       expect(moved, "the moved block isn't in the plan")
-      await t.evaluate(`document.querySelector('[data-block-key="${moved.key}"]')?.click()`)
+      // Tuesday always here (run.mjs), so Sunday is five days on: a place after it is in the next week's page
+      if (moved.start.slice(0, 10) > day(5)) await click("Next")
+      await until(`!!document.querySelector('[data-block-key="${moved.key}"]')`, 30_000, `${b.title} at its new place on the page`)
+      await t.evaluate(`document.querySelector('[data-block-key="${moved.key}"]').click()`)
       await has(b.title, ".fr-block-card")
       await click("History")
       await has("Pinned · You", ".fr-block-card")
