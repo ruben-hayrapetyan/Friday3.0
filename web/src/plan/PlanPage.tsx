@@ -445,6 +445,9 @@ function Attention({ first, days }: { first: string; days: number }) {
       {lighten && createPortal(<LightenDialog start={lighten.date} days={1} label={FULL_DAY[weekday(lighten.date)]} planned={lighten.planned} usual={lighten.usual} late={late.length} onClose={() => setLighten(undefined)} />, document.body)}
     </>
   )
+  // an icon and a count where its words have no room: on a phone, and in a window too narrow for the Breaks button's word
+  // (25 Dec: at 720 they were squeezed to nothing, the count under "Replanning…", and the date was "Th…")
+  const small = layout.tight || layout.main < BREAKS_WORD_MIN
   if (!lead) return withDialog(solving ? <Replanning tight={layout.tight} /> : null)
   const color = lead.tone === "now" ? "var(--fr-due)" : lead.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-300)"
   const bg = lead.tone === "now" ? "color-mix(in srgb, var(--fr-now) 14%, transparent)" : lead.tone === "mark" ? "color-mix(in srgb, var(--fr-mark) 16%, transparent)" : "color-mix(in srgb, var(--color-text) 6%, transparent)"
@@ -452,15 +455,15 @@ function Attention({ first, days }: { first: string; days: number }) {
     // In a phone's width it's an icon and a count: it keeps them whole, and the title gives way (16 Nov: squeezed to 6px,
     // the pill sat under Show). Wider, its words give way to "Replanning…" beside it: .fr-pill doesn't shrink, and the
     // word was drawn over Day and 3 days (20 Nov, the user's screenshot, What if on)
-    <span ref={box} style={{ position: "relative", minWidth: 0, flex: layout.tight ? "none" : "0 1 auto", display: "flex", alignItems: "center", gap: 6 }}>
-      <button className="fr-pill" data-tour="attention" onClick={() => setOpen(!open)} aria-expanded={open} title={notes.map((n) => n.text).join("\n")} style={{ position: "relative", background: bg, color, cursor: "pointer", flex: "0 100 auto", minWidth: 0, maxWidth: "100%", ...(layout.tight ? { padding: "4px 6px" } : {}) }}>
+    <span ref={box} style={{ position: "relative", minWidth: 0, flex: small ? "none" : "0 1 auto", display: "flex", alignItems: "center", gap: 6 }}>
+      <button className="fr-pill" data-tour="attention" onClick={() => setOpen(!open)} aria-expanded={open} title={notes.map((n) => n.text).join("\n")} style={{ position: "relative", background: bg, color, cursor: "pointer", flex: "0 100 auto", minWidth: 0, maxWidth: "100%", ...(small ? { padding: "4px 6px" } : {}) }}>
         <Icon name={lead.icon} size={13} />
-        {!layout.tight && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.text}</span>}
-        {notes.length > 1 && <span className="tnum" style={{ color: "var(--color-neutral-400)", flex: "none" }}>{layout.tight ? notes.length : `+${notes.length - 1}`}</span>}
+        {!small && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.text}</span>}
+        {notes.length > 1 && <span className="tnum" style={{ color: "var(--color-neutral-400)", flex: "none" }}>{small ? notes.length : `+${notes.length - 1}`}</span>}
         {/* a phone's row has no room for one more thing: the dot sits on the note's corner */}
-        {solving && layout.tight && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
+        {solving && small && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
       </button>
-      {solving && (layout.tight ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
+      {solving && (small ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
       {open && (
         <div className="fr-float fr-scroll-column" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (
