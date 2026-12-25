@@ -29,12 +29,11 @@ from friday.planner.store import kv_get
 PAIR_MINUTES = 10
 COOKIE = "friday_phone"
 
-# Friday for iPhone on the App Store (14 Dec, the user: "release the app to only test users first", "i just care if the
-# app is not advertised to non-test users"). It's public on the App Store, but only a test user's Friday says where to
-# get it (Settings → Phone), until it's offered to everyone: IPHONE_APP_FOR_EVERYONE, with the website, at the user's
-# word.
+# Friday for iPhone on the App Store. Settings → Phone says where to get it: only a test user's Friday until 25 Dec
+# (14 Dec, the user: "i just care if the app is not advertised to non-test users"), everyone's since ("both regular and
+# test get the linux and the phone now").
 IPHONE_APP_ID = "6846520990"  # its Apple ID in App Store Connect (App Information), all digits
-IPHONE_APP_FOR_EVERYONE = False
+IPHONE_APP_FOR_EVERYONE = True
 
 
 def digest(secret: str) -> str:

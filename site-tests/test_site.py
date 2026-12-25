@@ -589,13 +589,13 @@ def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
 def test_the_other_pages_agree_with_the_privacy_page_about_the_ai() -> None:
     for page in ("index.html", "features.html", "help.html"):
         text = said_on(page)
-        assert "asks none, not even Claude Code on your Mac, until you choose one" in text, page
+        assert "asks none, not even Claude Code on your computer, until you choose one" in text, page
         assert "uses it until you choose another" not in text and "sorts your events by their names" in text, page
         assert 'href="/privacy.html#ai"' in (SITE / page).read_text(), page
         assert "only asking in words and reading your mail" not in text, page
     assert 'id="ai"' in (SITE / "privacy.html").read_text()
     readme = " ".join((ROOT / "README.md").read_text().split())
-    assert "asks none, not even Claude Code on your Mac, until you choose one" in readme
+    assert "asks none, not even Claude Code on your computer, until you choose one" in readme
     assert "sorts your events by their names" in readme
     assert "Without an AI, none of this is sent" not in said_on("privacy.html")
     assert "leave the key empty" not in said_on("privacy.html")  # how you had to say None before there was one
