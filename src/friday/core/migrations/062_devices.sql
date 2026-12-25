@@ -1,5 +1,11 @@
 -- Your devices in step (25 Dec, change 1): empty, and nothing read of it, until this Friday has a number among them.
 
+-- What it knows of itself among them: its number, their secret, how far it has told and heard (core/among.py).
+CREATE TABLE among (
+  name TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT;
+
 -- The last number this device gave a row of each table (core/numbers.py): one of a row that's gone isn't given again.
 -- Beside them, the last moment and the last place given in `in_step`, and one number for all of it (its digest).
 CREATE TABLE numbered (

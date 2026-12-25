@@ -203,7 +203,7 @@ class Step:
 
     @cached_property
     def device(self) -> int:
-        mine = numbers.device(self.conn, self.user_id)
+        mine = numbers.device(self.conn)
         assert mine is not None, "this Friday has no number among devices"
         return mine
 

@@ -148,19 +148,6 @@ class Page:
             if Step(conn).joined():
                 self.link.noted(conn)
 
-    def to_send(self) -> bytes | None:
-        with self.services.connection() as conn:
-            return self.link.to_send(conn) if Step(conn).joined() else None
-
-    def arrived(self) -> None:
-        with self.services.connection() as conn:
-            self.link.arrived(conn)
-
-    def heard(self, sent: bytes) -> float | None:
-        """What another device sent; in how many seconds there's more of a plan to do, as `planning` says it."""
-        with self.services.connection() as conn:
-            self.link.heard(conn, bytes(sent))
-        return self.planning()
 
     def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str],
                later: Callable[[int, str], None] | None = None) -> tuple[int, str]:  # fmt: skip

@@ -18,6 +18,7 @@ from friday.api.types import Empty
 from friday.api.views import BackupLook, BackupOut, BackupsOut
 from friday.commands.connecting import data_file
 from friday.commands.registry import Ctx, query
+from friday.core import among
 from friday.core.dates import day_words
 from friday.core.db import MIGRATIONS, one, rows
 from friday.core.items import FieldError
@@ -50,6 +51,9 @@ def make(conn: sqlite3.Connection, target: Path) -> Path:
     try:
         with closing(sqlite3.connect(part)) as copy:
             conn.backup(copy)
+            copy.execute("PRAGMA secure_delete = ON")
+            copy.execute("DELETE FROM among WHERE name = ?", [among.SECRET])  # who has the file can't read on from it
+            copy.commit()
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)

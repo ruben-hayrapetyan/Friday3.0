@@ -13,12 +13,12 @@ from datetime import date
 from hashlib import blake2b
 from typing import Any
 
+from friday.core import among
 from friday.core.db import one
 
 EACH = 1_000_000_000
 MOST_DEVICES = 4_000_000  # of all there could be: a new one picks any (page/start.py)
 ALIKE = 2**52  # and up to 2**53, the last whole number a page's JavaScript holds
-DEVICE = "device"  # kv
 FIRST_DAY = date(2000, 1, 1).toordinal()
 
 NUMBERED = {
@@ -35,21 +35,18 @@ SAME = {
 }
 
 
-def device(conn: sqlite3.Connection, user_id: int = 1) -> int | None:
+def device(conn: sqlite3.Connection) -> int | None:
     """This device's number, or None for a Friday on its own."""
-    found = one(conn, "SELECT value FROM kv WHERE user_id = ? AND key = ?", [user_id, DEVICE])
-    return json.loads(found["value"]) if found else None
+    return among.get(conn, among.NUMBER)
 
 
-def begin(conn: sqlite3.Connection, number: int, user_id: int = 1) -> None:
+def begin(conn: sqlite3.Connection, number: int) -> None:
     """Rows from now on are numbered as this device's."""
     if not 0 < number <= MOST_DEVICES:
         raise ValueError(f"{number} isn't a device's number")
-    mine = device(conn, user_id)
-    if mine not in (None, number):
-        raise ValueError(f"this is device {mine} already")
-    if mine is None:
-        conn.execute("INSERT INTO kv (user_id, key, value) VALUES (?, ?, ?)", [user_id, DEVICE, json.dumps(number)])
+    if device(conn) not in (None, number):
+        raise ValueError(f"this is device {device(conn)} already")
+    among.put(conn, among.NUMBER, number)
 
 
 def alike(table: str, same: Sequence[Any]) -> int | None:

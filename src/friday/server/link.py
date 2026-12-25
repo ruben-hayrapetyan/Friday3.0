@@ -1,31 +1,90 @@
 """What this Friday tells your other devices, what it hears from them, and which of them plans (25 Dec, change 1). The
-messages are made and read here; how they're sealed and carried is each device's own (web/src/page/post.ts).
+letters are written and read here; server/post.py and, in a page, web/src/page/post.ts seal them, and leave and fetch
+them at the postbox (devices/postbox.py).
 
 Any device can plan, so one does for all: the one you changed something on last. The others take its plan, so all show
 the same week; one that hears no plan in `WAIT_S` makes its own, and passes that on. A plan says which week it was made
-for (`Step.digest`): one for a week this device doesn't have, or no longer has, isn't taken."""
+for (`Step.digest`): one for a week this device doesn't have, or no longer has, isn't taken.
 
+Your devices share a secret of 256 bits, which the postbox never has: their address there and the key to their letters
+are both made of it. A new device is given it in an invitation, sealed in turn by nine words that you read off one
+device and type on the other."""
+
+import hmac
 import json
+import re
+import secrets
 import sqlite3
 import time
 import zlib
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, NamedTuple
 
 from friday.commands.registry import bump_generation
+from friday.core import among
 from friday.core.db import joined, rows
+from friday.core.items import FieldError
+from friday.core.problems import note
 from friday.devices.changes import TABLES, Said, Step
+from friday.devices.words import WORDS
 from friday.planner.service import plan_as_sent, take_plan
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 from friday.server.events import Hub
 from friday.server.worker import Supervisor
 
-KEY = "in_step_with"  # kv: how far this device has told and heard
 DEVICES = "devices"  # kv: {number: name}, the same on all of them
-VERSION = 1
+VERSION = 1  # of a letter: one more whenever what's in it changes (devices/changes.TABLES), so an older Friday waits
 MINE = "\x01"  # after the name of a tag that was here before this device joined
 WAIT_S = 45.0  # a full plan takes up to half a minute on a phone
-NOTHING: dict[str, Any] = {"sent": 0, "generation": 0, "plan": None, "made": [0, 0]}
+MANY = 200  # letters: then one with all there is takes their place
+NOTHING: dict[str, Any] = {
+    "sent": 0,  # up to where of what's said here (in_step.arrived)
+    "generation": 0,  # the week's, as of then
+    "plan": None, "made": [0, 0],  # the last plan told or taken: its number here, and when it was made and where
+    "heard": 0, "born": None, "letters": 0,  # the last letter read, of which box, and how many are in it
+}  # fmt: skip
+OVER = "Those words were used already, or their 15 minutes are over. Get new ones on the other device."
+
+
+Told = list[tuple[str, Any]]  # events for this device's pages (server/events.py)
+
+
+class Keys(NamedTuple):
+    address: str  # what the postbox is asked with
+    key: str  # what letters are sealed with
+
+
+class Letter(NamedTuple):
+    said: bytes
+    upto: int  # it takes the place of the letters up to this one
+
+
+class Invitation(NamedTuple):
+    words: list[str]
+    keys: Keys
+    said: bytes
+
+
+class Newer(Exception):
+    """A letter from a newer Friday than this one."""
+
+
+def keys_of(secret: bytes) -> Keys:
+    return Keys(*(hmac.digest(secret, what, "sha256").hex() for what in (b"friday address", b"friday key")))
+
+
+def keys_said(words: Sequence[str]) -> Keys:
+    return keys_of(hmac.digest(b"friday words", " ".join(words).encode(), "sha256"))
+
+
+def nine(typed: str) -> list[str]:
+    """The nine words you typed, however you spaced them."""
+    words = re.findall(r"[a-z]+", typed.lower())
+    if odd := next((w for w in words if w not in WORDS), None):
+        raise FieldError("words", f"“{odd}” isn't one of the words. Check it against the other device")
+    if len(words) != 9:
+        raise FieldError("words", f"That's {len(words)} words. There are nine")
+    return words
 
 
 def packed(message: dict[str, Any]) -> bytes:
@@ -45,28 +104,61 @@ class Link:
                  user_id: int = 1) -> None:  # fmt: skip
         self.hub, self.supervisor, self.clock_ms, self.user_id = hub, supervisor, clock_ms, user_id
         self.going: dict[str, Any] = {}  # what's true once what's being sent has arrived
+        self.invited: dict[str, str] | None = None  # the invitation you typed the words of, not yet accepted
 
     def state(self, conn: sqlite3.Connection) -> dict[str, Any]:
-        return NOTHING | (kv_get(conn, KEY, {}, self.user_id) or {})
+        return NOTHING | among.get(conn, among.POST, {})
 
     def keep(self, conn: sqlite3.Connection, **now: Any) -> None:
-        kv_set(conn, KEY, self.state(conn) | now, self.user_id)
+        among.put(conn, among.POST, self.state(conn) | now)
+
+    def keys(self, conn: sqlite3.Connection) -> Keys | None:
+        """None for a Friday that's one of none."""
+        secret = among.get(conn, among.SECRET)
+        return keys_of(bytes.fromhex(secret)) if secret else None
 
     # ---- beginning and joining ----
 
-    def begin(self, conn: sqlite3.Connection, name: str) -> None:
-        """The first of your devices: from now on what it changes is noted, and all it has is there to tell."""
+    def invite(self, conn: sqlite3.Connection, name: str) -> Invitation:
+        """Nine words for another device, and what's left at the postbox for whoever has them. The first time, this
+        device is the first of them: from now on what it changes is noted, and all it has is there to tell."""
         with joined(conn):
-            step = Step(conn, self.user_id)
-            step.watch()
-            self.call(conn, step.device, name)
-            step.say(self.clock_ms())
+            if (secret := among.get(conn, among.SECRET)) is None:
+                among.put(conn, among.SECRET, secret := secrets.token_hex(32))
+                step = Step(conn, self.user_id)
+                step.watch()
+                self.call(conn, step.device, name)
+                step.say(self.clock_ms())
+            mine = self.names(conn)[str(Step(conn, self.user_id).device)]
+        words = [secrets.choice(WORDS) for _ in range(9)]
+        return Invitation(words, keys_said(words), json.dumps({"secret": secret, "name": mine}).encode())
 
-    def join(self, conn: sqlite3.Connection, sent: list[bytes], name: str, bring: bool) -> None:
-        """This device among those that sent all this: their week and their settings, with what's on this one already
+    def look(self, conn: sqlite3.Connection, said: bytes) -> str:
+        """The invitation the words you typed opened: whose it is."""
+        invited = json.loads(said)
+        if among.get(conn, among.SECRET) is not None:
+            raise FieldError("words", "This device is in step with others already")
+        self.invited = invited
+        return invited["name"]
+
+    def accepted(self) -> Keys:
+        """Where the letters are that `join` takes."""
+        if self.invited is None:
+            raise FieldError("words", OVER)
+        return keys_of(bytes.fromhex(self.invited["secret"]))
+
+    def join(self, conn: sqlite3.Connection, born: str, letters: Sequence[tuple[int, bytes]], name: str,
+             bring: bool) -> None:  # fmt: skip
+        """This device among those that wrote all this: their week and their settings, with what's on this one already
         when you `bring` it."""
+        invited, messages = self.invited, [unpacked(one) for _, one in letters]
+        if invited is None or not messages:
+            raise FieldError("words", OVER)
+        if any(message["v"] > VERSION for message in messages):
+            raise FieldError("words", "Your other device has a newer Friday. Update this one, then try again")
         with joined(conn):
-            step, messages = Step(conn, self.user_id), [unpacked(one) for one in sent]
+            step, told = Step(conn, self.user_id), Told()
+            among.put(conn, among.SECRET, invited["secret"])
             conn.execute("PRAGMA defer_foreign_keys = ON")
             for table in TABLES:
                 if not bring or TABLES[table].by_entry:
@@ -77,17 +169,19 @@ class Link:
                 step.hear([Said(*one) for one in message["said"]], self.clock_ms())
             self.made_one(conn, step)
             bump_generation(conn, self.user_id)
-            self.keep(conn, **NOTHING | {"generation": generation(conn, self.user_id)})
+            there = {"born": born, "heard": letters[-1][0], "letters": len(letters)}
+            self.keep(conn, **NOTHING | {"generation": generation(conn, self.user_id)} | there)
             for message in messages:  # before this device has said anything itself: their plan is for their week
                 if message.get("plan"):
-                    self.plan_heard(conn, step, message["plan"])
+                    self.plan_heard(conn, step, message["plan"], told)
             step.watch()
             self.call(conn, step.device, name)
             step.say(self.clock_ms())
+        self.invited = None
         if self.supervisor is not None and self.state(conn)["plan"] is None:
             self.supervisor.request(0, reason="devices")
-        for event in ("items.changed", "status.changed"):
-            self.hub.publish(event)
+        for event, data in [("items.changed", None), ("status.changed", None), *told]:
+            self.hub.publish(event, data)
 
     def made_one(self, conn: sqlite3.Connection, step: Step) -> None:
         """What's on this device already that the others have too: a tag of one name, and a repeat of one name and
@@ -115,7 +209,10 @@ class Link:
                 conn.execute("DELETE FROM series WHERE id = ?", [r["id"]])
 
     def call(self, conn: sqlite3.Connection, number: int, name: str) -> None:
-        kv_set(conn, DEVICES, self.names(conn) | {str(number): name}, self.user_id)
+        """This device by a name no other of yours has."""
+        others = {n for k, n in self.names(conn).items() if k != str(number)}
+        free = next(n for i in range(1, 100) if (n := name if i == 1 else f"{name} {i}") not in others)
+        kv_set(conn, DEVICES, self.names(conn) | {str(number): free}, self.user_id)
 
     def names(self, conn: sqlite3.Connection) -> dict[str, str]:
         """Your devices by number, as each is called on all of them."""
@@ -127,35 +224,80 @@ class Link:
         """What you just changed, as of now: said later, it would look like you changed it then."""
         Step(conn, self.user_id).say(self.clock_ms())
 
-    def to_send(self, conn: sqlite3.Connection) -> bytes | None:
-        """What the others haven't heard; None when that's nothing. Sent again until `arrived`."""
+    def to_send(self, conn: sqlite3.Connection) -> Letter | None:
+        """What the others haven't heard; None when that's nothing. Written again until it has `arrived`."""
         step, state = Step(conn, self.user_id), self.state(conn)
         step.say(self.clock_ms())
         said, upto = step.mine_since(state["sent"])
+        if whole := state["letters"] >= MANY:
+            said = step.everything()
         now, plan = generation(conn, self.user_id), current_plan(conn, self.user_id)
         made = plan is not None and plan["id"] != state["plan"] and plan["generation"] == now
         if not said and not made:
             return None
         plans = now != state["generation"]  # whether what's said changes the plan
-        message: dict[str, Any] = {"v": VERSION, "device": step.device, "said": said, "plans": plans}
-        self.going = {"sent": upto, "generation": now}
+        message: dict[str, Any] = {"v": VERSION, "device": step.device, "said": said, "plans": plans, "whole": whole}
+        self.going = {"sent": upto, "generation": now, "letters": 1 if whole else state["letters"] + 1}
         if made and plan is not None:
             at = [max(self.clock_ms(), state["made"][0] + 1), step.device]  # after the last one, by any clock
             message["plan"] = {"for": step.digest(), "made": at} | plan_as_sent(conn, plan)
             self.going |= {"plan": plan["id"], "made": at}
-        return packed(message)
+        return Letter(packed(message), state["heard"] if whole else 0)
 
-    def arrived(self, conn: sqlite3.Connection) -> None:
-        """What was sent is where the others will find it."""
-        self.keep(conn, **self.going)
-        self.going = {}
+    def arrived(self, conn: sqlite3.Connection, n: int, born: str) -> None:
+        """What was sent is where the others will find it: letter `n` of that box."""
+        with joined(conn):
+            if self.lost(conn, born):
+                return
+            next_one = n == self.state(conn)["heard"] + 1  # else others wrote meanwhile, and this one's read with them
+            self.keep(conn, **self.going, born=born, **({"heard": n} if next_one else {}))
+            self.going = {}
 
-    def heard(self, conn: sqlite3.Connection, sent: bytes) -> bool:
-        """What another device sent, joined to this week. Whether anything here is other than it was."""
-        message, step = unpacked(sent), Step(conn, self.user_id)
-        if message["device"] == step.device:
+    def lost(self, conn: sqlite3.Connection, born: str | None) -> bool:
+        """Whether the box isn't the one it was: nobody opened Friday for a year, or the postbox lost its letters. Each
+        device then tells the new one all it knows."""
+        was = self.state(conn)["born"]
+        if was in (None, born):
             return False
+        self.keep(conn, born=None, heard=0, sent=0, letters=MANY)
+        return True
+
+    def came(self, conn: sqlite3.Connection, born: str | None, letters: Sequence[tuple[int, bytes | None]]) -> bool:
+        """The letters after the last one read, each opened (None: it couldn't be). Whether to ask again at once."""
+        if self.lost(conn, born):
+            return True
+        self.keep(conn, born=born)
+        for n, sent in letters:
+            told: Told = []
+            try:
+                with joined(conn):
+                    if sent is None:
+                        raise ValueError("it isn't sealed with your devices' key")
+                    self.heard(conn, unpacked(sent), told)
+                    self.read(conn, n)
+            except Newer:
+                raise
+            except Exception as error:  # one bad letter mustn't keep the ones after it from being read
+                note(conn, self.user_id, self.clock_ms() // 60_000, "Devices", "A letter from another device of yours "
+                     "couldn't be read", f"{type(error).__name__}: {error}")  # fmt: skip
+                self.read(conn, n)
+            for event, data in told:
+                self.hub.publish(event, data)
+        return False
+
+    def read(self, conn: sqlite3.Connection, n: int) -> None:
+        self.keep(conn, heard=n, letters=self.state(conn)["letters"] + 1)
+
+    def heard(self, conn: sqlite3.Connection, message: dict[str, Any], told: Told) -> None:
+        """What another device said, joined to this week; `told`: what to tell this one's pages once it's saved."""
+        step = Step(conn, self.user_id)
+        if message["device"] == step.device:
+            return
+        if message["v"] > VERSION:
+            raise Newer
         changed = step.hear([Said(*one) for one in message["said"]], self.clock_ms())
+        if message["whole"]:
+            self.keep(conn, letters=0)
         if changed and message["plans"]:
             before = generation(conn, self.user_id) == self.state(conn)["generation"]
             bump_generation(conn, self.user_id)
@@ -163,19 +305,17 @@ class Link:
                 self.keep(conn, generation=generation(conn, self.user_id))
             if self.supervisor is not None:
                 self.supervisor.request(0 if step.last_by() == step.device else WAIT_S, reason="devices")
-        taken = self.plan_heard(conn, step, message["plan"]) if message.get("plan") else False
         if changed:
-            self.hub.publish("items.changed")
-            self.hub.publish("status.changed")
-        return bool(changed) or taken
+            told += [("items.changed", None), ("status.changed", None)]
+        if message.get("plan"):
+            self.plan_heard(conn, step, message["plan"], told)
 
-    def plan_heard(self, conn: sqlite3.Connection, step: Step, plan: dict[str, Any]) -> bool:
+    def plan_heard(self, conn: sqlite3.Connection, step: Step, plan: dict[str, Any], told: Told) -> None:
         if plan["for"] != step.digest() or plan["made"] <= self.state(conn)["made"]:
-            return False
+            return
         now = generation(conn, self.user_id)
         plan_id = take_plan(conn, plan, now, self.user_id)
         self.keep(conn, plan=plan_id, made=plan["made"])
         if self.supervisor is not None:
             self.supervisor.planned_elsewhere(plan_id, now)
-        self.hub.publish("plan.changed", {"plan_id": plan_id, "generation": now})
-        return True
+        told.append(("plan.changed", {"plan_id": plan_id, "generation": now}))
