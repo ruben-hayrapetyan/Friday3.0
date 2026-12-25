@@ -195,6 +195,22 @@ VERBS = {
         True,
         "Read a Google calendar (or, with `mac`, one of the Mac's) or stop, as one kind or per event, trusted or through the inbox.",
     ),
+    "calendar_targets": Verb(
+        "GET",
+        "/api/q/calendar_targets",
+        commands.Empty,
+        False,
+        False,
+        "The calendars an event can be on, each once, as the Mac's event editor lists them: the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's (your Gmail calendar comes in through the Mac, so it's the Mac's there).",
+    ),
+    "calendars_elsewhere": Verb(
+        "GET",
+        "/api/q/calendars_elsewhere",
+        commands.Empty,
+        False,
+        False,
+        "The calendars your other devices read that this one doesn't, for Settings: one of the same name is the same.",
+    ),
     "category_merge": Verb(
         "POST",
         "/api/c/category_merge",

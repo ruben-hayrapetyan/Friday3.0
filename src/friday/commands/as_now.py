@@ -2,15 +2,17 @@
 rows go, and put back once the backup's are in. `main` is the live database, `old` the backup's copy beside it."""
 
 import json
+import secrets
 import sqlite3
 from typing import Any
 
 from friday.commands.backups import RESTORED, YOU
-from friday.commands.eventwrites import event_body, event_digest, own
+from friday.commands.eventwrites import as_known, event_body, event_digest, own
+from friday.commands.lastread import ITS_CALENDARS, now_has
 from friday.core import numbers
 from friday.core.db import one, rows
 from friday.integrations import sync
-from friday.planner.store import event_links, kv_get, kv_set, load_item, load_settings
+from friday.planner.store import kv_get, kv_set, links_here, load_item, load_settings
 
 Row = dict[str, Any]
 
@@ -20,6 +22,7 @@ SETTINGS = ("llm", "phone", "webhooks", "server", "updates")
 KV = frozenset({
     "agent_tokens", "phones", "phone_codes", "iphone_link", "shortcuts_taken", "terms_accepted",  # yours to give
     "google_calendars", "mac_calendars", "mac_events", "mac_window", "gcal_publish",  # what your calendars have
+    "calendars_of",  # and your other devices' (commands/places.py)
     "ai_command", "local_models", "llm_usage", "mac_plan_problem", "publish_failing",  # this computer
     "client_reports", "problems", "server_problems", "demo", "sample_day",
 })  # fmt: skip
@@ -63,6 +66,7 @@ class Now:
             "JOIN main.items i ON i.id = w.item_id JOIN old.items was ON was.id = o.item_id "
             "AND was.created_utc = i.created_utc WHERE o.done_utc IS NULL",
         )
+        self.places = rows(conn, "SELECT * FROM main.event_places")
         self.sent = rows(
             conn,
             "SELECT w.* FROM main.source_writes w JOIN old.source_writes o USING (id, source_id, external_id, op, "
@@ -87,7 +91,7 @@ class Now:
 
     def tie(self, item_id: int) -> Row | None:
         """What ties an event to its copy on a calendar: the copy's input, and the suggestion that says it's this."""
-        link = event_links(self.conn, self.user_id).get(item_id)
+        link = links_here(self.conn, self.user_id).get(item_id)
         if link is None:
             return None
         its = "source_id = ? AND external_id = ?"
@@ -104,6 +108,8 @@ class Now:
         kv_set(self.conn, "sync_now", now_text, self.user_id)
         sync.read_soon(self.conn, self.user_id)
         self.numbers(now_text)
+        if numbers.device(self.conn):  # your other devices leave their calendars alone too (`in_the_backup`)
+            kv_set(self.conn, "went_back", secrets.token_hex(8), self.user_id)
         for r in self.by_phone:  # said again by the phone, a change it made since is one it made, not one to make
             new = insert(self.conn, "command_log", r | {"id": None, "undo": None, "undone_by": None})
             self.conn.execute("UPDATE main.command_log SET undone_by = id WHERE id = ?", [new])
@@ -160,6 +166,11 @@ class Now:
             fields = json.loads(tie["suggestion"]["input"] or "{}") | fields
             tied = {"id": None, "raw_input_id": raw_id, "input": json.dumps(fields)}
             insert(self.conn, "suggestions", tie["suggestion"] | tied)
+        # Which calendar an event is on is for the device that has it to say, and it has said so since the backup
+        self.conn.execute("DELETE FROM main.event_places")
+        for r in self.places:
+            if one(self.conn, "SELECT 1 FROM main.items WHERE id = ?", [r["item_id"]]) is not None:
+                insert(self.conn, "event_places", r)
 
     def integrations(self) -> None:
         """What was sent to a to-do app since isn't sent again. And each connected app's key is kept by its number, in a
@@ -188,6 +199,36 @@ class Now:
         last = max(self.write, held(self.conn, "SELECT max(seq) FROM old.sqlite_sequence WHERE name = 'event_writes'"))
         self.conn.execute("DELETE FROM main.sqlite_sequence WHERE name = 'event_writes'")
         self.conn.execute("INSERT INTO main.sqlite_sequence (name, seq) VALUES ('event_writes', ?)", [last])
+
+
+def went_back(conn: sqlite3.Connection, user_id: int) -> str | None:
+    """Which time you went back to a backup last, on whichever device."""
+    return kv_get(conn, "went_back", None, user_id)
+
+
+def in_the_backup(conn: sqlite3.Connection, were: dict[int, Row], user_id: int, now_text: str) -> None:
+    """You went back on another device: the events on this one's calendars (`were`, before it was heard) are as they
+    were in the backup, and those calendars aren't touched. As when you go back here (`Now.calendars`): what a calendar
+    has that's different now was changed since, and the next reading takes it; one that's gone here comes in anew. One
+    you changed after going back has a change waiting: the calendar gets it as it is here now."""
+    links = links_here(conn, user_id)
+    for item_id, was in were.items():
+        item, link = load_item(conn, item_id, user_id), links.get(item_id) or was["link"]
+        raw = one(conn, "SELECT * FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+                  [link.source_id, link.event_id])  # fmt: skip
+        if raw is None or item is not None and all(getattr(item, k) == was[k] for k in ("status", *ITS_CALENDARS)):
+            continue
+        if one(conn, "SELECT 1 FROM event_writes WHERE item_id = ? AND done_utc IS NULL", [item_id]) is not None:
+            continue
+        if item is None or item.status in ("dropped", "skipped"):
+            conn.execute("DELETE FROM raw_inputs WHERE id = ?", [raw["id"]])  # its suggestions go with it
+            continue
+        said = event_body(item, load_settings(conn, user_id)["time"].timezone or "UTC")
+        content = event_digest(as_known(raw["content"], said, own(item), True))[0]
+        conn.execute("UPDATE raw_inputs SET content = ?, content_hash = '', title = ?, status = 'extracted' "
+                     "WHERE id = ?", [content, item.title, raw["id"]])  # fmt: skip
+        now_has(conn, item_id, own(item) | {"times": {side: said[side] for side in ("start", "end")}})
+    kv_set(conn, "sync_now", now_text, user_id)
 
 
 def stays(key: str) -> bool:

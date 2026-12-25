@@ -36,6 +36,7 @@ from friday.commands.fetching import failing_sources, gone_calendars, returned_c
 from friday.commands.gmail_app import mailboxes
 from friday.commands.google import publish_plan
 from friday.commands.learned import learn_nightly
+from friday.commands.places import SENT_HERE
 from friday.commands.pointless import archive_pointless
 from friday.commands.rating import rate_upcoming
 from friday.commands.refit import prepare_questions
@@ -464,7 +465,8 @@ def send_event_writes(
     write_events(conn, now_utc, user_id, backups.parent, google)  # changes to an account short of the OK wait
     waiting = (
         conn.execute(
-            "SELECT 1 FROM event_writes WHERE user_id = ? AND done_utc IS NULL AND error = ?", [user_id, NEEDS_OK]
+            f"SELECT 1 FROM event_writes w WHERE user_id = ? AND done_utc IS NULL AND error = ? AND {SENT_HERE}",
+            [user_id, NEEDS_OK],
         ).fetchone()
         is not None
     )

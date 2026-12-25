@@ -21,6 +21,7 @@ from friday.core.rows import item_to_row
 from friday.core.textnorm import plain_words
 from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion, your_guess
+from friday.planner.elsewhere import by_id
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import NOTHING, Done, left_after, stand
 from friday.planner.snapshot import EVENTS_SKIPPED, going_ids, with_steps
@@ -187,17 +188,18 @@ def links(ctx: Ctx) -> dict[int, EventLink]:
     return found
 
 
-def saves(ctx: Ctx, source_id: int) -> bool:
-    key = f"writes_to:{source_id}"
+def saves(ctx: Ctx, link: EventLink) -> bool:
+    key = f"writes_to:{link.source_id}:{link.calendar_id if link.elsewhere else ''}"
     if key not in ctx.memo:
-        ctx.memo[key] = writes_to(ctx.conn, ctx.user_id, source_id)
+        ctx.memo[key] = writes_to(ctx.conn, ctx.user_id, link)
     return bool(ctx.memo[key])
 
 
 def calendar_colors(ctx: Ctx) -> dict[str, str]:
     """Each calendar's own color, as a paint, by name: Google's and the Mac's (the Mac's win, as you see them)."""
     if "calendar_colors" not in ctx.memo:
-        found: dict[str, str] = {}
+        others = by_id(ctx.conn, ctx.user_id).values()
+        found = {c.name: paint for c in others if (paint := nearest_pigment(c.color))}
         for key in ("google_calendars", "mac_calendars"):
             for c in kv_get(ctx.conn, key, [], ctx.user_id) or []:
                 paint = nearest_pigment(c.get("color"))
@@ -377,7 +379,7 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
         else None,
         # read from a calendar that takes changes; or on its way to one (made or moved here, not read back yet): the
         # save waiting carries every change (11 Dec: a moved event's Calendar row locked until the calendar read it)
-        "saves_to_calendar": saves(ctx, link.source_id) if link else now is not None,
+        "saves_to_calendar": saves(ctx, link) if link else now is not None,
         "calendar_repeat": calendar_repeat(ctx, item.series_id),
         "category": category.name if category else None,
         "category_color": category.color if category else None,

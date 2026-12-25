@@ -17,6 +17,11 @@ import { accountName, offline, readable, useGoogleAccess } from "./GoogleConnect
 
 export const useCalendars = () => useQuery({ queryKey: ["google_calendars"], queryFn: () => query("google_calendars") })
 export const useMacCalendars = () => useQuery({ queryKey: ["mac_calendars"], queryFn: () => query("mac_calendars") })
+/** Every calendar an event can be on, each once, the way Friday reads it (commands/moving.py), in the color its events
+ * wear: Google's, the Mac's, and those of your other devices. */
+export const useCalendarTargets = () => useQuery({ queryKey: ["calendar_targets"], queryFn: () => query("calendar_targets") })
+/** Those your other devices read into your plan. */
+export const useCalendarsElsewhere = () => useQuery({ queryKey: ["calendars_elsewhere"], queryFn: () => query("calendars_elsewhere") })
 
 export function Calendars({ mac = false }: { mac?: boolean }) {
   const google = useCalendars().data

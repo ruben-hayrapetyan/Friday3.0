@@ -107,7 +107,7 @@ def week(device: Device) -> dict[str, list[Any]]:
                 continue
             row = {k: v for k, v in dict(r).items() if k not in table.here}
             if table.by_entry:
-                row["value"] = json.loads(row["value"])
+                row["value"] = table.value(row)
             found.append(row)
         out[name] = sorted(found, key=lambda r: json.dumps(r, sort_keys=True))
     return out

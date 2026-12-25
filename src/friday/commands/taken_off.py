@@ -5,9 +5,11 @@ being sent (underway) is made again once that went through."""
 import sqlite3
 from typing import Any
 
+from friday.commands.places import ANYONES, queue
 from friday.commands.registry import Ctx
 from friday.commands.writer import Writer
 from friday.core.db import one, rows
+from friday.core.numbers import in_order
 from friday.planner.store import event_links, load_item
 
 
@@ -66,10 +68,7 @@ def made_again(conn: sqlite3.Connection, time: dict[str, Any], user_id: int, now
         [where, time["id"]],
     )
     if not waiting.rowcount:
-        conn.execute(
-            "INSERT INTO event_writes (user_id, item_id, op, calendar_id, queued_utc) VALUES (?, ?, 'save', ?, ?)",
-            [user_id, time["id"], where, now_text],
-        )
+        queue(Writer(conn, user_id), time["id"], "save", now_text, where)
 
 
 def without(db: Writer, job: dict[str, Any], now_text: str) -> None:
@@ -87,7 +86,7 @@ def without(db: Writer, job: dict[str, Any], now_text: str) -> None:
         db.delete("event_writes", {"id": job["id"]})
     for item_id, op in left:
         if not waiting_deletes(db.conn, item_id):
-            db.insert("event_writes", {"item_id": item_id, "op": op, "queued_utc": now_text})
+            queue(db, item_id, op, now_text)
 
 
 def waiting_deletes(conn: sqlite3.Connection, item_id: int) -> list[dict[str, Any]]:
@@ -111,12 +110,20 @@ def sent_delete(conn: sqlite3.Connection, item_id: int, user_id: int) -> str | N
     """Whether a delete that went took the event off its calendar ("gone"), or one just being sent does ("going"),
     with nothing written for the event since: its own, or an earlier time's of its repeat with "this and later" (10
     Nov: that undo was refused once it had reached the calendar)."""
-    sent = f"{TAKING_IT} AND (w.done_utc IS NOT NULL OR w.taken_utc IS NOT NULL) ORDER BY w.id DESC LIMIT 1"
-    delete = one(conn, sent, [item_id, user_id])
-    since = "SELECT 1 FROM event_writes WHERE item_id = ? AND op != 'repeat' AND id > ?"
-    if delete is None or one(conn, since, [item_id, delete["id"]]):
+    sent = f"{TAKING_IT} AND (w.done_utc IS NOT NULL OR w.taken_utc IS NOT NULL) ORDER BY {in_order('w')}"
+    delete = next(iter(rows(conn, sent, [item_id, user_id])[::-1]), None)
+    if delete is None or written_since(conn, item_id, delete):
         return None
     return "gone" if delete["done_utc"] else "going"
+
+
+def written_since(conn: sqlite3.Connection, item_id: int, delete: dict[str, Any], which: str = "1") -> bool:
+    """Whether a change was written for an event after that delete, of those `which` says."""
+    since = (
+        f"SELECT 1 FROM event_writes w, event_writes gone WHERE w.item_id = ? AND w.op != 'repeat' AND gone.id = ? "
+        f"AND ({in_order('w')}) > ({in_order('gone')}) AND {which}"
+    )
+    return one(conn, since, [item_id, delete["id"]]) is not None
 
 
 def put_back(ctx: Ctx, item_id: int) -> bool:
@@ -127,6 +134,9 @@ def put_back(ctx: Ctx, item_id: int) -> bool:
     come back each as an event of its own, not one repeat. Says whether it queued it."""
     item = load_item(ctx.conn, item_id, ctx.user_id)
     link = event_links(ctx.conn, ctx.user_id).get(item_id)
+    for job in rows(ctx.conn, "SELECT id FROM event_writes WHERE item_id = ? AND device = ? AND done_utc IS NULL",
+                    [item_id, ANYONES]):  # fmt: skip
+        ctx.db.delete("event_writes", {"id": job["id"]})
     if item is None or item.status != "todo" or link is None or not link.calendar_id:
         return False
     # deleted while Google couldn't be reached, say: a delete still waiting isn't wanted any more, not of this one
@@ -137,6 +147,5 @@ def put_back(ctx: Ctx, item_id: int) -> bool:
         return False
     if delete == "gone":
         let_go(ctx.conn, item_id, link)
-    save = {"item_id": item_id, "op": "save", "calendar_id": link.calendar_id, "queued_utc": ctx.now_text}
-    ctx.db.insert("event_writes", save)
+    queue(ctx.db, item_id, "save", ctx.now_text, link.calendar_id)
     return True

@@ -1488,14 +1488,24 @@ class AheadEvent(Model):
 
 
 class CalendarTarget(Model):
-    """A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
-    newEventTargets)."""
+    """A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py)."""
 
     id: str
     name: str
     via: Literal["google", "mac"]
     account: str | None = None
     color: str | None = None
+    device: str | None = None  # another device of yours it's saved through, by its name; None: this one
+
+
+class CalendarElsewhere(Model):
+    """A calendar another device of yours reads into your plan (planner/elsewhere.py)."""
+
+    id: str
+    name: str
+    color: str | None
+    account: str | None
+    device: str  # its name
 
 
 class PhonePaint(Model):

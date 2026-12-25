@@ -13397,6 +13397,50 @@
     }
    }
   },
+  "/api/q/calendar_targets": {
+   "get": {
+    "summary": "The calendars an event can be on, each once, as the Mac's event editor lists them: the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's (your Gmail calendar comes in through the Mac, so it's the Mac's there).",
+    "operationId": "calendar_targets",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarTarget"
+         },
+         "type": "array",
+         "title": "Response Calendar Targets"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/calendars_elsewhere": {
+   "get": {
+    "summary": "The calendars your other devices read that this one doesn't, for Settings: one of the same name is the same.",
+    "operationId": "calendars_elsewhere",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarElsewhere"
+         },
+         "type": "array",
+         "title": "Response Calendars Elsewhere"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/changes": {
    "get": {
     "summary": "What the latest plan changed, and which commands (and actors) led to it.",
@@ -18768,6 +18812,55 @@
     ],
     "title": "CalendarDay"
    },
+   "CalendarElsewhere": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "device": {
+      "type": "string",
+      "title": "Device"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color",
+     "account",
+     "device"
+    ],
+    "title": "CalendarElsewhere",
+    "description": "A calendar another device of yours reads into your plan (planner/elsewhere.py)."
+   },
    "CalendarOut": {
     "properties": {
      "now": {
@@ -18985,6 +19078,17 @@
        }
       ],
       "title": "Color"
+     },
+     "device": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Device"
      }
     },
     "additionalProperties": false,
@@ -18995,7 +19099,7 @@
      "via"
     ],
     "title": "CalendarTarget",
-    "description": "A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts\nnewEventTargets)."
+    "description": "A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py)."
    },
    "CategoryMergeInput": {
     "properties": {

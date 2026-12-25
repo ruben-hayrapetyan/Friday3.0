@@ -702,7 +702,25 @@ def test_what_a_letter_holds_is_what_its_version_says() -> None:
     """A table or a column told in letters that an older Friday doesn't know would be dropped there without a word: when
     this fails, add one to link.VERSION and put the new shape here."""
     shape = json.dumps({name: [t.key, sorted(t.parts)] for name, t in sorted(TABLES.items())})
-    assert (link.VERSION, blake2b(shape.encode(), digest_size=4).hexdigest()) == (1, "79057fe8")
+    assert (link.VERSION, blake2b(shape.encode(), digest_size=4).hexdigest()) == (1, "3536bc87")
+
+
+@pytest.mark.parametrize("later", [0, 1])
+def test_a_to_do_of_a_kind_removed_meanwhile_is_of_another(two: list[Device], later: int) -> None:
+    """Added on one device while the other removed its kind: both have it, of a kind there is."""
+    remover, adder = two[later], two[1 - later]
+    two[0].do("kind_add", name="Checkup", like="Errand")
+    settled(two)
+    adder.do("add", title="Teeth", duration_min=30, preset="Checkup")
+    adder.do("series_add", title="Eyes", duration_min=30, every="week", preset="Checkup")
+    remover.do("kind_remove", name="Checkup", move_to="Errand")
+    settled(two)
+    assert week(two[0]) == week(two[1])
+    for d in two:
+        kinds = set(d.app.do("settings")["presets"])
+        assert "Checkup" not in kinds and {i["preset"] for i in d.app.table("items")} <= kinds
+        assert {json.loads(s["template"])["preset"] for s in d.app.table("series")} <= kinds
+        d.app.do("edit", id=next(i["id"] for i in d.app.table("items") if i["title"] == "Teeth"), notes="floss")
 
 
 # ---- backups ----

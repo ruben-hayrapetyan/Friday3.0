@@ -39,26 +39,39 @@ class Table:
     only: frozenset[str] | None = None  # of a table by key, what's kept in step
     never: frozenset[str] = frozenset()  # or what isn't
     by_entry: bool = False  # `value` is taken apart by its entries
+    some: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # by key, the only entries kept in step
 
     def keeps(self, row: Mapping[str, Any]) -> bool:
         """Whether this row is kept in step."""
         return not self.by_entry or (row["key"] not in self.never and (self.only is None or row["key"] in self.only))
 
+    def value(self, row: Mapping[str, Any]) -> Any:
+        """What of a row's value is kept in step."""
+        value = json.loads(row["value"])
+        return {name: value.get(name) for name in self.some[row["key"]]} if row["key"] in self.some else value
+
+    def own(self, row: Mapping[str, Any] | None) -> dict[str, Any]:
+        """And what of it is this device's own."""
+        if row is None or row.get("key") not in self.some:
+            return {}
+        return {name: v for name, v in json.loads(row["value"]).items() if name not in self.some[row["key"]]}
+
 
 # Choices and notes of yours Friday keeps beside your settings. What it finds out by itself (what it learned, ratings,
 # plans tried), each device finds.
 CHOSEN = frozenset({
-    "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "chroma_colors", "conflicts_answered",
-    "devices", "event_categories", "event_holds", "event_holds_loose", "events_going", "events_kept",
-    "events_skipped", "events_through", "events_you_go_to", "friction", "friday_only_events", "imported_todos",
-    "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept", "not_duplicates",
-    "ongoing_projects", "order_choices", "order_refused", "pointless_archived", "project_options", "project_order",
-    "project_rest", "rule_readings", "rule_wins", "rules_held", "rules_learned_free", "setup_done", "sleep_skipped",
-    "step_waits", "steps_any_time", "terms_accepted", "tips_closed", "tour_offered", "week_notes",
+    "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "calendars_of", "chroma_colors",
+    "conflicts_answered", "devices", "event_categories", "event_holds", "event_holds_loose", "events_going",
+    "events_kept", "events_skipped", "events_through", "events_you_go_to", "friction", "friday_only_events",
+    "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept",
+    "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "pointless_archived", "project_options",
+    "project_order", "project_rest", "rule_readings", "rule_wins", "rules_held", "rules_learned_free",
+    "series_calendars", "setup_done", "sleep_skipped", "step_waits", "steps_any_time", "terms_accepted",
+    "tips_closed", "tour_offered", "week_notes", "went_back",
 })  # fmt: skip
 # Settings of one device: what runs it, and what it's connected to
 OWN = frozenset({
-    "claude", "engine", "gcal", "gmail", "google", "ingest", "jobs", "llm", "mac_plan", "phone", "server", "shortcuts",
+    "claude", "engine", "gmail", "google", "ingest", "jobs", "llm", "mac_plan", "phone", "server", "shortcuts",
     "sources", "updates", "webhooks",
 })  # fmt: skip
 
@@ -97,7 +110,13 @@ TABLES: dict[str, Table] = {
     "vacation_ticks": Table(parts={ONCE: ("date", "item_id")}),
     "pace_periods": Table(),
     "zones": Table(),
-    "settings": Table(key=("key",), here=("version", "updated_utc"), never=OWN, by_entry=True),
+    # Your events' calendars, which only the device that has them sees (commands/places.py): where each event is, and
+    # the changes to them, with how the sending went, which that device says
+    "event_places": Table(key=("item_id", "device")),
+    "event_writes": Table(parts={"went": ("calendar_id", "rule", "tries", "error", "taken_utc", "done_utc")}),
+    # Which calendars a device reads is its own; where the events you make go is one choice
+    "settings": Table(key=("key",), here=("version", "updated_utc"), never=OWN, by_entry=True,
+                      some={"gcal": ("new_events_to",)}),
     "kv": Table(key=("key",), only=CHOSEN, by_entry=True),
 }  # fmt: skip
 
@@ -262,7 +281,7 @@ class Step:
 
     def parts(self, tbl: str, row: Mapping[str, Any]) -> dict[str, str]:
         if TABLES[tbl].by_entry:
-            return entries(json.loads(row["value"]))
+            return entries(TABLES[tbl].value(row))
         found: dict[str, Row] = defaultdict(dict)
         for column in self.columns[tbl]:
             found[self.part_of[tbl, column.name]][column.name] = row[column.name]
@@ -308,7 +327,8 @@ class Step:
             return None
         parts = self.stands(tbl, key)
         if TABLES[tbl].by_entry:
-            return {"value": json.dumps(whole(parts))}
+            own = TABLES[tbl].own(self.row(tbl, key))
+            return {"key": json.loads(key)[0], "value": json.dumps(own | whole(parts) if own else whole(parts))}
         row = {c.name: c.default for c in self.columns[tbl]}
         for part, said in parts.items():
             if part != THERE and said is not None:
@@ -489,8 +509,7 @@ class Step:
         changes = {at: (was, now) for at, (was, now) in done.items() if self.differs(was, now)}
         for (tbl, key), (was, now) in changes.items():
             if now is None:
-                clause, params = self.where(tbl, key)
-                self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
+                self.take_out(tbl, key)
             elif was is not None and any(was[c] != now[c] for c in TABLES[tbl].parts.get(ONCE, ())):
                 self.set_free(tbl, key)
         for (tbl, key), (_, now) in changes.items():
@@ -500,7 +519,8 @@ class Step:
 
     def differs(self, was: Row | None, now: Row | None) -> bool:
         if was is None or now is None:
-            return was is not now
+            nothing = was is None or ("value" in was and TABLES["settings"].own(was) == json.loads(was["value"]))
+            return now is not None or not nothing
         if "value" in now:
             return json.loads(was["value"]) != json.loads(now["value"])
         return any(was[c] != v for c, v in now.items())
@@ -533,8 +553,15 @@ class Step:
         """This device's own rows of a table gone, before it hears another's."""
         for r in rows(self.conn, f"SELECT * FROM {tbl} WHERE user_id = ?", [self.user_id]):
             if TABLES[tbl].keeps(r):
-                clause, params = self.where(tbl, text([r[c] for c in TABLES[tbl].key]))
-                self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
+                self.take_out(tbl, text([r[c] for c in TABLES[tbl].key]))
+
+    def take_out(self, tbl: str, key: str) -> None:
+        """A row gone, but for what of it is this device's own."""
+        clause, params = self.where(tbl, key)
+        if own := TABLES[tbl].own(self.row(tbl, key)):
+            self.conn.execute(f"UPDATE {tbl} SET value = ? WHERE {clause}", [json.dumps(own), *params])
+        else:
+            self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
 
     def twins(self, tbl: str, key: str, was: Row | None) -> set[str]:
         """The rows that are the same thing as this one is, or was: whether they're there hangs on it."""

@@ -260,8 +260,8 @@ HERE = {
     "google_calendars", "integrations_now", "iphone_link", "learned_energy", "learned_weights_since", "llm_usage",
     "local_models", "mac_calendars", "mac_events", "mac_plan_problem", "mac_reminders", "mac_sync_now", "mac_window",
     "meals_decided", "next_cold", "next_stability", "other_way", "phones", "planned_late", "problems", "provisional",
-    "publish_failing", "repeats_day_start_from", "restored", "rule_clashes", "series_calendars", "server_problems",
-    "set_aside_twins", "shortcuts_taken", "suggestions_restored", "sync_now", "tips_shown", "to_review",
+    "publish_failing", "repeats_day_start_from", "restored", "rule_clashes", "server_problems", "set_aside_twins",
+    "shortcuts_taken", "suggestions_restored", "sync_now", "tips_shown", "to_review",
     "update_checked", "update_later", "update_newer", "update_notes", "update_refused", "update_seen",
     "update_test_user",
 }  # fmt: skip

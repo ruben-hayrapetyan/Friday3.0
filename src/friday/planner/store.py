@@ -9,6 +9,7 @@ from friday.core.db import one, rows
 from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.settings import DEFAULTS, WORK_TEMPLATES, known, stored_value
+from friday.planner.elsewhere import Place, places
 
 
 def load_settings(conn: sqlite3.Connection, user_id: int = 1) -> dict[str, Any]:
@@ -73,10 +74,21 @@ class EventLink:
     calendar_id: str | None  # Google's id for the calendar, or EventKit's
     event_id: str
     kind: str = "gcal"  # "gcal" or "mac"
+    elsewhere: Place | None = None  # on a calendar only another device of yours has (`source_id` 0: none here)
 
 
 def event_links(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, EventLink]:
-    """Each event read from a calendar, by item id: the latest suggestion that made or changed it says where."""
+    """Each event on a calendar, by item id, this device's own or another of yours."""
+    found = {
+        k: EventLink(0, at.calendar.name, at.calendar.id, at.event_id, at.calendar.kind, at)
+        for k, at in places(conn, user_id).items()
+        if at.calendar is not None and at.calendar.kind in ("gcal", "mac") and at.event_id
+    }
+    return found | links_here(conn, user_id)
+
+
+def links_here(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, EventLink]:
+    """Each event read from a calendar here, by item id: the latest suggestion that made or changed it says where."""
     found = rows(
         conn,
         "SELECT s.item_id, r.external_id, src.id AS source_id, src.name, src.kind, "

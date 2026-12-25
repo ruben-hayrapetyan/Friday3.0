@@ -40,6 +40,7 @@ from friday.commands.fields import (
     update_item,
     with_alert,
 )
+from friday.commands.places import MAKES_IT, queue
 from friday.commands.registry import Ctx, command, query
 from friday.commands.taken_off import put_back
 from friday.commands.timer import stop_timer
@@ -87,6 +88,7 @@ from friday.core.time import (
     to_local,
     to_utc,
 )
+from friday.planner.elsewhere import places
 from friday.planner.hidden import hidden_series
 from friday.planner.store import area_names, event_links, kv_get, load_item
 
@@ -244,13 +246,9 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     if item.series_id is not None:
         raise FieldError("id", f"{item.title} repeats already; change how in its drawer")
     link = event_links(ctx.conn, ctx.user_id).get(item.id or 0)
-    made_here = link is not None and written_before_linked(ctx, item.id or 0)
+    made_here = link is not None and friday_made(ctx, item.id or 0)
     if link is not None and not made_here:
-        if (
-            link.kind not in ("gcal", "mac")
-            or not link.event_id
-            or not writes_to(ctx.conn, ctx.user_id, link.source_id)
-        ):
+        if link.kind not in ("gcal", "mac") or not link.event_id or not writes_to(ctx.conn, ctx.user_id, link):
             raise FieldError("id", f"{item.title} comes from {link.calendar or 'your calendar'}: make it repeat there")
         # the repeat's id in the calendar: Google's event, or EventKit's identifier (an occurrence's start dropped)
         found = re.match(r"^(.*)@\d+$", link.event_id) if link.kind == "mac" else None
@@ -303,17 +301,15 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     return series_out(ctx, series_id)
 
 
-def written_before_linked(ctx: Ctx, item_id: int) -> bool:
+def friday_made(ctx: Ctx, item_id: int) -> bool:
     """An event Friday made and saved to a calendar, rather than one read from it (8 Nov, a user: one made here and
     then made to repeat was handed to Google to repeat, and Friday showed one time until the next read, or for good
-    when it doesn't read that calendar): its first save was queued before anything tied it to the calendar's event."""
-    found = one(
-        ctx.conn,
-        "SELECT 1 AS yes FROM event_writes w WHERE w.item_id = ? AND w.op = 'save' AND w.queued_utc <= ("
-        "SELECT min(s.created_utc) FROM suggestions s WHERE s.item_id = ? AND s.status = 'accepted') LIMIT 1",
-        [item_id, item_id],
-    )
-    return found is not None
+    when it doesn't read that calendar): a save of it went to make it there."""
+    if (at := places(ctx.conn, ctx.user_id, item_id).get(item_id)) is not None and at.calendar is not None:
+        return at.ours  # on another device's calendar, which knows (commands/places.py)
+    if item_id not in event_links(ctx.conn, ctx.user_id):
+        return False
+    return one(ctx.conn, f"SELECT 1 FROM event_writes w WHERE w.item_id = ? AND {MAKES_IT}", [item_id]) is not None
 
 
 def repeat_in_calendar(ctx: Ctx, item: Any, event_id: str, rule: str) -> SeriesOut:
@@ -327,7 +323,7 @@ def repeat_in_calendar(ctx: Ctx, item: Any, event_id: str, rule: str) -> SeriesO
     series_id = mirror(ctx, row, batch, f"gcal:{event_id}", rule)
     on = format_local(to_local(parse_utc(item.start_utc), ctx.tz))[:10]
     ctx.db.update("items", {"id": item.id}, {"series_id": series_id, "occurrence_date": on, "occurrence_n": 1})
-    ctx.db.insert("event_writes", {"item_id": item.id, "op": "repeat", "rule": rule, "queued_utc": ctx.now_text})
+    queue(ctx.db, item.id, "repeat", ctx.now_text, rule=rule)
     return series_out(ctx, series_id)
 
 
@@ -1020,13 +1016,13 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
         [series_id, ctx.today.isoformat()],
     )
     time = next((r["id"] for r in found if r["id"] in links), None)
-    if time is None or not writes_to(ctx.conn, ctx.user_id, links[time].source_id):
+    if time is None or not writes_to(ctx.conn, ctx.user_id, links[time]):
         return False  # kept in Friday only: the calendar still repeats it
     for r in rows(ctx.conn, "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE i.series_id = ? "
                   "AND w.op = 'end_repeat' AND w.done_utc IS NULL AND w.taken_utc IS NULL", [series_id]):  # fmt: skip
         ctx.db.delete("event_writes", {"id": r["id"]})  # an earlier end not sent yet: this one replaces it
     rule = f"UNTIL={last:%Y%m%d}" if last else ""
-    ctx.db.insert("event_writes", {"item_id": time, "op": "end_repeat", "rule": rule, "queued_utc": ctx.now_text})
+    queue(ctx.db, time, "end_repeat", ctx.now_text, rule=rule)
     return True
 
 

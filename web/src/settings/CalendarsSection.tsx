@@ -11,12 +11,11 @@ import { useTogether } from "./together"
 import { useSettings } from "@/hooks/queries"
 import { whose } from "@/lib/aiName"
 import { mergeTargets } from "@/lib/categories"
-import { newEventTargets } from "@/lib/calendars"
 import { PIGMENTS, pigment } from "@/lib/pigments"
 import { useLook } from "@/theme/LookProvider"
 import { CalendarChoice, saying } from "./calendarChoice"
 import { useAi } from "./AiConnect"
-import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
+import { Calendars, useCalendarTargets, useCalendars, useCalendarsElsewhere, useMacCalendars } from "./Calendars"
 import { accountName, useGoogleAccess } from "./GoogleConnect"
 import { IN_PAGE } from "@/api/wire"
 import { computerWords, keyWords, leftOut, useOnLinux } from "@/host"
@@ -43,6 +42,8 @@ interface CalendarLook {
   colors: Record<string, string>
   toolbar: string[]
 }
+
+type Reading = { id: string; name: string; color?: string | null }
 
 interface Gap {
   before_min: number
@@ -102,16 +103,17 @@ export function CalendarsSection() {
   const save = useCommand("settings_set", { label: () => "Saved" })
   const together = useTogether("settings_set")
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
-  // Every calendar a new event can go to: Google's and the Mac's, each once, the way Friday reads it (lib/calendars.ts).
-  const targets = newEventTargets(useCalendars().data ?? [], here)
+  const targets = useCalendarTargets().data ?? []
+  const elsewhere = useCalendarsElsewhere().data ?? [] // read by another device of yours, and planned around here too
   const google = (useCalendars().data ?? []).filter((c) => c.on)
   const mac = here.filter((c) => c.on && !google.some((g) => g.name === c.name))
-  const reading = [...google, ...mac] // what the plan shows, by name
+  const reading: Reading[] = [...google, ...mac] // what the plan shows, by name
   const accounts = (useGoogleAccess()?.accounts ?? []).map((a) => a.email)
   const several = accounts.length > 1
   const lost = (c: (typeof google)[number]) => !accounts.includes(c.account ?? "") // listed before its account was known
   const of = (account: string) => google.filter((c) => (c.account ?? "") === account || (account === accounts[0] && lost(c)))
-  const groups: [string | null, typeof reading][] = several ? [...accounts.map((a): [string, typeof reading] => [accountName(a), of(a)]), [computerWords("On this Mac", linux), mac]] : [[null, reading]]
+  const others = [...new Set(elsewhere.map((c) => c.device))].map((device): [string, Reading[]] => [`On ${device}`, elsewhere.filter((c) => c.device === device)])
+  const groups: [string | null, Reading[]][] = [...(several ? [...accounts.map((a): [string, Reading[]] => [accountName(a), of(a)]), [computerWords("On this Mac", linux), mac] as [string, Reading[]]] : [[null, reading] as [null, Reading[]]]), ...others]
   if (!settings) return null
   const busy = settings.busy as Busy
   const look = settings.calendar_look as CalendarLook
@@ -121,7 +123,8 @@ export function CalendarsSection() {
   const around = <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
   const categories = <Categories value={settings.categories as CategorySettings} onSave={(value) => save({ key: "categories", value })} />
   const head = <SectionHead title="Calendars" note="What Friday plans around, and how your events look." />
-  if (IN_PAGE) return [head, around, categories].map((part, i) => <Fragment key={i}>{part}</Fragment>) // no calendars but Friday's own (host.ts)
+  // a page by itself has no calendars but Friday's own (host.ts), until another device of yours says it has some
+  if (IN_PAGE && !elsewhere.length) return [head, around, categories].map((part, i) => <Fragment key={i}>{part}</Fragment>)
   return (
     <>
       {head}
@@ -132,7 +135,7 @@ export function CalendarsSection() {
       </Field>
       {around}
       <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
-        {reading.length === 0 ? (
+        {reading.length + elsewhere.length === 0 ? (
           <span className="fr-kicker">{linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
         ) : (
           groups.map(([label, list]) => (
@@ -183,7 +186,7 @@ export function CalendarsSection() {
           ))
         )}
       </Field>
-      {!leftOut("mac-calendars", linux, here.length > 0) && (
+      {!IN_PAGE && !leftOut("mac-calendars", linux, here.length > 0) && (
         <Field name={computerWords("This Mac’s calendars", linux)} note="Choose which ones Friday reads and whether their events skip the Inbox. Switching one off removes its events until you switch it back on.">
           <Calendars mac />
         </Field>
@@ -198,7 +201,7 @@ export function CalendarsSection() {
             ...targets.map((t) => ({
               value: t.id,
               label: <CalendarName name={t.name} color={t.color} light={light} />,
-              hint: t.account && t.account !== t.name ? (t.via === "mac" ? computerWords(`${t.account}, through this Mac`, linux) : accountName(t.account)) : t.via === "mac" ? computerWords("Through this Mac", linux) : undefined,
+              hint: through(t, linux),
             })),
           ]}
         />
@@ -213,6 +216,14 @@ export function CalendarsSection() {
       {categories}
     </>
   )
+}
+
+/** Whose a calendar is, and what a new event goes through where that isn't Google. */
+function through(t: { name: string; account?: string | null; via: string; device?: string | null }, linux: boolean): string | undefined {
+  const whose = t.account && t.account !== t.name ? t.account : null
+  if (t.via !== "mac") return whose ? accountName(whose) : undefined
+  const by = t.device ? `through ${t.device}` : computerWords("through this Mac", linux)
+  return whose ? `${whose}, ${by}` : by[0].toUpperCase() + by.slice(1)
 }
 
 function Toggle({ on, onToggle, label, hint }: { on: boolean; onToggle: () => void; label: string; hint: string }) {

@@ -11,8 +11,8 @@ import { FitLine } from "@/components/Fit"
 import { CalendarName } from "@/components/fr/CalendarName"
 import { Icon, Menu, Seg, Switch } from "@/components/fr/controls"
 import { useItem, useSettings } from "@/hooks/queries"
-import { categoryPaint, newEventTargets } from "@/lib/calendars"
-import { useCalendars, useMacCalendars } from "@/settings/Calendars"
+import { categoryPaint } from "@/lib/calendars"
+import { useCalendarTargets } from "@/settings/Calendars"
 import { useWhatIf, whatIf } from "@/whatif/store"
 import { useCommand } from "@/hooks/useCommand"
 import { placeEvent } from "@/hooks/useDrop"
@@ -115,12 +115,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const lastDay = draft.allDay ? addDays(draft.end.slice(0, 10), -1) : day
   // Where a new event is saved (26 Oct: they stayed only in Friday, and wore no color): your choice here, else
   // Settings' "New events go to". It wears that calendar's color until a category or a color of its own says else.
-  const settings = useSettings().data as { gcal?: { new_events_to?: string | null }; categories?: { categories?: { color: string; pattern: string }[] }; calendar_look?: { colors?: Record<string, string> } } | undefined
-  // Google's calendars and the Mac's, each once, the way Friday reads it (lib/calendars.ts): your Gmail calendar comes
-  // in through the Mac, so a new event goes there through the Mac app (27 Oct).
-  // each in the color you gave it in Settings, as its events wear it (the phone's list too: moving.calendar_targets)
-  const chosen = settings?.calendar_look?.colors ?? {}
-  const writable = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? []).map((c) => ({ ...c, color: chosen[c.name] ?? c.color }))
+  const settings = useSettings().data as { gcal?: { new_events_to?: string | null }; categories?: { categories?: { color: string; pattern: string }[] } } | undefined
+  const writable = useCalendarTargets().data ?? []
   const accounts = new Set(writable.map((c) => c.account)).size
   // An event you have can move to another calendar: one only in Friday, or on a calendar Friday writes to (and not a
   // calendar's own repeat, which moves in its calendar). The same list as a new event's.

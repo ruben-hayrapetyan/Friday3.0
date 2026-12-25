@@ -129,7 +129,7 @@ def snapshot_of(ctx: Ctx) -> PhoneSnapshot:
         next=next_starts(plan(ctx, RangeInput()).blocks, todos),  # the To-do page's horizon, from now
         done_today=done_today(ctx),
         late=[*said.late_items, *said.slipping],
-        calendar_targets=calendar_targets(ctx),
+        calendar_targets=calendar_targets(ctx, Empty()),
         later=later.model_copy(update={"sessions": [], "day_hours": {}}),  # the week has what was done
         past=past,
         past_from=past_from.isoformat(),

@@ -6,9 +6,12 @@ from pathlib import Path
 import pytest
 
 from friday.commands.backups import backup
+from friday.commands.places import queue
+from friday.commands.writer import Writer
 from friday.core import numbers
 from friday.core.db import connect
-from friday.core.numbers import ALIKE, EACH, MOST_DEVICES, alike, begin, device
+from friday.core.numbers import ALIKE, EACH, MOST_DEVICES, alike, begin, device, in_order, place_of
+from friday.core.time import format_utc
 from friday.devices.changes import TABLES
 from tests.commands.helpers import App, new_app
 
@@ -133,3 +136,45 @@ def test_going_back_to_a_backup_leaves_the_number_and_what_was_given(app: App, t
     assert device(app.conn) == 7
     assert ids(app) == []
     assert add(app, "two") == first + 1
+
+
+# ---- which change to a calendar came later ----
+
+
+@pytest.mark.parametrize("clocks", [(0, 0), (0, -7), (-7, 0), (0, 90)])
+def test_a_change_to_a_calendar_comes_after_those_known_when_it_was_made(
+    two: tuple[App, App], clocks: tuple[int, int]
+) -> None:
+    """Made in one minute, or by a device whose clock is behind: whichever device's number is higher (25 Dec: an event
+    the phone wanted back after the laptop had deleted it from Google stayed deleted there)."""
+    for app, number in zip(two, (7, 8), strict=True):
+        begin(app.conn, number)
+        app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00")
+    made, now = [], two[0].now_utc
+    for turn in (1, 0, 0, 1, 0, 1, 1):
+        app = two[turn]
+        item = ids(app)[0]
+        queue(Writer(app.conn, 1), item, "save", format_utc(now + clocks[turn]))
+        (row,) = (r for r in app.table("event_writes") if r["id"] not in made)
+        made.append(row["id"])
+        other = two[1 - turn]
+        kept = row | {"item_id": ids(other)[0]}
+        other.conn.execute(f"INSERT INTO event_writes ({', '.join(kept)}) VALUES ({', '.join('?' * len(kept))})",
+                           [*kept.values()])  # fmt: skip
+    for app in two:
+        found = app.conn.execute(f"SELECT id FROM event_writes w ORDER BY {in_order('w')}")
+        assert [r[0] for r in found] == made
+        assert sorted(app.table("event_writes"), key=place_of) == [
+            next(r for r in app.table("event_writes") if r["id"] == n) for n in made]  # fmt: skip
+
+
+def test_changes_numbered_before_there_were_devices_come_before_the_others(two: tuple[App, App]) -> None:
+    app, _ = two
+    app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00")
+    now = format_utc(app.now_utc)
+    for _ in range(3):
+        queue(Writer(app.conn, 1), 1, "save", now)
+    begin(app.conn, 7)
+    queue(Writer(app.conn, 1), 1, "save", now)
+    found = [r[0] for r in app.conn.execute(f"SELECT id FROM event_writes w ORDER BY {in_order('w')}")]
+    assert found == [1, 2, 3, 7 * EACH + 4]

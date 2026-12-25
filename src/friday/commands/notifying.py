@@ -12,6 +12,7 @@ from friday.api.commands import RangeInput
 from friday.api.types import Empty
 from friday.api.views import EventAlert, InboxWaiting, ItemOut, NotificationsOut
 from friday.commands.eventwrites import realerted
+from friday.commands.fields import links
 from friday.commands.queries import plan, status
 from friday.commands.registry import Ctx, query
 from friday.core.db import rows
@@ -61,7 +62,10 @@ def rung_here(ctx: Ctx, e: ItemOut) -> bool:
         return False
     if not e.calendar:
         return True
-    item = None if e.saves_to_calendar else load_item(ctx.conn, e.id, ctx.user_id)
+    link = links(ctx).get(e.id)
+    if e.saves_to_calendar or link is not None and link.elsewhere is not None:
+        return False  # on another device's calendar: whose alert it is, only that one can tell, and it rings it
+    item = load_item(ctx.conn, e.id, ctx.user_id)
     return item is not None and realerted(ctx.conn, item)
 
 

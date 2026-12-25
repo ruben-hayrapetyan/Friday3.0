@@ -18,6 +18,7 @@ from friday.core.time import UNIT_MIN, parse_local, to_local, to_utc
 from friday.ingest.ics import whole_days
 
 FIELDS = ("title", "location", "alert_min")
+ITS_CALENDARS = (*FIELDS, "start_utc", "end_utc")  # what an event's calendar has of it
 
 
 def accepted(conn: sqlite3.Connection, item_id: int) -> list[tuple[int, str, dict[str, Any]]]:

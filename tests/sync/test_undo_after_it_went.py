@@ -340,6 +340,22 @@ def test_a_change_made_before_the_event_was_there_is_undone_there_too(app: App, 
     assert made["summary"] == after["title"] and (made.get("location") or None) == after["location"]
 
 
+def test_and_one_made_while_it_was_only_in_friday(app: App) -> None:
+    """Changed, put on a calendar, and the change undone: the calendar was given the event with it."""
+    google, _ = dentist(app)
+    app.do("add", title="Chess", when="fixed", start="2026-10-21T19:00", end="2026-10-21T20:00", calendar="")
+    chess = max(r["id"] for r in app.table("items"))
+    edited = change(app, "edit", id=chess, title="Chess with Sam", start="2026-10-21T21:00", end="2026-10-21T22:00")
+    app.at("2026-10-19T09:01")
+    app.do("event_calendar", id=chess, calendar=WORK)
+    send(app, google)
+    assert there(google, WORK)[1:] == [("Chess with Sam", "2026-10-21T21:00")]
+    app.do("undo", command_id=edited)
+    app.at("2026-10-19T09:02")
+    send(app, google)
+    assert there(google, WORK)[1:] == [("Chess", "2026-10-21T19:00")]
+
+
 def test_and_one_made_before_a_deleted_event_was_back_there(app: App) -> None:
     google, item = dentist(app)
     dropped = change(app, "drop", id=item)

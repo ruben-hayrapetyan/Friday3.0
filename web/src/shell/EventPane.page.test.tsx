@@ -241,8 +241,8 @@ describe("an event What if made", () => {
 // 24 Dec, the user's answer: guests and a video call were left behind without a word when an event went to another
 // service's calendar (Friday can't take them along: they're the service's own)
 describe("the Calendar menu says what stays behind", () => {
-  const google = (id: string, name: string, more: object = {}) => ({ id, name, writable: true, on: true, account: "you@school.edu", color: null, ...more })
-  const CALENDARS = { calendars: [google("classes", "Classes"), google("research", "Research")], google_calendars: [google("classes", "Classes"), google("research", "Research")], mac_calendars: [{ ...google("home", "Home"), account: "iCloud", type: "caldav" }] }
+  const target = (id: string, name: string) => ({ id, name, via: "google", account: "you@school.edu", color: null, device: null })
+  const CALENDARS = { calendar_targets: [target("classes", "Classes"), target("research", "Research"), { ...target("home", "Home"), via: "mac", account: "iCloud" }] }
   const at = (detail: object) => open(gym({ calendar: "Classes", saves_to_calendar: true }), { ...CALENDARS, item: { item: { id: 7, title: "Gym", start: "2026-11-12T14:00", end: "2026-11-12T15:00" }, blocks: [], ...detail } })
   const lines = () => screen.getAllByRole("option").map((o) => [...o.querySelectorAll(".fr-menu-hint")].map((h) => h.textContent))
   const behind = "Its 3 guests and video call stay behind"

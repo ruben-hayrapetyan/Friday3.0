@@ -10,9 +10,11 @@ from friday.api.commands import Changed, UndoInput
 from friday.commands.calendars import read_as_undone
 from friday.commands.eventwrites import queue_event_write
 from friday.commands.items import back_to_its_app
+from friday.commands.lastread import ITS_CALENDARS
 from friday.commands.moving import move
+from friday.commands.places import MAKES_IT, queue
 from friday.commands.registry import Ctx, command
-from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
+from friday.commands.series import end_in_calendar, ends_of, friday_made, reread_repeat, template_title
 from friday.commands.taken_off import put_back
 from friday.commands.underway import being_made
 from friday.commands.writer import CantUndo, LaterCommands, StaleUndo
@@ -166,19 +168,16 @@ def on_a_calendar(ctx: Ctx, changes: list[dict[str, Any]]) -> set[int]:
 
 
 def made_with_it(ctx: Ctx, logged: dict[str, Any], changes: list[dict[str, Any]]) -> list[int]:
-    """The events the undone change was made to while they waited to be made on their calendar: made there with it, so
-    it queued no write of its own to undo (24 Dec, the audit: Friday said 3pm again, and Google kept 5pm for good). A
-    change that came from the calendar, or that you accepted from it, is the calendar's: it's asked about again."""
+    """The events the undone change was made to before they were on their calendar: made there with it, so it queued no
+    write of its own to undo (24 Dec, the audit: Friday said 3pm again, and Google kept 5pm for good). A change that
+    came from the calendar, or that you accepted from it, is the calendar's: it's asked about again."""
     if logged["actor"].startswith("sync:") or any(c["table"] == "suggestions" for c in changes):
         return []
     wrote = {c["after"]["item_id"] for c in changes if c["table"] == "event_writes" and c["op"] == "insert"}
-    changed = {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"}
-    made = (
-        "SELECT 1 FROM event_writes WHERE item_id = ? AND op = 'save' AND calendar_id IS NOT NULL "
-        "AND queued_utc <= ? AND done_utc >= ? LIMIT 1"
-    )
-    at = logged["at_utc"]
-    return [i for i in sorted(changed - wrote) if one(ctx.conn, made, [i, at, at]) is not None]
+    changed = {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"
+               and any(c["before"].get(k) != c["after"].get(k) for k in ITS_CALENDARS)}  # fmt: skip
+    made = f"SELECT 1 FROM event_writes w WHERE w.item_id = ? AND {MAKES_IT} AND w.done_utc IS NOT NULL"
+    return [i for i in sorted(changed - wrote) if one(ctx.conn, made, [i]) is not None]
 
 
 def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str, Any]], made_with: list[int]) -> None:
@@ -190,7 +189,8 @@ def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str,
             and c["before"]["status"] == "todo" and c["after"]["status"] == "dropped"]  # fmt: skip
     for item_id in gone:
         item = load_item(ctx.conn, item_id, ctx.user_id)
-        if item is not None and (item_id in asked or written_before_linked(ctx, item_id)):
+        here_only = item_id not in event_links(ctx.conn, ctx.user_id)
+        if item is not None and (item_id in asked or here_only or friday_made(ctx, item_id)):
             queue_event_write(ctx, item, "delete")
     deleted = {w["item_id"] for w in sent if w["op"] in ("delete", "delete_from")}
     # Whatever is back here goes back there, whichever delete took it: one for several ("this and later"), or its own,
@@ -210,7 +210,7 @@ def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str,
             continue
         if write["op"] in ("repeat", "end_repeat"):
             repeat_as_it_was(ctx, write["item_id"], changes)
-        elif write["rule"] is not None:  # where it was before (moving.queue)
+        elif write["rule"] is not None:  # where it was before (moving.move)
             move(ctx, item, write["rule"])
         elif write["op"] == "move":  # sent by a version that didn't keep where it was
             raise FieldError("command_id", f"{item.title} is on its new calendar: move it back in its Calendar row")
@@ -224,8 +224,7 @@ def repeat_as_it_was(ctx: Ctx, item_id: int, changes: list[dict[str, Any]]) -> N
     row = ctx.db.fetch("items", {"id": item_id}) or {}
     if row["series_id"] is None:
         day = to_local(parse_utc(row["start_utc"]), ctx.tz)
-        ctx.db.insert("event_writes", {"item_id": item_id, "op": "end_repeat", "rule": f"UNTIL={day:%Y%m%d}",
-                                       "queued_utc": ctx.now_text})  # fmt: skip
+        queue(ctx.db, item_id, "end_repeat", ctx.now_text, rule=f"UNTIL={day:%Y%m%d}")
         return
     key = {"id": row["series_id"]}
     was = next((c["before"] for c in changes if c["table"] == "series" and c["key"] == key and c.get("before")), None)

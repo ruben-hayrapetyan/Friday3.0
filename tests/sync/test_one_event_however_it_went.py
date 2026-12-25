@@ -312,8 +312,7 @@ def test_a_new_event_undone_that_never_got_there_isnt_made_after_all(app: App, w
 @pytest.mark.parametrize("gone", ["drop", "undo"])
 def test_a_new_event_taken_back_and_wanted_again_when_its_answer_was_lost(app: App, lost: Any, gone: str) -> None:
     google = dentist_made_and_unheard_of(app, lost)
-    added = app.conn.execute("SELECT max(id) FROM command_log WHERE command = 'add'").fetchone()[0]
-    payload = {"id": dentist(app)} if gone == "drop" else {"command_id": added}
+    payload = {"id": dentist(app)} if gone == "drop" else {"command_id": app.results[-1].command_id}
     taken_back = app.full(gone, payload=payload, provisional=False).command_id
     round_of(app, google)  # it's there: its delete goes next
     round_of(app, google)

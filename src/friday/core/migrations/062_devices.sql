@@ -39,3 +39,21 @@ CREATE TABLE touched (
   key TEXT NOT NULL,
   PRIMARY KEY (tbl, key)
 ) STRICT;
+
+-- Which calendar each event is on, said by the device that has that calendar, for those that can't see it
+-- (commands/places.py). What it has there: `event_id`; `also`, the other calendars it's on, by id; `has`, its guests,
+-- its call and its files (commands/lastread.what_it_has); `ours`, whether Friday made it there rather than read it.
+CREATE TABLE event_places (
+  user_id INTEGER NOT NULL DEFAULT 1,
+  item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
+  device INTEGER NOT NULL,
+  calendar TEXT,  -- its id in that device's list (kv `calendars_of`)
+  event_id TEXT,
+  also TEXT NOT NULL DEFAULT '[]',
+  has TEXT,
+  ours INTEGER NOT NULL DEFAULT 0 CHECK (ours IN (0, 1)),
+  PRIMARY KEY (item_id, device)
+) STRICT;
+
+-- Which of your devices sends a change to a calendar: the one that has it. NULL: a Friday on its own.
+ALTER TABLE event_writes ADD COLUMN device INTEGER;

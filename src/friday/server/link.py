@@ -20,8 +20,11 @@ import zlib
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+from friday.commands.kinds import without_removed
+from friday.commands.places import own_to_send, tell
 from friday.commands.registry import bump_generation
 from friday.commands.settings import loosened_too, plan_wanted
+from friday.commands.taken_back import calendars_told
 from friday.core import among, numbers
 from friday.core.among import DEVICES
 from friday.core.db import joined, rows
@@ -130,6 +133,8 @@ class Link:
             if (secret := among.get(conn, among.SECRET)) is None:
                 among.put(conn, among.SECRET, secret := secrets.token_hex(32))
                 step = Step(conn, self.user_id)
+                own_to_send(conn, step.device)
+                tell(conn, self.user_id)
                 step.watch()
                 self.call(conn, step.device, name)
                 step.say(self.clock_ms())
@@ -189,6 +194,8 @@ class Link:
             for message in messages:  # before this device has said anything itself: their plan is for their week
                 if message.get("plan"):
                     self.plan_heard(conn, step, message["plan"], told)
+            own_to_send(conn, step.device)
+            tell(conn, self.user_id)
             step.watch()
             brought = step.say(self.clock_ms())
             if brought:  # not in their plan, nor any of yours: it's planned, and the others told so
@@ -254,6 +261,7 @@ class Link:
             return self.letter(conn, Step(conn, self.user_id), self.state(conn))
 
     def letter(self, conn: sqlite3.Connection, step: Step, state: dict[str, Any]) -> Letter | None:
+        tell(conn, self.user_id)
         step.say(self.clock_ms())
         said, upto = step.mine_since(state["sent"])
         if whole := state["letters"] >= MANY:
@@ -322,8 +330,11 @@ class Link:
             return
         if message["v"] > VERSION:
             raise Newer
+        said = [Said(*one) for one in message["said"]]
         wanted = plan_wanted(conn, self.user_id)
-        changed = step.hear([Said(*one) for one in message["said"]], self.clock_ms())
+        with calendars_told(conn, said, self.clock_ms() // 60_000, self.user_id):
+            changed = step.hear(said, self.clock_ms())
+            without_removed(conn, self.clock_ms() // 60_000, self.user_id)
         loosened_too(conn, wanted, self.user_id)
         if message["whole"]:
             self.keep(conn, letters=0)

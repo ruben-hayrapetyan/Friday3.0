@@ -24,7 +24,7 @@ FIRST_DAY = date(2000, 1, 1).toordinal()
 
 NUMBERED = {
     "areas", "items", "series", "dependencies", "pins", "progress", "completions", "meals", "naps", "sleep_marks",
-    "vacations", "vacation_ticks", "pace_periods", "zones",
+    "vacations", "vacation_ticks", "pace_periods", "zones", "event_writes",
 }  # fmt: skip
 # What makes a row the same thing on any device, where that's known
 SAME = {
@@ -66,11 +66,25 @@ def alike(table: str, same: Sequence[Any]) -> int | None:
     return ALIKE + ((zlib.crc32(str(series).encode()) % 2**30) << 22) + (days << 6) + nth
 
 
+def in_order(of: str = "event_writes") -> str:
+    """SQL for the order changes to your calendars were made in, on whichever device: by the minute, then by how many
+    the device knew of, its own and the others' (`number_for`). One made alike on each is a time's first."""
+    return f"{of}.queued_utc, iif({of}.id < {ALIKE}, {of}.id % {EACH}, 0), {of}.id"
+
+
+def place_of(write: Mapping[str, Any]) -> tuple[str, int, int]:
+    """`in_order` of one row."""
+    return write["queued_utc"], write["id"] % EACH if write["id"] < ALIKE else 0, write["id"]
+
+
 def number_for(conn: sqlite3.Connection, table: str, values: Mapping[str, Any]) -> int | None:
     """The number of a row about to be made; None leaves it to SQLite, as in a Friday on its own."""
     if table not in NUMBERED or values.get("id") is not None or (mine := device(conn)) is None:
         return None
     same = [values.get(column) for column in SAME.get(table, ())]
+    # a new event for a calendar is one, whichever device made that time of its repeat ahead
+    if table == "event_writes" and values["op"] == "save" and values["calendar_id"] and values["item_id"] >= ALIKE:
+        same = [values["item_id"], values["calendar_id"]]
     if same and None not in same:
         found = alike(table, same)
         if found is not None and not one(conn, f"SELECT 1 FROM {table} WHERE id = ?", [found]):
@@ -79,6 +93,9 @@ def number_for(conn: sqlite3.Connection, table: str, values: Mapping[str, Any]) 
     kept = one(conn, "SELECT last FROM numbered WHERE tbl = ?", [table])
     there = one(conn, f"SELECT max(id) AS last FROM {table} WHERE id BETWEEN ? AND ?", [low, low + EACH - 1])
     last = max(low, kept["last"] if kept else 0, (there["last"] if there else None) or 0)
+    if table == "event_writes":  # after every one known here, so which came later shows (`in_order`)
+        known = one(conn, "SELECT max(id % ?) AS n FROM event_writes WHERE id < ?", [EACH, ALIKE])
+        last = max(last, low + ((known["n"] if known else None) or 0))
     conn.execute(
         "INSERT INTO numbered (tbl, last) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET last = excluded.last",
         [table, last + 1],

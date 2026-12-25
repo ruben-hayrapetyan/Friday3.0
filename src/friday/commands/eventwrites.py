@@ -30,6 +30,7 @@ from friday.api.types import Empty
 from friday.commands.calendars import editable
 from friday.commands.copies import tie
 from friday.commands.lastread import last_read, now_has, read_times, times_in
+from friday.commands.places import ANYONES, queue
 from friday.commands.registry import Ctx, command
 from friday.commands.taken_off import back_here, let_go, made_again, went_through, without
 from friday.commands.underway import as_made, finish, new_event_id, take, touched, unheard, wait
@@ -38,12 +39,14 @@ from friday.commands.writer import Writer
 from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text
 from friday.core.items import Item
+from friday.core.numbers import device
 from friday.core.plain import kept, passing, status_of
 from friday.core.recurrence import local_rule
 from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.ingest.ics import beside
+from friday.planner.elsewhere import by_id
 from friday.planner.hidden import MAX_TRIES
-from friday.planner.store import event_links, kv_get, load_item, load_settings
+from friday.planner.store import EventLink, event_links, kv_get, links_here, load_item, load_settings
 from friday.sync import gcal, google_auth
 
 EDITING = (google_auth.EVENTS_SCOPE,)
@@ -56,6 +59,10 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
     if item.when != "fixed" or item.id is None or ctx.actor.startswith("sync:"):
         return False
     link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    if link is None and op == "delete" and device(ctx.conn) is not None and item.event_kind != "shove":
+        # another device of yours may have put it on a calendar just now: gone from there too (taken_back.as_changed)
+        queue(ctx.db, item.id, op, ctx.now_text, device=ANYONES)
+        return False
     was = None  # one made on a calendar now: "", it was only in Friday, where an undo puts it back (undo.py)
     if link is None:
         was = ""
@@ -74,10 +81,9 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
         )
         if waiting:
             return False  # it's still to be made, and is made as it is then: a second would make it twice
-    elif not writes_to(ctx.conn, ctx.user_id, link.source_id):
+    elif not writes_to(ctx.conn, ctx.user_id, link):
         return False
-    ctx.db.insert("event_writes", {"item_id": item.id, "op": op, "calendar_id": target, "rule": was,
-                                   "queued_utc": ctx.now_text})  # fmt: skip
+    queue(ctx.db, item.id, op, ctx.now_text, target, was)
     return True
 
 
@@ -124,12 +130,16 @@ def new_event_calendars(conn: sqlite3.Connection, user_id: int) -> set[str]:
     """The calendars a new event can be saved to: Google's, through your accounts, and the Mac's that may be changed,
     through the Mac app (27 Oct: your Gmail calendar comes in through the Mac, so a new event goes there that way)."""
     google = {c["id"] for c in kv_get(conn, "google_calendars", [], user_id)}
-    return google | mac_calendar_ids(conn, user_id)
+    others = {c.id for c in by_id(conn, user_id).values() if c.writable}
+    return google | mac_calendar_ids(conn, user_id) | others
 
 
-def writes_to(conn: sqlite3.Connection, user_id: int, source_id: int) -> bool:
-    """Whether changes here go back to the event's calendar: a Google one or one of the Mac's that may be changed."""
-    source = one(conn, "SELECT kind, config FROM sources WHERE id = ?", [source_id])
+def writes_to(conn: sqlite3.Connection, user_id: int, link: EventLink) -> bool:
+    """Whether changes here go back to the event's calendar: a Google one or one of the Mac's that may be changed, by
+    this device or by the one that has it."""
+    if link.elsewhere is not None:
+        return link.elsewhere.calendar is not None and link.elsewhere.calendar.saves
+    source = one(conn, "SELECT kind, config FROM sources WHERE id = ?", [link.source_id])
     if source is None or source["kind"] not in ("gcal", "mac"):
         return False
     config = json.loads(source["config"])
@@ -292,10 +302,7 @@ def deleted_meanwhile(conn: sqlite3.Connection, item_id: int, user_id: int, now_
     item = load_item(conn, item_id, user_id)
     if item is None or item.status not in ("dropped", "skipped"):
         return False
-    conn.execute(
-        "INSERT INTO event_writes (user_id, item_id, op, queued_utc) VALUES (?, ?, 'delete', ?)",
-        [user_id, item_id, format_utc(now_utc)],
-    )
+    queue(Writer(conn, user_id), item_id, "delete", format_utc(now_utc))
     return True
 
 
@@ -309,10 +316,7 @@ def changed_meanwhile(conn: sqlite3.Connection, made: Item, tz: str, user_id: in
     before, now = (event_body(i, tz) | {"description": ""} for i in (made, item))  # a change never sends notes
     if before == now:
         return False
-    conn.execute(
-        "INSERT INTO event_writes (user_id, item_id, op, queued_utc) VALUES (?, ?, 'save', ?)",
-        [user_id, item.id, format_utc(now_utc)],
-    )
+    queue(Writer(conn, user_id), item.id or 0, "save", format_utc(now_utc))
     return True
 
 
@@ -346,7 +350,7 @@ def send(
     user_id: int,
 ) -> None:
     item = load_item(conn, job["item_id"], user_id)
-    link = event_links(conn, user_id).get(job["item_id"])
+    link = links_here(conn, user_id).get(job["item_id"])
     tz = settings["time"].timezone
     if link is not None and link.kind != "gcal":
         return  # queued before its calendar turned out to be the Mac's: nothing to send to Google
@@ -526,10 +530,7 @@ def land(conn: sqlite3.Connection, item_id: int, link: Any, to: str, now_utc: in
     or Google), or kept only in Friday."""
     let_go(conn, item_id, link)
     if to:
-        conn.execute(
-            "INSERT INTO event_writes (user_id, item_id, op, calendar_id, queued_utc) VALUES (?, ?, 'save', ?, ?)",
-            [user_id, item_id, to, format_utc(now_utc)],
-        )
+        queue(Writer(conn, user_id), item_id, "save", format_utc(now_utc), to)
         return
     only_friday(conn, user_id, item_id, True)
 

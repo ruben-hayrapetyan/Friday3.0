@@ -3288,6 +3288,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/calendar_targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendars an event can be on, each once, as the Mac's event editor lists them: the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's (your Gmail calendar comes in through the Mac, so it's the Mac's there). */
+        get: operations["calendar_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/calendars_elsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendars your other devices read that this one doesn't, for Settings: one of the same name is the same. */
+        get: operations["calendars_elsewhere"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/changes": {
         parameters: {
             query?: never;
@@ -5497,6 +5531,22 @@ export interface components {
             wake: string;
             vacation?: components["schemas"]["VacationDay"] | null;
         };
+        /**
+         * CalendarElsewhere
+         * @description A calendar another device of yours reads into your plan (planner/elsewhere.py).
+         */
+        CalendarElsewhere: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Color */
+            color: string | null;
+            /** Account */
+            account: string | null;
+            /** Device */
+            device: string;
+        };
         /** CalendarOut */
         CalendarOut: {
             /** Now */
@@ -5553,8 +5603,7 @@ export interface components {
         };
         /**
          * CalendarTarget
-         * @description A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
-         *     newEventTargets).
+         * @description A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py).
          */
         CalendarTarget: {
             /** Id */
@@ -5570,6 +5619,8 @@ export interface components {
             account?: string | null;
             /** Color */
             color?: string | null;
+            /** Device */
+            device?: string | null;
         };
         /** CategoryMergeInput */
         CategoryMergeInput: {
@@ -21941,6 +21992,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepeatFound"][];
+                };
+            };
+        };
+    };
+    calendar_targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarTarget"][];
+                };
+            };
+        };
+    };
+    calendars_elsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarElsewhere"][];
                 };
             };
         };
