@@ -13,6 +13,7 @@ import { FirstMinute } from "@/dialogs/FirstMinute"
 import { SetupDialog } from "@/dialogs/Setup"
 import { useToast } from "@/components/Toasts"
 import { runUpdateAct } from "@/updates/updates"
+import { AI_HERE } from "@/host"
 import { useNow, useStatus } from "@/hooks/queries"
 import { runCommand, undoLast } from "@/hooks/useCommand"
 import { type Selection, useDrop } from "@/hooks/useDrop"
@@ -241,6 +242,7 @@ export function useHostActions() {
       case "search":
         return setDialog(again("search") ? null : "search")
       case "ask":
+        if (!AI_HERE) return
         return again("ask") ? setDialog(null) : askClaude()
       case "drawer":
         toPlan()
