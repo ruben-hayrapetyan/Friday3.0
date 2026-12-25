@@ -386,6 +386,56 @@ def test_answered_on_both_the_later_stands_and_its_there_once(
     assert decided(two[0]) == [(f"{said[1]}ed", title)]
 
 
+@pytest.mark.parametrize("hears_first", [False, True])
+@pytest.mark.parametrize("first", [0, 1])
+@pytest.mark.parametrize("said", [("accept", "reject"), ("reject", "accept")])
+def test_the_later_is_the_one_given_later_not_the_one_heard_of_later(
+    two: list[Device],  # noqa: F811
+    first: int,
+    hears_first: bool,
+    said: tuple[str, str],
+) -> None:
+    """Both asleep for an hour after you answered on them."""
+    read(two[0], PS5)
+    settled(two)
+    for n, (d, answer) in enumerate(zip([two[first], two[1 - first]], said, strict=True)):
+        d.app.now_utc += 5 * (n + 1)
+        d.do(f"suggestion_{answer}", id=asked(d)["PS5"]["id"])
+    for d in two:
+        d.app.now_utc += 60
+    if hears_first:
+        two[1].post.send()
+        two[0].post.hear(0)
+    as_one(two)
+    assert decided(two[0]) == [(f"{said[1]}ed", "PS5")]
+
+
+@pytest.mark.parametrize("did", ["drop", "done", "edit", "all"])
+@pytest.mark.parametrize("first", [0, 1])
+def test_a_repeat_accepted_on_both_is_there_once_whatever_you_did_with_it_meanwhile(
+    two: list[Device],  # noqa: F811
+    first: int,
+    did: str,
+) -> None:
+    """25 Dec: accepted on both apart, and its first time dropped on one of them, the repeat was there twice."""
+    read(two[0], SALSA)
+    settled(two)
+    here = two[first]
+    here.do("suggestion_accept", id=asked(here)["Salsa"]["id"])
+    times = sorted((i["occurrence_date"], i["id"]) for i in here.app.table("items"))
+    for _, of in times if did == "all" else times[:1]:
+        here.do(*(("edit",) if did == "edit" else ("done",) if did == "done" else ("drop",)), id=of,
+                **({"title": "Salsa, the first"} if did == "edit" else {}))  # fmt: skip
+    there = two[1 - first]
+    there.app.now_utc = here.app.now_utc = here.app.now_utc + 5
+    there.do("suggestion_accept", id=asked(there)["Salsa"]["id"])
+    as_one(two)
+    for d in two:
+        days = [i["occurrence_date"] for i in d.app.table("items") if i["status"] == "todo"]
+        assert days and len(set(days)) == len(days)
+        assert len([s for s in d.app.table("series") if s["active"]]) == 1
+
+
 @pytest.mark.parametrize("on", [0, 1])
 def test_accepted_on_one_and_undone_on_the_other_its_accepted(two: list[Device], on: int) -> None:  # noqa: F811
     """An Undo takes back what you did there, not what you did here."""
@@ -418,6 +468,25 @@ def test_one_accepted_as_the_laptop_reads_it_again_is_there_once(two: list[Devic
     as_one(two)
     (item,) = [i for i in laptop.app.table("items") if i["status"] == "todo"]
     assert item["due_utc"] == "2026-10-26T21:00Z"
+
+
+@pytest.mark.parametrize("fields", [PS5, SALSA, FAIR], ids=["to-do", "repeat", "event"])
+def test_what_you_just_accepted_isnt_asked_again_by_a_reading_from_before(two: list[Device], fields: Any) -> None:  # noqa: F811
+    """25 Dec: accepted on the phone as the laptop read its letter again, a repeat was asked about again on the phone
+    until the laptop had heard, and accepted there it was there twice."""
+    laptop, phone = two
+    title = fields["title"]
+    first = read(laptop, fields, letter="m1")
+    settled(two)
+    phone.do("suggestion_accept", id=asked(phone)[title]["id"])
+    laptop.conn.execute("UPDATE suggestions SET status = 'superseded' WHERE id = ?", [first])
+    read(laptop, fields | {"notes": "Bring a pen"}, letter="m1")
+    laptop.post.send()
+    phone.post.hear(0)
+    assert asked(phone) == {}
+    as_one(two)
+    days = [i["occurrence_date"] for i in phone.app.table("items")]
+    assert days and len(set(days)) == len(days)
 
 
 def test_answered_as_its_source_went(two: list[Device]) -> None:  # noqa: F811

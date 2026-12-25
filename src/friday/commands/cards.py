@@ -66,6 +66,15 @@ def tell_cards(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None
                          list(row.values()))  # fmt: skip
 
 
+def answers_told(conn: sqlite3.Connection) -> None:
+    """What you just answered here to what was read here, on its card: said later, it would look like you answered it
+    then, after what you answered elsewhere meanwhile."""
+    said, there = (", ".join(f"{of}{c}" for c in SAYS) for of in ("s.", "cards."))
+    mine = "FROM suggestions s WHERE s.id = cards.id"
+    conn.execute(f"UPDATE cards SET ({', '.join(SAYS)}) = (SELECT {said} {mine}) "
+                 f"WHERE EXISTS (SELECT 1 {mine} AND ({said}) IS NOT ({there}))")  # fmt: skip
+
+
 def answers_heard(conn: sqlite3.Connection, step: Step, said: Sequence[Said], now_utc: int, user_id: int = 1) -> None:
     """What you answered elsewhere to what was read here, written down here."""
     heard = sorted({json.loads(s.key)[0] for s in said if s.tbl == "cards"})
@@ -76,7 +85,7 @@ def answers_heard(conn: sqlite3.Connection, step: Step, said: Sequence[Said], no
         if card is not None and card["input"] != s["input"] and s["status"] == "pending":
             ctx.db.update("suggestions", {"id": s["id"]}, {"input": card["input"]})  # a tag renamed, a kind removed
         write_down(ctx, step, s)
-    if own:
+    if heard:  # and what's new to this device is weighed against what you have here, as if it was read here
         set_aside_waiting(conn, ctx.settings, user_id, now_utc, write_asked(ctx))
 
 
@@ -104,11 +113,11 @@ def write_down(ctx: Ctx, step: Step, suggestion: dict[str, Any]) -> None:
 def not_made(ctx: Ctx, suggestion: dict[str, Any], item_id: int) -> None:
     """What an answer that doesn't stand had made goes; what it changed of yours is yours."""
     item = ctx.db.fetch("items", {"id": item_id})
-    if suggestion["command"] != "add" or suggestion["duplicate_of"] or item is None or item["status"] != "todo":
+    if suggestion["command"] != "add" or suggestion["duplicate_of"] or item is None:
         return
-    if item["series_id"] is not None and json.loads(suggestion["input"]).get("every"):
+    if item["series_id"] is not None and json.loads(suggestion["input"]).get("every"):  # whatever became of one time
         series_delete(ctx, SeriesDeleteInput(id=item["series_id"]))
-    else:
+    elif item["status"] == "todo":
         drop(ctx, ItemRef(id=item_id))
 
 

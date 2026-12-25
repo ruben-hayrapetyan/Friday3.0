@@ -206,6 +206,6 @@ def test_the_inbox_leaves_a_scan_where_it_is(app: App) -> None:
     found = {s["origin"]: s["source_text"] for s in app.do("inbox")["suggestions"]}
     app.conn.set_trace_callback(None)
     assert found == {"Scan.pdf": None, "Chem.txt": "Lab 4 due Friday."}
-    (query,) = [q for q in asked if "r.media_type" in q and "s.status = 'pending'" in q]
+    (query,) = [q for q in asked if "r.media_type" in q and "'pending'" in q]
     got = [r["content"] for r in app.conn.execute(query)]
     assert sorted(len(c or "") for c in got) == [0, len("Lab 4 due Friday.")]

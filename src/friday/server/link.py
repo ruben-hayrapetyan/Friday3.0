@@ -20,7 +20,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
-from friday.commands.cards import answers_heard, tags_heard, tell_cards
+from friday.commands.cards import answers_heard, answers_told, tags_heard, tell_cards
 from friday.commands.kinds import without_removed
 from friday.commands.places import own_to_send, tell
 from friday.commands.registry import bump_generation
@@ -255,6 +255,7 @@ class Link:
 
     def noted(self, conn: sqlite3.Connection) -> None:
         """What you just changed, as of now: said later, it would look like you changed it then."""
+        answers_told(conn)
         Step(conn, self.user_id).say(self.clock_ms())
 
     def to_send(self, conn: sqlite3.Connection) -> Letter | None:
