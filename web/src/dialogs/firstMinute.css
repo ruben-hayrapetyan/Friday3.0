@@ -27,3 +27,5 @@ textarea.fm-box { min-height: 290px; padding: 12px 14px; font-size: 15px; line-h
   textarea.fm-box { min-height: 170px; }
   .fm-got { padding-top: 0; }
 }
+.fm-in.fm-join { width: min(460px, 100%); gap: 22px; justify-items: start; }
+.fm-join .dv-col { width: 100%; }

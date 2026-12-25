@@ -39,8 +39,9 @@ let linux = false
 /** A Friday inside this page (change 1), with no computer of its own to work with: what it can't do isn't offered. A
  * page may read only its own site, so nothing is connected and no AI asked; closed, it runs nothing and tells nothing. */
 const NOT_IN_A_PAGE = new Set(["notifications", "phone", "tokens", "updates", "ai", "bring"])
+const ONLY_IN_A_PAGE = new Set(["devices"]) // until a computer's own Friday can join them too
 /** Whether that section of Settings, or question of Setup's, is here. */
-export const isHere = (id: string): boolean => !(IN_PAGE && NOT_IN_A_PAGE.has(id))
+export const isHere = (id: string): boolean => (IN_PAGE ? !NOT_IN_A_PAGE.has(id) : !ONLY_IN_A_PAGE.has(id))
 
 /** Whether an AI can be asked anything from here, once one is chosen. */
 export const AI_HERE = !IN_PAGE

@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { beforeEach, expect, it, vi } from "vitest"
+import { FROM_THE_BUILD } from "@/api/wire"
 import { Toasts } from "@/components/Toasts"
 import { ShellProvider } from "@/shell/ShellContext"
 import { friday } from "@/test/friday"
@@ -12,10 +13,10 @@ import { FirstMinute } from "./FirstMinute"
 
 beforeEach(() => localStorage.clear())
 
-async function opened() {
+async function opened(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const closed = vi.fn()
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <Toasts>
         <MemoryRouter>
           <ShellProvider today={(await friday.q<{ now: string }>("calendar")).now.slice(0, 10)}>
@@ -91,4 +92,16 @@ it("keeps what you've written, answers and all, when the page is closed part way
   expect((box as HTMLTextAreaElement).value).toBe("Study group 7-9\nHaircut 3pm")
   expect((await group("On a day")).textContent).toContain("Study groupTuesday, 7–9pm")
   await waitFor(() => expect(plan().textContent).toBe("One question first")) // the haircut's
+})
+
+it("can join your other device while Friday is still loading, and goes back to what you wrote", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(["status"], await friday.q<object>("status"), { updatedAt: FROM_THE_BUILD })
+  const { user, box } = await opened(client)
+  await user.type(box, "Lab notebook")
+  expect(screen.getByText("Friday is loading: type away")).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Already use Friday on another device?" }))
+  expect(await screen.findByRole("textbox", { name: "Already use Friday on another device?" })).toBeTruthy()
+  await user.click(screen.getByRole("button", { name: "Back" }))
+  expect((screen.getByRole("textbox", { name: "What's on your plate?" }) as HTMLTextAreaElement).value).toBe("Lab notebook")
 })

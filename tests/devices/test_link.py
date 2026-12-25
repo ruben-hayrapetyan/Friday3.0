@@ -20,14 +20,33 @@ from friday.core.problems import kept
 from friday.devices.changes import TABLES, Step
 from friday.devices.postbox import INVITED_S, YEAR, served
 from friday.server import link, worker
+from friday.server.carrier import Carrier, seal
 from friday.server.link import OVER, WAIT_S, packed
-from friday.server.post import Post, seal
+from friday.server.post import LONGEST_S, UNREACHED, UPDATED_S, Fetch, Open, Post, Seal
 from tests.devices.devices import as_it_says, week
 from tests.page.test_planner import Here
 
 
 class Time:
     now = 1000.0
+
+
+class NoInternet:
+    def request(self, *_: Any, **__: Any) -> httpx.Response:
+        raise httpx.ConnectError("no internet")
+
+
+class Carried:
+    """What a device does at the postbox (server/post.py), each to its end."""
+
+    def __init__(self, post: Post, at: Any) -> None:
+        self.post, self.at = post, at
+
+    def invite(self, name: str) -> dict[str, Any]:
+        return Carrier(self.at).run(self.post.invite(name, "https://friday.example/"))
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *given, **more: Carrier(self.at).run(getattr(self.post, name)(*given, **more))
 
 
 class Device(Here):
@@ -41,8 +60,9 @@ class Device(Here):
         self.step = Step(self.conn)
         self.made = 0  # plans it made itself
         self.fast = 0.0  # how many seconds ahead its clock is
-        self.page.link.clock_ms = lambda: int((self.app.now_utc * 60 + Time.now + self.fast) * 1000)
-        self.post = Post(self.page.link, self.page.services.connection, postbox)
+        self.link = self.page.devices.post.link
+        self.link.clock_ms = lambda: int((self.app.now_utc * 60 + Time.now + self.fast) * 1000)
+        self.post = Carried(self.page.devices.post, postbox)
 
     def makes_its_plan(self) -> None:
         self.wait()
@@ -60,15 +80,10 @@ class Device(Here):
             self.made += 1
 
     def state(self) -> dict[str, Any]:
-        return self.page.link.state(self.conn)
+        return self.link.state(self.conn)
 
     def shown(self) -> list[tuple[str, str, str]]:
         return [(b["title"], b["start"], b["end"]) for b in self.ask("plan")["blocks"]]
-
-
-class NoInternet:
-    def request(self, *_: Any, **__: Any) -> httpx.Response:
-        raise httpx.ConnectError("no internet")
 
 
 class Clock:
@@ -92,7 +107,7 @@ class Around:
 
     def letters(self, device: Device) -> list[bytes | None]:
         """All that's at the postbox for this device's box, opened."""
-        keys = device.page.link.keys(device.conn)
+        keys = device.link.keys(device.conn)
         assert keys is not None
         return [said for _, said in device.post.letters(keys, 0, 0)[1]]
 
@@ -123,9 +138,13 @@ def two(around: Around) -> list[Device]:
 def join(first: Device, *others: Device, bring: bool = True) -> None:
     """Nine words read off the first and typed on each of the others."""
     for other in others:
-        whose = other.post.look(" ".join(first.post.invite("Laptop")))
-        assert whose == first.page.link.names(first.conn)[str(first.step.device)]
+        whose = other.post.look(" ".join(first.post.invite("Laptop")["words"]))
+        assert whose["name"] == first.link.names(first.conn)[str(first.step.device)]
         other.post.join("Phone", bring)
+
+
+def words(device: Device) -> str:
+    return " ".join(device.post.invite("Laptop")["words"])
 
 
 def share(devices: list[Device]) -> None:
@@ -161,7 +180,7 @@ def test_a_device_joins_with_what_it_has_or_without(around: Around, bring: bool)
     assert (settings["clock"], settings["school"]) == ("24h", True)  # the first one's, for all
     assert laptop.shown() == phone.shown()
     for d in (laptop, phone):
-        assert d.page.link.names(d.conn) == {"7": "Laptop", "8": "Phone"}
+        assert d.link.names(d.conn) == {"7": "Laptop", "8": "Phone"}
     for d in (laptop, phone):
         as_it_says(d)
     assert week(laptop) == week(phone)
@@ -175,6 +194,23 @@ def test_joining_shows_the_plan_there_is_at_once(around: Around) -> None:
     phone.made = 0
     join(laptop, phone, bring=False)
     assert phone.shown() == laptop.shown() != []
+
+
+@pytest.mark.parametrize("planned", [True, False])
+def test_what_it_brings_is_planned_too(around: Around, planned: bool) -> None:
+    """It shows the others' plan at once, and that has none of what's brought: it plans for all of them then, once."""
+    laptop, phone = around.device(), around.device()
+    laptop.do("add", text="essay due tue 17:00 ~2h")
+    if planned:
+        laptop.makes_its_plan()
+    phone.do("add", text="buy strings due wed 17:00 ~1h")
+    phone.makes_its_plan()
+    laptop.made = phone.made = 0
+    join(laptop, phone)
+    settled([laptop, phone])
+    assert laptop.shown() == phone.shown()
+    assert phone.blocks() == {"essay", "buy strings"}
+    assert phone.made == 1 and laptop.made == (not planned)
 
 
 def test_a_repeat_and_a_tag_both_had_are_one(around: Around) -> None:
@@ -291,10 +327,11 @@ def test_what_didnt_arrive_is_sent_again(two: list[Device]) -> None:
     laptop, phone = two
     laptop.do("add", text="essay due tue 17:00 ~2h")
     there, laptop.post.at = laptop.post.at, NoInternet()
-    for ask in (laptop.post.send, laptop.post.hear):
-        with pytest.raises(httpx.ConnectError):
-            ask()
+    assert laptop.post.send() is False
+    assert [laptop.post.hear() for _ in range(7)] == [2, 4, 8, 16, 32, LONGEST_S, LONGEST_S]  # when to try again
+    assert laptop.page.devices.post.devices()["reached"] is False
     laptop.post.at = there
+    assert laptop.post.hear(0) == 0 and laptop.page.devices.post.devices()["reached"] is True
     laptop.do("add", text="lab report due wed 17:00 ~1h")
     settled(two)
     assert week(laptop) == week(phone)
@@ -307,16 +344,16 @@ def test_its_own_come_back_changes_nothing(two: list[Device]) -> None:
     laptop.makes_its_plan()
     laptop.post.send()
     laptop.told.clear()
-    laptop.page.link.keep(laptop.conn, heard=0)  # as when others wrote meanwhile: it reads its own too
+    laptop.link.keep(laptop.conn, heard=0)  # as when others wrote meanwhile: it reads its own too
     laptop.post.hear(0)
-    assert laptop.told == [] and laptop.post.send() is False
+    assert laptop.told == [] and laptop.state()["heard"] > 0
 
 
 def test_what_it_sent_itself_isnt_fetched_again(two: list[Device]) -> None:
     laptop, phone = two
     laptop.do("add", text="essay due tue 17:00 ~2h")
     laptop.post.send()
-    keys, heard = laptop.page.link.keys(laptop.conn), laptop.state()["heard"]
+    keys, heard = laptop.link.keys(laptop.conn), laptop.state()["heard"]
     assert keys is not None and laptop.post.letters(keys, heard, 0)[1] == []
     laptop.do("add", text="milk")
     phone.do("add", text="bread")
@@ -353,8 +390,8 @@ def test_a_friday_on_its_own_has_nothing_to_send(around: Around) -> None:
     alone.do("add", text="essay due tue 17:00 ~2h")
     alone.makes_its_plan()
     alone.page.minute()
-    assert alone.post.send() is False
-    alone.post.hear()
+    alone.post.at = None  # nothing's asked of any postbox
+    assert alone.post.send() is True and alone.post.hear() == LONGEST_S
     assert alone.app.table("among") == [{"name": "number", "value": "7"}]
     assert alone.app.table("in_step") == alone.app.table("touched") == []
 
@@ -398,12 +435,12 @@ def test_any_day_with_two_devices_ends_with_one_plan(two: list[Device], seed: in
 
 def test_the_words_are_good_once_for_fifteen_minutes(around: Around) -> None:
     laptop, phone, tablet = around.device(), around.device(), around.device()
-    words = " ".join(laptop.post.invite("Laptop"))
+    words = " ".join(laptop.post.invite("Laptop")["words"])
     phone.post.look(words)
     with pytest.raises(FieldError, match=OVER):
         tablet.post.look(words)
     phone.post.join("Phone", bring=False)
-    words = " ".join(laptop.post.invite("Laptop"))
+    words = " ".join(laptop.post.invite("Laptop")["words"])
     around.clock.now += INVITED_S + 1
     with pytest.raises(FieldError, match=OVER):
         tablet.post.look(words)
@@ -414,38 +451,67 @@ def test_the_words_are_good_once_for_fifteen_minutes(around: Around) -> None:
 
 def test_words_are_read_however_theyre_typed(around: Around) -> None:
     laptop, phone = around.device(), around.device()
-    words = laptop.post.invite("Laptop")
-    assert len(words) == 9
+    words = laptop.post.invite("Laptop")["words"]
+    assert len(words) == 9  # what's mistyped doesn't use them up
     with pytest.raises(FieldError, match="“frend” isn't one of the words"):
         phone.post.look(" ".join([*words[:4], "frend", *words[5:]]))
     with pytest.raises(FieldError, match="That's 8 words. There are nine"):
         phone.post.look(" ".join(words[:8]))
-    assert phone.post.look("  " + ",\n".join(w.title() for w in words) + ". ") == "Laptop"  # and they weren't used up
+    assert phone.post.look("  " + ",\n".join(w.title() for w in words) + ". ")["name"] == "Laptop"
+
+
+def test_it_says_how_many_to_dos_are_here_already(around: Around) -> None:
+    laptop, phone = around.device(), around.device()
+    for text in ("essay due tue 17:00 ~2h", "milk", "Statistics MWF 10-10:50", "Study group tue 19:00-21:00"):
+        phone.do("add", text=text)
+    phone.do("series_add", title="Gym", duration_min=60, every="day")
+    phone.do("done", id=phone.do("add", text="bread")["result"]["item"]["id"])
+    phone.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=690, due_offset_min=840,
+             min_min=20, ideal_min=30, max_min=45)  # fmt: skip
+    here = {"name": "Laptop", "todos": 3, "events": 2}  # the Gym is one, and so is Statistics
+    assert phone.post.look(words(laptop)) == here
+
+
+@pytest.mark.parametrize("bring", [True, False])
+def test_one_that_asked_for_words_of_its_own_can_still_join(around: Around, bring: bool) -> None:
+    """Add a device was pressed on the new one: nobody typed its words."""
+    laptop, phone = around.device(), around.device()
+    laptop.do("add", text="essay due tue 17:00 ~2h")
+    phone.do("add", text="milk")
+    phone.post.invite("Phone")
+    phone.do("add", text="bread")
+    join(laptop, phone, bring=bring)
+    settled([laptop, phone])
+    assert week(laptop) == week(phone)
+    assert {i["title"] for i in laptop.ask("items")} == ({"essay", "milk", "bread"} if bring else {"essay"})
+    for d in (laptop, phone):
+        as_it_says(d)
+        assert d.link.names(d.conn) == {"7": "Laptop", "8": "Phone"}
 
 
 def test_no_two_invitations_are_alike(around: Around) -> None:
     laptop = around.device()
-    said = [tuple(laptop.post.invite("Laptop")) for _ in range(20)]
+    said = [tuple(laptop.post.invite("Laptop")["words"]) for _ in range(20)]
     assert len(set(said)) == 20
 
 
 def test_a_device_in_step_takes_no_other_invitation(two: list[Device], around: Around) -> None:
     laptop, phone = two
     stranger = around.device()
-    for words in (laptop.post.invite("Laptop"), stranger.post.invite("Another")):
+    for words in (laptop.post.invite("Laptop")["words"], stranger.post.invite("Another")["words"]):
         with pytest.raises(FieldError, match="in step with others already"):
             phone.post.look(" ".join(words))
 
 
 def test_an_invitation_with_no_internet_leaves_both_as_they_were(around: Around) -> None:
     laptop, phone = around.device(), around.device()
-    words = " ".join(laptop.post.invite("Laptop"))
+    words = " ".join(laptop.post.invite("Laptop")["words"])
     phone.post.at, there = NoInternet(), phone.post.at
-    with pytest.raises(httpx.ConnectError):
+    with pytest.raises(FieldError, match=UNREACHED):
         phone.post.look(words)
     phone.post.at = there
     assert phone.step.joined() is False
-    assert phone.post.look(words) == "Laptop"
+    assert phone.post.look(words) == {"name": "Laptop", "todos": 0, "events": 0}
 
 
 def test_devices_of_one_name_are_told_apart(around: Around) -> None:
@@ -454,7 +520,7 @@ def test_devices_of_one_name_are_told_apart(around: Around) -> None:
     settled([laptop, *phones])
     named = {"7": "Laptop", "8": "Phone", "9": "Phone 2", "10": "Phone 3"}
     for d in (laptop, *phones):
-        assert d.page.link.names(d.conn) == named
+        assert d.link.names(d.conn) == named
 
 
 # ---- the postbox between them ----
@@ -464,7 +530,7 @@ def test_the_postbox_cant_read_any_of_it(two: list[Device], around: Around) -> N
     laptop, _ = two
     laptop.do("add", text="Zeppelin essay due tue 17:00 ~2h")
     settled(two)
-    keys, secret = laptop.page.link.keys(laptop.conn), among.get(laptop.conn, among.SECRET)
+    keys, secret = laptop.link.keys(laptop.conn), among.get(laptop.conn, among.SECRET)
     assert keys is not None
     kept = b"".join(p.read_bytes() for p in around.folder.glob("postbox.db*"))
     assert len(kept) > 1000
@@ -553,11 +619,11 @@ def bad(kind: str, key: str) -> bytes:
 
 
 @pytest.mark.parametrize("kind", ["sealed by another", "cut short", "no letter", "says nothing"])
-def test_a_letter_that_cant_be_read_doesnt_stop_the_next(two: list[Device], kind: str) -> None:
+def test_a_letter_that_cant_be_read_doesnt_stop_the_next(two: list[Device], around: Around, kind: str) -> None:
     laptop, phone = two
-    keys = laptop.page.link.keys(laptop.conn)
+    keys = laptop.link.keys(laptop.conn)
     assert keys is not None
-    laptop.post.ask("POST", "letters", keys, content=bad(kind, keys.key)).raise_for_status()
+    around.client.post("/post/letters", content=bad(kind, keys.key), headers={"authorization": keys.address})
     for _ in range(3):
         phone.post.hear(0)
     assert len(kept(phone.conn, 1)) == 1, "read once, though nothing came after it yet"
@@ -577,8 +643,7 @@ def test_a_newer_fridays_letter_waits_until_this_one_is_updated(
     monkeypatch.setattr(link, "VERSION", 1)
     was = phone.state()["heard"]
     for _ in range(2):
-        with pytest.raises(link.Newer):
-            phone.post.hear(0)
+        assert phone.post.hear(0) == UPDATED_S
     assert phone.state()["heard"] == was and phone.ask("items") == []
     monkeypatch.setattr(link, "VERSION", 2)
     settled(two)
@@ -618,3 +683,46 @@ def test_going_back_to_a_backup_is_a_change_like_any_other(two: list[Device]) ->
     settled(two)
     assert week(laptop) == week(phone)
     assert [i["title"] for i in phone.ask("items")] == ["essay"]
+
+
+# ---- as Settings → Devices asks for them, in a page (page/devices.py) ----
+
+
+def asked(device: Device, name: str = "", /, **given: Any) -> tuple[int, Any]:
+    status, said = Carrier(device.post.at).run(by_hand(device, name, given))
+    return status, json.loads(said)
+
+
+def by_hand(device: Device, name: str, given: dict[str, Any]) -> Any:
+    """As the page's worker does it: each step's kind and what it needs, and its answer as JavaScript has it."""
+    going = device.page.devices.asked("POST", f"/api/devices/{name}".rstrip("/"), json.dumps(given))
+    kind, *what = going.next()
+    while kind != "done":
+        came = yield {"fetch": Fetch, "seal": Seal, "open": Open}[kind](*what)
+        came = [came[0], memoryview(came[1])] if isinstance(came, tuple) else came and memoryview(came)
+        kind, *what = going.next(came)
+    return what[0]
+
+
+def test_settings_adds_a_device_and_says_what_goes_wrong(around: Around) -> None:
+    laptop, phone = around.device(), around.device()
+    alone = {"joined": False, "here": None, "others": [], "reached": True}
+    assert asked(laptop) == (200, alone) == asked(phone)
+    status, said = asked(laptop, "invite", name="Windows computer", at="https://friday.example/")
+    assert status == 200 and len(said["words"]) == 9 and said["minutes"] == 15 and said["svg"].startswith("<svg")
+    phone.do("add", text="milk")
+    said_no = {"field": "words", "message": "words: That's 2 words. There are nine"}
+    assert asked(phone, "look", words="able acid") == (422, said_no)
+    assert asked(phone, "join", name="iPhone", bring=True)[0] == 422
+    assert asked(phone, "look", words=" ".join(said["words"])) == (
+        200,
+        {"name": "Windows computer", "todos": 1, "events": 0},
+    )
+    both = {"joined": True, "here": "iPhone", "others": ["Windows computer"], "reached": True}
+    assert asked(phone, "join", name="iPhone", bring=True) == (200, both)
+    laptop.post.hear(0)
+    assert asked(laptop) == (200, both | {"here": "Windows computer", "others": ["iPhone"]})
+    assert [i["title"] for i in laptop.ask("items")] == ["milk"]
+    laptop.post.at = NoInternet()
+    status, said = asked(laptop, "invite", name="Windows computer", at="https://friday.example/")
+    assert status == 422 and said["message"] == f"words: {UNREACHED}"

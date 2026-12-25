@@ -176,6 +176,17 @@ export async function saveBackup(): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(at), 60_000) // once the browser has it
 }
 
+/** Your devices in step (Settings → Devices, change 1): what this one is called on all of them, and the others. */
+export type YourDevices = { joined: boolean; here: string | null; others: string[]; reached: boolean }
+export type Invitation = { words: string[]; svg: string; minutes: number }
+const ofDevices = async <T>(does = "", given?: object): Promise<T> =>
+  read<T>(await ask(`/api/devices${does}`, given && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(given) }))
+export const yourDevices = () => ofDevices<YourDevices>()
+export const inviteDevice = (name: string, at: string) => ofDevices<Invitation>("/invite", { name, at })
+/** Whose invitation nine words are, and how many to-dos and events are on this device already. */
+export const lookAtWords = (words: string) => ofDevices<{ name: string; todos: number; events: number }>("/look", { words })
+export const joinDevices = (name: string, bring: boolean) => ofDevices<YourDevices>("/join", { name, bring })
+
 /** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
 export async function sendBackup(file: Blob): Promise<{ file: string }> {
   return read(await ask("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))

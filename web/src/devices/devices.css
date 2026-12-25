@@ -1,0 +1,8 @@
+/* Settings → Devices, and joining from the first minute (Devices.tsx, Join.tsx). */
+.dv { display: grid; gap: 26px; }
+.dv b { font-weight: 600; }
+.dv-col { display: flex; flex-direction: column; gap: 10px; }
+.dv-line { display: flex; flex-wrap: wrap; gap: 10px; }
+.dv-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; }
+.dv-code { gap: 22px; align-items: center; }
+.dv-nine { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 20px; margin: 0; padding: 0; list-style: none; font: 15px var(--fr-mono); }

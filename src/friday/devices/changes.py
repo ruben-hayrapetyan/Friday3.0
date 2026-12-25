@@ -571,6 +571,16 @@ class Step:
         """Whether this Friday is one of several: until then nothing it does is noted."""
         return one(self.conn, "SELECT 1 FROM sqlite_master WHERE type = 'trigger'") is not None
 
+    def forget(self) -> None:
+        """As before it was one of several: nothing noted, nothing said. Its rows are as they were."""
+        with joined(self.conn):
+            for name in TRIGGERS:
+                self.conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+            self.conn.execute("DELETE FROM in_step")
+            self.conn.execute("DELETE FROM touched")
+            tables = ", ".join("?" * len(numbers.NUMBERED))
+            self.conn.execute(f"DELETE FROM numbered WHERE tbl NOT IN ({tables})", [*numbers.NUMBERED])
+
     def watch(self) -> None:
         """Notes from now on which rows are written. A table made anew since (a migration that rebuilds one drops its
         triggers) is looked over whole."""

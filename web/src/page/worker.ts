@@ -3,12 +3,13 @@
 import { keepFiles, KEPT, type Handle } from "./files"
 import { changes, type Body, type ToFriday } from "./messages"
 import { other } from "./other"
+import { type Devices, inStep } from "./post"
 import { openPython, type Python } from "./python"
 import { oneForAll, wordsOf, type Answer, type Between, type Friday, type Tab } from "./tabs"
 
 /** In how many seconds there's more of a full plan to do; none, when that waits for a change or an answer. */
 type More = number | undefined
-type Page = { minute: () => void; planning: () => More; planned: (plan: unknown) => More; planner_gone: (why: string) => More; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown, later: (status: number, text: string) => void) => { toJs: () => [number, string]; destroy: () => void } }
+type Page = { devices: Devices; minute: () => void; planning: () => More; planned: (plan: unknown) => More; planner_gone: (why: string) => More; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown, later: (status: number, text: string) => void) => { toJs: () => [number, string]; destroy: () => void } }
 
 declare const __BUILT__: number // when this version was made (in-page.ts)
 
@@ -34,7 +35,7 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<Friday> {
   const begin = python.runPython("from friday.page.start import start; start") as (at: string, tell: (event: string, data: string) => void, planner: object) => Page
   const planner = other(
     () => new Worker(new URL("./planner.ts", import.meta.url), { type: "module" }),
-    (plan) => goOn(friday.planned(python.toPy(plan))),
+    (plan) => (goOn(friday.planned(python.toPy(plan))), others.changed()),
     (why) => goOn(friday.planner_gone(why)),
   )
   const friday = begin(`/data/${KEPT[0]}`, (event, data) => tell({ event, data }), planner)
@@ -44,7 +45,8 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<Friday> {
     clearTimeout(next)
     if (after !== undefined) next = setTimeout(() => goOn(friday.planning()), after * 1000)
   }
-  const minute = () => (hereIs(python), friday.minute(), goOn(friday.planning()))
+  const others = inStep(friday.devices, (of) => python.toPy(of), () => goOn(friday.planning()))
+  const minute = () => (hereIs(python), friday.minute(), goOn(friday.planning()), others.changed())
   setTimeout(minute) // what's due by now, once the page has its first answers
   setInterval(minute, 60_000)
   return ({ id, method, url, headers, body }) => {
@@ -56,6 +58,10 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<Friday> {
         return { id, status: 500, body: JSON.stringify({ message: `This browser couldn't copy your week (${wordsOf(e)}).` }) }
       }
     }
+    if (url.startsWith("/api/devices")) {
+      const said = others.ask(method, url, (body as string | null) ?? undefined)
+      return said.then(([status, text]) => ({ id, status, body: text }))
+    }
     let later: (said: Answer) => void = () => undefined
     const once = new Promise<Answer>((said) => (later = said))
     const said = friday.answer(method, url, (body as string | null) ?? undefined, python.toPy(headers), (status, text) => later({ id, status, body: text }))
@@ -63,7 +69,7 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<Friday> {
     said.destroy()
     settle() // on the disk before it's said to be done
     if (!status) return once // the other worker makes a plan for it first
-    if (changes({ method, url })) setTimeout(() => goOn(friday.planning())) // once you have your answer
+    if (changes({ method, url })) setTimeout(() => (goOn(friday.planning()), others.changed())) // once you have your answer
     return { id, status, body: text }
   }
 }

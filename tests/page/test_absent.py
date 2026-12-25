@@ -88,13 +88,14 @@ print(type(icalendar).__name__, type(scipy).__name__)
 
 
 def test_a_library_friday_begins_to_use_is_thought_of_here() -> None:
-    """Each one Friday is installed with is either in the page (web/get-pyodide.sh), or stood in for, or numba."""
+    """Each one Friday is installed with is either in the page (web/get-pyodide.sh, or packed with Friday's own code), or
+    stood in for, or numba."""
     import tomllib
 
     named = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
     from friday.page.absent import NOT_HERE
 
-    page = (ROOT / "web" / "get-pyodide.sh").read_text()
+    page = "".join((ROOT / "web" / f).read_text() for f in ("get-pyodide.sh", "scripts/pack-friday.py"))
     names = {n.split(">")[0].split("=")[0].strip() for n in named}
     modules = {"google-auth-oauthlib": "google_auth_oauthlib", "google-api-python-client": "googleapiclient",
                "tomli-w": "tomli_w"}  # fmt: skip

@@ -5,11 +5,14 @@
 import "./firstMinute.css"
 import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue, useEffect, useRef, useState } from "react"
+import { useLocation } from "react-router"
 import { query, type Schemas } from "@/api/client"
 import { H, Menu } from "@/components/fr/controls"
 import { TimeInput } from "@/components/fr/TimeInput"
 import { FROM_THE_BUILD } from "@/api/wire"
 import { useStatus } from "@/hooks/queries"
+import { useToast } from "@/components/Toasts"
+import { Join } from "@/devices/Join"
 import { useCommand } from "@/hooks/useCommand"
 import { keepTabInside } from "@/lib/focusTrap"
 import { SLEEP_HOURS } from "@/lib/ampm"
@@ -63,9 +66,12 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
   const [up, setUp] = useState<string | null>(null)
   const [bed, setBed] = useState<string | null>(null)
   const [most, setMost] = useState("6")
+  const toast = useToast()
   const plan = useCommand("plate_save", { label: (o) => o.result.message ?? "Added" })
   const skipIt = useCommand("setup_save", { quiet: true })
   const [saving, setSaving] = useState(false)
+  const scanned = (useLocation().state as { words?: string } | null)?.words
+  const [joining, setJoining] = useState(!!scanned) // this device joins your others instead
   const stage = useRef<HTMLElement>(null)
 
   // Each line is asked about once: typing on asks only about the line you're changing.
@@ -103,6 +109,17 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", key)
   }, [])
 
+  if (joining)
+    return (
+      <section ref={stage} className="fm" role="dialog" aria-modal="true" aria-label="Join your other device">
+        <div className="fm-in fm-join">
+          <Join start={scanned} onJoined={() => (toast({ message: "You're in step: this device has the whole week now" }), done())} />
+          <button type="button" className="btn btn-ghost" onClick={() => setJoining(false)}>
+            Back
+          </button>
+        </div>
+      </section>
+    )
   return (
     <section ref={stage} className="fm" role="dialog" aria-modal="true" aria-labelledby="fm-title">
       <div className="fm-in">
@@ -149,6 +166,9 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
             Work at most
             <Menu label="Work at most" options={MOST} value={hours.most} onPick={setMost} />
           </span>
+          <button type="button" className="btn btn-ghost" onClick={() => setJoining(true)}>
+            Already use Friday on another device?
+          </button>
           <span className="fm-go">
             <button type="button" className="btn btn-ghost" onClick={skip} disabled={saving || !answers}>
               Skip

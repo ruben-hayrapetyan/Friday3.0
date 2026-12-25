@@ -3,7 +3,7 @@
 
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router"
+import { Navigate, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router"
 import { DragProvider } from "@/components/calendar/useDrag"
 import { SelectionMenu } from "@/components/calendar/SelectionMenu"
 import { AskClaudeDialog } from "@/dialogs/AskClaude"
@@ -119,6 +119,7 @@ export function Shell() {
             <Route path="/more" element={<MorePage />} />
             <Route path="/rules" element={<RulesPage />} />
             <Route path="/settings/:section?" element={<SettingsPage />} />
+            <Route path="/join/:words" element={<Scanned />} />
             {/* the Rules lab is gone (15 Nov): an old link to it opens Rules */}
             <Route path="/lab/*" element={<Navigate to="/rules" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -173,6 +174,10 @@ export function Shell() {
 }
 
 /** Keys that work on every page: search, shove, pace, the timer, undo, a new to-do, Escape. */
+/** A code scanned off another of your devices: its nine words, typed for you in Settings → Devices, or in the first
+ * minute, which stands over it on a device that's new. They're in no address after that. */
+const Scanned = () => <Navigate to="/settings/devices" state={{ words: useParams().words?.replaceAll("-", " ") }} replace />
+
 function useShellKeys() {
   const { setPop, setDialog, select, setDrawer, drawer, pop, dialog, event } = useShell()
   const opened = { dialog, pop, newEvent: event?.id === null }

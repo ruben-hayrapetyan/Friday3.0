@@ -9,6 +9,7 @@ from typing import Any
 from friday.core.db import one
 
 NUMBER, SECRET, POST = "number", "secret", "post"
+DEVICES = "devices"  # kv: {number: name}, what each is called on all of them
 
 
 def get(conn: sqlite3.Connection, name: str, otherwise: Any = None) -> Any:

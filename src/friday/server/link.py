@@ -22,9 +22,11 @@ from typing import Any, NamedTuple
 
 from friday.commands.registry import bump_generation
 from friday.core import among
+from friday.core.among import DEVICES
 from friday.core.db import joined, rows
 from friday.core.items import FieldError
 from friday.core.problems import note
+from friday.core.time import format_utc
 from friday.devices.changes import TABLES, Said, Step
 from friday.devices.words import WORDS
 from friday.planner.service import plan_as_sent, take_plan
@@ -32,9 +34,9 @@ from friday.planner.store import current_plan, generation, kv_get, kv_set
 from friday.server.events import Hub
 from friday.server.worker import Supervisor
 
-DEVICES = "devices"  # kv: {number: name}, the same on all of them
 VERSION = 1  # of a letter: one more whenever what's in it changes (devices/changes.TABLES), so an older Friday waits
 MINE = "\x01"  # after the name of a tag that was here before this device joined
+INVITED_S = 15 * 60  # as long as the postbox keeps an invitation
 WAIT_S = 45.0  # a full plan takes up to half a minute on a phone
 MANY = 200  # letters: then one with all there is takes their place
 NOTHING: dict[str, Any] = {
@@ -133,13 +135,22 @@ class Link:
         words = [secrets.choice(WORDS) for _ in range(9)]
         return Invitation(words, keys_said(words), json.dumps({"secret": secret, "name": mine}).encode())
 
-    def look(self, conn: sqlite3.Connection, said: bytes) -> str:
-        """The invitation the words you typed opened: whose it is."""
+    def look(self, conn: sqlite3.Connection, said: bytes) -> dict[str, Any]:
+        """The invitation the words you typed opened: whose it is, and how many to-dos are on this device already."""
         invited = json.loads(said)
-        if among.get(conn, among.SECRET) is not None:
+        if self.devices(conn)["others"]:
             raise FieldError("words", "This device is in step with others already")
         self.invited = invited
-        return invited["name"]
+        return {"name": invited["name"], **self.here_already(conn)}
+
+    def here_already(self, conn: sqlite3.Connection) -> dict[str, int]:
+        """To-dos of yours still open, and events still to come: a repeat's times are one, and no routine is any."""
+        found = conn.execute(
+            "SELECT when_kind = 'fixed' AS event, count(DISTINCT coalesce('s' || series_id, id)) AS n FROM items "
+            "WHERE user_id = ? AND status = 'todo' AND preset IS NOT 'Routine' AND (when_kind <> 'fixed' OR "
+            "end_utc > ?) GROUP BY 1", [self.user_id, format_utc(self.clock_ms() // 60_000)])  # fmt: skip
+        count = {r["event"]: r["n"] for r in found}
+        return {"todos": count.get(0, 0), "events": count.get(1, 0)}
 
     def accepted(self) -> Keys:
         """Where the letters are that `join` takes."""
@@ -158,6 +169,7 @@ class Link:
             raise FieldError("words", "Your other device has a newer Friday. Update this one, then try again")
         with joined(conn):
             step, told = Step(conn, self.user_id), Told()
+            step.forget()  # it may have asked for words of its own, which nobody typed
             among.put(conn, among.SECRET, invited["secret"])
             conn.execute("PRAGMA defer_foreign_keys = ON")
             for table in TABLES:
@@ -175,10 +187,13 @@ class Link:
                 if message.get("plan"):
                     self.plan_heard(conn, step, message["plan"], told)
             step.watch()
+            brought = step.say(self.clock_ms())
+            if brought:  # not in their plan, nor any of yours: it's planned, and the others told so
+                bump_generation(conn, self.user_id)
             self.call(conn, step.device, name)
             step.say(self.clock_ms())
         self.invited = None
-        if self.supervisor is not None and self.state(conn)["plan"] is None:
+        if self.supervisor is not None and (brought or self.state(conn)["plan"] is None):
             self.supervisor.request(0, reason="devices")
         for event, data in [("items.changed", None), ("status.changed", None), *told]:
             self.hub.publish(event, data)
@@ -217,6 +232,12 @@ class Link:
     def names(self, conn: sqlite3.Connection) -> dict[str, str]:
         """Your devices by number, as each is called on all of them."""
         return kv_get(conn, DEVICES, {}, self.user_id) or {}
+
+    def devices(self, conn: sqlite3.Connection) -> dict[str, Any]:
+        """For Settings → Devices: whether this one is in step with any, and what the others are called."""
+        names, mine = self.names(conn), str(Step(conn, self.user_id).device)
+        others = [names[number] for number in sorted(names, key=int) if number != mine]
+        return {"joined": self.keys(conn) is not None, "here": names.get(mine), "others": others}
 
     # ---- telling and hearing ----
 

@@ -15,9 +15,9 @@ from typing import Any
 from friday.core.items import FieldError
 
 NOT_HERE = frozenset({
-    "anthropic", "anyio", "fastapi", "google", "google_auth_httplib2", "google_auth_oauthlib", "googleapiclient",
-    "httpx", "icalendar", "mcp", "mcp_types", "ortools", "pypdf", "rich", "scipy", "segno", "starlette", "tomli_w",
-    "typer", "uvicorn",
+    "anthropic", "anyio", "cryptography", "fastapi", "google", "google_auth_httplib2", "google_auth_oauthlib",
+    "googleapiclient", "httpx", "icalendar", "mcp", "mcp_types", "ortools", "pypdf", "rich", "scipy",
+    "starlette", "tomli_w", "typer", "uvicorn",
 })  # fmt: skip
 SAID = "Friday can't do this in a browser. The Mac and Linux apps can."
 

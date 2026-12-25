@@ -21,7 +21,7 @@ export function fridayInPage(): Plugin {
       execFileSync("cargo", ["build", "--release", "--offline", "--quiet", "--target", WASM], { cwd: search, stdio: "inherit" });
       cpSync(path.join(search, "target", WASM, "release/friday_search.wasm"), path.join(dir!, "friday_search.wasm"));
       const packed = path.join(dir!, "friday.zip");
-      execFileSync("python3", ["-I", path.resolve(__dirname, "scripts/pack-friday.py"), packed]);
+      execFileSync("uv", ["run", "--frozen", "--quiet", "python", "-I", path.resolve(__dirname, "scripts/pack-friday.py"), packed], { cwd: path.resolve(__dirname, "..") });
       const node = (script: string, ...given: string[]) => execFileSync(process.execPath, [path.resolve(__dirname, "scripts", script), packed, ...given]);
       node("first-answers.mjs", path.join(dir!, "first.json"));
       node("compile-friday.mjs");

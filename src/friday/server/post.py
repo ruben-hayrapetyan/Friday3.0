@@ -1,106 +1,153 @@
 """Leaves this Friday's letters at the postbox (devices/postbox.py) and fetches the others': sealed with your devices'
-key on the way out, opened with it here. What's in them is server/link.py's. A page does the same with the browser's
-own sealing (web/src/page/post.ts), and either can read what the other sealed."""
+key on the way out, opened with it here. What's in them is server/link.py's.
+
+What's done in which order is written once, as steps that ask for what they need: something fetched, sealed or opened.
+On a computer's own Friday that's server/carrier.py; in a page, the browser (web/src/page/post.ts)."""
 
 import base64
-import secrets
+import json
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager
-from typing import Any
+from typing import Any, NamedTuple
 
-import httpx
-
+from friday.commands.phones import qr_svg
 from friday.core.items import FieldError
-from friday.server.link import OVER, Keys, Link, keys_said, nine
+from friday.server.link import INVITED_S, OVER, Keys, Link, Newer, keys_said, nine
 
-SEALED = b"\x01"  # how: AES-GCM with 256 bits, a nonce of 12 bytes before what's sealed
-WAIT_S = 25
-NO_POSTBOX = "Friday can't reach your other devices just now. Check your internet, then try again"
-
-
-def seal(key: str, said: bytes) -> bytes:
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    nonce = secrets.token_bytes(12)
-    return SEALED + nonce + AESGCM(bytes.fromhex(key)).encrypt(nonce, said, SEALED)
+WAIT_S = 25  # how long to wait for a letter at a time
+LONGEST_S = 60  # between two tries, with no internet
+UPDATED_S = 3600  # until this Friday may have been updated
+UNREACHED = "Friday can't reach your other devices just now. Check your internet, then try again"
 
 
-def opened(key: str, sealed: bytes) -> bytes | None:
-    """None: it isn't sealed with this key, or it isn't as it was."""
-    from cryptography.exceptions import InvalidTag
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+class Fetch(NamedTuple):
+    """Answered with the status and what came; status 0 when nothing did."""
 
-    if not sealed.startswith(SEALED):
-        return None
-    try:
-        return AESGCM(bytes.fromhex(key)).decrypt(sealed[1:13], sealed[13:], SEALED)
-    except (InvalidTag, ValueError):
-        return None
+    method: str
+    path: str
+    address: str
+    body: bytes | None = None
+    wait_s: int = 0
+
+
+class Seal(NamedTuple):
+    key: str
+    said: bytes
+
+
+class Open(NamedTuple):
+    """Answered with None when it isn't sealed with this key, or isn't as it was."""
+
+    key: str
+    sealed: bytes
+
+
+type Steps[T] = Generator[Fetch | Seal | Open, Any, T]
+
+
+class Unreached(Exception):
+    """No internet, or the postbox isn't well."""
 
 
 class Post:
-    def __init__(self, link: Link, connection: Callable[[], AbstractContextManager[sqlite3.Connection]],
-                 at: httpx.Client) -> None:  # fmt: skip
-        self.link, self.connection, self.at = link, connection, at
+    def __init__(self, link: Link, connection: Callable[[], AbstractContextManager[sqlite3.Connection]]) -> None:
+        self.link, self.connection = link, connection
+        self.failed = 0  # times in a row that the postbox couldn't be reached
 
-    def ask(self, method: str, path: str, keys: Keys, **how: Any) -> httpx.Response:
-        return self.at.request(method, f"/post/{path}", headers={"authorization": keys.address}, **how)
+    def fetched(self, asked: Fetch, *fine: int) -> Steps[tuple[int, bytes]]:
+        status, came = yield asked
+        if status not in (200, *fine):
+            raise Unreached(f"{asked.method} {asked.path}: {status}")
+        return status, came
 
     # ---- letters ----
 
-    def send(self) -> bool:
-        """What there is to tell the others; whether there was any."""
+    def send(self) -> Steps[bool]:
+        """Tells the others what there is to tell; whether that's done. When it isn't, it's told after the next `hear`:
+        one at a time, never two of these at once."""
         with self.connection() as conn:
             keys = self.link.keys(conn)
             letter = self.link.to_send(conn) if keys else None
         if keys is None or letter is None:
+            return True
+        sealed = yield Seal(keys.key, letter.said)
+        try:
+            path = f"letters?upto={letter.upto}"
+            _, came = yield from self.fetched(Fetch("POST", path, keys.address, sealed))
+        except Unreached:
             return False
-        said = self.ask("POST", "letters", keys, params={"upto": letter.upto}, content=seal(keys.key, letter.said))
-        said.raise_for_status()
         with self.connection() as conn:
-            self.link.arrived(conn, **said.json())
+            self.link.arrived(conn, **json.loads(came))
         return True
 
-    def hear(self, wait_s: float = WAIT_S) -> None:
-        """What the others said since, once there's any or the wait is over."""
+    def hear(self, wait_s: int = WAIT_S) -> Steps[float]:
+        """What the others said since, once there's any or the wait is over; in how many seconds to ask again."""
         with self.connection() as conn:
             keys, after = self.link.keys(conn), self.link.state(conn)["heard"]
         if keys is None:
-            return
-        born, letters = self.letters(keys, after, wait_s)
-        with self.connection() as conn:
-            again = self.link.came(conn, born, letters)
+            return LONGEST_S
+        try:
+            born, letters = yield from self.letters(keys, after, wait_s)
+            with self.connection() as conn:
+                again = self.link.came(conn, born, letters)
+        except Unreached:
+            self.failed += 1
+            return min(LONGEST_S, 2**self.failed)
+        except Newer:
+            return UPDATED_S
+        self.failed = 0
         if again:
-            self.hear(0)
+            return (yield from self.hear(0))
+        return 0
 
-    def letters(self, keys: Keys, after: int, wait_s: float) -> tuple[str | None, list[tuple[int, bytes | None]]]:
-        said = self.ask("GET", "letters", keys, params={"after": after, "wait": wait_s}, timeout=wait_s + 15)
-        found = said.raise_for_status().json()
-        return found["born"], [(n, opened(keys.key, base64.b64decode(sealed))) for n, sealed in found["letters"]]
+    def letters(self, keys: Keys, after: int, wait_s: int = 0) -> Steps[tuple[str | None, list[Any]]]:
+        path = f"letters?after={after}&wait={wait_s}"
+        _, came = yield from self.fetched(Fetch("GET", path, keys.address, wait_s=wait_s))
+        found, letters = json.loads(came), []
+        for n, sealed in found["letters"]:
+            letters.append((n, (yield Open(keys.key, base64.b64decode(sealed)))))
+        return found["born"], letters
 
-    # ---- inviting and joining ----
+    # ---- what you ask for in Settings → Devices ----
 
-    def invite(self, name: str) -> list[str]:
+    def devices(self) -> dict[str, Any]:
         with self.connection() as conn:
-            invitation = self.link.invite(conn, name)
-        self.send()  # before the invitation: whoever takes it up reads this
-        words, keys, said = invitation
-        self.ask("POST", "invitations", keys, content=seal(keys.key, said)).raise_for_status()
-        return words
+            return {**self.link.devices(conn), "reached": not self.failed}
 
-    def look(self, typed: str) -> str:
+    def invite(self, name: str, at: str) -> Steps[dict[str, Any]]:
+        """Nine words, and a code to scan that opens Friday (`at`) with them typed."""
+        with self.connection() as conn:
+            words, keys, said = self.link.invite(conn, name)
+        sealed = yield Seal(keys.key, said)
+        try:
+            if not (yield from self.send()):  # before the invitation: whoever takes it up reads this
+                raise Unreached
+            yield from self.fetched(Fetch("POST", "invitations", keys.address, sealed))
+        except Unreached:
+            raise FieldError("words", UNREACHED) from None
+        # the words after the #: a browser never sends that part to any server
+        return {"words": words, "svg": qr_svg(f"{at}#/join/{'-'.join(words)}"), "minutes": INVITED_S // 60}
+
+    def look(self, words: str) -> Steps[dict[str, Any]]:
         """Whose invitation those words are. It's handed out once, so it's kept here until you `join`."""
-        keys = keys_said(nine(typed))
-        said = self.ask("POST", "invitations/open", keys)
-        invitation = opened(keys.key, said.content) if said.status_code == 200 else None
+        keys = keys_said(nine(words))
+        try:
+            status, came = yield from self.fetched(Fetch("POST", "invitations/open", keys.address), 404)
+        except Unreached:
+            raise FieldError("words", UNREACHED) from None
+        invitation = (yield Open(keys.key, came)) if status == 200 else None
         if invitation is None:
-            raise FieldError("words", OVER if said.status_code in (200, 404) else NO_POSTBOX)
+            raise FieldError("words", OVER)
         with self.connection() as conn:
             return self.link.look(conn, invitation)
 
-    def join(self, name: str, bring: bool) -> None:
-        born, letters = self.letters(self.link.accepted(), 0, 0)
+    def join(self, name: str, bring: bool) -> Steps[dict[str, Any]]:
+        try:
+            born, letters = yield from self.letters(self.link.accepted(), 0)
+        except Unreached:
+            raise FieldError("words", UNREACHED) from None
         with self.connection() as conn:
             self.link.join(conn, born or "", [(n, said) for n, said in letters if said is not None], name, bring)
-        self.send()
+        yield from self.send()
+        return self.devices()

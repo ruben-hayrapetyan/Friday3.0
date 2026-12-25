@@ -6,120 +6,23 @@
 //   node web/e2e/in-page.mjs [--shots DIR]
 //
 // Exit 0: all held; 1: something didn't. Build web/dist-page first.
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { CLICK, REPO, evaluate, load, openChrome, wait } from "../scripts/browser.mjs"
+import { evaluate, openChrome, wait } from "../scripts/browser.mjs"
+import { SIZE, finish, person, picture, serveFiles, step, tenInTheMorning } from "./page.mjs"
 
-const DIST = path.join(REPO, "web/dist-page")
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" }
-const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null
-
-let missing = "" // a file the server hasn't got just now
-let later = 0 // how much later than it was the version the server has was made
-const asked = [] // what the page asked its server for that isn't a file it has
-const files = createServer((request, answer) => {
-  const { pathname } = new URL(request.url, "http://here")
-  const file = path.join(DIST, pathname === "/" ? "index.html" : pathname)
-  if (pathname === missing) return answer.writeHead(404).end()
-  if (!file.startsWith(DIST) || !existsSync(file)) {
-    if (pathname !== "/favicon.ico") asked.push(pathname)
-    return answer.writeHead(404).end()
-  }
-  const bytes = readFileSync(file)
-  const kind = { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" }
-  answer.writeHead(200, kind).end(/\/worker-[^/]*\.js$/.test(file) ? made(bytes.toString(), later) : bytes)
-})
-/** The worker as a version made that much later. */
-function made(code, later) {
-  if (code.match(/built:\s*(\d{13}|[\d.]+e\d+)\b/g)?.length !== 1) throw new Error("the worker doesn't say when it was made")
-  return code.replace(/(built:\s*)(\d{13}|[\d.]+e\d+)\b/, (_, is, when) => is + (Number(when) + later))
-}
-
-const SIZE = { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false }
-
-/** A tab, and what a person does in it. */
-async function person(tab) {
-  const { page } = tab
-  await page("Emulation.setDeviceMetricsOverride", SIZE)
-  const until = async (expression, said, ms = 10_000) => {
-    for (let end = Date.now() + ms; Date.now() < end; await wait(100)) if (await evaluate(page, expression).catch(() => false)) return
-    throw new Error(`waited ${ms / 1000}s for ${said}; at ${await evaluate(page, "location.hash")} the page says: ${await evaluate(page, "document.body.innerText.slice(0, 300)")}`)
-  }
-  const shows = (words, ms) => until(`document.body.innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(words)})`, `"${words}"`, ms)
-  const click = (name) => until(CLICK(name), `a button "${name}"`)
-  const type = async (words) => {
-    await page("Input.insertText", { text: words })
-    for (const kind of ["keyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type: kind, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: kind === "keyDown" ? "\r" : undefined })
-  }
-  /** By Friday's own account nothing went wrong so far (Settings, Advanced, Diagnose), or what did, with its detail. */
-  const nothingWrong = async () => {
-    await evaluate(page, `location.hash = "#/settings/advanced"`)
-    await until(`document.body.innerText.includes("Nothing has gone wrong") || !!document.querySelector('[aria-label="What went wrong"] button')`, "Diagnose")
-    if (await evaluate(page, `document.body.innerText.includes("Nothing has gone wrong")`)) return
-    await evaluate(page, `document.querySelector('[aria-label="What went wrong"] button').click()`)
-    await until(`!!document.querySelector('[aria-label="What went wrong"] pre')`, "what went wrong")
-    throw new Error(await evaluate(page, `document.querySelector('[aria-label="What went wrong"]').innerText`))
-  }
-  /** Counts the full plans that arrive from now on (window.plans), as Friday tells its tabs of them. */
-  const hearPlans = () => evaluate(page, `(window.plans = 0), (window.between = new BroadcastChannel("friday")), (window.between.onmessage = ({ data }) => data.told?.event === "plan.changed" && window.plans++), true`)
-  const add = async (words) => {
-    await click("Due") // the list with its box at the top
-    await until(`(() => { const box = [...document.querySelectorAll("textarea, input")].find((b) => /to-do|way you/i.test(b.placeholder + b.getAttribute("aria-label"))); box?.focus(); return !!box })()`, "the box to add a to-do")
-    await type(words)
-  }
-  /** A finger down at a point, held `rest` ms, moved by (dx, dy) and lifted. */
-  const finger = async ({ x, y }, dx, dy, rest = 0) => {
-    const touch = (type, px, py) => page("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }] })
-    await touch("touchStart", x, y)
-    await wait(rest)
-    for (let n = 1; n <= 8; n++) await touch("touchMove", x + (dx * n) / 8, y + (dy * n) / 8), await wait(16)
-    await touch("touchEnd")
-  }
-  /** The middle of the first thing the page has by that selector. */
-  const middle = (selector) => evaluate(page, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
-  return { ...tab, until, shows, click, type, add, hearPlans, nothingWrong, finger, middle, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
-}
-
-let base = ""
-let looks = 0
-await new Promise((ready) => files.listen(0, "127.0.0.1", ready))
-base = `http://127.0.0.1:${files.address().port}`
-/** Where it's between 10 and 11 in the morning now, so the day it plans has as much room whenever this runs. */
-function tenInTheMorning() {
-  const east = ((10 - new Date().getUTCHours() + 36) % 24) - 12
-  return `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}` // these are named the other way round: GMT-3 is 3 hours east
-}
+const { there, asked, base, close } = await serveFiles()
 const chrome = await openChrome({ zone: tenInTheMorning() })
-const picture = async (tab, name) => shots && writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await tab.page("Page.captureScreenshot", { format: "png" })).data, "base64"))
-let failed = 0
 let took = "" // the full plan
-async function step(name, run) {
-  if (failed) return console.log(`  not tried  ${name}`) // each goes on from the one before
-  const since = Date.now()
-  try {
-    await run()
-    console.log(`  held    ${name} (${((Date.now() - since) / 1000).toFixed(1)}s)`)
-  } catch (e) {
-    failed++
-    console.log(`  FAILED  ${name}: ${e.message}`)
-    for (const [i, tab] of [first, second].entries()) {
-      if (!tab) continue
-      await picture(tab, `failed-tab-${i + 1}`).catch(() => undefined)
-      console.log(`    boxes: ${await evaluate(tab.page, `[...document.querySelectorAll("textarea, input")].map((b) => b.placeholder + "/" + b.getAttribute("aria-label")).join(" | ")`).catch(() => "")}`)
-    }
-  }
-}
-
-const first = await person(await chrome.newTab())
+const first = await person(await chrome.newTab(), base)
 let second
 await step("says so when it didn't load all the way, and tries again", async () => {
-  missing = "/friday.zip"
+  there.missing = "/friday.zip"
   await first.open("/")
   await first.shows("Friday didn't load all the way. Check your internet, then try again.")
   await picture(first, "not-loaded")
-  missing = ""
+  there.missing = ""
   await first.click("Try again")
 })
 await step("the first time, its terms and the box are there while it loads", async () => {
@@ -239,7 +142,7 @@ await step("on a phone: tabs, a finger turns the day or scrolls it, held it carr
 })
 await step("says nothing of a Mac, and offers only what a page can do", async () => {
   const pages = ["/", "/todo", "/projects", "/inbox", "/insights", "/insights?tab=sleep", "/insights?tab=meals", "/rules"]
-  const sections = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "shortcuts", "advanced"]
+  const sections = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "devices", "shortcuts", "advanced"]
   await first.open("/settings/appearance")
   await first.shows("Appearance")
   const listed = await evaluate(first.page, `[...document.querySelectorAll('[data-tour="settings-nav"] a')].map((a) => a.getAttribute("href").split("/").pop())`)
@@ -283,7 +186,7 @@ await step("your week is saved as a file, and comes back from it", async () => {
   }
 })
 await step("a second tab shows the same week, and each sees the other's changes", async () => {
-  second = await person(await chrome.newTab())
+  second = await person(await chrome.newTab(), base)
   await second.open("/todo")
   await second.shows("essay")
   await second.add("lab report due monday ~1h")
@@ -295,9 +198,9 @@ await step("a second tab shows the same week, and each sees the other's changes"
   await first.nothingWrong()
 })
 await step("a newer version opened in another tab takes over, and the older tabs open again", async () => {
-  later = 60_000
+  there.later = 60_000
   for (const tab of [first, second]) await evaluate(tab.page, "window.before = true")
-  const third = await person(await chrome.newTab())
+  const third = await person(await chrome.newTab(), base)
   await third.page("Network.enable")
   await third.page("Network.setBypassServiceWorker", { bypass: true }) // straight from the server, as a newer version is
   await third.open("/todo")
@@ -306,7 +209,7 @@ await step("a newer version opened in another tab takes over, and the older tabs
   await third.add("water the plants due sunday ~10m")
   for (const tab of [third, first, second]) await tab.shows("water the plants")
   await third.end()
-  later = 0
+  there.later = 0
   for (const tab of [first, second]) await tab.open("/todo"), await tab.shows("water the plants")
 })
 await step("the second tab goes on when the first closes", async () => {
@@ -318,7 +221,7 @@ await step("the second tab goes on when the first closes", async () => {
 await step("opens with no internet, everything still there", async () => {
   await second.page("Network.enable")
   await second.until(`navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller)`, "the files to be kept for offline", 30_000)
-  await new Promise((stopped) => (files.close(stopped), files.closeAllConnections()))
+  await close()
   await second.open("/todo")
   for (const words of ["essay", "lab report", "call home", "buy milk"]) await second.shows(words)
   await second.add("read chapter 3 due monday ~40m")
@@ -332,6 +235,4 @@ await step("asked for nothing but its own files", async () => {
   if (asked.length) throw new Error(`it asked for ${[...new Set(asked)].join(", ")}`)
 })
 chrome.close()
-files.close()
-console.log(failed ? `${failed} didn't hold` : "everything held")
-process.exit(failed ? 1 : 0)
+finish()

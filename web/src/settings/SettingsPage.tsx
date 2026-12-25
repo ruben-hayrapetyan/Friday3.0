@@ -17,6 +17,7 @@ import { Appearance } from "./Appearance"
 import { CalendarsSection } from "./CalendarsSection"
 import { Tokens } from "./Assistants"
 import { BackUp, Integrations } from "./Integrations"
+import { Devices } from "./Devices"
 import { Phone } from "./Phone"
 import { Repeating } from "./Repeating"
 import { Schedule } from "./Schedule"
@@ -36,6 +37,7 @@ const SECTIONS = [
   { id: "breaks", label: "Breaks", icon: BREAK_ICON, page: BreaksSection },
   { id: "notifications", label: "Inbox notifications", icon: "bell", page: InboxNotifications },
   IN_PAGE ? { id: "integrations", label: "Back up", icon: "download-simple", page: BackUp } : { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
+  { id: "devices", label: "Devices", icon: "devices", page: Devices },
   { id: "phone", label: "Phone", icon: "device-mobile", page: Phone },
   { id: "tokens", label: "Tokens", icon: "key", page: Tokens },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard", page: Shortcuts },

@@ -22,6 +22,6 @@ describe("Friday in a page", () => {
   it("has no AI, and leaves out what needs a server or another site, and nothing else", () => {
     expect(AI_HERE).toBe(false)
     for (const gone of ["notifications", "phone", "tokens", "updates", "ai", "bring"]) expect(isHere(gone), gone).toBe(false)
-    for (const kept of ["appearance", "calendars", "schedule", "advanced", "wake", "school", "brief"]) expect(isHere(kept), kept).toBe(true)
+    for (const kept of ["devices", "appearance", "calendars", "schedule", "advanced", "wake", "school", "brief"]) expect(isHere(kept), kept).toBe(true)
   })
 })

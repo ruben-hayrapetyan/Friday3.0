@@ -15,7 +15,7 @@ from friday.commands.backups import backup
 from friday.core.items import FieldError, validate, would_create_cycle
 from friday.core.numbers import EACH
 from friday.core.rows import item_from_row
-from friday.core.time import to_local
+from friday.core.time import parse_utc, to_local
 from friday.devices.changes import CHOSEN
 from tests.commands.helpers import TZ
 from tests.devices.devices import Device, as_it_says, as_sent, share, together, week
@@ -289,6 +289,61 @@ def test_a_repeat_is_one_repeat_made_ahead_by_each(two: list[Device]) -> None:
     assert len(days) == len(set(days)) > 7
     assert [d.step.apart() for d in two] == [[], []]
     same(two)
+
+
+DID = {
+    "done": lambda d, gym: d.do("done", id=gym),
+    "skipped": lambda d, gym: d.do("skip", id=gym),
+    "made longer": lambda d, gym: d.do("edit", id=gym, duration_min=90),
+    "worked on": lambda d, gym: d.do("progress", id=gym, share=0.5),
+    "locked": lambda d, gym: d.do("pin", id=gym, start="2026-10-30T10:00"),
+    "timed": lambda d, gym: d.do("start", id=gym),
+}
+
+
+@pytest.mark.parametrize("did", DID)
+@pytest.mark.parametrize("on", [0, 1])
+def test_what_you_did_with_a_time_both_made_ahead_stays(two: list[Device], on: int, did: str) -> None:
+    """Each makes a repeat's coming times by itself, so while apart both make the same one, of one number."""
+    two[0].do("series_add", title="Gym", duration_min=60, every="day")
+    share(two)
+    for d in two:
+        d.later(3 * 1440)
+        d.do("materialize")
+    day = two[on].conn.execute("SELECT max(occurrence_date) FROM items WHERE title = 'Gym'").fetchone()[0]
+    of_the_day = "SELECT * FROM items WHERE title = 'Gym' AND occurrence_date = ?"
+    mine = dict(two[on].conn.execute(of_the_day, [day]).fetchone())
+    DID[did](two[on], mine["id"])
+    mine = item(two[on], mine["id"])
+    share(two)
+    for d in two:
+        assert [dict(r) for r in d.conn.execute(of_the_day, [day])] == [mine]
+    hangs = {"worked on": "progress", "locked": "pins", "timed": "timer"}.get(did)
+    if hangs:
+        assert [d.conn.execute(f"SELECT count(*) FROM {hangs}").fetchone()[0] for d in two] == [1, 1]
+    same(two)
+
+
+@pytest.mark.parametrize("later", [0, 1])
+def test_a_repeat_yet_to_begin_changed_on_both_has_its_times_as_it_stands(two: list[Device], later: int) -> None:
+    two[0].do("series_add", title="Gym", start="2026-10-26T17:00", end="2026-10-26T18:00", every="day")
+    share(two)
+    first = item_of(two[0], "Gym")
+    for d, at in ((two[1 - later], "18:00"), (two[later], "19:00")):
+        d.later(5)
+        two[later].later(5)
+        d.do("series_edit", id=first["series_id"], from_date="2026-10-26", start=f"2026-10-26T{at}",
+             end=f"2026-10-26T{int(at[:2]) + 1}:00")  # fmt: skip
+    share(two)
+    for d in two:
+        found = d.conn.execute("SELECT occurrence_date, start_utc FROM items WHERE title = 'Gym'").fetchall()
+        assert len({day for day, _ in found}) == len(found) > 5
+        assert {f"{to_local(parse_utc(start), TZ):%H:%M}" for _, start in found} == {"19:00"}  # as said last
+    same(two)
+
+
+def item_of(device: Device, title: str) -> dict:
+    return dict(device.conn.execute("SELECT * FROM items WHERE title = ? ORDER BY id", [title]).fetchone())
 
 
 def test_two_tags_given_one_name_apart_both_stay(two: list[Device]) -> None:

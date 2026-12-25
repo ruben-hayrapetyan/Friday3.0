@@ -20,6 +20,7 @@ const ALL: [string, string, string][] = [
   ["Breaks", "/settings/breaks", "calendar-x"],
   ["Inbox notifications", "/settings/notifications", "bell"],
   IN_PAGE ? ["Back up", "/settings/integrations", "download-simple"] : ["Integrations", "/settings/integrations", "plugs"],
+  ["Devices", "/settings/devices", "devices"],
   ["Phone: Friday on your phone", "/settings/phone", "device-mobile"],
   ["Tokens", "/settings/tokens", "key"],
   ["Shortcuts", "/settings/shortcuts", "keyboard"],
