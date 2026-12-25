@@ -283,6 +283,87 @@ describe("days on their way", () => {
     expect(panel().style.marginRight).toBe(loading)
   })
 
+  // 25 Dec, the width check at 390: a break's day whose plan was on its way left 340 px for its list, which wasn't drawn,
+  // and 26 for the hours; at every other width the hours moved when the list came
+  describe("on a break's day, with its list beside them", () => {
+    const vacation = { id: 1, name: "Winter break", mode: "light", day_n: 1, days: 3, work_min: 120, keep_sleep: false, plan_meals: false, things: 0, ticked: 0 }
+    const away = (a: Asked, mode = "light") => ({ ...calendar(a), days: calendar(a).days.map((d) => (d.date === TODAY ? { ...d, vacation: { ...vacation, mode } } : d)) })
+    const list = { vacation_day: { date: TODAY, vacation, items: [] } }
+    const lane = () => screen.queryByRole("region", { name: /the day's list$/ })
+    const px = (el: HTMLElement, side: "width" | "marginRight") => parseFloat(el.style[side])
+    const drawn = () => ({ list: lane() && px(lane() as HTMLElement, "width"), hours: px(panel(), "marginRight") }) // the list's width, and what the hours leave at their right
+    afterEach(() => localStorage.removeItem("friday-split-break-day"))
+
+    it.each([390, 640, 720, 1000, 1440, 1600])("the list is there before the plan, and nothing moves when that comes: %d wide", async (width) => {
+      window.innerWidth = width
+      const plan = held(() => ({ plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: {} }))
+      await open({ view: 1, answers: { calendar: away, plan: plan.ask, ...list } })
+      expect(panel().getAttribute("aria-busy")).toBe("true")
+      const before = drawn()
+      expect(before.list, "the list, before the plan").toBeGreaterThan(200)
+      expect(before.hours, "the hours end where the list starts").toBe(Number(before.list) + 24)
+      expect(before.list, "and keep their share").toBeLessThanOrEqual(0.6 * width)
+      await plan.give()
+      await waitFor(() => expect(panel().getAttribute("aria-busy")).toBe("false"))
+      expect(drawn()).toEqual(before)
+    })
+
+    it("is as wide as you left it, from the first moment", async () => {
+      localStorage.setItem("friday-split-break-day", "0.5")
+      await open({ view: 1, answers: { calendar: away, plan: never, ...list } })
+      const kept = drawn()
+      expect(kept.list).toBeGreaterThan(200)
+      expect(kept.hours).toBe(Number(kept.list) + 24)
+      fireEvent.keyDown(screen.getByRole("separator", { name: /between your hours and the list/ }), { key: "ArrowLeft" })
+      const wider = drawn()
+      expect(wider.list).toBeGreaterThan(Number(kept.list))
+      expect(wider.hours, "and moved, the hours go with it").toBe(Number(wider.list) + 24)
+      cleanup()
+      localStorage.removeItem("friday-split-break-day")
+      await open({ view: 1, answers: { calendar: away, plan: never, ...list } })
+      expect(drawn().list).toBeLessThan(Number(kept.list))
+    })
+
+    it("says which break it is while its list is read, and not that there's nothing to do", async () => {
+      const read = held(() => ({ date: TODAY, vacation, items: [] }))
+      await open({ view: 1, answers: { calendar: away, vacation_day: read.ask } })
+      expect(lane()?.getAttribute("aria-label")).toMatch(/^Winter break, /)
+      expect(lane()?.textContent).toContain("Winter break · day 1 of 3")
+      expect(lane()?.textContent).toContain("Reading the day’s list…")
+      expect(lane()?.textContent).not.toMatch(/Nothing to do|Not on a break/)
+      await read.give()
+      await waitFor(() => expect(lane()?.textContent).toContain("Nothing to do today"))
+      expect(lane()?.textContent).not.toContain("Reading the day’s list…")
+    })
+
+    it("a list that can't be read says so, under its break's name", async () => {
+      await open({ view: 1, answers: { calendar: away, vacation_day: () => refused("Something went wrong inside Friday.", 500) } })
+      await waitFor(() => expect(lane()?.textContent).toContain("couldn’t be read"))
+      expect(lane()?.textContent).toContain("Winter break · day 1 of 3")
+      expect(lane()?.textContent).not.toMatch(/Nothing to do|Not on a break|Reading/)
+    })
+
+    it("follows the window's width", async () => {
+      await open({ view: 1, answers: { calendar: away, plan: never, ...list } })
+      const wide = drawn()
+      window.innerWidth = 390
+      window.dispatchEvent(new Event("resize"))
+      await waitFor(() => expect(drawn().list).toBeLessThan(Number(wide.list)))
+      expect(drawn().hours).toBe(Number(drawn().list) + 24)
+      expect(390 - drawn().hours, "room to read the hours").toBeGreaterThan(120)
+    })
+
+    it("leaves an Off day, and the days with none, all their room", async () => {
+      window.innerWidth = 390
+      for (const answers of [{ calendar: (a: Asked) => away(a, "off"), plan: never }, { calendar, plan: never }]) {
+        await open({ view: 1, answers: { ...answers, ...list } })
+        expect(lane()).toBeNull()
+        expect(panel().style.marginRight).toBe("12px")
+        cleanup()
+      }
+    })
+  })
+
   it("in the month, each day its shapes, till the month is there", async () => {
     const days = held((a) => calendar(a))
     await open({ view: "month", answers: { calendar: days.ask } })
