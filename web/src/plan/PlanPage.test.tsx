@@ -236,6 +236,8 @@ describe("days on their way", () => {
     await later(400)
     expect(words()).toBe(said)
     expect(document.querySelector(".fr-reading")?.getAttribute("role")).toBe("status")
+    // over the calendar as every bar floating there is, with an edge (25 Dec: in a month's page it hid half of a "31")
+    expect(document.querySelector(".fr-reading > span")?.className).toBe("fr-float")
   })
 
   it("come into the calendar that's there: the same panel, dates and place", async () => {

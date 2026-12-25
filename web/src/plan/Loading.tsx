@@ -70,7 +70,7 @@ export function Reading({ what }: { what: "day" | "days" | "week" | "month" }) {
   }, [])
   return (
     <div role="status" className="fr-reading">
-      {slow && <span style={{ marginBottom: aboveDock(14) }}>Reading your {what}…</span>}
+      {slow && <span className="fr-float" style={{ marginBottom: aboveDock(14) }}>Reading your {what}…</span>}
     </div>
   )
 }
