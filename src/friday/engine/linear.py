@@ -41,6 +41,10 @@ class LinearProgram:
 
     def minimize(self, terms: Terms) -> tuple[float, np.ndarray]:
         """The least the sum of `terms` can be with everything held, and the numbers that make it so."""
+        if not self.most:  # nothing to choose, as in a week with no to-dos, which HiGHS isn't asked: every sum is zero
+            if any(low > 0 or high < 0 for low, high in zip(self.said_low, self.said_high, strict=True)):
+                raise RuntimeError("the linear program wasn't solved: it has no numbers to hold its sums with")
+            return 0.0, np.zeros(0)
         cost = np.zeros(len(self.most))
         cost[list(terms.keys())] = list(terms.values())
         rows = csr_array((self.times, self.places, self.row_ends), shape=(len(self.said_low), len(self.most)))

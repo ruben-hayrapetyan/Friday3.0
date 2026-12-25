@@ -37,10 +37,22 @@ def test_minimized_again_after_more_is_held() -> None:
     assert list(lp.minimize({on_time: 10.0})[1]) == pytest.approx([5, 3])
 
 
-def test_nothing_to_hold_and_nothing_to_choose() -> None:
+def test_nothing_to_hold() -> None:
     lp = LinearProgram()
     assert lp.number(2) == 0
     assert lp.minimize({0: -1.0})[0] == pytest.approx(-2)
+
+
+def test_nothing_to_choose() -> None:
+    """A week with no to-dos: scipy refuses a program with no numbers in it (25 Dec, the every-device line's check)."""
+    lp = LinearProgram()
+    cost, chosen = lp.minimize({})
+    assert cost == 0 and len(chosen) == 0
+    lp.hold({}, low=0, high=4)
+    assert lp.minimize({})[0] == 0
+    lp.hold({}, low=2)  # nothing can come to two
+    with pytest.raises(RuntimeError, match="wasn't solved"):
+        lp.minimize({})
 
 
 def test_what_cant_be_held_is_said() -> None:

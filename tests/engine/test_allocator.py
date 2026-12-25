@@ -158,6 +158,11 @@ def test_overflow_when_capacity_is_short() -> None:
     assert alloc.over["huge"] == pytest.approx(400 - 7 * 8)
 
 
+def test_a_week_with_nothing_to_do_has_nothing_to_share_out() -> None:
+    nothing = run([])
+    assert not nothing.units and not nothing.over and nothing.capacity == nothing.room
+
+
 def test_the_same_input_gives_the_same_allocation() -> None:
     items = [work(f"i{k}", 4 + k, 5 + k % 9, pacing="linear" if k % 3 == 0 else "none") for k in range(30)]
     assert run(items).units == run(items).units
