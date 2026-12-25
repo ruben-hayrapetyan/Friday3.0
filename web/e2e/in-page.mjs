@@ -86,7 +86,12 @@ let base = ""
 let looks = 0
 await new Promise((ready) => files.listen(0, "127.0.0.1", ready))
 base = `http://127.0.0.1:${files.address().port}`
-const chrome = await openChrome()
+/** Where it's between 10 and 11 in the morning now, so the day it plans has as much room whenever this runs. */
+function tenInTheMorning() {
+  const east = ((10 - new Date().getUTCHours() + 36) % 24) - 12
+  return `Etc/GMT${east > 0 ? "-" : "+"}${Math.abs(east)}` // these are named the other way round: GMT-3 is 3 hours east
+}
+const chrome = await openChrome({ zone: tenInTheMorning() })
 const picture = async (tab, name) => shots && writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await tab.page("Page.captureScreenshot", { format: "png" })).data, "base64"))
 let failed = 0
 let took = "" // the full plan
@@ -214,12 +219,10 @@ await step("on a phone: tabs, a finger turns the day or scrolls it, held it carr
   await wait(300)
   const top = `Number.parseFloat(document.querySelector('[data-block-key^="T"]').style.top)`
   const before = await evaluate(first.page, top)
-  // earlier when it's planned last thing at night (run in the evening, it is): later there's no room for it
-  const late = await evaluate(first.page, `(() => { const b = document.querySelector('[data-block-key^="T"]'); return b.offsetTop + b.offsetHeight + 90 > b.offsetParent.offsetHeight })()`)
-  await first.finger(await first.middle('[data-block-key^="T"]'), 0, late ? -90 : 90, 600)
+  await first.finger(await first.middle('[data-block-key^="T"]'), 0, 90, 600)
   await first.shows("Pinned") // Friday has it: not only where the finger left it
   await wait(500)
-  await first.until(`Math.abs(${top} - ${before}) > 40`, `a block held, then drawn ${late ? "up, to be earlier" : "down, to be later"}`)
+  await first.until(`${top} > ${before} + 40`, "a block held, then drawn down, to be later")
   await picture(first, "phone")
   await first.click("Add")
   await first.until(`!!document.activeElement?.closest(".ph-sheet")`, "the box to type in")

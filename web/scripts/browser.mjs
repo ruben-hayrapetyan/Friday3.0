@@ -72,9 +72,10 @@ export function chromePath() {
 }
 
 /** Headless Chrome and a page in it, spoken to over the DevTools protocol. */
-export async function openChrome() {
+/** `zone`: the time zone the computer is in, by Chrome's account. */
+export async function openChrome({ zone = process.env.TZ } = {}) {
   const profile = mkdtempSync(path.join(tmpdir(), "friday-overflow-chrome-"))
-  const chrome = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-features=BackForwardCache", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true })
+  const chrome = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-features=BackForwardCache", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true, env: { ...process.env, ...(zone && { TZ: zone }) } })
   process.on("exit", () => ended(chrome))
   const url = await new Promise((done, fail) => {
     let said = ""
