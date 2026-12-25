@@ -3,7 +3,6 @@ worker makes it, and they run again with it (page/asked.py), so Friday answers e
 is held beside the same Friday asked with nobody else to make its plans, as a server answers."""
 
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +10,10 @@ import pytest
 
 from friday.commands import whatif
 from friday.commands.backups import CHOSEN
+from friday.commands.rules import find_clashes
+from friday.core.db import connect
 from friday.core.problems import kept
+from friday.core.time import format_utc
 from friday.page.planner import solved
 from friday.page.serve import Page
 from friday.planner.store import generation
@@ -30,8 +32,8 @@ WHATIF = trying("poster")
 class Asking(Here):
     """A page that's asked, and what it said later."""
 
-    def __init__(self, folder: Path, clock: Any) -> None:
-        super().__init__(folder, clock)
+    def __init__(self, folder: Path, clock: Any, days: int = 3) -> None:
+        super().__init__(folder, clock, days)
         self.said: list[tuple[int, Any]] = []
 
     def later(self, name: str, body: dict | None = None, kind: str = "q", how: str = "") -> bool:
@@ -55,19 +57,24 @@ class Asking(Here):
 
 
 @pytest.fixture
-def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Asking]:
+def time(monkeypatch: pytest.MonkeyPatch) -> Any:
     class Time:
         now = 1000.0
 
     monkeypatch.setattr(worker.time, "monotonic", lambda: Time.now)
     monkeypatch.setattr(worker, "POLL_S", 0)
     monkeypatch.setattr(whatif, "BEFORE", {})  # a plan kept from one test's week isn't another's
-    here = Asking(tmp_path, Time)
+    return Time
+
+
+@pytest.fixture
+def here(tmp_path: Path, time: Any) -> Asking:
+    here = Asking(tmp_path, time)
     here.do("add", text="essay due tue 17:00 ~2h")
     here.do("add", text="reading due wed 17:00 ~1h")
     here.wait()
     here.planned()
-    yield here
+    return here
 
 
 def as_a_server_says(here: Asking, name: str, body: dict | None = None, how: str = "", kind: str = "q") -> Any:
@@ -199,3 +206,106 @@ def test_going_back_to_a_backup_answers_what_waited_of_the_week_now(here: Asking
     ((status, said),) = here.said
     assert status == 200 and "math homework" not in json.dumps(said)
     assert same(said, as_a_server_says(here, "other_ways"))
+
+
+# What Friday looks into by itself, which ends up in your Inbox: each needs plans too, and waits for both of yours
+
+
+@pytest.fixture
+def night(tmp_path: Path, time: Any) -> Asking:
+    """The night's jobs due, and a week where two rules clash (tests/commands/test_rule_clash.py `lab`): two days full
+    but for hours between events, and finishing Lab 9 a day early means doing it in those."""
+    here = Asking(tmp_path, time, days=7)
+    for day in ("2026-10-19", "2026-10-20"):
+        for start, end in ((9, 10), (11, 12), (13, 14), (15, 16), (17, 22)):
+            here.do("add", title=f"Event {start}", when="fixed", start=f"{day}T{start:02}:00", end=f"{day}T{end:02}:00")
+    here.do("add", text="Lab 9 3h due wed 23:59")
+    here.page.minute()
+    settle(here)
+    here.app.conn.execute(
+        "UPDATE job_runs SET last_run_utc = '2026-10-17T09:00Z' WHERE name IN ('clashes', 'questions')"
+    )
+    here.app.conn.commit()
+    return here
+
+
+def settle(here: Asking) -> None:
+    """Until nothing waits: every plan asked for is made."""
+    for _ in range(60):
+        here.wait()
+        if not here.other.jobs:
+            return
+        here.planned()
+    raise AssertionError("plans without end")
+
+
+def looks_into_it(here: Asking) -> None:
+    """The kept plan made, until a plan is being made for what Friday looks into."""
+    here.page.minute()
+    here.wait()
+    while here.page.supervising().reached.answering is not here.page.looking:
+        here.planned()
+        here.wait()
+    assert len(here.other.jobs) == 1
+
+
+def ran(here: Asking) -> dict[str, str]:
+    found = here.app.conn.execute("SELECT name, last_run_utc FROM job_runs WHERE name IN ('questions', 'clashes')")
+    return {r["name"]: r["last_run_utc"] for r in found}
+
+
+def test_what_friday_looks_into_at_night_it_looks_into_in_a_page(night: Asking) -> None:
+    before = ran(night)
+    night.page.minute()
+    assert ran(night)["clashes"] == before["clashes"], "it waits for plans"
+    settle(night)
+    assert set(ran(night)) == {"questions", "clashes"} and all(at > before.get(n, "") for n, at in ran(night).items())
+    found = night.ask("rule_clashes")
+    with connect(night.page.services.db_path) as conn:
+        find_clashes(conn, night.app.now_utc, 1)
+    assert found and found == night.ask("rule_clashes"), "as a server finds"
+
+
+def test_the_jobs_that_need_no_plan_never_wait_for_those_that_do(night: Asking) -> None:
+    night.page.minute()
+    night.app.now_utc += 5
+    night.page.minute()
+    done = night.app.conn.execute("SELECT last_run_utc FROM job_runs WHERE name = 'meals'").fetchone()[0]
+    assert done == format_utc(night.app.now_utc)
+
+
+def test_your_question_and_the_plan_kept_go_before_what_friday_looks_into(night: Asking) -> None:
+    night.page.minute()
+    settle_plan = night.plans()
+    night.do("add", text="lab report due tue 12:00 ~3h")
+    assert night.later("other_ways")
+    while not night.said:
+        night.planned()
+    night.wait()
+    assert night.plans() == settle_plan
+    night.planned()
+    assert night.plans() == settle_plan + 1, "the kept plan next"
+    settle(night)
+    assert set(ran(night)) == {"questions", "clashes"}
+
+
+def test_a_change_while_friday_looks_into_something_is_planned_at_once(night: Asking) -> None:
+    """Not once the plan nobody waits for is made."""
+    looks_into_it(night)
+    begun = night.other.begun
+    night.do("add", text="lab report due tue 12:00 ~3h")
+    night.wait()
+    assert night.other.begun == begun + 1 and len(night.other.jobs) == 1
+    plans = night.plans()
+    night.planned()
+    assert night.plans() == plans + 1
+
+
+def test_one_that_fails_there_is_noted_and_the_next_goes_on(night: Asking) -> None:
+    looks_into_it(night)
+    for _ in range(2):
+        night.page.planner_gone("out of memory")
+        night.wait()
+    settle(night)
+    errors = night.app.conn.execute("SELECT last_error FROM job_runs WHERE last_error IS NOT NULL").fetchall()
+    assert len(errors) == 1 and "out of memory" in errors[0]["last_error"]

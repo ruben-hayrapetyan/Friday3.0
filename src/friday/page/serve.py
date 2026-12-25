@@ -63,10 +63,13 @@ class Page:
     def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock,
                  other: Other | None = None) -> None:  # fmt: skip
         """`other`: the page's worker that makes full plans; without one, a plan is made here when it's asked for."""
-        self.questions = Questions(self.generation, lambda job: self.supervising().lent().send(job, asked=True),
+        self.questions = Questions(self.generation, lambda job: self.supervising().lent().send(job, self.questions),
                                    lambda: self.supervising().spawn())  # fmt: skip
+        self.looking = Questions(self.generation, lambda _: None, lambda: None)  # what Friday looks into by itself
         # one asked again with a plan made for it is asked at the same moment
-        self.services = Services(db_path, lambda: self.questions.now or clock(), NO_PLUGINS, Telling(tell))
+        self.services = Services(
+            db_path, lambda: self.questions.now or self.looking.now or clock(), NO_PLUGINS, Telling(tell)
+        )
         self.planner: PagesSupervisor | None = None
         if other is not None:
             self.planner = PagesSupervisor(other, db_path, self.services.hub, clock, NO_PLUGINS)
@@ -80,14 +83,14 @@ class Page:
             return None
         with self.services.connection() as conn:
             self.planner.turn(conn)
+        if self.planner.idle() and (job := self.looking.needs()):  # with nothing of yours to plan
+            self.planner.reached.send(job, self.looking)
         return self.planner.more_in()
 
     def planned(self, answer: bytes) -> float | None:
         """The other worker's answer."""
         if self.planner:
             self.planner.reached.hear(answer)
-            if self.questions.waiting and self.planner.reached.poll(0):
-                self.questions.heard(*self.planner.reached.recv())
         return self.planning()
 
     def generation(self) -> int:
@@ -103,8 +106,6 @@ class Page:
         it is there for a bug report (Diagnose)."""
         if self.planner:
             self.planner.reached.ended(why)
-            if self.questions.waiting:
-                self.questions.worker_ended(why)
         return self.planning()
 
     def minute(self) -> None:
@@ -113,6 +114,14 @@ class Page:
         with self.services.connection() as conn:
             backups = self.services.db_path.parent / "backups"
             run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, without=PLANNING)
+        if self.planner and not self.looking.waiting:
+            self.looking.ask(Question("jobs", self.look_into, lambda _: None, self.services.clock()))
+
+    def look_into(self) -> None:
+        """The jobs that make plans of their own, for your Inbox."""
+        with self.services.connection() as conn:
+            backups = self.services.db_path.parent / "backups"
+            run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, only=PLANNING)
 
     def to_save(self) -> str:
         """A copy of the whole week, for the browser to save as a file (Settings → Back up): where it is. (Not `copy`:

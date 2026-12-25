@@ -113,11 +113,11 @@ PLANNING = ("questions", "clashes")  # those that make plans of their own
 
 def run_due(
     conn: sqlite3.Connection, now_utc: int, hub: Hub, supervisor: Supervisor | None, backups: Path, user_id: int = 1,
-    without: Collection[str] = (),
+    without: Collection[str] = (), only: Collection[str] | None = None,
 ) -> list[str]:  # fmt: skip
-    """Run every job that is due but those `without`; returns their names. Before Friday is set up, only the settings
-    file is read, which may be what sets it up, or what took it apart (24 Dec, the second audit: the timezone gone,
-    neither mending the file nor deleting it was noticed)."""
+    """Run every job that is due but those `without`, or `only` those named; returns their names. Before Friday is set
+    up, only the settings file is read, which may be what sets it up, or what took it apart (24 Dec, the second audit:
+    the timezone gone, neither mending the file nor deleting it was noticed)."""
     settings = load_settings(conn, user_id)
     ran = []
     jobs = (
@@ -142,7 +142,7 @@ def run_due(
     for name, is_due, job in jobs:
         if name != "config" and (settings["time"].timezone is None or settings["sleep"] is None):
             break
-        if name in without:
+        if name in without or (only is not None and name not in only):
             continue
         banners = kv_get(conn, "server_problems", {}, user_id)
         try:  # whether it's due too: one raising there (a time that can't be read) stopped every job after it

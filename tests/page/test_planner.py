@@ -33,8 +33,8 @@ class Other:
 
 
 class Here:
-    def __init__(self, folder: Path, clock: Any) -> None:
-        self.app = new_app(folder, horizon_days=3)
+    def __init__(self, folder: Path, clock: Any, days: int = 3) -> None:
+        self.app = new_app(folder, horizon_days=days)
         self.told: list[tuple[str, Any]] = []
         self.other, self.time = Other(), clock
         self.page = Page(folder / "friday.db", lambda *event: self.told.append(event), lambda: self.app.now_utc,

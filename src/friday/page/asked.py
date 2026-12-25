@@ -84,8 +84,11 @@ class Questions:
         question.done(said)
         return True
 
+    def needs(self) -> tuple[Snapshot, bool] | None:
+        return self.waiting[0].job if self.waiting else None
+
     def go_on(self) -> None:
-        if self.waiting and (job := self.waiting[0].job):
+        if job := self.needs():
             self.send(job)
 
     def heard(self, kind: str, what: Any) -> None:

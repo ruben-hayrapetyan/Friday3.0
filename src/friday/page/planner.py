@@ -25,6 +25,12 @@ def solved(job: bytes) -> bytes:
     return pickle.dumps((number, answer_to(snapshot, warm, None, made if asked else plan_snapshot)))
 
 
+class Hears(Protocol):
+    def heard(self, kind: str, what: Any) -> None: ...
+
+    def worker_ended(self, why: str) -> None: ...
+
+
 class Reached:
     """That worker as the supervisor has a process's: something to send to and hear from, there or not. What it answers
     is of the work it has now, or it's dropped: a browser may still hand over what one that was ended had said."""
@@ -33,21 +39,32 @@ class Reached:
 
     def __init__(self, other: Other) -> None:
         self.other, self.alive, self.sent, self.said = other, False, 0, list[Any]()
+        self.busy = False
+        self.answering: Hears | None = None  # whose plan it's making; None: the one Friday keeps
 
     def begin(self) -> None:
         self.said.clear()
         self.sent += 1  # nothing from the one before counts
         self.other.begin()
-        self.alive = True
+        self.alive, self.busy = True, False
 
-    def send(self, job: tuple[Any, bool], asked: bool = False) -> None:
-        """`asked`: a plan for something you asked (page/asked.py), not the one Friday keeps."""
+    def send(self, job: tuple[Any, bool], answering: Hears | None = None) -> None:
+        """What's sent goes before what it's doing, which is ended: whoever sent that sends it again. `answering`:
+        questions a plan is made for (page/asked.py)."""
+        if self.busy:
+            self.begin()
         self.sent += 1
-        self.other.solve(pickle.dumps((self.sent, asked, *job)))
+        self.busy, self.answering = True, answering
+        self.other.solve(pickle.dumps((self.sent, answering is not None, *job)))
 
     def hear(self, answer: bytes) -> None:
         number, said = pickle.loads(answer)
-        if number == self.sent:
+        if number != self.sent:
+            return
+        self.busy = False
+        if self.answering:
+            self.answering.heard(*said)
+        else:
             self.said.append(said)
 
     def poll(self, _timeout: float) -> bool:
@@ -60,7 +77,10 @@ class Reached:
         return self.alive
 
     def ended(self, why: str) -> None:
-        self.alive, self.exitcode = False, why
+        self.alive, self.busy, self.exitcode = False, False, why
+        if self.answering:
+            self.begin()
+            self.answering.worker_ended(why)
 
 
 class PagesSupervisor(Supervisor):
@@ -83,12 +103,15 @@ class PagesSupervisor(Supervisor):
 
     def lent(self) -> Reached:
         """The worker, for what you asked: a plan it was making is put off, and made after."""
-        if self.job is not None or not self.reached.alive:
-            if self.job is not None and not self.job.cancelled:
-                self.request(0, self.job.warm, self.job.reason)
-            self.job = None
+        if self.job is not None and not self.job.cancelled:
+            self.request(0, self.job.warm, self.job.reason)
+        self.job = None
+        if not self.reached.alive:
             self.spawn()
         return self.reached
+
+    def idle(self) -> bool:
+        return self.job is None and self.due is None and self.reached.alive and not self.reached.busy
 
     def begins(self) -> None:
         """Nothing to tell the one about to solve: it was begun afresh if there was."""
