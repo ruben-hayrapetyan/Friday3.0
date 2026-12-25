@@ -58,7 +58,13 @@ def test_everyone_sees_friday_for_linux_whatever_they_visit_from(tmp_path: Path)
     assert section and "hidden" not in section[1] and "data-" not in section[1]
     assert "<h3>Friday for Linux</h3>" in section[2] and section[2].count('class="way"') == 3
     assert "hidden" not in section[2]
-    assert re.search(r'<a class="button" href="#linux" data-mac-only>Download for Linux</a>', home), "beside the Mac's"
+    # The Mac's in the middle, both downloads filled (25 Dec: "make download for mac still the button in the middle",
+    # "make them both white still")
+    actions = re.search(r'<div class="actions">(.*?)</div>', home, re.S)[1]
+    assert re.findall(r'<a class="(.*?)".*?>(.*?)</a>', actions) == [
+        ("button", "Download for Linux"), ("button", "Download for Mac"), ("button ghost", "See how it plans")
+    ]  # fmt: skip
+    assert '<a class="button" href="#linux" data-mac-only>Download for Linux</a>' in actions
     assert "Apple silicon Mac (macOS 14 or later) or 64-bit Linux · " in home
     assert "On Linux too:" not in home  # said once
 
