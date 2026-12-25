@@ -3,7 +3,7 @@
 // opens Friday only once paired. Everything stays on this Mac: the phone is a window onto it, so the Mac must be on
 // and awake for the phone to reach it. Below, the iPhone app's link through iCloud (C145, 10 Dec: "yes" to a line
 // saying how it's going), once the Mac app has said: linked and when it last synced, or why not. Until a phone has
-// linked, where to get the app, with a QR code (phone_status.iphone_app: a test user's Friday on a Mac, 14 Dec), and
+// linked, where to get the app, with a QR code (phone_status.iphone_app, on a Mac), and
 // beside it what keeps iCloud from being ready, while that's so.
 
 import { useQuery } from "@tanstack/react-query"

@@ -1,5 +1,5 @@
 title: Help · Friday
-description: Getting Friday onto your Mac and getting started.
+description: Getting Friday onto your Mac and your iPhone, and getting started.
 ---
 <h1>Help</h1>
 
@@ -11,6 +11,9 @@ description: Getting Friday onto your Mac and getting started.
     it.</li>
   <li>Open Friday from Applications.</li>
 </ol>
+{{#linux}}
+<p>On Linux instead? <a href="#linux">Friday on Linux</a>.</p>
+{{/linux}}
 
 <h2 id="first-run">The first time it opens</h2>
 <p>Friday walks you through a town from waking up to going to bed, with a few questions on the way: when you get up
@@ -53,14 +56,61 @@ description: Getting Friday onto your Mac and getting started.
 <h2 id="ai">Connecting an AI</h2>
 <p>In Settings → Integrations → AI, choose the AI you use: Claude, OpenAI or Gemini (through their own command on
   your Mac, such as <code>claude</code>, or an API key), Grok, Muse, another service that speaks OpenAI's API, or a
-  model running on your Mac. Friday asks none, not even Claude Code on your Mac, until you choose one, and you can go back
-  to None any time. Google's <code>agy</code> command isn't given your mail, because other programs on your Mac could see
+  model running on your Mac. Friday asks none, not even Claude Code on your computer, until you choose one, and you can go back
+  to None any time. Google's <code>agy</code> command isn't given your mail, because other programs on your computer could see
   its text: for mail, ask Gemini through an API key, or choose another AI. Asking in words and
   reading your mail, syllabi and Slack messages need an AI, and on its own it sorts your events by their names; planning
   and everything else work without one. <a href="/privacy.html#ai">What your AI gets, and when</a>.</p>
 
+<h2 id="iphone">Friday on your iPhone</h2>
+<ol>
+  <li>Have Friday on your Mac (above), with your Mac signed into iCloud.</li>
+  <li>On your iPhone (iOS 26 or later), signed into the same Apple Account, get Friday for iPhone from the App
+    Store.</li>
+  <li>Open it. It finds Friday on your Mac through your iCloud, and your plan shows in a minute or two. On your Mac,
+    Settings → Phone then says "Linked through iCloud" and when it last synced.</li>
+</ol>
+<p><a class="badge" href="{{iphone_app}}"><img src="/images/app-store-badge.svg" alt="Download on the App Store" width="132" height="44"></a></p>
+<p>Your Mac does the planning, so it needs to be on, with Friday open, for your phone to get a new plan. Until then
+  your phone shows the last one and says when your Mac planned it, and what you do on your phone reaches your Mac the
+  next time both are online.</p>
+<p>If your phone says it can't reach iCloud, check that both are signed into iCloud with the same Apple Account
+  (Settings on your iPhone, System Settings on your Mac). No Mac yet? The app shows a sample week to try, kept on your
+  phone.</p>
+
+{{#linux}}
+<h2 id="linux">Friday on Linux</h2>
+<p>It needs a 64-bit Intel or AMD computer, and a Linux about as new as Ubuntu 20.04, Debian 11 or Fedora 29.</p>
+<ul>
+  <li><b>Ubuntu, Debian, Mint:</b> download the <a href="{{deb}}" download>.deb</a>, double-click it to install it, then
+    open Friday from your apps. Ubuntu's App Center says it's potentially unsafe and asks whether you're sure, as it does
+    for every app that comes from a website; then it asks for your password.</li>
+  <li><b>Fedora, openSUSE:</b> the same with the <a href="{{rpm}}" download>.rpm</a>.</li>
+  <li><b>Any other,</b> or if you'd rather use a terminal: paste this line. It installs Friday just for you.<br>
+    <code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code></li>
+</ul>
+<p>The first time you open it, Friday puts itself in your home folder, which takes up to a minute. It then has a window of
+  its own, and it updates itself there. Closing the window leaves Friday running for its timer and notifications; Quit
+  Friday, in its menu in the top bar or with Ctrl+Q in its window, stops it.</p>
+<p>On Ubuntu 23.10 or newer, the terminal's line asks for your password once: Ubuntu lets only programs it knows open a
+  window like Friday's. If you skip it, Friday opens in your browser instead.</p>
+<p>For Google Calendar, add your Google account to your computer (Settings → Online Accounts, on Ubuntu, Fedora and
+  other GNOME desktops) and keep Calendar on. Its calendars come into Friday within a minute, and events you make in
+  Friday can go to them. A desktop without that brings a calendar in by its private link, to read only: Settings →
+  Integrations shows you where to find it.</p>
+<p>No icon in the top bar? Your desktop may have no place for one. On GNOME (Fedora, Debian), the AppIndicator extension
+  adds it. Settings → Shortcuts says what your desktop has.</p>
+<p>Friday for iPhone, Apple Reminders and Things need a Mac.</p>
+<p>To remove Friday, run the line for how you installed it, in a terminal: the .deb,
+  <code>sudo apt remove friday-planner</code>; the .rpm, <code>sudo dnf remove friday-planner</code> (on openSUSE,
+  <code>sudo zypper remove friday-planner</code>); the terminal's line,
+  <code>~/.local/share/friday-app/uninstall.sh</code>. Your data stays in <code>~/.local/share/friday</code> and
+  <code>~/.config/friday</code> until you delete them.</p>
+
+{{/linux}}
 <h2 id="data">Where your data is</h2>
-<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
+<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac{{#linux}} (on Linux,
+  <code>~/.local/share/friday</code>){{/linux}}, with a backup made
   every night in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
   service (<a href="/privacy.html">Privacy</a>).</p>
 <p>To go back to one, press Restore in Settings → Integrations, under your boxes, and choose a night, or a backup you

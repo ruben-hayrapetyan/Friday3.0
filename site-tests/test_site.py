@@ -92,12 +92,17 @@ def test_every_page_answers_with_a_title_and_description(site: str, page: str) -
     assert status == 200 and "<title>" in text and 'name="description"' in text
 
 
+# The only places a page's links lead off the site: Friday's own address (H166), its iPhone app and its code
+OUTSIDE = (f"mailto:{SUPPORT}", "https://apps.apple.com/app/id6846520990",
+           "https://github.com/ruben-hayrapetyan/Friday3.0")  # fmt: skip
+
+
 @pytest.mark.parametrize("page", PAGES)
 def test_every_link_and_picture_on_a_page_is_on_the_site(site: str, page: str) -> None:
     parts = parsed(site, page)
     for ref in parts.links + parts.scripts + [str(i.get("src")) for i in parts.images]:
-        if ref == f"mailto:{SUPPORT}":
-            continue  # Friday's own address (H166): a link to write, nothing loaded
+        if ref in OUTSIDE and ref in parts.links and ref not in parts.scripts:
+            continue  # a link to follow, nothing loaded
         where = urlsplit(ref)
         assert not where.scheme and not where.netloc, f"{page} loads {ref} from elsewhere"
         if where.path.startswith(("/downloads/", "/get/")):
@@ -113,6 +118,31 @@ def test_every_picture_says_what_it_shows_or_is_marked_decoration(site: str, pag
         alt = image.get("alt")
         assert alt is not None, image  # alt="" is decoration (the live Friday's poster, labeled by its button)
         assert alt == "" or len(alt) > 20, image
+
+
+PICTURE = {"src", "srcset", "sizes", "alt", "width", "height", "loading", "decoding", "class", "id", "hidden", "style"}
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_pictures_words_arent_cut_off_by_the_quotes_in_them(site: str, page: str) -> None:
+    """23 Dec, the audit: alt="Friday's Ask Claude box with "move my readings..." typed in" ended at the second quote,
+    and the rest became attributes of their own (move, my, readings)."""
+    for image in parsed(site, page).images:
+        stray = {name for name in image if name not in PICTURE and not name.startswith(("data-", "aria-"))}
+        assert not stray, image
+        assert not re.search(r"\b(with|a|an|the|and|of)\s*$", image.get("alt") or ""), image  # nor ends midway
+
+
+def test_the_plan_recording_is_described_by_the_days_it_shows() -> None:
+    """23 Dec, the audit: the recording shows the essay in two parts, Wednesday 8:30pm-10pm and Thursday 8:30am-9:45am;
+    its caption and its label named only Wednesday."""
+    page = (SITE / "features.html").read_text()
+    figure = next(f for f in page.split("<figure")[1:] if "plan.mp4" in f).split("</figure>")[0]
+    label = re.search(r'aria-label="([^"]*)"', figure)
+    caption = re.search(r"<figcaption>(.*?)</figcaption>", figure)
+    assert label and caption
+    for words in (label[1], caption[1]):
+        assert "two parts, Wednesday evening and Thursday morning" in words
 
 
 def test_the_download_button_points_at_a_disk_image_that_is_there(site: str) -> None:
@@ -559,13 +589,13 @@ def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
 def test_the_other_pages_agree_with_the_privacy_page_about_the_ai() -> None:
     for page in ("index.html", "features.html", "help.html"):
         text = said_on(page)
-        assert "asks none, not even Claude Code on your Mac, until you choose one" in text, page
+        assert "asks none, not even Claude Code on your computer, until you choose one" in text, page
         assert "uses it until you choose another" not in text and "sorts your events by their names" in text, page
         assert 'href="/privacy.html#ai"' in (SITE / page).read_text(), page
         assert "only asking in words and reading your mail" not in text, page
     assert 'id="ai"' in (SITE / "privacy.html").read_text()
     readme = " ".join((ROOT / "README.md").read_text().split())
-    assert "asks none, not even Claude Code on your Mac, until you choose one" in readme
+    assert "asks none, not even Claude Code on your computer, until you choose one" in readme
     assert "sorts your events by their names" in readme
     assert "Without an AI, none of this is sent" not in said_on("privacy.html")
     assert "leave the key empty" not in said_on("privacy.html")  # how you had to say None before there was one
@@ -586,10 +616,12 @@ def test_the_walk_is_described_by_the_questions_it_asks() -> None:
         assert "when you eat" not in text and "how long you can focus" in text, page
 
 
-def test_the_faq_asks_about_a_mobile_version_not_only_the_iphone() -> None:
-    """H212 (15 Nov, a client: "iphone" → "mobile", phones in general, not Apple's alone)."""
+def test_the_faq_asks_about_the_iphone_app_and_the_other_systems() -> None:
+    """H212 (15 Nov, a client: "iphone" → "mobile", phones in general, not Apple's alone), until there was an app for
+    one phone and not the other (22 Dec: the app for everyone)."""
     home = (SITE / "index.html").read_text()
-    assert "<summary>Is there a Windows, Linux or mobile version?</summary>" in home and "iPhone version" not in home
+    assert "<summary>Is there an iPhone app?</summary><p>Yes." in home
+    assert re.search(r"<summary>Is there a Windows,? (Linux )?or Android version\?</summary>", home)
 
 
 # 23 Nov: Google showed Friday's icon small and blurry inside a white ring (Canva's filled its circle): the icons were
@@ -623,6 +655,22 @@ def test_the_icons_fill_their_square_for_search_results() -> None:
     for page in ("index.html", "help.html", "features.html", "privacy.html", "whats-new.html"):
         text = (SITE / page).read_text()
         assert 'href="/favicon.ico"' in text and "/images/icon-96.png" in text and "/images/icon-180.png" in text
+
+
+def test_no_page_says_friday_never_notifies() -> None:
+    """Notifications came back on 17 Dec, and the site still said "No notifications" (22 Dec)."""
+    for page in SITE.glob("*.html"):
+        text = " ".join(page.read_text().split()).lower()
+        for old in ("no notifications", "never with a notification", "without notifications"):
+            assert old not in text, (page.name, old)
+    readme = (ROOT / "README.md").read_text()
+    assert "No notifications" not in readme and "TestFlight" not in readme
+
+
+def test_the_iphone_app_is_shown_with_what_it_does_now() -> None:
+    features = " ".join((SITE / "features.html").read_text().split())
+    for part in ("Your timer on the Lock Screen", "<b>Widgets:</b>", "<b>Alerts:</b>"):
+        assert part in features, part
 
 
 def test_an_address_with_nothing_there_has_a_page_with_a_way_home(site: str) -> None:

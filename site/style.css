@@ -222,6 +222,45 @@ section.band { padding-top: 120px; }
 .town-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 56px; align-items: center; }
 .town { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--rule); }
 
+/* Friday for iPhone: what it says beside three of its screens. Apple's badge as Apple made it, 44px tall (40 at
+   least), with a quarter of its height clear around it, under the message rather than over it. */
+.iphone-row { display: grid; grid-template-columns: 1fr 1.2fr; gap: 56px; align-items: center; }
+.phones { display: flex; gap: 16px; justify-content: center; align-items: flex-start; }
+.phones img { width: calc((100% - 32px) / 3); max-width: 220px; height: auto; display: block; border-radius: 24px;
+  border: 1px solid var(--rule); background: var(--leaf); }
+.phones img:nth-child(2) { margin-top: 40px; }
+.badge { display: inline-block; line-height: 0; margin: 11px 0; }
+.badge img { height: 44px; width: auto; }
+.iphone-specs { font: 400 13px/1.5 var(--mono); color: var(--quiet); margin-top: 0; }
+.get-it .also { margin-top: 22px; font-size: 15px; color: var(--quiet); }
+main.page .badge { margin: 11px 0 0; }
+footer.site .credit { flex-basis: 100%; margin: 6px 0 0; font-size: 12px; line-height: 1.5; }
+
+/* Features: each section beside Friday doing it (a recording of the sample week, in a window like the home page's
+   demo), the recording kept in view while its list is read; under it, in the app's own monospace, what it shows. On a
+   phone the recording comes after the heading, before the list. */
+main.page .wrap:has(> .spread) { max-width: 1160px; }
+main.page .wrap:has(> .spread) > h1, main.page .wrap:has(> .spread) > p { max-width: 780px; }
+.spread { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); column-gap: 56px; align-items: start;
+  margin-top: 64px; border-top: 1px solid var(--rule); }
+.spread > * { grid-column: 1; }
+main.page .spread > h2 { margin-top: 40px; }
+.spread > .shot { grid-column: 2; grid-row: 1 / span 20; position: sticky; top: 92px; margin: 40px 0 0; }
+.shot .frame { border: 1px solid var(--rule); border-radius: 14px; background: var(--leaf); overflow: hidden; }
+.shot .bar { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-bottom: 1px solid var(--rule);
+  background: var(--paper); }
+.shot .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--rule); }
+.shot video, .shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; background: var(--leaf); }
+.spread code { white-space: nowrap; }
+.shot figcaption { margin-top: 12px; font: 400 12.5px/1.55 var(--mono); color: var(--quiet); }
+.shot.phone { justify-self: center; width: min(100%, 270px); }
+.shot.phone .frame { border-radius: 38px; padding: 6px; }
+.shot.phone video { aspect-ratio: 520 / 1128; border-radius: 32px; }
+@media (max-width: 900px) {
+  .spread { grid-template-columns: minmax(0, 1fr); }
+  .spread > .shot { grid-column: 1; grid-row: auto; position: static; margin: 6px 0 22px; }
+}
+
 /* Your Mac, not ours */
 .dark { margin-top: 120px; background: var(--navy); color: #f2f0ea; padding: 96px 0; }
 .dark .section-head p { color: #c9d1e2; }
@@ -246,6 +285,16 @@ section.band { padding-top: 120px; }
 .get-it h2 { font: 800 clamp(34px, 4.6vw, 56px)/1.05 var(--head); letter-spacing: -0.025em; margin-bottom: 24px; }
 .get-it .specs { margin-top: 14px; font: 400 13px/1.5 var(--mono); color: var(--quiet); }
 .get-it .other, .version .other { font-size: 14px; color: var(--quiet); }
+/* a visitor on Linux gets these in its place (22 Dec): its two packages and a line for any other */
+.linux-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; scroll-margin-top: 120px; text-align: left; }
+.linux-ways[hidden] { display: none; }
+.linux-ways .way { border: 1px solid var(--rule); border-radius: 14px; background: var(--leaf); padding: 22px; display: flex;
+  flex-direction: column; align-items: flex-start; gap: 14px; }
+.linux-ways h3 { font: 700 17px/1.3 var(--head); margin: 0; }
+.linux-ways .way p { margin: 0; font-size: 15px; color: var(--quiet); }
+.linux-ways code { font: 400 13px/1.55 var(--mono); overflow-wrap: anywhere; }
+.linux-ways .specs { grid-column: 1 / -1; text-align: center; }
+@media (max-width: 860px) { .linux-ways { grid-template-columns: 1fr; } }
 
 /* Text pages */
 main.page { padding: 64px 0 96px; }
@@ -262,6 +311,8 @@ footer.site { border-top: 1px solid var(--rule); padding: 30px 0 44px; font-size
 footer.site .wrap { display: flex; gap: 22px; flex-wrap: wrap; align-items: center; }
 footer.site a { color: var(--quiet); text-decoration: none; }
 footer.site a:hover { color: var(--ink); }
+footer.site .spacer a.code { text-decoration: underline; text-decoration-color: var(--rule); }  /* a link in a line of words */
+footer.site .spacer a.code:hover { text-decoration-color: currentColor; }
 footer.site .spacer { margin-right: auto; display: inline-flex; align-items: center; gap: 8px; }
 footer.site img { width: 18px; height: 18px; }
 
@@ -274,7 +325,7 @@ footer.site img { width: 18px; height: 18px; }
   .app-body { grid-template-columns: 1fr; }
   .side { display: none; }
   .tiles { grid-template-columns: 1fr 1fr; }
-  .versus, .town-row { grid-template-columns: 1fr; gap: 28px; }
+  .versus, .town-row, .iphone-row { grid-template-columns: 1fr; gap: 28px; }
 }
 @media (max-width: 640px) {
   .wrap { padding-left: 18px; padding-right: 18px; }
@@ -289,6 +340,10 @@ footer.site img { width: 18px; height: 18px; }
   .block small { display: none; }
   .toolbar h3 { display: none; }
   section.band { padding-top: 84px; }
+  .phones { gap: 12px; }
+  .phones img { width: calc((100% - 12px) / 2); border-radius: 18px; }
+  .phones img:nth-child(3) { display: none; }
+  .phones img:nth-child(2) { margin-top: 28px; }
 }
 
 /* The Terminal install: one line to copy. Copy comes first and keeps its width, so it never moves

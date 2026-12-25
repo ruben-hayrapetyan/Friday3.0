@@ -124,7 +124,8 @@ def test_the_pairing_code_is_its_links_qr_code(app: App) -> None:
 
 # Friday for iPhone, offered in Settings → Phone (14 Dec, the user: "release the app to only test users first", "i
 # just care if the app is not advertised to non-test users"): a test user's Friday on a Mac says where to get it, with
-# a QR code, until a phone of theirs has linked; nobody else's, until it's offered to everyone.
+# a QR code, until a phone of theirs has linked. Everyone's does since 25 Dec ("both regular and test get the linux and
+# the phone now"); held back again (IPHONE_APP_FOR_EVERYONE), nobody else's would.
 
 
 def offered(app: App, user_id: int = 1) -> dict | None:
@@ -154,13 +155,17 @@ NOT_TEST_USERS = ["nobody joined", "a code not checked yet", "a code the site do
 
 
 @pytest.mark.parametrize("who", NOT_TEST_USERS)
-def test_the_iphone_app_isnt_offered_to_anyone_not_a_test_user(app: App, mac: None, who: str) -> None:
+def test_the_iphone_app_is_offered_to_everyone_and_held_back_only_to_test_users(
+    app: App, mac: None, monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
     if who == "a code not checked yet":
         kv_set(app.conn, "update_test_user", {"code": "K7QF-29XM", "name": None, "known": None}, 1)
     elif who == "a code the site doesn't know":
         kv_set(app.conn, "update_test_user", {"code": "K7QF-29XM", "name": None, "known": False}, 1)
     elif who == "a device removed":  # removed in the hub, the public feed says nobody: known False, key kept
         joined(app, known=False)
+    assert offered(app) is not None
+    monkeypatch.setattr(phones, "IPHONE_APP_FOR_EVERYONE", False)
     assert offered(app) is None
 
 
@@ -173,7 +178,10 @@ def test_the_iphone_app_isnt_offered_where_friday_isnt_on_a_mac(app: App, monkey
     assert offered(app) is None
 
 
-def test_each_user_is_offered_it_as_their_own_friday_says(app: App, mac: None) -> None:
+def test_held_back_each_user_is_offered_it_as_their_own_friday_says(
+    app: App, mac: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(phones, "IPHONE_APP_FOR_EVERYONE", False)
     joined(app, known=True, user_id=1)
     assert offered(app, 1) is not None and offered(app, 2) is None
 
@@ -197,11 +205,12 @@ def test_who_its_offered_to() -> None:
                     assert got == (mac and not linked and (everyone or test_user))
 
 
-def test_the_iphone_app_as_shipped_test_users_only_with_its_apple_id() -> None:
+def test_the_iphone_app_as_shipped_for_everyone_with_its_apple_id() -> None:
     """Its Apple ID (App Store Connect → App Information) is all digits: a placeholder would send people to a page that
-    isn't there. Offered to test users only until the user's word ("launch to everyone"), with the website."""
+    isn't there. Offered to test users only until 25 Dec, the user: "both regular and test get the linux and the phone
+    now"."""
     assert re.fullmatch(r"[0-9]+", phones.IPHONE_APP_ID), phones.IPHONE_APP_ID
-    assert phones.IPHONE_APP_FOR_EVERYONE is False
+    assert phones.IPHONE_APP_FOR_EVERYONE is True
 
 
 # 23 Dec, the audit: one report of "iCloud isn't ready" took the offer away for good, with no phone ever linked
