@@ -13,22 +13,11 @@ import { useStatus } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { keepTabInside } from "@/lib/focusTrap"
 import { SLEEP_HOURS } from "@/lib/ampm"
-import { clockSpan, clockTime, dayNamed, dueDay, dur } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
+import { type Day, DayAsked, saidOf } from "./PlateLine"
 import { useSetup } from "./Setup"
 
 type Line = Schemas["PlateLineOut"]
-type Day = NonNullable<Schemas["PlateLineInput"]["day"]>
-
-const DAYS: { id: Day; short: string; name: string }[] = [
-  { id: "mon", short: "Mon", name: "Monday" },
-  { id: "tue", short: "Tue", name: "Tuesday" },
-  { id: "wed", short: "Wed", name: "Wednesday" },
-  { id: "thu", short: "Thu", name: "Thursday" },
-  { id: "fri", short: "Fri", name: "Friday" },
-  { id: "sat", short: "Sat", name: "Saturday" },
-  { id: "sun", short: "Sun", name: "Sunday" },
-]
 const GROUPS: { kind: Line["kind"]; name: string }[] = [
   { kind: "every", name: "Every week" },
   { kind: "once", name: "On a day" },
@@ -63,22 +52,6 @@ function forget(): void {
 const EXAMPLE = "Statistics MWF 10-10:50\nHistory essay 3h due Friday\nDentist Tuesday 2"
 const MOST = [2, 3, 4, 5, 6, 7, 8, 10, 12].map((h) => ({ value: String(h), label: `${h} hours a day` }))
 const COUNTED = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
-
-/** What a line reads as, beside its name. */
-export function saidOf(line: Line, today: string): string {
-  if (line.kind === "plan") {
-    const long = line.minutes ? `${line.guessed ? "~" : ""}${dur(line.minutes)}, ` : ""
-    return long + (line.due ? `due ${dayNamed(dueDay(line.due), today)}` : "whenever there's time")
-  }
-  if (!line.start || !line.end) return ""
-  if (line.kind === "every") {
-    const on = line.days ?? []
-    const days = on.length === 7 ? "Every day" : on.map((d) => DAYS[d].short).join(", ")
-    return `${days}, ${clockSpan(line.start, line.end)}`
-  }
-  const anHour = Number(line.end.slice(0, 2)) - Number(line.start.slice(0, 2)) === 1 && line.end.slice(3) === line.start.slice(3)
-  return `${line.date ? dayNamed(line.date, today) : ""}, ${anHour ? clockTime(line.start) : clockSpan(line.start, line.end)}`
-}
 
 export function FirstMinute({ onClose }: { onClose: () => void }) {
   const { today } = useShell()
@@ -121,7 +94,7 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
     if (await run()) done()
     else setSaving(false)
   }
-  const planIt = () => save(() => plan({ lines: lines.map((line) => ({ text: line, day: days[line] })), wake: hours.wake, bedtime: hours.bedtime, most_hours: Number(hours.most) }))
+  const planIt = () => save(() => plan({ lines: lines.map((line) => ({ text: line, day: days[line] })), hours: { ...hours, most: Number(hours.most) } }))
   const skip = () => answers && save(() => skipIt(answers))
 
   useEffect(() => {
@@ -154,18 +127,7 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
                         <span>{l.title}</span>
                         <span className="fm-said">{l.doubt ? "" : saidOf(l, today)}</span>
                       </div>
-                      {l.doubt && (
-                        <div className="fm-ask">
-                          <span>{l.doubt}</span>
-                          <span className="fm-days">
-                            {DAYS.map((d) => (
-                              <button key={d.id} type="button" className="btn btn-secondary" aria-label={d.name} onClick={() => write({ days: { ...days, [l.line]: d.id } })}>
-                                {d.short}
-                              </button>
-                            ))}
-                          </span>
-                        </div>
-                      )}
+                      {l.doubt && <DayAsked doubt={l.doubt} onPick={(day) => write({ days: { ...days, [l.line]: day } })} />}
                     </div>
                   ))}
                 </section>

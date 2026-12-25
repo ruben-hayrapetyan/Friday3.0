@@ -628,11 +628,15 @@ class PlateLineInput(Model):
     day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None
 
 
-class PlateInput(Model):
-    lines: list[PlateLineInput]
+class PlateHours(Model):
     wake: str = Field(pattern=r"^\d{2}:\d{2}$")
     bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")
-    most_hours: float = Field(gt=0, le=24)  # the most work in a day
+    most: float = Field(gt=0, le=24)  # the most hours of work in a day
+
+
+class PlateInput(Model):
+    lines: list[PlateLineInput]
+    hours: PlateHours | None = None  # the first time: setup's answers, with the rest as Friday guessed them
 
 
 class ImportPersonalInput(Model):

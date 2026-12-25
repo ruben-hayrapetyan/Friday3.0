@@ -7,6 +7,8 @@ import pytest
 
 from tests.system.test_beat_plan_system import Friday
 
+HOURS = {"wake": "07:00", "bedtime": "23:00", "most": 4}
+
 
 @pytest.fixture(scope="module")
 def friday(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Friday]:
@@ -24,7 +26,7 @@ def test_a_line_is_read_and_one_in_doubt_asks(friday: Friday) -> None:
 
 def test_all_of_it_is_added_with_your_hours_in_one_go(friday: Friday) -> None:
     lines = [{"text": "Statistics MWF 10-10:50"}, {"text": "History essay 3h due Friday"}]
-    friday.c("plate_save", lines=lines, wake="07:00", bedtime="23:00", most_hours=4)
+    friday.c("plate_save", lines=lines, hours=HOURS)
     assert friday.q("setup")["done"] is True
     assert "History essay" in [i["title"] for i in friday.q("items")]
     settings = friday.q("settings")
@@ -34,7 +36,6 @@ def test_all_of_it_is_added_with_your_hours_in_one_go(friday: Friday) -> None:
 def test_a_question_left_open_adds_nothing(friday: Friday) -> None:
     before = [i["title"] for i in friday.q("items")]
     lines = [{"text": "Gym clothes 1h due Friday"}, {"text": "Haircut 3pm"}]
-    hours = {"wake": "07:00", "bedtime": "23:00", "most_hours": 4}
-    answer = friday.http.post("/api/c/plate_save", json={"lines": lines, **hours})
+    answer = friday.http.post("/api/c/plate_save", json={"lines": lines, "hours": HOURS})
     assert answer.status_code == 422 and "Which day is Haircut?" in answer.text
     assert [i["title"] for i in friday.q("items")] == before

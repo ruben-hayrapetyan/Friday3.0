@@ -10,7 +10,7 @@ import pytest
 from friday.core.items import FieldError
 from tests.commands.helpers import App, new_app
 
-HOURS = {"wake": "08:00", "bedtime": "23:00", "most_hours": 6}
+HOURS = {"wake": "08:00", "bedtime": "23:00", "most": 6}
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ def test_a_length_friday_guessed_says_so(app: App) -> None:
 def test_the_whole_plate_is_added_at_once_with_your_hours_and_undone_at_once(app: App) -> None:
     lines = [{"text": t} for t in ("Statistics MWF 10-10:50", "History essay 3h due Friday", "Dentist Tuesday 2")]
     lines.append({"text": "Study group 7-9", "day": "tue"})
-    done = app.full("plate_save", payload={"lines": lines, **HOURS})
+    done = app.full("plate_save", payload={"lines": lines, "hours": HOURS})
     assert {i["title"] for i in app.table("items")} >= {"Statistics", "History essay", "Dentist", "Study group"}
     settings = app.do("settings")
     assert {(n["wake"], n["bedtime"]) for n in settings["sleep"].values()} == {("08:00", "23:00")}
@@ -86,7 +86,7 @@ def test_the_whole_plate_is_added_at_once_with_your_hours_and_undone_at_once(app
 
 
 def test_what_you_read_is_what_is_added(app: App) -> None:
-    app.do("plate_save", lines=[{"text": "Work 9-5 weekdays"}, {"text": "Dentist Tuesday 2"}], **HOURS)
+    app.do("plate_save", lines=[{"text": "Work 9-5 weekdays"}, {"text": "Dentist Tuesday 2"}], hours=HOURS)
     on = {(i["title"], i["start_utc"], i["end_utc"]) for i in app.table("items") if i["start_utc"] < "2026-10-24"}
     assert ("Dentist", "2026-10-20T18:00Z", "2026-10-20T19:00Z") in on
     assert {(start, end) for title, start, end in on if title == "Work"} == {
@@ -97,10 +97,23 @@ def test_what_you_read_is_what_is_added(app: App) -> None:
 def test_a_question_left_open_stops_it_and_nothing_is_added(app: App) -> None:
     lines = [{"text": "History essay 3h due Friday"}, {"text": "Study group 7-9"}]
     with pytest.raises(FieldError, match="Which day is Study group"):
-        app.do("plate_save", lines=lines, **HOURS)
+        app.do("plate_save", lines=lines, hours=HOURS)
     assert app.do("items") == []
 
 
 def test_blank_lines_and_no_lines_are_nothing(app: App) -> None:
-    app.do("plate_save", lines=[{"text": "  "}, {"text": "essay due friday"}], **HOURS)
+    app.do("plate_save", lines=[{"text": "  "}, {"text": "essay due friday"}], hours=HOURS)
     assert [i["title"] for i in app.do("items")] == ["essay"]
+
+
+def test_one_line_added_later_leaves_your_hours_alone(app: App) -> None:
+    before = app.do("settings")
+    done = app.full("plate_save", payload={"lines": [{"text": "Haircut 3pm", "day": "sat"}]})
+    assert done.result["message"] == "Added Haircut"
+    assert app.do("settings") == before and app.do("setup")["done"] is False
+
+
+def test_it_says_what_was_added(app: App) -> None:
+    for text, said in (("Work 9-5 weekdays", "Added Work"), ("essay due friday", "Added essay")):
+        assert app.do("plate_save", lines=[{"text": text}])["message"] == said
+    assert app.do("plate_save", lines=[{"text": "a"}, {"text": "b"}])["message"] == "Added 2 things"

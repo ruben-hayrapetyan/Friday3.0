@@ -1628,7 +1628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day. */
+        /** Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day. */
         post: operations["plate_save"];
         delete?: never;
         options?: never;
@@ -10210,16 +10210,20 @@ export interface components {
              */
             paused?: number[];
         };
-        /** PlateInput */
-        PlateInput: {
-            /** Lines */
-            lines: components["schemas"]["PlateLineInput"][];
+        /** PlateHours */
+        PlateHours: {
             /** Wake */
             wake: string;
             /** Bedtime */
             bedtime: string;
-            /** Most Hours */
-            most_hours: number;
+            /** Most */
+            most: number;
+        };
+        /** PlateInput */
+        PlateInput: {
+            /** Lines */
+            lines: components["schemas"]["PlateLineInput"][];
+            hours?: components["schemas"]["PlateHours"] | null;
         };
         /**
          * PlateLineInput

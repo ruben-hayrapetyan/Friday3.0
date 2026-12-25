@@ -6871,7 +6871,7 @@
   },
   "/api/c/plate_save": {
    "post": {
-    "summary": "Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day.",
+    "summary": "Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day.",
     "operationId": "plate_save",
     "parameters": [
      {
@@ -32493,15 +32493,8 @@
     ],
     "title": "PlanOut"
    },
-   "PlateInput": {
+   "PlateHours": {
     "properties": {
-     "lines": {
-      "items": {
-       "$ref": "#/components/schemas/PlateLineInput"
-      },
-      "type": "array",
-      "title": "Lines"
-     },
      "wake": {
       "type": "string",
       "pattern": "^\\d{2}:\\d{2}$",
@@ -32512,20 +32505,46 @@
       "pattern": "^\\d{2}:\\d{2}$",
       "title": "Bedtime"
      },
-     "most_hours": {
+     "most": {
       "type": "number",
       "maximum": 24.0,
       "exclusiveMinimum": 0.0,
-      "title": "Most Hours"
+      "title": "Most"
      }
     },
     "additionalProperties": false,
     "type": "object",
     "required": [
-     "lines",
      "wake",
      "bedtime",
-     "most_hours"
+     "most"
+    ],
+    "title": "PlateHours"
+   },
+   "PlateInput": {
+    "properties": {
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/PlateLineInput"
+      },
+      "type": "array",
+      "title": "Lines"
+     },
+     "hours": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlateHours"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "lines"
     ],
     "title": "PlateInput"
    },

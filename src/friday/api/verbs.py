@@ -1116,7 +1116,7 @@ VERBS = {
         commands.PlateInput,
         True,
         True,
-        "Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day.",
+        "Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day.",
     ),
     "preview_weights": Verb(
         "POST",

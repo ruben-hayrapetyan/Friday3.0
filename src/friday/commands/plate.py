@@ -165,15 +165,21 @@ def plate_line(ctx: Ctx, inp: PlateLineInput) -> PlateLineOut:
 
 @command("plate_save", affects_plan=True)
 def plate_save(ctx: Ctx, inp: PlateInput) -> Changed:
-    """Everything on your plate added, with when you're up, when you're in bed and the most you'll work in a day."""
+    """Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day."""
     lines = [(line, put_plainly(ctx, line.text, line.day)) for line in inp.lines if line.text.strip()]
     for _, put in lines:
         if put.doubt:
             raise FieldError("lines", put.doubt)
-    now = answers(ctx, {})
-    hours = {"wake": inp.wake, "weekend_wake": inp.wake, "bedtime": inp.bedtime, "weekend_bedtime": inp.bedtime,
-             "most_hours": inp.most_hours, "normal_hours": min(now["normal_hours"], inp.most_hours)}  # fmt: skip
-    setup_save(ctx, SetupInput(**now | hours))
-    for _, put in lines:
-        add(ctx, AddInput(text=put.text))
-    return Changed(message=f"Added {len(lines)} thing{'' if len(lines) == 1 else 's'}")
+    if yours := inp.hours:
+        now = answers(ctx, {})
+        nights = {
+            "wake": yours.wake,
+            "weekend_wake": yours.wake,
+            "bedtime": yours.bedtime,
+            "weekend_bedtime": yours.bedtime,
+        }
+        work = {"most_hours": yours.most, "normal_hours": min(now["normal_hours"], yours.most)}
+        setup_save(ctx, SetupInput(**now | nights | work))
+    added = [add(ctx, AddInput(text=put.text)) for _, put in lines]
+    one = (added[0].title or added[0].item and added[0].item.title) if len(added) == 1 else None
+    return Changed(message=f"Added {one or f'{len(added)} things'}")
