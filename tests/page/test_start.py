@@ -10,10 +10,10 @@ from typing import Any
 import pytest
 
 from friday.core import time as friday_time
-from friday.page.start import start
+from friday.page.start import first_answers, start
 from tests.page.test_absent import in_a_page
 
-MONDAY_9AM = 29_869_980  # 19 Oct 2026, 9:00 AM in New York
+MONDAY_9AM = 29_873_580  # 19 Oct 2026, 9:00 AM in New York
 
 
 class Kept:
@@ -89,7 +89,7 @@ def test_each_minute_it_does_what_the_server_would(week: Kept, zone: dict) -> No
 def test_every_job_ends_well_with_only_what_a_page_has(tmp_path: Path) -> None:
     said = in_a_page(f"""
 import json
-from friday.page.start import start
+from friday.page.start import first_answers, start
 now = [{MONDAY_9AM}]
 page = start({str(tmp_path / "friday.db")!r}, lambda *t: None, clock=lambda: now[0])
 page.answer("POST", "/api/c/add", '{{"text": "essay due wed 17:00 ~2h"}}', {{}})
@@ -107,3 +107,14 @@ def test_the_time_zone_is_read_where_the_page_puts_it(tmp_path: Path) -> None:
     link = tmp_path / "localtime"
     link.symlink_to("/usr/share/zoneinfo/Asia/Yerevan")  # as worker.ts does; no such files in a page
     assert friday_time.device_zone(str(link)) == "Asia/Yerevan"
+
+
+def test_what_the_page_comes_with_is_what_a_new_friday_says(tmp_path: Path, zone: dict[str, str | None]) -> None:
+    """Friday's terms, then the first box, before it's loaded: the same for everyone, and for every build."""
+    first = json.loads(first_answers(str(tmp_path / "friday.db")))
+    assert set(first) == {"status", "settings", "terms", "setup"}
+    assert first["status"]["ready"] and first["terms"]["needed"] and not first["setup"]["done"]
+    (tmp_path / "another").mkdir()
+    friday = Kept(tmp_path / "another")
+    for asked in ("settings", "terms", "setup"):
+        assert first[asked] == friday.ask(f"/api/q/{asked}")

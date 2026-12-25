@@ -1,0 +1,29 @@
+/* The first minute (FirstMinute.tsx): the box and what it reads as, side by side; your hours and the way on under them. */
+.fm { position: fixed; inset: 0; z-index: 60; overflow: auto; display: grid; padding: 32px 24px; background: var(--fr-backdrop); color: var(--color-text); }
+.fm-in { display: grid; gap: 26px; width: min(960px, 100%); margin: auto; }
+.fm-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px; }
+.fm-write { display: grid; gap: 14px; align-content: start; }
+textarea.fm-box { min-height: 290px; padding: 12px 14px; font-size: 15px; line-height: 1.75; resize: vertical; }
+.fm-loading { min-height: 18px; }
+.fm-got { display: grid; gap: 18px; align-content: start; padding-top: 48px; }
+.fm-got section { display: grid; gap: 7px; }
+.fm-line { display: grid; grid-template-columns: 3px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; }
+.fm-line i { align-self: stretch; border-radius: 2px; background: var(--fm-kind); }
+.fm-line[data-kind="every"] { --fm-kind: #3d9a5f; }
+.fm-line[data-kind="once"] { --fm-kind: #3b6ea5; }
+.fm-line[data-kind="plan"] { --fm-kind: #2f7f86; }
+.fm-line span { overflow-wrap: anywhere; }
+.fm-said { color: var(--color-neutral-400); }
+.fm-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 6px; padding: 9px 12px; border-radius: 6px; background: color-mix(in srgb, var(--fr-mark) 14%, transparent); }
+.fm-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.fm-days .btn { padding: 3px 8px; }
+.fm-hours { display: flex; flex-wrap: wrap; gap: 12px 26px; align-items: center; }
+.fm-hours label, .fm-hours > span { display: inline-flex; gap: 9px; align-items: center; }
+.fm-hours input { width: 96px; }
+.fm-go { margin-left: auto; }
+@media (max-width: 760px) {
+  .fm { padding: 20px 16px; }
+  .fm-sides { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  textarea.fm-box { min-height: 170px; }
+  .fm-got { padding-top: 0; }
+}

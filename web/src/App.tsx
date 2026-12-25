@@ -19,7 +19,7 @@ import { LookProvider } from "@/theme/LookProvider"
 /** How every read is made. `networkMode`: Friday's server is on this computer, so no Wi-Fi is no reason to wait (23 Dec,
  * the audit: with none, every read stopped, and a page showed nothing new and never finished loading). */
 export const READS = { staleTime: 30_000, retry: 1, networkMode: "always" } as const
-const client = new QueryClient({ defaultOptions: { queries: READS } })
+export const client = new QueryClient({ defaultOptions: { queries: READS } })
 
 export default function App() {
   return <Friday client={client} />
@@ -67,8 +67,8 @@ function Root() {
   const today = useToday()
   // Only when it has never answered: one failed read took the whole page away, and with it what you were writing (23
   // Dec, the audit). With a page to show, it stays, and says it's reconnecting (shell/ReplanStatus).
-  if (!status.data && status.errorUpdateCount > 0) {
-    const unstarted = status.error instanceof CouldNotStart ? status.error : null // inside this page: opened again, not asked again
+  const unstarted = status.error instanceof CouldNotStart ? status.error : null // inside this page: opened again, not asked again
+  if (unstarted || (!status.data && status.errorUpdateCount > 0)) {
     return (
       <Notice>
         <span style={{ display: "grid", gap: 14, justifyItems: "center" }}>

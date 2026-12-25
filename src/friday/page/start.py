@@ -10,6 +10,14 @@ from friday.core.in_page import HOST
 from friday.core.time import device_zone
 from friday.page import absent
 
+FIRST_ASKED = ("status", "settings", "terms", "setup")  # what the app needs for its first screens
+
+
+def first_answers(db_path: str) -> str:
+    """What a Friday made just now answers, by question: the same for everyone, so a page has it before it's loaded."""
+    page = start(db_path, lambda *_: None)
+    return json.dumps({name: json.loads(page.answer("GET", f"/api/q/{name}", None, {})[1]) for name in FIRST_ASKED})
+
 
 def start(db_path: str, tell: Callable[[str, str], None], clock: Callable[[], int] | None = None) -> Any:
     """A Friday over the week kept at `db_path`, set up if it's new, which tells what happens as the server's events are

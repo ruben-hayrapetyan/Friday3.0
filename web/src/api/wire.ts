@@ -17,6 +17,9 @@ export type Wire = {
 /** This page runs a Friday of its own (`vite build --mode page`). */
 export const IN_PAGE = import.meta.env.MODE === "page"
 
+/** When an answer the page came with was given (page/start.ts firstAnswers): never by this Friday, so it's asked again. */
+export const FROM_THE_BUILD = 0
+
 /** The Friday in the page couldn't start; its message says why, and only opening the page again tries again. */
 export class CouldNotStart extends Error {}
 

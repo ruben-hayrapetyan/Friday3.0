@@ -39,6 +39,7 @@ export function TermsGate({ terms }: { terms: Terms }) {
   const [left, setLeft] = useState(false)
   const onAccept = async () => {
     setBusy(true)
+    await client.cancelQueries({ queryKey: ["terms"] }) // one on its way was asked before you accepted
     client.setQueryData<Terms>(["terms"], { ...terms, accepted: terms.version, needed: false }) // in at once
     if (!(await accept({ version: terms.version }))) {
       setBusy(false)

@@ -17,9 +17,9 @@ import "@phosphor-icons/web/fill"
 import "./index.css"
 import "./theme/nocturne.css"
 import "./theme/friday.css"
-import App from "./App"
+import App, { client } from "./App"
 import { command } from "./api/client"
-import { setWire } from "./api/wire"
+import { FROM_THE_BUILD, setWire } from "./api/wire"
 import { tellWindow } from "./lib/windowKeeps"
 import { applyLook, loadLook } from "./theme/look"
 
@@ -47,5 +47,10 @@ function draw(): void {
 }
 
 // Friday with no server (`vite build --mode page`) answers from inside the page; other builds carry none of it.
-if (import.meta.env.MODE === "page") void import("./page/start").then(({ inPage }) => (setWire(inPage()), draw()))
+if (import.meta.env.MODE === "page")
+  void import("./page/start").then(async ({ inPage, firstAnswers }) => {
+    setWire(inPage())
+    for (const [asked, said] of Object.entries(await firstAnswers())) client.setQueryData([asked], said, { updatedAt: FROM_THE_BUILD })
+    draw()
+  })
 else draw()

@@ -9,6 +9,7 @@ import { SelectionMenu } from "@/components/calendar/SelectionMenu"
 import { AskClaudeDialog } from "@/dialogs/AskClaude"
 import { BriefDialog, ChangesDialog, TriageDialog } from "@/dialogs/Dialogs"
 import { useDecisionsTitle } from "@/inbox/Decisions"
+import { FirstMinute } from "@/dialogs/FirstMinute"
 import { SetupDialog } from "@/dialogs/Setup"
 import { useToast } from "@/components/Toasts"
 import { runUpdateAct } from "@/updates/updates"
@@ -74,6 +75,7 @@ export function Shell() {
   const { setupDone, toured, briefDecided, onUpdates } = useOpening()
   useEffect(() => setNavOpen(false), [location.pathname, setNavOpen]) // a page picked from the slid-out sidebar
   const narrow = layout.mode === "narrow"
+  const inPage = import.meta.env.MODE === "page" // no server: Friday runs in the page itself (page/start.ts)
   const w = useWhatIf()
   const trying = w.on && w.panel // What if's changes, in the drawer's place (whatif/WhatIfPanel.tsx)
   const drawerSpace = (drawer || event || trying) && location.pathname === "/" && !drawerOver ? drawerWidth + 12 : 0
@@ -149,7 +151,9 @@ export function Shell() {
       {dialog === "ask" && <AskClaudeDialog onClose={() => setDialog(null)} />}
       {/* one answer alone, unless Setup was never done (12 Nov: picked before Setup's state had loaded, the whole walk
           opened instead, and stayed) */}
-      {dialog === "setup" && <SetupDialog only={setupDone === false ? null : setupStep} onClose={() => setDialog(null)} />}
+      {/* where Friday runs in the page, the first time is one box in place of the walk (change 1) */}
+      {dialog === "setup" && setupDone === false && inPage && <FirstMinute onClose={() => setDialog(null)} />}
+      {dialog === "setup" && !(setupDone === false && inPage) && <SetupDialog only={setupDone === false ? null : setupStep} onClose={() => setDialog(null)} />}
       {breakEdit && <BreakDialog edit={breakEdit} onClose={() => setBreakEdit(null)} />}
       <SpanOffer />
       <UpdateDialogs onShown={onUpdates} />

@@ -28,10 +28,12 @@ const files = createServer((request, answer) => {
   answer.writeHead(200, { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" }).end(readFileSync(file))
 })
 
+const SIZE = { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false }
+
 /** A tab, and what a person does in it. */
 async function person(tab) {
   const { page } = tab
-  await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false })
+  await page("Emulation.setDeviceMetricsOverride", SIZE)
   const until = async (expression, said, ms = 10_000) => {
     for (let end = Date.now() + ms; Date.now() < end; await wait(100)) if (await evaluate(page, expression).catch(() => false)) return
     throw new Error(`waited ${ms / 1000}s for ${said}; the page says: ${await evaluate(page, "document.body.innerText.slice(0, 300)")}`)
@@ -47,7 +49,7 @@ async function person(tab) {
     await until(`(() => { const box = [...document.querySelectorAll("textarea, input")].find((b) => /to-do|way you/i.test(b.placeholder + b.getAttribute("aria-label"))); box?.focus(); return !!box })()`, "the box to add a to-do")
     await type(words)
   }
-  return { ...tab, until, shows, click, add, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
+  return { ...tab, until, shows, click, type, add, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
 }
 
 let base = ""
@@ -83,15 +85,28 @@ await step("says so when it didn't load all the way, and tries again", async () 
   await picture(first, "not-loaded")
   missing = ""
   await first.click("Try again")
-  await first.shows("Starting Friday…", 3_000)
 })
-await step("opens at Friday's terms, and at your week once they're accepted", async () => {
-  await first.shows("Before you start, read Friday's terms")
+await step("the first time, its terms and the box are there while it loads", async () => {
+  await first.shows("Before you start, read Friday's terms", 1_500)
   await first.click("Accept")
-  await first.click("Skip")
+  await first.shows("Friday is loading: type away", 1_000)
+  for (const line of ["Statistics MWF 10-10:50", "History essay 3h due Friday", "Study group 7-9"]) await first.type(line)
+  await picture(first, "loading")
+  await first.shows("Which day is Study group?")
+  await first.shows("Statistics Mon, Wed, Fri, 10–10:50am")
+  await picture(first, "plate")
+  await first.page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await picture(first, "plate-phone")
+  await first.page("Emulation.setDeviceMetricsOverride", SIZE)
+  await first.click("Tuesday")
+  await first.until(`!![...document.querySelectorAll("button:enabled")].find((b) => b.textContent === "Plan my week")`, "Plan my week to press")
+  await first.click("Plan my week")
+})
+await step("your week is there, with what you wrote", async () => {
   await first.shows("Your classes, events, meals and sleep")
   await first.click("End the tour")
   await first.shows("This week")
+  await first.shows("Statistics")
   await picture(first, "week")
 })
 await step("a to-do you add has a time at once, and is there after a reload", async () => {
