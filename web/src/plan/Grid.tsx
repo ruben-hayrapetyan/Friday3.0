@@ -161,7 +161,8 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false, onTu
       data-tour={loading ? undefined : "calendar"}
       aria-busy={loading}
       // What if: the week framed in the accent while it shows changes not made, as Docs frames a suggestion.
-      style={{ overflowY: "auto", position: "relative", marginRight, ...(trying ? { boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}) }}
+      // A finger across is the page's: left to the browser, it takes it for a scroll, and an empty hour didn't turn the day.
+      style={{ overflowY: "auto", position: "relative", marginRight, touchAction: onTurn && "pan-y pinch-zoom", ...(trying ? { boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}) }}
     >
       <div style={{ position: "sticky", top: 0, zIndex: 4, display: "grid", gridTemplateColumns: cols, background: "var(--color-surface)" }}>
         {!(phone && dates.length === 1) && <div />}

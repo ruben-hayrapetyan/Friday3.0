@@ -96,6 +96,8 @@ describe("the calendar", () => {
     const names = days().map((d) => d.getAttribute("aria-label")!)
     const day = () => document.querySelector<HTMLElement>(".fr-panel")!
     await waitFor(() => expect(day()).toBeTruthy())
+    // else the browser takes it for a scroll, and an empty hour doesn't turn (25 Dec, in Chrome: web/e2e/in-page.mjs)
+    expect(day().style.touchAction).toBe("pan-y pinch-zoom")
     swipe(day(), -120)
     await waitFor(() => expect(chosen()).toBe(names[1]))
     swipe(day(), 120)
