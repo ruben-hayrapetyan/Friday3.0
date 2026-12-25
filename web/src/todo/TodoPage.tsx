@@ -27,6 +27,7 @@ import { ProjectName, StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { toMin } from "@/lib/time"
 import { useLook } from "@/theme/LookProvider"
 import { pigment } from "@/lib/pigments"
+import { AddButton } from "@/phone/AddSheet"
 import { useShell } from "@/shell/ShellContext"
 import { AddBox, usePresets } from "./AddBox"
 import { BulkBar, menuOpen, pickWith, tasks } from "./Bulk"
@@ -231,6 +232,7 @@ export function TodoPage() {
             </div>
           )}
         </Dropdown>
+        {layout.phone && <AddButton />}
       </div>
       <div className="fr-panel fr-todo-split" data-open={open} style={{ display: "grid", gridTemplateColumns: open === "beside" ? "minmax(0,1fr) 400px" : "minmax(0,1fr)", overflow: "hidden", position: "relative" }}>
         {pickedItems.length > 0 && <BulkBar items={pickedItems} onClear={letGo} />}
@@ -271,7 +273,7 @@ export function TodoPage() {
             {!loaded && read.isError && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}><Unread of="your to-dos" error={read.error} /></div>}
             {loaded && !groups.length && list !== "Due" && <div style={{ padding: "40px 8px", color: "var(--color-neutral-400)" }}>Nothing left. Add something above, or turn on Show done to see what you finished.</div>}
             <span className="fr-mono" style={{ fontSize: 11.5, color: "var(--color-neutral-500)" }}>
-              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. Click a task for everything about it; {keyWords("⌘-click", linux)} or Shift-click to pick several{dragWords(list === "Due" ? "Due" : by)}.
+              Type it the way you’d say it: <span style={{ color: "var(--color-neutral-300)" }}>ch 4 #psych due fri 5pm ~1h</span>. {layout.phone ? "Tap a task for everything about it" : `Click a task for everything about it; ${keyWords("⌘-click", linux)} or Shift-click to pick several`}{dragWords(list === "Due" ? "Due" : by, layout.phone)}.
             </span>
           </div>
         </div>
@@ -283,9 +285,9 @@ export function TodoPage() {
 
 /** What dragging a row does in this view, as the page's foot says it: nothing by when, or on Due (23 Dec, the audit:
  * "to change its kind" was said in every view). */
-function dragWords(by: GroupBy | "Due"): string {
+function dragWords(by: GroupBy | "Due", phone: boolean): string {
   if (by !== "Kind" && by !== "Tag") return ""
-  return `; drag one (or one of those picked, and they all go) onto another section to ${by === "Kind" ? "change its kind" : "give it that tag"}`
+  return `; ${phone ? "hold one, then drag it" : "drag one (or one of those picked, and they all go)"} onto another section to ${by === "Kind" ? "change its kind" : "give it that tag"}`
 }
 
 /** What the Due view lists: work with a due date, not each day's meals and habits (personal's Due page held tasks). */

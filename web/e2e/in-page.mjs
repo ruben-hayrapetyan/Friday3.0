@@ -49,7 +49,17 @@ async function person(tab) {
     await until(`(() => { const box = [...document.querySelectorAll("textarea, input")].find((b) => /to-do|way you/i.test(b.placeholder + b.getAttribute("aria-label"))); box?.focus(); return !!box })()`, "the box to add a to-do")
     await type(words)
   }
-  return { ...tab, until, shows, click, type, add, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
+  /** A finger down at a point, held `rest` ms, moved by (dx, dy) and lifted. */
+  const finger = async ({ x, y }, dx, dy, rest = 0) => {
+    const touch = (type, px, py) => page("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }] })
+    await touch("touchStart", x, y)
+    await wait(rest)
+    for (let n = 1; n <= 8; n++) await touch("touchMove", x + (dx * n) / 8, y + (dy * n) / 8), await wait(16)
+    await touch("touchEnd")
+  }
+  /** The middle of the first thing the page has by that selector. */
+  const middle = (selector) => evaluate(page, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
+  return { ...tab, until, shows, click, type, add, finger, middle, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
 }
 
 let base = ""
@@ -118,6 +128,47 @@ await step("a to-do you add has a time at once, and is there after a reload", as
   await first.open("/")
   await first.until(`!![...document.querySelectorAll("[data-block-key]")].find((b) => b.innerText.includes("essay"))`, "a time for the essay on the calendar")
   await picture(first, "planned")
+})
+await step("on a phone: tabs, a finger turns the day or scrolls it, held it carries a block, and + adds", async () => {
+  await first.page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await first.page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 })
+  await first.open("/")
+  const chosen = (n) => `[...document.querySelectorAll(".ph-strip button")].findIndex((b) => b.getAttribute("aria-pressed") === "true") === ${n}`
+  const scrolled = `document.querySelector(".fr-panel").scrollTop`
+  await first.until(chosen(0), "today chosen in the strip")
+  await first.until(`!!document.querySelector("[data-block-key]")`, "something on the calendar")
+  await wait(600)
+  const was = await evaluate(first.page, scrolled)
+  await first.finger({ x: 200, y: 600 }, 0, was > 100 ? 150 : -150)
+  await first.until(`Math.abs(${scrolled} - ${was}) > 60`, "a finger up or down to scroll the hours")
+  if (!(await evaluate(first.page, chosen(0)))) throw new Error("scrolling the hours turned the day")
+  await first.finger({ x: 320, y: 500 }, -200, 10)
+  await first.until(chosen(1), "a finger to the left to turn to tomorrow")
+  await first.finger({ x: 80, y: 500 }, 200, 10)
+  await first.until(chosen(0), "a finger to the right to turn back")
+  // the essay, wherever it was planned
+  for (let n = 0; n < 4 && !(await evaluate(first.page, `!!document.querySelector('[data-block-key^="T"]')`)); n++) await first.finger({ x: 320, y: 500 }, -200, 0), await wait(400)
+  await evaluate(first.page, `document.querySelector('[data-block-key^="T"]').scrollIntoView({ block: "center" })`)
+  await wait(300)
+  const top = `Number.parseFloat(document.querySelector('[data-block-key^="T"]').style.top)`
+  const before = await evaluate(first.page, top)
+  await first.finger(await first.middle('[data-block-key^="T"]'), 0, 90, 600)
+  await first.shows("Pinned") // Friday has it: not only where the finger left it
+  await wait(500)
+  await first.until(`${top} > ${before} + 40`, "a block held, then drawn down, to be later")
+  await picture(first, "phone")
+  await first.click("Add")
+  await first.until(`!!document.activeElement?.closest(".ph-sheet")`, "the box to type in")
+  await first.page("Input.insertText", { text: "Laundry 45m due monday" })
+  await first.shows("To-do: Laundry, 45m, due Monday")
+  await picture(first, "phone-sheet")
+  await first.until(`(() => { const b = document.querySelector(".ph-sheet button:enabled[type=submit]"); b?.click(); return !!b })()`, "Add to press")
+  await first.shows("Added Laundry")
+  await first.click("More")
+  await first.click("Rules")
+  await first.shows("Rules and notes")
+  await first.page("Emulation.setTouchEmulationEnabled", { enabled: false })
+  await first.page("Emulation.setDeviceMetricsOverride", SIZE)
 })
 await step("a second tab shows the same week, and each sees the other's changes", async () => {
   second = await person(await chrome.newTab())

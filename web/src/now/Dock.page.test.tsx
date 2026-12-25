@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // The Now bar with what's on given to it (23 Dec, the audit): switching timers, one of several timed at once, the pill's
 // words, the keyboard in an opened Minimal bar, and long titles.
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { onePage } from "@/test/onePage"
+import { PHONE } from "@/shell/layout"
 import { Dock } from "./Dock"
 
 const TODAY = "2026-11-12"
@@ -214,17 +215,22 @@ describe("in a narrow window", () => {
     ["in a class", {}, { current: { ...block(1, "Essay", "13:30", "15:00"), fixed: true }, current_source: "plan" }],
   ] as const
 
-  it.each(states)("%s, its name has a line of its own", async (_, status, now) => {
-    act(() => width(390))
-    bar(status, now)
+  /** The whole bar at that width: on a phone its one line is opened first (change 1, 25 Dec). */
+  const opened = async (at: number, ...of: Parameters<typeof bar>) => {
+    act(() => width(at))
+    bar(...of)
+    if (at < PHONE) fireEvent.click(await screen.findByRole("button", { name: /^Open the Now bar/ }))
+  }
+
+  it.each(states.flatMap(([name, status, now]) => [390, 610].map((at) => [name, at, status, now] as const)))("%s at %d px, its name has a line of its own", async (_, at, status, now) => {
+    await opened(at, status, now)
     expect(await lines("Essay")).toEqual({ row: "wrap", column: "100%" })
     act(() => width(1440))
     await waitFor(async () => expect((await lines("Essay")).row).not.toBe("wrap")) // with room, all in one, as it was
   })
 
-  it("several timed at once stand one under the other, and their links may wrap", async () => {
-    act(() => width(390))
-    bar({ timer: timer(2, "Essay", "13:30", 1800), alongside: [timer(1, "Laundry", "13:00", 3600)] }, { current: block(2, "Essay", "13:30", "15:00"), current_source: "timer" })
+  it.each([390, 610])("several timed at once stand one under the other at %d px, and their links may wrap", async (at) => {
+    await opened(at, { timer: timer(2, "Essay", "13:30", 1800), alongside: [timer(1, "Laundry", "13:00", 3600)] }, { current: block(2, "Essay", "13:30", "15:00"), current_source: "timer" })
     const [first] = await screen.findAllByTestId("timer")
     const columns = () => (first.parentElement as HTMLElement).style.gridTemplateColumns
     expect(columns()).toBe("minmax(0, 1fr)")

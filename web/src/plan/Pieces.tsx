@@ -123,7 +123,7 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
       style={{
         ...box(p),
         ...(inside ? { left: `calc(${box(p).left} + 10px)`, width: `calc(${box(p).width} - 10px)` } : {}),
-        touchAction: "none",
+        touchAction: "pan-y",
         userSelect: "none",
         borderRadius: 6,
         background: missed
@@ -244,7 +244,7 @@ export function FixedBox({ p, onOpen, onEdit, retime, tried, picked, onResize, o
       onPointerDown={typing ? undefined : onGrab}
       style={{
         ...box(p),
-        ...(onGrab ? { touchAction: "none" } : {}),
+        ...(onGrab ? { touchAction: "pan-y" } : {}),
         borderRadius: 6,
         background: s.bg,
         border: s.bd,

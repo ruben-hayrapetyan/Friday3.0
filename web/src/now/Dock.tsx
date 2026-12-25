@@ -61,7 +61,7 @@ export function Dock() {
   const [menuFor, setMenuFor] = useState<number | null>(null) // which timer's card the menu opened from, timing several
   const toggle = (m: Exclude<Menu, null>) => setMenu(menu === m ? null : m)
   const toggleFor = (m: Exclude<Menu, null>, id: number) => (menu === m && menuFor === id ? setMenu(null) : (setMenu(m), setMenuFor(id)))
-  const { today: planningDay } = useShell()
+  const { today: planningDay, layout } = useShell()
   const onBreak = !!useBreakDay(planningDay).data?.vacation
   const sleep = useSleep().data
   const meals = useMeals().data
@@ -73,7 +73,7 @@ export function Dock() {
   if (!now) return null
   const cur = now.current
   const next = now.next ? `${now.next.title} ${when(now.next.start, today)}` : "nothing else today"
-  const minimal = look.dockStyle === "Minimal"
+  const minimal = look.dockStyle === "Minimal" || layout.phone // a phone has room for the pill
   const pill = minimal && !opened
   const fold = minimal ? () => (setOpened(false), setMenu(null)) : undefined
   const timing = !!cur && !!timer && timer.item_id === cur.item_id
@@ -97,17 +97,17 @@ export function Dock() {
       data-pill={pill ? "" : undefined}
       style={{
         position: "absolute",
-        left: `calc(var(--fr-side) + (${room}) / 2)`,
-        bottom: 18,
+        left: layout.phone ? "50%" : `calc(var(--fr-side) + (${room}) / 2)`,
+        bottom: "calc(var(--fr-tabs, 6px) + 12px)", // above a phone's tabs
         transform: "translateX(-50%)",
-        width: `min(${pill ? (several ? 640 : 440) : sideBySide ? timers.length * 400 : 780}px, calc(${room} - 16px))`,
+        width: `min(${pill ? (several ? 640 : 440) : sideBySide ? timers.length * 400 : 780}px, ${layout.phone ? "100% - 24px" : `calc(${room} - 16px)`})`,
         zIndex: 8,
         borderRadius: pill ? 999 : "var(--radius-lg)",
         overflow: "hidden",
       }}
     >
       {pill ? (
-        <Pill now={now} cur={cur} timing={timing} timer={timing ? timer : null} dot={cur ? color(cur.area, cur.preset) : "var(--color-neutral-500)"} today={today} marks={waiting} alongside={alongside.length} running={several ? running : null} onOpen={() => setOpened(true)} />
+        <Pill now={now} cur={cur} timing={timing} timer={timing ? timer : null} dot={cur ? color(cur.area, cur.preset) : "var(--color-neutral-500)"} today={today} marks={waiting} alongside={alongside.length} running={several ? running : null} phone={layout.phone} onOpen={() => setOpened(true)} />
       ) : (
         <>
           {sideBySide
@@ -135,7 +135,7 @@ export function Dock() {
 }
 
 /** Minimal's pill: the dot, what's on (or free), and its main round actions; the rest is a tap away. */
-function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, onOpen }: { now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; timer: Schemas["TimerOut"] | null; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
+function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, phone, onOpen }: { phone: boolean; now: Schemas["NowOut"]; cur: Block | null | undefined; timing: boolean; timer: Schemas["TimerOut"] | null; dot: string; today: string; marks: string[]; alongside: number; running: Running[] | null; onOpen: () => void }) {
   const seconds = useElapsed(timer)
   const nowMin = useClock()
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
@@ -146,21 +146,26 @@ function Pill({ now, cur, timing, timer, dot, today, marks, alongside, running, 
   const fit = now.fits[0]
   const until = freeLine(now).until // as the opened bar says it (23 Dec, the audit: the next thing's time, past a hidden calendar's)
   const title = cur ? cur.title : until ? `Free until ${when(until, today)}` : "Free for the rest of today"
-  const aside = timing ? hms(seconds) : cur?.fixed ? `until ${clock(cur.end)}` : cur ? `${span(toMin(cur.end) - nowMin)} left` : ""
-  const round = { width: 32, height: 32, borderRadius: "50%", boxShadow: "none", flex: "none" } as const
+  const free = freeLine(now).next
+  // on a phone a line of its own under the name, as drawn (25 Dec): there's no room beside it
+  const aside = timing ? (phone ? `Timing · ${hms(seconds)}` : hms(seconds)) : cur?.fixed ? `until ${clock(cur.end)}` : cur ? (phone ? `Now, until ${clock(cur.end)}` : `${span(toMin(cur.end) - nowMin)} left`) : phone && free ? `then ${free}` : ""
+  const size = phone ? 40 : 32
+  const round = { width: size, height: size, borderRadius: "50%", boxShadow: "none", flex: "none" } as const
   if (running) return <PillOfSeveral running={running} dot={dot} marks={marks} round={round} onOpen={onOpen} />
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 6px 5px 6px" }}>
       <button className="fr-plain" onClick={onOpen} aria-expanded={false} aria-label={`Open the Now bar: ${title}`} title="Open the Now bar" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, padding: "4px 8px 4px 10px", textAlign: "left", borderRadius: 999 }}>
         {timing ? <Pulse color={dot} /> : <span style={{ flex: "none", width: 7, height: 7, borderRadius: "50%", background: dot }} />}
-        <span className="fr-h" style={{ fontSize: 15, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
-          {title}
-        </span>
-        {aside && (
-          <span className="tnum" style={{ flex: "none", fontSize: 12, whiteSpace: "nowrap", color: timing ? "var(--color-accent-200)" : "var(--color-neutral-400)" }}>
-            {aside}
+        <span style={{ flex: "0 1 auto", minWidth: 0, display: "flex", ...(phone ? { flexDirection: "column", gap: 3 } : { alignItems: "center", gap: 8 }) }}>
+          <span className="fr-h" style={{ fontSize: 15, lineHeight: 1.1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
+            {title}
           </span>
-        )}
+          {aside && (
+            <span className="tnum" style={{ flex: "none", fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: timing ? "var(--color-accent-200)" : "var(--color-neutral-400)" }}>
+              {aside}
+            </span>
+          )}
+        </span>
         <span style={{ flex: 1 }} />
         {marks.map((icon) => (
           <Icon key={icon} name={icon} size={13} style={{ flex: "none", color: "var(--color-accent-300)" }} />
@@ -264,7 +269,7 @@ function BreakTap() {
   )
 }
 
-function SleepTap() {
+export function SleepTap() {
   const sleep = useSleep().data
   const mark = useCommand("sleep_mark", { label: (o) => o.result.message ?? "Saved" })
   const up = useCommand("nap_end", { label: (o) => o.result.message ?? "Saved" })
@@ -273,7 +278,7 @@ function SleepTap() {
   if (sleep?.on && sleep.napping) {
     const since = sleep.napping.start
     return (
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
+      <div data-tap style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
         <Icon name="bed" size={14} style={{ color: "var(--color-accent-300)" }} />
         <span className="tnum" style={{ flex: 1 }}>
           Napping since {clock(since)} · {dur(Math.max(1, nowMin - toMin(since)))}
@@ -288,7 +293,7 @@ function SleepTap() {
   const kind = sleep.next
   const tap = TAPS[kind]
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
+    <div data-tap style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
       <Icon name={tap.icon} size={14} style={{ color: "var(--color-accent-300)" }} />
       <span style={{ flex: 1 }}>{tap.ask}</span>
       {kind === "done" && (
@@ -306,7 +311,7 @@ function SleepTap() {
 const MEAL_ICON: Record<string, string> = { breakfast: "coffee", lunch: "bowl-food", dinner: "fork-knife", snack: "cookie" }
 
 /** Tracked meals' tap: Eating now when it's a meal's time, Done eating while you eat (the plan keeps your meal free). */
-function MealTap() {
+export function MealTap() {
   const meals = useMeals().data
   const start = useCommand("meal_start", { label: (o) => o.result.message ?? "Saved" })
   const end = useCommand("meal_end", { label: (o) => o.result.message ?? "Saved" })
@@ -318,7 +323,7 @@ function MealTap() {
   const kind = meals.eating?.kind ?? meals.next ?? "snack"
   const since = meals.eating?.start
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
+    <div data-tap style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 14px 6px 18px", boxShadow: "inset 0 -1px 0 var(--fr-hairline)", fontSize: 12, color: "var(--color-neutral-400)" }}>
       <Icon name={MEAL_ICON[kind] ?? "fork-knife"} size={14} style={{ color: "var(--color-accent-300)" }} />
       {since ? (
         <>

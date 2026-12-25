@@ -87,7 +87,7 @@ describe("an event drawn before Friday has it", () => {
   })
   it("Friday's own opens its card, and its pane with two clicks", () => {
     const { box, state, click, edit } = open(gym(7))
-    expect(box.style.touchAction).toBe("none")
+    expect(box.style.touchAction).toBe("pan-y")
     click()
     expect(state()).toEqual([7, null])
     edit()
@@ -96,7 +96,7 @@ describe("an event drawn before Friday has it", () => {
   it("one tried in What if is changed at once, before its answer too", () => {
     trying("add", { title: "Gym", when: "fixed", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, [])
     const { box, state, click } = open(gym(placeholder(0)), [placeholder(0)])
-    expect(box.style.touchAction).toBe("none")
+    expect(box.style.touchAction).toBe("pan-y")
     click()
     expect(state()).toEqual([null, placeholder(0)])
   })

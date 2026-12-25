@@ -548,7 +548,7 @@ describe("in a narrow window", () => {
   const page = () => (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM
   it("shows the week as its day, and keeps the views and Today in the Plan menu", async () => {
     const { user } = await openFriday("/")
-    page().setViewport({ width: 560, height: 900 })
+    page().setViewport({ width: 610, height: 900 }) // narrower, it's a phone's (src/phone)
     try {
       await waitFor(() => expect(screen.queryByRole("group", { name: "View" })).toBeNull())
       await user.click(screen.getByRole("button", { name: "Plan" }))

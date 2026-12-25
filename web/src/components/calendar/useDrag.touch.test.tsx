@@ -76,13 +76,24 @@ it("a tap, and a scroll the browser takes over, pick nothing up", () => {
   }
 })
 
-it("a mouse still picks it up at once, and a finger a block on the calendar", () => {
+it("a mouse still picks it up at once; a finger holds a block on the calendar, or its hours, as it does a row", () => {
+  // (25 Dec, change 1: on a phone a finger on the calendar scrolls it, so it can't take hold of what it lands on)
   start()
   fire("pointerdown", 0, "mouse", row())
   expect(row().textContent).toBe("carried")
   fire("pointerup", 0, "mouse")
   cleanup()
-  start("move")
-  fire("pointerdown", 0, "touch", row())
-  expect(row().textContent).toBe("carried")
+  for (const kind of ["move", "resize", "select"] as const) {
+    start(kind)
+    fire("pointerdown", 0, "touch", row())
+    expect(row().textContent).toBe("still")
+    fire("pointermove", 30)
+    fire("pointerup", 30)
+    expect(dropped).toEqual([])
+    fire("pointerdown", 0, "touch", row())
+    wait(HOLD_MS)
+    expect(row().textContent).toBe("carried")
+    fire("pointerup", 0)
+    cleanup()
+  }
 })

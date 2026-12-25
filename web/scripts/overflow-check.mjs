@@ -8,7 +8,7 @@
 // Now dock covers at its tallest), and exits 1 if
 // anything spills or a page couldn't be reached. About four minutes in all.
 //
-//   node web/scripts/overflow-check.mjs [--url http://127.0.0.1:8791] [--shots folder] [--only text] [--widths 1440,390]
+//   node web/scripts/overflow-check.mjs [--url http://127.0.0.1:8791] [--shots folder] [--only text|text] [--widths 1440,390]
 //
 // Chrome: CHROME, else Google Chrome's usual place on a Mac, else `google-chrome` on the PATH. The sample serves
 // web/dist (build it first), or FRIDAY_WEB_DIST; OVERFLOW_PROGRESS=1 says each page and its time as it goes.
@@ -130,7 +130,7 @@ const STATES = [
   { name: "plan block card", path: "/", keys: ["w"], each: "[data-block-key]", most: 3 },
   // 16 Nov (IMG 4240): an event's Category list ran across the whole window, its left edge cut off
   { name: "event category menu", path: (base) => withEvent(base), keys: ["w"], each: '[data-block-key^="F"]', most: 2, after: "Category of" },
-  { name: "plan to-do drawer", path: "/", click: ["To-do list"] },
+  { name: "plan to-do drawer", path: "/", click: ["To-do list"], on: "computer" },
   // 3 Dec (the user's screenshot): ⌘-click picks; the bar of what's picked stood at a fixed height and the Now bar,
   // taller with its morning rows up, covered it. `pick` ⌘-clicks the last `most` matches.
   { name: "plan picked blocks", path: "/", keys: ["w"], pick: '[data-block-key^="T"]', most: 2 },
@@ -158,8 +158,15 @@ const STATES = [
   { name: "plan month, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["m"], waits: "Reading your month…" },
   { name: "event calendar menu", path: (base) => withEvent(base), answer: staysBehind, keys: ["w"], get each() { return `[data-block-key="F${eventMade}"]` }, most: 1, after: ["Edit", "Calendar"] },
   { name: "search", path: "/", keys: ["Meta+k"] },
-  { name: "what's on this page", path: "/", click: ["Menu?", "What's on this page"] },
-  { name: "tour", path: "/", click: ["Menu?", "What's on this page", "Take the tour"], then: ["Next", "Next", "Next"] },
+  { name: "what's on this page", path: "/", click: ["Menu?", "What's on this page"], on: "computer" },
+  { name: "tour", path: "/", click: ["Menu?", "What's on this page", "Take the tour"], then: ["Next", "Next", "Next"], on: "computer" },
+  // a phone's own (change 1, 25 Dec; src/phone): its tour from Search, More, the eye's views, + and what it asks
+  { name: "tour on a phone", path: "/more", click: ["Search"], type: "tour", then: ["Take the tour", ...Array(7).fill("Next")], on: "phone" },
+  { name: "more", path: "/more", on: "phone" },
+  { name: "eye menu", path: "/", click: ["Show"], on: "phone" },
+  { name: "add sheet", path: "/", click: ["Add"], type: "linear algebra problem set 12, problems 1-9 due fri ~4h", on: "phone" },
+  { name: "add sheet, which day", path: "/", click: ["Add"], type: "dinner with Alexandria Montgomery-Okonkwo 7-9", on: "phone" },
+  { name: "to-do add sheet", path: "/todo", click: ["Add"], on: "phone" },
   { name: "to-do", path: "/todo" },
   // half a screen too (24 Dec, the audit: beside its details the list had no room for a title)
   // 24 Dec, change 7: how sure a length is and why, under its track; yours, with what Friday would say; and half done,
@@ -212,7 +219,7 @@ const STATES = [
   // chooser of what pauses; Take a break from Pace; and a suggested one in the Inbox.
   { name: "plan break week", path: (base) => onBreak(base), keys: ["3"] },
   // 22 Nov, the user's screenshot: the week, a break and the To-do list open: the band wrapped over five lines
-  { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"] },
+  { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"], on: "computer" },
   { name: "break day list", path: (base) => onBreak(base), keys: ["d"] }, // beside its hours since 20 Dec (breaks/BreakLane)
   // 25 Dec: the hours had 26 px of a phone's 390 while the day's plan was on its way
   { name: "break day, its plan on the way", path: (base) => onBreak(base), answer: () => ({ plan: HELD }), keys: ["d"] },
@@ -397,6 +404,10 @@ async function look(page, label, findings, width) {
 }
 
 
+const PHONE = 600 // src/shell/layout.ts
+/** What the Plan menu has is under a phone's More tab. */
+const byMore = (name) => (name === "Plan…" ? ["More"] : name === "Breaks|Plan…" ? ["More", "Breaks"] : [name])
+
 async function visit(page, base, state, width, findings) {
   const steps = async () => {
     for (const k of state.keys ?? []) await press(page, k), await evaluate(page, SETTLE)
@@ -412,7 +423,7 @@ async function visit(page, base, state, width, findings) {
       // late in the evening a day has none left to pick (25 Dec): the next page's
       if (!(await pick()) && !((await until(page, CLICK("Next"))) && (await evaluate(page, SETTLE), await pick()))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
     }
-    for (const name of state.click ?? []) {
+    for (const name of width < PHONE ? (state.click ?? []).flatMap(byMore) : (state.click ?? [])) {
       if (name.endsWith("?") && !name.endsWith("Why?")) {
         await evaluate(page, CLICK(name.slice(0, -1))) // only where there is one (the menu of a narrow window)
         await evaluate(page, SETTLE)
@@ -428,7 +439,7 @@ async function visit(page, base, state, width, findings) {
   if (state.open) await evaluate(page, `document.querySelectorAll(${JSON.stringify(`${scope} [aria-expanded="false"]:not([aria-haspopup])`)}).forEach((b) => b.click())`).then(() => evaluate(page, SETTLE))
   await steps()
   if (state.type) {
-    if (!(await until(page, TYPE('input[aria-label^="Add a"], textarea[aria-label^="Add a"]', state.type)))) throw new Error("no add box to type in")
+    if (!(await until(page, TYPE(".ph-sheet input, " + '[role=dialog] input[aria-label="Search"], input[aria-label^="Add a"], textarea[aria-label^="Add a"]', state.type)))) throw new Error("no add box to type in")
     await wait(600) // read, and its length back
     await evaluate(page, SETTLE)
   }
@@ -477,7 +488,8 @@ async function main() {
       const [w, h] = SIZES[width] ?? [width, 900]
       await page("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false })
       for (const state of STATES) {
-        if (only && !state.name.includes(only)) continue
+        if (only && !only.split("|").some((o) => state.name.includes(o))) continue
+        if (state.on && (state.on === "phone") !== width < PHONE) continue
         if (!widths.includes(width) && !state.also?.includes(width)) continue
         const began = Date.now()
         try {

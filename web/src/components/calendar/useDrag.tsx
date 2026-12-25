@@ -78,7 +78,7 @@ export function minuteAt(e: React.PointerEvent): number {
 let draggedAt = 0
 export const justDragged = () => Date.now() - draggedAt < 300
 
-/** How long a finger rests on a to-do's row before it picks the row up. Moved sooner, it scrolls the list. */
+/** How long a finger rests on something before it picks it up. Moved sooner, it scrolls. */
 export const HOLD_MS = 400
 
 /** `pickUp` once the finger that came down at `e` has been held still a moment (23 Dec, the audit: a swipe over the
@@ -86,7 +86,7 @@ export const HOLD_MS = 400
 function whenHeld(e: React.PointerEvent, pickUp: () => void) {
   const from = { x: e.clientX, y: e.clientY }
   let held = false
-  const wait = window.setTimeout(() => ((held = true), pickUp()), HOLD_MS)
+  const wait = window.setTimeout(() => ((held = true), navigator.vibrate?.(10), pickUp()), HOLD_MS)
   const moved = (ev: PointerEvent) => !held && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > 8 && over()
   const still = (ev: Event) => held && ev.preventDefault() // the list stays put under a row being carried
   // the menu some systems bring up under a held finger isn't a ctrl-click's, which ends a drag
@@ -155,8 +155,9 @@ export function DragProvider({ onDrop, children }: { onDrop: DropHandler; childr
     },
     [onDrop],
   )
-  // a finger (or a pen) on a to-do's row: held first, as a swipe there scrolls; anything else picks up at once
-  const begin = useCallback<DragApi["begin"]>((e, from) => (from.kind === "row" && (e.pointerType === "touch" || e.pointerType === "pen") ? whenHeld(e, () => start(e, from)) : start(e, from)), [start])
+  // a finger (or a pen) holds first, on a row or on the calendar, as a swipe there scrolls or turns the day; a mouse
+  // picks up at once
+  const begin = useCallback<DragApi["begin"]>((e, from) => (e.pointerType === "touch" || e.pointerType === "pen" ? whenHeld(e, () => start(e, from)) : start(e, from)), [start])
   return <DragContext.Provider value={{ drag, begin }}>{children}</DragContext.Provider>
 }
 

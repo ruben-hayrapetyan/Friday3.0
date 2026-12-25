@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { BADGE, CARD_W, corner, HELP, mark } from "./HelpOverlay"
-import { CARD, homeOf, STOPS, standFor } from "./Tour"
+import { CARD, homeOf, STOPS, standFor, stopsOn } from "./Tour"
 
 describe("the tour", () => {
   it("is one stop per page, each saying what it's for, short enough to read at a glance", () => {
@@ -22,6 +22,14 @@ describe("the tour", () => {
     expect(inbox.tip).toMatch(/waits here, with a count/)
     expect(inbox.tip).toMatch(/Friday can also tell you/) // "can": in a browser on Linux nothing is sent
     expect(inbox.tip).toMatch(/Settings → Inbox notifications/)
+  })
+
+  it("on a phone points at the tabs, More for what's under it, and says tap, never of a sidebar", () => {
+    // 25 Dec, change 1: its card lay over the tabs, and it ended on "The ? beside Settings", which a phone hasn't
+    const phone = stopsOn(true)
+    expect(phone.map((s) => [s.id, s.target])).toEqual([["plan", "tab-Calendar"], ["todo", "tab-To-do"], ["projects", "tab-More"], ["inbox", "tab-Inbox"], ["insights", "tab-More"], ["rules", "tab-More"], ["settings", "tab-More"], ["end", "tab-More"]])
+    expect(phone.map((s) => `${s.body} ${s.tip ?? ""}`).join(" ")).not.toMatch(/\bclick|sidebar|beside Settings/i)
+    expect(stopsOn(false)).toBe(STOPS)
   })
 
   it("points at things the help labels too", () => {

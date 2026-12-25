@@ -4,6 +4,7 @@
 import { QueryClient } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { onTestFinished } from "vitest"
 import { Friday, READS } from "@/App"
 
 export { friday, sent } from "./setup"
@@ -16,6 +17,19 @@ export async function openFriday(route = "/") {
   const view = render(<Friday client={client} />)
   await screen.findByRole("button", { name: "Settings" }, { timeout: 20_000 })
   return { ...view, client, user }
+}
+
+/** Friday on a phone: the window as narrow as one, once its tabs show. The next test's window is a laptop's again. */
+export async function openPhone(route = "/", width = 390) {
+  const page = (window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } }).happyDOM
+  page.setViewport({ width, height: 844 })
+  onTestFinished(() => page.setViewport({ width: 1440, height: 900 }))
+  window.location.hash = `#${route}`
+  const client = new QueryClient({ defaultOptions: { queries: { ...READS, retry: false } } })
+  const user = userEvent.setup()
+  const view = render(<Friday client={client} />)
+  const tabs = await screen.findByRole("navigation", { name: "Pages" }, { timeout: 20_000 })
+  return { ...view, client, user, tabs }
 }
 
 // Each send is answered once: a second change to the same thing is sent only once the first is answered

@@ -24,6 +24,9 @@ import { PlanPage } from "@/plan/PlanPage"
 import { PacePop } from "@/pops/PacePop"
 import { markShoved } from "@/pops/shoved"
 import { ShovePop } from "@/pops/ShovePop"
+import { MealsSleep } from "@/phone/MealsSleep"
+import { MorePage } from "@/phone/MorePage"
+import { Tabs } from "@/phone/Tabs"
 import { InboxPage } from "@/inbox/InboxPage"
 import { InsightsPage } from "@/insights/InsightsPage"
 import { BodyPage } from "@/body/BodyPage"
@@ -75,21 +78,22 @@ export function Shell() {
   const { setupDone, toured, briefDecided, onUpdates } = useOpening()
   useEffect(() => setNavOpen(false), [location.pathname, setNavOpen]) // a page picked from the slid-out sidebar
   const narrow = layout.mode === "narrow"
+  const { phone } = layout
   const inPage = import.meta.env.MODE === "page" // no server: Friday runs in the page itself (page/start.ts)
   const w = useWhatIf()
   const trying = w.on && w.panel // What if's changes, in the drawer's place (whatif/WhatIfPanel.tsx)
   const drawerSpace = (drawer || event || trying) && location.pathname === "/" && !drawerOver ? drawerWidth + 12 : 0
-  const vars = { "--fr-side": `${layout.side}px`, "--fr-drawer": `${drawerSpace}px`, "--fr-head-inset": narrow ? "56px" : "12px" } as React.CSSProperties
+  const vars = { "--fr-side": `${layout.side}px`, "--fr-drawer": `${drawerSpace}px`, "--fr-head-inset": narrow && !phone ? "56px" : "12px" } as React.CSSProperties
   return (
     <DragProvider onDrop={onDrop}>
-      <div data-layout={layout.mode} data-tight={layout.tight || undefined} style={{ ...vars, height: "100vh", display: "grid", gridTemplateColumns: narrow ? "minmax(0,1fr)" : `${layout.side}px minmax(0,1fr)`, background: "var(--fr-backdrop)", color: "var(--color-text)", overflow: "hidden", position: "relative" }}>
+      <div data-layout={layout.mode} data-tight={layout.tight || undefined} data-phone={phone || undefined} style={{ ...vars, height: "100dvh", display: "grid", gridTemplateColumns: narrow ? "minmax(0,1fr)" : `${layout.side}px minmax(0,1fr)`, background: "var(--fr-backdrop)", color: "var(--color-text)", overflow: "hidden", position: "relative" }}>
         {!narrow && <Sidebar rail={layout.mode === "rail"} />}
-        {narrow && (
+        {narrow && !phone && (
           <button className="btn btn-icon btn-ghost" data-tour="menu" onClick={() => setNavOpen(true)} aria-label="Menu" style={{ position: "absolute", left: 10, top: 14, zIndex: 9, width: 34, height: 34 }}>
             <Icon name="list" size={20} />
           </button>
         )}
-        {narrow && navOpen && (
+        {narrow && !phone && navOpen && (
           <SlidOut width={`min(${SIDEBAR + 32}px, 86vw)`} onClose={() => setNavOpen(false)}>
             <Sidebar onClose={() => setNavOpen(false)} />
           </SlidOut>
@@ -110,7 +114,8 @@ export function Shell() {
             <Route path="/inbox/day" element={<Navigate to="/inbox" replace />} />
             <Route path="/inbox/check" element={<Navigate to="/inbox" replace />} />
             <Route path="/insights" element={<InsightsPage />} />
-            <Route path="/body" element={<BodyPage />} />
+            <Route path="/body" element={phone ? <MealsSleep /> : <BodyPage />} />
+            <Route path="/more" element={<MorePage />} />
             <Route path="/rules" element={<RulesPage />} />
             <Route path="/settings/:section?" element={<SettingsPage />} />
             {/* the Rules lab is gone (15 Nov): an old link to it opens Rules */}
@@ -134,6 +139,7 @@ export function Shell() {
           )
         )}
         {!location.pathname.startsWith("/settings") && !(drawerOver && (drawer || event || trying) && location.pathname === "/") && <Dock />}
+        {phone && <Tabs />}
         <NapAsk />
         <ReplanStatus />
         <BlockPopover />

@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest"
 const page = readFileSync(join(__dirname, "PlanPage.tsx"), "utf8")
 const whatIf = readFileSync(join(__dirname, "..", "whatif", "WhatIfPanel.tsx"), "utf8")
 const between = (text: string, from: string, to: string) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)))
-const menu = between(page, "function PlanMenu", "\n}\n")
+const menu = readFileSync(join(__dirname, "things.ts"), "utf8") // its rows, which a phone's More has too
 const header = between(page, "function Header", "\n}\n")
-const rows = [...menu.matchAll(/<MenuRow[^>]*label=\{?[`"]([^`"]+)[`"]/g)].map((m) => m[1])
+const rows = [...menu.matchAll(/ label: [`"]([^`"]+)[`"]/g)].map((m) => m[1])
 
 describe("the Plan menu (glass box)", () => {
   it("has seven rows at most", () => {

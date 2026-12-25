@@ -103,6 +103,18 @@ export const STOPS: Stop[] = [
   },
 ]
 
+/** A phone's tour: the same pages, pointed at in its tabs (phone/Tabs.tsx), and what it has a sidebar's ? for. */
+export function stopsOn(phone: boolean): Stop[] {
+  if (!phone) return STOPS
+  const tab: Record<string, string> = { "nav-plan": "tab-Calendar", "nav-todo": "tab-To-do", "nav-inbox": "tab-Inbox" }
+  return STOPS.map((stop) => ({
+    ...stop,
+    body: stop.body.replace("Click a block", "Tap a block"),
+    target: tab[stop.target] ?? "tab-More",
+    ...(stop.id === "end" ? { tip: "Everything the tabs don't have is under More, search too." } : {}),
+  }))
+}
+
 /** The visible element a stop points at, if any. */
 function find(target: string): HTMLElement | null {
   for (const el of document.querySelectorAll<HTMLElement>(`[data-tour="${target}"]`)) {
@@ -128,7 +140,8 @@ export function standFor(rect: { left: number; width: number }, width: number): 
 }
 
 export function Tour() {
-  const { setTour } = useShell()
+  const { setTour, layout } = useShell()
+  const stops = stopsOn(layout.phone)
   const reduced = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, [])
   const [at, setAt] = useState(0)
   const [ring, setRing] = useState<DOMRect | null>(null)
@@ -138,8 +151,8 @@ export function Tour() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const guide = useRef<Guide | null>(null)
   const next = useRef<HTMLButtonElement>(null)
-  const stop = STOPS[at]
-  const last = at === STOPS.length - 1
+  const stop = stops[at]
+  const last = at === stops.length - 1
   const roomy = width >= NARROW
   const card = Math.min(CARD, width - 2 * MARGIN)
 
@@ -237,7 +250,7 @@ export function Tour() {
               Tour of Friday
             </span>
             <span className="gd-count">
-              {at + 1}/{STOPS.length}
+              {at + 1}/{stops.length}
             </span>
             <button className="gd-icon" onClick={() => close(false)} aria-label="End the tour" title="End the tour (Esc)">
               ×

@@ -1,7 +1,6 @@
 // The Plan page (v22): the header (range, views, Shove, Pace, search, notifications, brief, to-do drawer) over the
 // week, three days, day or month view (had no three days; you asked for them).
 
-import { useAi } from "@/settings/AiConnect"
 import { useShownPlan } from "@/plan/shown"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
@@ -13,7 +12,7 @@ import { Icon, Seg, Switch } from "@/components/fr/controls"
 import { DOT, Replanning } from "@/components/fr/Replanning"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
 import { nowMin, useDate } from "@/hooks/useClock"
-import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
+import { useCalendar, useSettings, useStatus } from "@/hooks/queries"
 import { pigment } from "@/lib/pigments"
 import { said } from "@/lib/shortcuts"
 import { useLook } from "@/theme/LookProvider"
@@ -26,10 +25,12 @@ import { inOrder, moveBlock, moveGroup } from "@/hooks/useDrop"
 import { shiftMonth, shownView, switchView } from "@/shell/host"
 import { useShell, type View } from "@/shell/ShellContext"
 import { DayAside } from "./DayAside"
-import { Grid } from "./Grid"
+import { DayMarks, Grid } from "./Grid"
 import { useBlankDays } from "./Loading"
+import { PlanHead } from "@/phone/PlanHead"
 import { pending } from "./pending"
 import { PickBar } from "./PickBar"
+import { usePlanThings } from "./things"
 import { picks, usePicks } from "./picks"
 import { MonthView, monthStart } from "./MonthView"
 import { useWhatIf, whatIf } from "@/whatif/store"
@@ -93,7 +94,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} main={layout.main} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} onStep={step} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} main={layout.main} aside={layout.dayAside} />}
     </>
   )
 }
@@ -127,11 +128,15 @@ function useNudge(): (by: number) => void {
   }
 }
 
-function Days({ first, view, drawer, main, aside }: { first: string; view: 1 | 3 | 7; drawer: number; main: number; aside: boolean }) {
+/** The days on the page: what's fixed in them, and Friday's plan. */
+function useDays(first: string, view: 1 | 3 | 7) {
   const days = useCalendar(addDays(first, -1), view + 1)
   const planned = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`)
-  const calendar = days.data
-  const plan = planned.data
+  return { days, planned, calendar: days.data, plan: planned.data }
+}
+
+function Days({ first, view, onStep, drawer, main, aside }: { first: string; view: 1 | 3 | 7; onStep: (by: number) => void; drawer: number; main: number; aside: boolean }) {
+  const { days, planned, calendar, plan } = useDays(first, view)
   const line = useLane(main) // between a break day's hours and its list
   const w = useWhatIf()
   const trying = w.on
@@ -157,11 +162,18 @@ function Days({ first, view, drawer, main, aside }: { first: string; view: 1 | 3
   return (
     <>
       {/* the same calendar while its days are on their way, so nothing jumps when they come (24 Dec, the user's answer) */}
-      <Grid dates={dayRange(first, view)} calendar={loading ? blank.calendar : calendar} plan={loading ? blank.plan : plan} marginRight={margin} loading={loading} />
+      <Grid onTurn={onStep} dates={dayRange(first, view)} calendar={loading ? blank.calendar : calendar} plan={loading ? blank.plan : plan} marginRight={margin} loading={loading} />
       {!loading && <PickBar plan={plan} />}
       {lane ? <BreakLane date={first} on={away} line={line} /> : loading ? null : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
+}
+
+/** A phone's day is headed above the calendar (phone/PlanHead.tsx): what its header would say beside the date. */
+function PhoneDayMarks({ date }: { date: string }) {
+  const { calendar, plan } = useDays(date, 1)
+  if (!calendar || !plan) return null
+  return <DayMarks date={date} day={calendar.days.find((d) => d.date === date)} hours={plan.day_hours[date] ?? 0} dues={calendar.dues} />
 }
 
 function Header(props: { view: View; first: string; onView: (v: View) => void; onStep: (by: number) => void; onToday: () => void }) {
@@ -179,6 +191,23 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
   // a phone's row has no room for it at all (20 Nov, 320px: it ran 77px off the screen): its own line under the row,
   // Discard and Keep in reach
   const below = layout.tight && trying
+  if (layout.phone) {
+    const shown = view === "month" ? today : first
+    return (
+      <PlanHead
+        view={view}
+        first={first}
+        title={rangeTitle(first, view, view === "month", true)}
+        show={<ShowMenu views={{ options: views, value: view, onPick: onView, onToday }} />}
+        marks={
+          <>
+            {view === 1 && <PhoneDayMarks date={first} />}
+            <Attention first={shown} days={view === "month" ? 7 : view} />
+          </>
+        }
+      />
+    )
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
       <div className="fr-plan-head" style={{ display: "flex", alignItems: "center", gap: layout.tight ? 3 : 8, padding: "0 12px 0 var(--fr-head-inset)", minWidth: 0, height: 60 }}>
@@ -259,11 +288,12 @@ const BREAKS_WORD_MIN = 760
 // and the smallest phones (320px) have no room for Search's button either, with the lateness note showing
 const SEARCH_BUTTON_MIN = 360
 
-function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick: (v: View) => void; onToday: () => void }; breaks?: boolean; search?: boolean; today?: () => void }) {
+type Views = { options: typeof VIEWS; value: View; onPick: (v: View) => void; onToday: () => void }
+
+function PlanMenu(props: { views?: Views; breaks?: boolean; search?: boolean; today?: () => void }) {
   const { views, breaks, search, today } = props
-  const { pop, setPop, setDialog, askClaude, setBreakEdit } = useShell()
-  const ai = useAi()
-  const paces = usePaces().data
+  const { setDialog, setBreakEdit } = useShell()
+  const things = usePlanThings()
   return (
     <Dropdown tour="plan-menu" icon="sparkle" label="Plan">
       {(close) => (
@@ -289,13 +319,9 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
               )}
             </div>
           )}
-          <MenuRow icon="flask" label="What if" note="Try changes and see what they cost, kept only if you say" onClick={() => (close(), whatIf.start())} />
-          <MenuRow icon="sparkle" label={`Ask ${ai.name}`} note={ai.none ? "Choose an AI first, in Settings" : "Say what you want changed"} onClick={() => (close(), askClaude())} />
-          <MenuRow icon="shuffle" label="Other ways" note="Two more ways to plan the same work" onClick={() => (close(), setDialog("ways"))} />
-          <MenuRow icon="hand-palm" label="Shove" note="Take back a stretch of time" onClick={() => (close(), setPop(pop === "shove" ? null : "shove"))} />
-          <MenuRow icon="gauge" label="Pace" note={paces ? `${paceLabel(paces)} · or take a break` : "Push harder, ease off, or take a break"} onClick={() => (close(), setPop(pop === "pace" ? null : "pace"))} />
-          <MenuRow icon="sun-horizon" label="Morning brief" note="Today at a glance" onClick={() => (close(), setDialog("brief"))} />
-          <MenuRow icon="clock-counter-clockwise" label="What changed" note="What the last replan moved, and why" onClick={() => (close(), setDialog("changes"))} />
+          {things.map(({ run, ...row }) => (
+            <MenuRow key={row.label} {...row} onClick={() => (close(), run())} />
+          ))}
         </>
       )}
     </Dropdown>
@@ -304,7 +330,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
 
 /** personal's title-row toggles, in one menu: the calendars you gave a button and what the filter
  * matches (office hours) stay off the calendar until switched on here. They change what's drawn, not what's planned. */
-function ShowMenu() {
+function ShowMenu({ views }: { views?: Views }) {
   const linux = useOnLinux()
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { look, light, setLook } = useLook()
@@ -339,8 +365,16 @@ function ShowMenu() {
   const on = toolbar.filter((t) => look.showing.includes(t)).length + (filter && look.showFiltered ? 1 : 0) + (showPastPlan ? 1 : 0)
   return (
     <Dropdown tour="show" icon={on ? "eye" : "eye-slash"} label="Show">
-      {() => (
+      {(close) => (
         <>
+          {views && ( // on a phone, whose header has no room for them
+            <div style={{ display: "flex", gap: 6, alignItems: "center", padding: "6px 8px 8px" }}>
+              <Seg options={views.options} value={views.value} onPick={(v) => (close(), views.onPick(v))} label="View" />
+              <button className="btn btn-ghost" onClick={() => (close(), views.onToday())} style={{ fontSize: 12 }}>
+                Today
+              </button>
+            </div>
+          )}
           <span className="fr-kicker" style={{ padding: "6px 10px 4px" }}>
             What the calendar draws. It never changes the plan.
           </span>
@@ -500,10 +534,6 @@ function Attention({ first, days }: { first: string; days: number }) {
 /** Friday working out a new plan: the dot, and the word when there's room (3 Nov: "add the full replanning to the
  * blue dot if there is space for it"); a narrow window keeps just the dot. */
 const FULL_DAY: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" }
-
-function paceLabel(p: { now_label: string; period_end: string | null }): string {
-  return p.period_end ? `${p.now_label} · to ${weekday(p.period_end.slice(0, 10))}` : p.now_label
-}
 
 export function rangeTitle(first: string, view: View, short = false, phone = false): string {
   const month = (d: string) => (short ? MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3) : MONTHS[Number(d.slice(5, 7)) - 1])

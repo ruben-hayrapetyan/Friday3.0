@@ -29,6 +29,7 @@ import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks }
 import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
+import { useSwipe } from "@/phone/swipe"
 import { drew, Reading, SoonInHours } from "./Loading"
 import { useDrawn } from "./drawn"
 import { useTried } from "./tried"
@@ -42,6 +43,7 @@ interface Props {
   calendar: Schemas["CalendarOut"]
   plan: Schemas["PlanOut"]
   marginRight: number // room for the day view's aside or the to-do drawer
+  onTurn?: (by: 1 | -1) => void // a finger across it: a page on or back (phone/swipe.ts)
   loading?: boolean // its days are on their way: shapes where things will be (Loading.tsx)
 }
 
@@ -62,9 +64,10 @@ export function followed(was: Block, blocks: Block[], dates: string[], now: numb
   return its.filter((b) => toMin(b.end) > now).sort((a, b) => far(a) - far(b))[0] ?? itself ?? null
 }
 
-export function Grid({ dates, calendar, plan, marginRight, loading = false }: Props) {
+export function Grid({ dates, calendar, plan, marginRight, loading = false, onTurn }: Props) {
   const { drag, begin } = useDragging()
-  const { today, selected, select, drawer, event, setEvent, way } = useShell()
+  const { today, selected, select, drawer, event, setEvent, way, layout: { phone } } = useShell()
+  const swipe = useSwipe((by) => onTurn?.(by))
   // A way previewed stays for as long as its banner says so (23 Dec, the audit: a replan meanwhile cleared it and the
   // banner stayed over your own plan); one just picked, until the plan it makes.
   const coming = useGhosts().data ?? []
@@ -153,6 +156,7 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false }: Pr
   return (
     <div
       ref={panel}
+      {...(onTurn ? swipe : {})}
       className="fr-panel"
       data-tour={loading ? undefined : "calendar"}
       aria-busy={loading}
@@ -160,8 +164,8 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false }: Pr
       style={{ overflowY: "auto", position: "relative", marginRight, ...(trying ? { boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}) }}
     >
       <div style={{ position: "sticky", top: 0, zIndex: 4, display: "grid", gridTemplateColumns: cols, background: "var(--color-surface)" }}>
-        <div />
-        {dates.map((date) => (
+        {!(phone && dates.length === 1) && <div />}
+        {!(phone && dates.length === 1) && dates.map((date) => ( // a phone's one day is headed above (phone/PlanHead.tsx)
           <DayHead key={date} date={date} day={days.get(date)} hours={hours[date] ?? 0} isToday={date === dated} dues={lanes ? [] : calendar.dues} />
         ))}
         <WholeDays events={allDay} dates={dates} plan={plan} />
@@ -237,7 +241,7 @@ export function Grid({ dates, calendar, plan, marginRight, loading = false }: Pr
               style={{
                 position: "relative",
                 height,
-                touchAction: "none",
+                touchAction: "pan-y" /* a finger scrolls the day; held still, it picks up (useDrag) */,
                 backgroundImage: `repeating-linear-gradient(to bottom, color-mix(in srgb, var(--color-text) 5%, transparent) 0 1px, transparent 1px ${60 * PX}px)`,
                 backgroundPositionY: `${((60 - (axis.startMin % 60)) % 60) * PX}px`,
                 boxShadow: "inset 1px 0 0 color-mix(in srgb, var(--color-text) 5%, transparent)",
@@ -348,6 +352,30 @@ function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; 
   )
 }
 
+/** How far a day's work runs over its hours. */
+function Over({ day, hours }: { day?: Schemas["CalendarDay"]; hours: number }) {
+  const over = day ? hours - day.cap_hours : 0
+  if (over <= 0.05) return null
+  return (
+    <span className="fr-tag warn" style={{ flex: "none", maxWidth: "100%", minWidth: 0, alignSelf: "flex-start" }} title={`${hours.toFixed(1)} h planned of ${day?.cap_hours} h`}>
+      <i className="ph ph-warning" style={{ fontSize: 11 }} />
+      {over.toFixed(1)} h over
+    </span>
+  )
+}
+
+/** What a day's header says beside its date, where the date is said elsewhere (a phone's, phone/PlanHead.tsx). */
+export function DayMarks({ date, day, hours, dues }: { date: string; day?: Schemas["CalendarDay"]; hours: number; dues: Schemas["DueMarker"][] }) {
+  const { select } = useShell()
+  return (
+    <>
+      {day?.pace && <span style={{ fontSize: 11, color: "var(--color-accent-300)" }}>{day.pace}</span>}
+      <DueCount dues={dues.filter((d) => d.due.startsWith(date))} onPick={(d) => select(dueBlock(d))} />
+      <Over day={day} hours={hours} />
+    </>
+  )
+}
+
 function DayHead(props: {
   date: string
   day?: Schemas["CalendarDay"]
@@ -360,9 +388,7 @@ function DayHead(props: {
   const { drag } = useDragging()
   const target = !!drag?.moved && drag.over === "day" && drag.day === date
   const spanned = inSpan(useSpan(), date) // dragged across, to make a break (breaks/daySpan)
-  const over = day ? hours - day.cap_hours : 0
   const mine = dues.filter((d) => d.due.startsWith(date))
-  const line = { flex: "none", maxWidth: "100%", minWidth: 0, alignSelf: "flex-start" } as const
   const big = { fontSize: 28, lineHeight: 0.95 }
   return (
     // The header is the day's all-day row: a task dropped here is due that day.
@@ -381,12 +407,7 @@ function DayHead(props: {
         <DueCount dues={mine} onPick={(d) => select(dueBlock(d))} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-        {over > 0.05 && (
-          <span className="fr-tag warn" style={line} title={`${hours.toFixed(1)} h planned of ${day?.cap_hours} h`}>
-            <i className="ph ph-warning" style={{ fontSize: 11 }} />
-            {over.toFixed(1)} h over
-          </span>
-        )}
+        <Over day={day} hours={hours} />
       </div>
       {isToday && (
         <div
