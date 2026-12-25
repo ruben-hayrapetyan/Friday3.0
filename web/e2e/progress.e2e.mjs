@@ -116,17 +116,26 @@ export default [
   },
   {
     name: "in the Inbox, a block nobody said anything about is answered, and leaves the Inbox",
-    async run({ open, click, has, until, q, day, evaluate, expect }) {
+    async run({ open, click, has, until, q, c, day, evaluate, expect }) {
       let date = null
       let gap = null
-      for (const d of [day(-1), day(0)]) { // what the Inbox asks about (inbox/queries.ts), of work not checked off
-        gap = ((await q("review", { date: d })).gaps ?? []).find((g) => !g.answer && !g.finished && g.planned_min >= 15)
-        if (gap) {
-          date = d
-          break
+      const look = async () => {
+        for (const d of [day(-1), day(0)]) { // what the Inbox asks about (inbox/queries.ts), of work not checked off
+          gap = ((await q("review", { date: d })).gaps ?? []).find((g) => !g.answer && !g.finished && g.planned_min >= 15)
+          if (gap) return void (date = d)
         }
       }
-      if (!gap) return console.log("      (no block waiting for an answer in the sample: nothing to answer)")
+      await look()
+      if (!gap) {
+        // everything of yesterday's is accounted for: work timed and finished then is opened again, its sitting taken away
+        const kinds = Object.fromEntries((await q("items", { status: "all" })).map((i) => [i.id, i.preset]))
+        const timed = ((await q("plan", { start: `${day(-1)}T04:00`, end: `${day(0)}T04:00` })).sessions ?? []).find((s) => kinds[s.item_id] === "Assignment")
+        expect(timed, "no work was timed yesterday in the sample")
+        await c("reopen", { id: timed.item_id })
+        await c("sitting_delete", { id: timed.item_id, start: timed.start, end: timed.end })
+        await look()
+        expect(gap, `${timed.title}, planned yesterday, open and untimed, isn't asked about`)
+      }
       await open("/inbox")
       await has(gap.title, "main")
       await evaluate(`(() => {
