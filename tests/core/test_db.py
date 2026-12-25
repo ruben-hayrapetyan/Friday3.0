@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -437,6 +438,16 @@ def test_migration_27_gives_saved_rules_one_course_for_a_stretch(tmp_path: Path)
     assert [r["name"] for r in rules][:2] == ["chunk_cost", "same_course"] and rules[1]["weight"] == 2
 
 
+def test_no_migration_hands_on_a_list_it_made_as_text() -> None:
+    """25 Dec, GitHub's checks: on SQLite 3.54 what json_group_array makes in a subquery is text by the time json_set
+    gets it, so a list of categories became one string. json(...) around it says it's a list, on every SQLite."""
+    bare = re.compile(r",\s*\(\s*SELECT\s+json_", re.I)
+    assert bare.search("json_set(value, '$.a', (\n  SELECT json_group_array(x) FROM t))"), "what it looks for"
+    assert not bare.search("json_set(value, '$.a', json((SELECT json_group_array(x) FROM t)))")
+    assert [path.name for path in sorted(db.MIGRATIONS.glob("*.sql")) if bare.search(path.read_text())] == []
+
+
+@pytest.mark.usefixtures("each_sqlite")
 def test_migration_38_reads_a_final_as_an_exam_where_the_pattern_is_still_the_starter_one(tmp_path: Path) -> None:
     from friday.core.calendars import STARTER_CATEGORIES
 
@@ -451,6 +462,7 @@ def test_migration_38_reads_a_final_as_an_exam_where_the_pattern_is_still_the_st
     assert json.loads(one(kept, "SELECT value FROM settings WHERE key = 'categories'")["value"]) == edited
 
 
+@pytest.mark.usefixtures("each_sqlite")
 def test_migration_28_gives_an_empty_category_list_the_starter_set_and_keeps_yours(tmp_path: Path) -> None:
     from friday.core.calendars import STARTER_CATEGORIES
 

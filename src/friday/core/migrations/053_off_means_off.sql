@@ -14,14 +14,14 @@ WHERE kind IN ('gcal', 'mac', 'ics') AND enabled = 0
   );
 
 UPDATE settings SET
-  value = json_set(value, '$.toolbar', (
+  value = json_set(value, '$.toolbar', json((
     SELECT json_group_array(t.value) FROM json_each(settings.value, '$.toolbar') t
     WHERE t.value NOT IN (
       SELECT name FROM sources
       WHERE user_id = settings.user_id AND enabled = 0 AND kind IN ('gcal', 'mac', 'ics')
         AND json_extract(config, '$.hidden') = 1
     )
-  )),
+  ))),
   version = version + 1
 WHERE key = 'calendar_look' AND EXISTS (
   SELECT 1 FROM json_each(settings.value, '$.toolbar') t
