@@ -39,7 +39,7 @@ import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
 import { keyWords, useOnLinux } from "@/host"
 import { slippingLine, slippingSaid } from "@/lib/slipping"
-import { BreakLane } from "@/breaks/BreakLane"
+import { BreakLane, useLane } from "@/breaks/BreakLane"
 
 export type { View }
 
@@ -93,7 +93,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} main={layout.main} aside={layout.dayAside} />}
     </>
   )
 }
@@ -127,12 +127,12 @@ function useNudge(): (by: number) => void {
   }
 }
 
-function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
+function Days({ first, view, drawer, main, aside }: { first: string; view: 1 | 3 | 7; drawer: number; main: number; aside: boolean }) {
   const days = useCalendar(addDays(first, -1), view + 1)
   const planned = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`)
   const calendar = days.data
   const plan = planned.data
-  const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
+  const line = useLane(main) // between a break day's hours and its list
   const w = useWhatIf()
   const trying = w.on
   const blank = useBlankDays()
@@ -153,13 +153,13 @@ function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; 
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
   const away = view === 1 ? calendar?.days.find((d) => d.date === first)?.vacation : undefined
   const lane = !!away && away.mode !== "off" && !drawer && !trying
-  const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
+  const margin = drawer ? drawer + 24 : lane ? line.width + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
       {/* the same calendar while its days are on their way, so nothing jumps when they come (24 Dec, the user's answer) */}
       <Grid dates={dayRange(first, view)} calendar={loading ? blank.calendar : calendar} plan={loading ? blank.plan : plan} marginRight={margin} loading={loading} />
       {!loading && <PickBar plan={plan} />}
-      {loading ? null : lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {lane ? <BreakLane date={first} on={away} line={line} /> : loading ? null : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }
