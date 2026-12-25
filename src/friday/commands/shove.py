@@ -259,7 +259,7 @@ def unshove(ctx: Ctx, inp: UnshoveInput) -> Changed:
     found = one(
         ctx.conn,
         "SELECT id FROM items WHERE user_id = ? AND event_kind = 'shove' AND status = 'todo' "
-        "AND (? IS NULL OR id = ?) ORDER BY id DESC LIMIT 1",
+        "AND (? IS NULL OR id = ?) ORDER BY created_utc DESC, id DESC LIMIT 1",
         [ctx.user_id, inp.id, inp.id],
     )
     if found is None:

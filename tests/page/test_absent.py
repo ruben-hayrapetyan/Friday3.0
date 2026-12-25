@@ -88,8 +88,8 @@ print(type(icalendar).__name__, type(scipy).__name__)
 
 
 def test_a_library_friday_begins_to_use_is_thought_of_here() -> None:
-    """Each one Friday is installed with is either in the page (web/get-pyodide.sh, or packed with Friday's own code), or
-    stood in for, or numba."""
+    """Each one Friday is installed with is in the page (web/get-pyodide.sh, or packed with Friday's own code), or stood
+    in for, or numba."""
     import tomllib
 
     named = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]

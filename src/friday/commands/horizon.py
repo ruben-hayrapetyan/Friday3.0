@@ -123,7 +123,7 @@ def projects(ctx: Ctx, inp: Empty) -> list[ProjectOut]:
     # Steps in the order you gave them (`reorder`), the rest after them as they were made.
     order = kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}
     for parent, kids in children.items():
-        kids[:] = listed(kids, order.get(str(parent), []))
+        kids[:] = listed({k: items[k].created_utc for k in kids}, order.get(str(parent), []))
     chosen, alone = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id)), any_time_steps(ctx)
     done = done_by_item(ctx.conn, ctx.user_id)
     left = {i: left_of(it, done[i]) or 0 for i, it in items.items() if it.when != "fixed"}
@@ -330,12 +330,12 @@ def step_waits(ctx: Ctx, inp: StepWaitsInput) -> Changed:
         raise FieldError("id", "only a project's step waits for steps above it")
     found = rows(
         ctx.conn,
-        "SELECT id, title FROM items WHERE user_id = ? AND parent_id = ? AND status != 'dropped'",
+        "SELECT id, title, created_utc FROM items WHERE user_id = ? AND parent_id = ? AND status != 'dropped'",
         [ctx.user_id, step.parent_id],
     )
     titles = {r["id"]: r["title"] for r in found}
     given = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(step.parent_id), [])
-    order = listed(titles, given)
+    order = listed({r["id"]: r["created_utc"] for r in found}, given)
     above = order[: order.index(inp.id)] if inp.id in order else []
     for other in inp.after:
         if other == inp.id:
@@ -467,14 +467,14 @@ def template_save(ctx: Ctx, inp: TemplateSaveInput) -> Changed:
     """Save a project's children, in order, as a template; each step's share is its part of the hours. A step you
     deleted isn't one (15 Nov, a client: an Essay with its Outline deleted saved Outline, Draft, Revise)."""
     kids = [item_from_row(r) for r in rows(
-        ctx.conn, "SELECT * FROM items WHERE user_id = ? AND parent_id = ? AND status != 'dropped' ORDER BY id",
-        [ctx.user_id, inp.project_id],
+        ctx.conn, "SELECT * FROM items WHERE user_id = ? AND parent_id = ? AND status != 'dropped' "
+        "ORDER BY created_utc, id", [ctx.user_id, inp.project_id],
     )]  # fmt: skip
     # In the order the project shows them, as you put them (`reorder`); steps added since go after (3 Nov: a saved
     # template ignored the order you had dragged the steps into)
     order = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(inp.project_id), [])
     rank = {item_id: n for n, item_id in enumerate(order)}
-    kids.sort(key=lambda k: (rank.get(k.id, len(rank)), k.id))
+    kids.sort(key=lambda k: rank.get(k.id, len(rank)))
     made_by_friday = set((kv_get(ctx.conn, REST, {}, ctx.user_id) or {}).values())
     kids = [k for k in kids if k.id not in made_by_friday]  # its "More on" step is Friday's, not one of yours
     if not kids:
@@ -499,19 +499,13 @@ def reorder(ctx: Ctx, inp: ReorderInput) -> Changed:
     # a step waits only for steps above it (core/steps.py): one moved above what it waited for no longer waits for it,
     # and the message says so (28 Nov, your choice), so Undo is there for it
     chosen = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id))
-    kids = [
-        r["id"]
-        for r in rows(
-            ctx.conn, "SELECT id FROM items WHERE user_id = ? AND parent_id = ?", [ctx.user_id, inp.parent_id]
-        )
-    ]
-    now = listed(kids, inp.ids)
-    titles = {
-        r["id"]: r["title"]
-        for r in rows(
-            ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND parent_id = ?", [ctx.user_id, inp.parent_id]
-        )
-    }
+    kids = rows(
+        ctx.conn,
+        "SELECT id, title, created_utc FROM items WHERE user_id = ? AND parent_id = ?",
+        [ctx.user_id, inp.parent_id],
+    )
+    now = listed({r["id"]: r["created_utc"] for r in kids}, inp.ids)
+    titles = {r["id"]: r["title"] for r in kids}
     dropped = []
     for step in now:
         if step in chosen:

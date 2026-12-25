@@ -61,7 +61,7 @@ def finish_of(ctx: Ctx, r: dict[str, Any]) -> Finish:
     timed = one(
         ctx.conn,
         f"SELECT actual_minutes FROM completions WHERE user_id = ? AND item_id = ? "
-        f"AND actual_source IN ({', '.join('?' * len(LEARNED_SOURCES))}) ORDER BY id DESC LIMIT 1",
+        f"AND actual_source IN ({', '.join('?' * len(LEARNED_SOURCES))}) ORDER BY completed_utc DESC, id DESC LIMIT 1",
         [ctx.user_id, r["id"], *LEARNED_SOURCES],
     )
     worked = rows(

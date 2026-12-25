@@ -59,7 +59,9 @@ def test_the_rule_an_empty_pick_is_doesnt_wait_and_the_first_step_never_waits() 
 
 
 def test_listed_follows_the_given_order_then_ids() -> None:
-    assert listed([4, 1, 3, 2], [3, 1]) == [3, 1, 2, 4]
+    noon, later = "2026-10-19T12:00Z", "2026-10-19T12:05Z"
+    assert listed({4: later, 1: noon, 3: later, 2: later}, [3, 1]) == [3, 1, 2, 4]
+    assert listed({4: noon, 1: noon, 3: later, 2: later}, [1]) == [1, 4, 2, 3]  # as they were made, not numbered
 
 
 # The command

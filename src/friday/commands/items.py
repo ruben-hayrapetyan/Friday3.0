@@ -270,9 +270,8 @@ def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str
 
 def find_item(ctx: Ctx, title: str) -> int | None:
     wanted = identity_text(norm(title, ctx.settings["text"].rules()))
-    for row in rows(
-        ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo' ORDER BY id DESC", [ctx.user_id]
-    ):
+    newest = "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo' ORDER BY created_utc DESC, id DESC"
+    for row in rows(ctx.conn, newest, [ctx.user_id]):
         if identity_text(norm(row["title"], ctx.settings["text"].rules())) == wanted:
             return int(row["id"])
     return None

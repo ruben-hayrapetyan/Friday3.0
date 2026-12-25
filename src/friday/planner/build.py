@@ -644,10 +644,10 @@ def in_listed_order(inp: BuildInput, items: Mapping[str, EngineItem]) -> list[De
     for the steps above it you picked (28 Nov, core/steps.py: one step waiting on several, several on one). Steps done
     are left out: what waited for one waits for the open step above it, or for what it picked that's still open.
     Waits you'd set between a project's own steps before are its order's now; "More on" is any time."""
-    steps: dict[int, list[int]] = {}
+    steps: dict[int, dict[int, str | None]] = {}
     for item in inp.items:
         if item.parent_id is not None and item.id is not None and (key_of(item.id) in items or item.id in inp.running):
-            steps.setdefault(item.parent_id, []).append(item.id)
+            steps.setdefault(item.parent_id, {})[item.id] = item.created_utc
     out = []
     for parent, kids in steps.items():
         order = listed(kids, inp.project_order.get(parent, ()))

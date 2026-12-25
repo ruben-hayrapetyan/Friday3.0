@@ -275,14 +275,15 @@ def unfinished_by(ctx: Ctx, task_id: int, start_utc: str, plan_id: int | None) -
     task = one(ctx.conn, "SELECT parent_id FROM items WHERE id = ? AND user_id = ?", [task_id, ctx.user_id])
     before: list[int] = []
     if task is not None and task["parent_id"] is not None:
-        open_steps = [
-            r["id"]
+        open_steps = {
+            r["id"]: r["created_utc"]
             for r in rows(
                 ctx.conn,
-                "SELECT id FROM items WHERE parent_id = ? AND user_id = ? AND status = 'todo' AND when_kind != 'fixed'",
+                "SELECT id, created_utc FROM items WHERE parent_id = ? AND user_id = ? AND status = 'todo' "
+                "AND when_kind != 'fixed'",
                 [task["parent_id"], ctx.user_id],
             )
-        ]
+        }
         given = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(task["parent_id"]), [])
         rest = kv_get(ctx.conn, "project_rest", {}, ctx.user_id) or {}
         alone = set(kv_get(ctx.conn, "steps_any_time", [], ctx.user_id) or []) | {v for v in rest.values() if v}

@@ -688,7 +688,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     blocks = coalesced([*past_states(ctx, over), *ahead])
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
-        for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
+        for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY created_utc, id", [inp.id])
     ]
     deps = [
         {"depends_on_id": r["depends_on_id"], "fraction": r["fraction"], "lag_min": r["lag_min"]}

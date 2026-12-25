@@ -46,10 +46,10 @@ def steps_after(ctx: Ctx, late: int, project: int | None) -> list[tuple[int, lis
         return []
     found = rows(
         ctx.conn,
-        "SELECT id FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
+        "SELECT id, created_utc FROM items WHERE user_id = ? AND parent_id = ? AND status = 'todo'",
         [ctx.user_id, project],
     )
     given = (kv_get(ctx.conn, "project_order", {}, ctx.user_id) or {}).get(str(project), [])
     chosen = read_waits(kv_get(ctx.conn, STEP_WAITS, {}, ctx.user_id))
-    waits = waits_of(listed([r["id"] for r in found], given), chosen, any_time_steps(ctx))
+    waits = waits_of(listed({r["id"]: r["created_utc"] for r in found}, given), chosen, any_time_steps(ctx))
     return [(step, on) for step, on in waits.items() if late in on]
