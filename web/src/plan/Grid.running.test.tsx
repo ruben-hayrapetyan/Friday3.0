@@ -101,6 +101,22 @@ describe("what you're timing, with what else you did meanwhile", () => {
     expect(apart(across(/Laundry/), across("CHEM 2090 prep"))).toBe(true)
   })
 
+  // 25 Dec: beside a class its box showed "· 3:20:0" and nothing of what was timed
+  it("beside something else its title has the first line to itself, and its time the next", () => {
+    open()
+    const [title, time] = [...(document.querySelector("[data-timer-lane]")?.children ?? [])]
+    expect([title.textContent, time.textContent]).toEqual(["● Laundry", "2:00:00"])
+    expect(getComputedStyle(title.parentElement as Element).flexDirection).toBe("column")
+  })
+
+  it("too short for two lines, or alone, it keeps them in one", () => {
+    open({ timer: { ...LAUNDRY, elapsed_s: 60 } })
+    expect(document.querySelector("[data-timer-lane]")?.textContent).toMatch(/Laundry · 1:00$/)
+    cleanup()
+    open({ sessions: [], meals: [] })
+    expect(document.querySelector("[data-timer-lane]")?.textContent).toMatch(/Laundry · 2:00:00$/)
+  })
+
   it("still counts its time", () => {
     open({ sessions: [], meals: [] })
     expect(document.querySelector("[data-timer-lane]")?.textContent).toMatch(/Laundry · 2:00:00$/) // title and time each their own (23 Dec)
