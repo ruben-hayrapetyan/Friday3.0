@@ -4,6 +4,9 @@ answers, a mail server where none does, and Google's sign-in page never opens, s
 AI, downloads a model or reaches Google."""
 
 import os
+import re
+import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -42,3 +45,42 @@ def no_personal_config(tmp_path_factory: pytest.TempPathFactory, monkeypatch: py
     # the Mac app's own Google client, where a test puts one (an installed fridayd's would otherwise count)
     monkeypatch.setattr("friday.sync.google_auth.SHIPPED_CLIENT", folder / "shipped" / "google_client.json")
     return folder
+
+
+def made_as_text(sql: str) -> str:
+    """The migration, each list or object a subquery makes (`(SELECT json_group_array(…)`) handed on as plain text."""
+    out, at = "", 0
+    for made in re.finditer(r"\(\s*SELECT\s+(?=json_group_(?:array|object)\()", sql, re.I):
+        depth, end, quoted = 0, made.end(), False
+        while True:
+            quoted ^= sql[end] == "'"
+            depth += 0 if quoted else {"(": 1, ")": -1}.get(sql[end], 0)
+            end += 1
+            if not depth and sql[end - 1] == ")" and not quoted:
+                break
+        out += sql[at : made.end()] + "plain("
+        out, at = out + sql[made.end() : end] + ")", end
+    return out + sql[at:]
+
+
+@pytest.fixture(params=["this SQLite", "a newer one"])
+def each_sqlite(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory, monkeypatch: Any) -> None:
+    """Migrations here, and as SQLite 3.54 runs them (25 Dec, GitHub's checks): there a list made in a subquery is
+    text, no longer known to be a list, once it's out of it. `plain` does that to it here."""
+    if request.param == "this SQLite":
+        return
+    from friday.core import db
+
+    folder = tmp_path_factory.mktemp("newer") / "migrations"
+    shutil.copytree(db.MIGRATIONS, folder)
+    for path in folder.glob("*.sql"):
+        path.write_text(made_as_text(path.read_text()))
+    opened = sqlite3.connect
+
+    def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        conn = opened(*args, **kwargs)
+        conn.create_function("plain", 1, lambda made: made)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    monkeypatch.setattr(db, "MIGRATIONS", folder)
