@@ -34,7 +34,7 @@ const files = createServer((request, answer) => {
 /** The worker as a version made that much later. */
 function made(code, later) {
   if (code.match(/built:\s*(\d{13}|[\d.]+e\d+)\b/g)?.length !== 1) throw new Error("the worker doesn't say when it was made")
-  return code.replace(/(built:\s*)([\d.e]+)/, (_, is, when) => is + (Number(when) + later))
+  return code.replace(/(built:\s*)(\d{13}|[\d.]+e\d+)\b/, (_, is, when) => is + (Number(when) + later))
 }
 
 const SIZE = { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false }
@@ -45,7 +45,7 @@ async function person(tab) {
   await page("Emulation.setDeviceMetricsOverride", SIZE)
   const until = async (expression, said, ms = 10_000) => {
     for (let end = Date.now() + ms; Date.now() < end; await wait(100)) if (await evaluate(page, expression).catch(() => false)) return
-    throw new Error(`waited ${ms / 1000}s for ${said}; the page says: ${await evaluate(page, "document.body.innerText.slice(0, 300)")}`)
+    throw new Error(`waited ${ms / 1000}s for ${said}; at ${await evaluate(page, "location.hash")} the page says: ${await evaluate(page, "document.body.innerText.slice(0, 300)")}`)
   }
   const shows = (words, ms) => until(`document.body.innerText.replace(/\\s+/g, " ").includes(${JSON.stringify(words)})`, `"${words}"`, ms)
   const click = (name) => until(CLICK(name), `a button "${name}"`)
@@ -53,6 +53,17 @@ async function person(tab) {
     await page("Input.insertText", { text: words })
     for (const kind of ["keyDown", "keyUp"]) await page("Input.dispatchKeyEvent", { type: kind, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: kind === "keyDown" ? "\r" : undefined })
   }
+  /** By Friday's own account nothing went wrong so far (Settings, Advanced, Diagnose), or what did, with its detail. */
+  const nothingWrong = async () => {
+    await evaluate(page, `location.hash = "#/settings/advanced"`)
+    await until(`document.body.innerText.includes("Nothing has gone wrong") || !!document.querySelector('[aria-label="What went wrong"] button')`, "Diagnose")
+    if (await evaluate(page, `document.body.innerText.includes("Nothing has gone wrong")`)) return
+    await evaluate(page, `document.querySelector('[aria-label="What went wrong"] button').click()`)
+    await until(`!!document.querySelector('[aria-label="What went wrong"] pre')`, "what went wrong")
+    throw new Error(await evaluate(page, `document.querySelector('[aria-label="What went wrong"]').innerText`))
+  }
+  /** Counts the full plans that arrive from now on (window.plans), as Friday tells its tabs of them. */
+  const hearPlans = () => evaluate(page, `(window.plans = 0), (window.between = new BroadcastChannel("friday")), (window.between.onmessage = ({ data }) => data.told?.event === "plan.changed" && window.plans++), true`)
   const add = async (words) => {
     await click("Due") // the list with its box at the top
     await until(`(() => { const box = [...document.querySelectorAll("textarea, input")].find((b) => /to-do|way you/i.test(b.placeholder + b.getAttribute("aria-label"))); box?.focus(); return !!box })()`, "the box to add a to-do")
@@ -68,7 +79,7 @@ async function person(tab) {
   }
   /** The middle of the first thing the page has by that selector. */
   const middle = (selector) => evaluate(page, `(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })()`)
-  return { ...tab, until, shows, click, type, add, finger, middle, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
+  return { ...tab, until, shows, click, type, add, hearPlans, nothingWrong, finger, middle, open: (route) => load(page, `${base}/?look=${++looks}#${route}`) }
 }
 
 let base = ""
@@ -78,6 +89,7 @@ base = `http://127.0.0.1:${files.address().port}`
 const chrome = await openChrome()
 const picture = async (tab, name) => shots && writeFileSync(path.join(shots, `${name}.png`), Buffer.from((await tab.page("Page.captureScreenshot", { format: "png" })).data, "base64"))
 let failed = 0
+let took = "" // the full plan
 async function step(name, run) {
   if (failed) return console.log(`  not tried  ${name}`) // each goes on from the one before
   const since = Date.now()
@@ -138,6 +150,30 @@ await step("a to-do you add has a time at once, and is there after a reload", as
   await first.until(`!![...document.querySelectorAll("[data-block-key]")].find((b) => b.innerText.includes("essay"))`, "a time for the essay on the calendar")
   await picture(first, "planned")
 })
+await step("a full plan is made of it, and the page answers meanwhile", async () => {
+  await first.open("/todo")
+  await first.hearPlans()
+  await first.until("window.plans === 1", "the plan it makes as it opens", 60_000)
+  await first.add("read chapter 2 due sunday ~1h")
+  const since = Date.now()
+  let slowest = 0
+  while (!(await evaluate(first.page, "window.plans > 1"))) {
+    if (Date.now() - since > 60_000) throw new Error("no full plan in a minute")
+    for (const [at, words] of [["/insights", "How long things really take"], ["/settings/appearance", "Changes apply right away"], ["/todo", "read chapter 2"]]) {
+      const asked = Date.now()
+      await evaluate(first.page, `location.hash = "#${at}"`)
+      await first.shows(words)
+      slowest = Math.max(slowest, Date.now() - asked)
+      await wait(150) // Chrome stops turning pages for one that does it hundreds of times in seconds
+    }
+  }
+  took = `the plan came ${((Date.now() - since) / 1000).toFixed(1)}s after the to-do; the slowest page meanwhile ${slowest} ms`
+  if (slowest > 1500) throw new Error(took)
+  await evaluate(first.page, `location.hash = "#/"`)
+  await first.until(`!!document.querySelector("[data-block-key]") && !document.body.innerText.includes("Replanning")`, "the new plan on the calendar")
+  if (await evaluate(first.page, `document.body.innerText.includes("couldn't make")`)) throw new Error("it says no plan could be made")
+})
+if (took) console.log(`          ${took}`)
 await step("on a phone: tabs, a finger turns the day or scrolls it, held it carries a block, and + adds", async () => {
   await first.page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
   await first.page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 })
@@ -234,6 +270,7 @@ await step("a second tab shows the same week, and each sees the other's changes"
   await first.shows("lab report")
   await second.add("call home due sunday ~15m")
   await first.shows("call home")
+  await first.nothingWrong()
 })
 await step("a newer version opened in another tab takes over, and the older tabs open again", async () => {
   later = 60_000
@@ -254,6 +291,7 @@ await step("the second tab goes on when the first closes", async () => {
   await first.end()
   await second.add("buy milk due sunday ~20m")
   await second.shows("buy milk")
+  await second.nothingWrong()
 })
 await step("opens with no internet, everything still there", async () => {
   await second.page("Network.enable")
@@ -263,6 +301,10 @@ await step("opens with no internet, everything still there", async () => {
   for (const words of ["essay", "lab report", "call home", "buy milk"]) await second.shows(words)
   await second.add("read chapter 3 due monday ~40m")
   await second.shows("read chapter 3")
+  await second.hearPlans()
+  await second.add("read chapter 4 due monday ~40m")
+  await second.until("window.plans > 0", "a full plan with no internet", 60_000)
+  await second.nothingWrong()
 })
 await step("asked for nothing but its own files", async () => {
   if (asked.length) throw new Error(`it asked for ${[...new Set(asked)].join(", ")}`)

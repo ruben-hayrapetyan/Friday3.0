@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => ({
       // Fonts are cached for offline use as woff2; Phosphor also ships 3 MB SVG fonts no current browser loads.
       // In a page, Python and Friday's code too: it plans with no internet.
       injectManifest: {
-        globPatterns: ["**/*.{js,css,html,png,svg,woff2}", ...(mode === IN_PAGE ? ["friday.zip", "pyodide/*"] : [])],
+        globPatterns: ["**/*.{js,css,html,png,svg,woff2}", ...(mode === IN_PAGE ? ["friday.zip", "friday_search.wasm", "pyodide/*"] : [])],
         globIgnores: ["**/Phosphor*.svg"],
         maximumFileSizeToCacheInBytes: mode === IN_PAGE ? 20_000_000 : undefined,
       },

@@ -19,6 +19,7 @@ from friday.api.types import CommandResult
 from friday.commands.all import REGISTRY
 from friday.commands.backups import CHOSEN, backup
 from friday.commands.registry import Spec
+from friday.page.planner import Other, PagesSupervisor
 from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
 from friday.server.events import Hub
@@ -53,15 +54,44 @@ class Wrong(Exception):
 
 
 class Page:
-    def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock):
+    def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock,
+                 other: Other | None = None) -> None:  # fmt: skip
+        """`other`: the page's worker that makes full plans; without one, a plan is made here when it's asked for."""
         self.services = Services(db_path, clock, NO_PLUGINS, Telling(tell))
+        self.planner: PagesSupervisor | None = None
+        if other is not None:
+            self.planner = PagesSupervisor(other, db_path, self.services.hub, clock, NO_PLUGINS)
+            self.services.supervisor = self.planner
+            self.planner.request(0, reason="start")
+
+    def planning(self) -> float | None:
+        """Goes on with a full plan: what's due of it is done. In how many seconds there's more, or None when that waits
+        for a change or for the other worker."""
+        if not self.planner:
+            return None
+        with self.services.connection() as conn:
+            self.planner.turn(conn)
+        return self.planner.more_in()
+
+    def planned(self, answer: bytes) -> float | None:
+        """The other worker's answer."""
+        if self.planner:
+            self.planner.reached.hear(answer)
+        return self.planning()
+
+    def planner_gone(self, why: str) -> float | None:
+        """The other worker ended by itself, or never began: short of memory, as on a phone; what the browser says of
+        it is there for a bug report (Diagnose)."""
+        if self.planner:
+            self.planner.reached.ended(why)
+        return self.planning()
 
     def minute(self) -> None:
         """What's due by now of the jobs a server runs while you're away: the page calls it when it opens, then each
         minute."""
         with self.services.connection() as conn:
             backups = self.services.db_path.parent / "backups"
-            run_due(conn, self.services.clock(), self.services.hub, None, backups, without=PLANNING)
+            run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, without=PLANNING)
 
     def to_save(self) -> str:
         """A copy of the whole week, for the browser to save as a file (Settings → Back up): where it is. (Not `copy`:

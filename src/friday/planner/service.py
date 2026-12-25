@@ -32,6 +32,7 @@ from friday.planner.store import current_plan, generation, kv_get, kv_set
 from friday.planner.timed import is_sitting
 
 MAX_PIN_CHECKS = 10
+MAKING = 0  # no plan's id: one is being made, and comes by itself (page/planner.py)
 # A lock is asked about once keeping it makes work this late or more (27 Oct: asked over a minute, "+0.02 h").
 ASK_FROM_HOURS = 0.25
 

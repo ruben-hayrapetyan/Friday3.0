@@ -1,22 +1,17 @@
 // Friday, running in the page's worker (change 1): the browser's Python, Friday's own code and your week, with no
 // server and nothing sent anywhere. One tab at a time runs it, for all of them (tabs.ts).
-import { keepFiles, KEPT, type FileSystem, type Handle } from "./files"
-import type { Body, ToFriday } from "./messages"
+import { keepFiles, KEPT, type Handle } from "./files"
+import { changes, type Body, type ToFriday } from "./messages"
+import { other } from "./other"
+import { openPython, type Python } from "./python"
 import { oneForAll, wordsOf, type Answer, type Between, type Tab } from "./tabs"
 
-/** The browser's Python (web/get-pyodide.sh), as much of it as is used. */
-type Python = {
-  FS: FileSystem & { symlink: (to: string, at: string) => void; unlink: (at: string) => void; readFile: (at: string) => Uint8Array<ArrayBuffer>; writeFile: (at: string, bytes: Uint8Array) => void; analyzePath: (at: string, itself: boolean) => { exists: boolean } }
-  loadPackage: (names: string[], how: { messageCallback: () => void }) => Promise<unknown>
-  unpackArchive: (bytes: ArrayBuffer, kind: "zip", how: { extractDir: string }) => void
-  runPython: (code: string) => unknown
-  toPy: (of: object) => unknown
-}
-type Page = { minute: () => void; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
+/** In how many seconds there's more of a full plan to do; none, when that waits for a change or an answer. */
+type More = number | undefined
+type Page = { minute: () => void; planning: () => More; planned: (plan: unknown) => More; planner_gone: (why: string) => More; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
 
 declare const __BUILT__: number // when this version was made (in-page.ts)
 
-const LIBRARIES = ["numpy", "pydantic", "python-dateutil", "tzdata"]
 const NOT_LOADED = "Friday didn't load all the way. Check your internet, then try again."
 const NO_ROOM = "This window can't keep anything, so Friday can't keep your week here. A private window does that: open Friday in an ordinary one."
 
@@ -31,15 +26,25 @@ const ask = oneForAll({
 
 async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFriday) => Answer> {
   const files = await openFiles()
-  const [python, code] = await Promise.all([openPython(), openCode()]).catch((e) => {
+  const python = await openPython().catch((e) => {
     throw new Error(NOT_LOADED, { cause: e })
   })
-  python.unpackArchive(code, "zip", { extractDir: "/friday" })
   hereIs(python)
   const settle = keepFiles(python.FS, "/data", files)
-  const begin = python.runPython('import sys; sys.path.insert(0, "/friday")\nfrom friday.page.start import start; start') as (at: string, tell: (event: string, data: string) => void) => Page
-  const friday = begin(`/data/${KEPT[0]}`, (event, data) => tell({ event, data }))
-  const minute = () => (hereIs(python), friday.minute(), settle())
+  const begin = python.runPython("from friday.page.start import start; start") as (at: string, tell: (event: string, data: string) => void, planner: object) => Page
+  const planner = other(
+    () => new Worker(new URL("./planner.ts", import.meta.url), { type: "module" }),
+    (plan) => goOn(friday.planned(python.toPy(plan))),
+    (why) => goOn(friday.planner_gone(why)),
+  )
+  const friday = begin(`/data/${KEPT[0]}`, (event, data) => tell({ event, data }), planner)
+  let next: ReturnType<typeof setTimeout> | undefined
+  function goOn(after: More): void {
+    settle()
+    clearTimeout(next)
+    if (after !== undefined) next = setTimeout(() => goOn(friday.planning()), after * 1000)
+  }
+  const minute = () => (hereIs(python), friday.minute(), goOn(friday.planning()))
   setTimeout(minute) // what's due by now, once the page has its first answers
   setInterval(minute, 60_000)
   return ({ id, method, url, headers, body }) => {
@@ -55,6 +60,7 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFrida
     const [status, text] = said.toJs()
     said.destroy()
     settle() // on the disk before it's said to be done
+    if (changes({ method, url })) setTimeout(() => goOn(friday.planning())) // once you have your answer
     return { id, status, body: text }
   }
 }
@@ -77,20 +83,6 @@ function hereIs(python: Python): void {
   python.FS.mkdirTree("/etc")
   if (python.FS.analyzePath(at, true).exists) python.FS.unlink(at)
   python.FS.symlink(`/usr/share/zoneinfo/${Intl.DateTimeFormat().resolvedOptions().timeZone}`, at)
-}
-
-async function openPython(): Promise<Python> {
-  const at = `${self.location.origin}/pyodide/`
-  const { loadPyodide } = (await import(/* @vite-ignore */ `${at}pyodide.mjs`)) as { loadPyodide: (how: object) => Promise<Python> }
-  const python = await loadPyodide({ indexURL: at, env: { HOME: "/home/friday", FRIDAY_CONFIG: "/nowhere" } })
-  await python.loadPackage(LIBRARIES, { messageCallback: () => undefined })
-  return python
-}
-
-async function openCode(): Promise<ArrayBuffer> {
-  const code = await fetch("/friday.zip")
-  if (!code.ok) throw new Error(`friday.zip: ${code.status}`)
-  return code.arrayBuffer()
 }
 
 async function openFiles(): Promise<Record<string, Handle>> {
