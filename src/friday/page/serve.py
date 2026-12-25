@@ -20,6 +20,7 @@ from friday.commands.registry import Spec
 from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
 from friday.server.events import Hub
+from friday.server.jobs import PLANNING, run_due
 
 NO_PLUGINS = Path("/nowhere")
 
@@ -52,6 +53,13 @@ class Wrong(Exception):
 class Page:
     def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock):
         self.services = Services(db_path, clock, NO_PLUGINS, Telling(tell))
+
+    def minute(self) -> None:
+        """What's due by now of the jobs a server runs while you're away: the page calls it when it opens, then each
+        minute."""
+        with self.services.connection() as conn:
+            backups = self.services.db_path.parent / "backups"
+            run_due(conn, self.services.clock(), self.services.hub, None, backups, without=PLANNING)
 
     def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str]) -> tuple[int, str]:
         """The status and the JSON for what the web app asked."""

@@ -21,7 +21,7 @@ import logging
 import os
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import AbstractContextManager, nullcontext
 from datetime import timedelta
 from functools import partial
@@ -45,6 +45,7 @@ from friday.commands.series import DAY_START_MOVED
 from friday.commands.sizes import decide_again
 from friday.commands.unsent import NEEDS_OK, QUIET_MIN, failed_writes, waiting_writes, why_waiting
 from friday.core.db import connect, one
+from friday.core.in_page import in_page
 from friday.core.items import FieldError
 from friday.core.paths import config_path
 from friday.core.plain import SIGN_IN_GONE, kept, passing
@@ -107,12 +108,16 @@ class JobLoop:
             self.stopping.wait(integrations.SETTLE_S)
 
 
+PLANNING = ("questions", "clashes")  # those that make plans of their own
+
+
 def run_due(
-    conn: sqlite3.Connection, now_utc: int, hub: Hub, supervisor: Supervisor | None, backups: Path, user_id: int = 1
-) -> list[str]:
-    """Run every job that is due; returns their names. Before Friday is set up, only the settings file is read, which
-    may be what sets it up, or what took it apart (24 Dec, the second audit: the timezone gone, neither mending the
-    file nor deleting it was noticed)."""
+    conn: sqlite3.Connection, now_utc: int, hub: Hub, supervisor: Supervisor | None, backups: Path, user_id: int = 1,
+    without: Collection[str] = (),
+) -> list[str]:  # fmt: skip
+    """Run every job that is due but those `without`; returns their names. Before Friday is set up, only the settings
+    file is read, which may be what sets it up, or what took it apart (24 Dec, the second audit: the timezone gone,
+    neither mending the file nor deleting it was noticed)."""
     settings = load_settings(conn, user_id)
     ran = []
     jobs = (
@@ -137,6 +142,8 @@ def run_due(
     for name, is_due, job in jobs:
         if name != "config" and (settings["time"].timezone is None or settings["sleep"] is None):
             break
+        if name in without:
+            continue
         banners = kv_get(conn, "server_problems", {}, user_id)
         try:  # whether it's due too: one raising there (a time that can't be read) stopped every job after it
             if not (is_due(last_run(conn, name, user_id), now_utc, settings) or asked(conn, name, user_id)):
@@ -206,8 +213,8 @@ def follow_zone(
     Friday's changes to it, as a change of yours would (whole-day events keep their dates, a class its real moment) and
     in the change list; a zone you set by hand stands until the Mac's changes again. Seen only once it's followed: one
     that couldn't be, the database busy, is followed at the next minute (23 Dec, the audit: written down first, it
-    never was). In the Mac app only: tests and demos keep the zone they were given."""
-    if not os.environ.get("FRIDAY_APP_VERSION"):
+    never was). In the Mac app and in a page only: tests and demos keep the zone they were given."""
+    if not (os.environ.get("FRIDAY_APP_VERSION") or in_page()):
         return
     zone = device_zone()
     if zone is None or zone == kv_get(conn, "device_zone", None, user_id):
@@ -252,7 +259,8 @@ def nightly(
     hub.publish("items.changed")
     today = to_local(now_utc, settings["time"].timezone).date()
     again = not went_back(conn, today, settings["time"].timezone, user_id)
-    step("backup", lambda: backup(conn, backups, settings["jobs"].backup_keep, today, again))
+    if not in_page():  # a copy beside the week, in the same browser, would go with it
+        step("backup", lambda: backup(conn, backups, settings["jobs"].backup_keep, today, again))
     if supervisor is not None:
         supervisor.request(0, warm=False, reason="nightly")
     if failed:

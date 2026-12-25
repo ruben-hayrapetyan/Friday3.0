@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from friday.commands.registry import REGISTRY
+from friday.commands.registry import REGISTRY, run
 from friday.core.db import connect
 from friday.server import app as app_module
 from friday.server import main as fridayd
@@ -41,7 +41,7 @@ def data(tmp_path: Path) -> Path:
     folder.mkdir()
     fridayd.initialize(folder / "friday.db", "America/New_York", "23:30", "07:30", 60)
     conn = connect(folder / "friday.db")
-    fridayd.run(conn, "add", {"text": "essay 3h due friday"}, now_utc=fridayd.wall_clock(), actor="cli")
+    run(conn, "add", {"text": "essay 3h due friday"}, now_utc=fridayd.wall_clock(), actor="cli")
     conn.close()
     return folder
 
@@ -102,7 +102,7 @@ def test_the_port_you_use_is_left_alone(data: Path, web: Path, capsys: Any) -> N
         port = yours.getsockname()[1]
         conn = connect(data / "friday.db")
         value = fridayd.load_settings(conn)["server"].model_dump() | {"port": port}
-        fridayd.run(conn, "settings_set", {"key": "server", "value": value}, now_utc=0, actor="cli")
+        run(conn, "settings_set", {"key": "server", "value": value}, now_utc=0, actor="cli")
         conn.close()
         assert tried(data, capsys) == (0, "")
 
@@ -122,7 +122,7 @@ def test_it_tries_with_the_data_as_it_is_now_though_friday_is_running(
     monkeypatch.setattr(tryout, "comes_up", looking)
     yours = connect(data / "friday.db")  # open, as the Friday you have keeps it
     for title in ("one", "two"):
-        fridayd.run(yours, "add", {"text": f"{title} 1h"}, now_utc=fridayd.wall_clock(), actor="cli")
+        run(yours, "add", {"text": f"{title} 1h"}, now_utc=fridayd.wall_clock(), actor="cli")
     assert tried(data, capsys) == (0, "")
     assert seen == [yours.execute("SELECT count(*) FROM items").fetchone()[0]]
     yours.close()
