@@ -320,7 +320,7 @@ function PlanMenu(props: { views?: Views; breaks?: boolean; search?: boolean; to
             </div>
           )}
           {things.map(({ run, ...row }) => (
-            <MenuRow key={row.label} {...row} onClick={() => (close(), run())} />
+            <MenuRow key={row.icon} {...row} onClick={() => (close(), run())} />
           ))}
         </>
       )}

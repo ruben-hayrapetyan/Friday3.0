@@ -42,7 +42,7 @@ export function MorePage() {
 const Rows = ({ of }: { of: Row[] }) => (
   <div className="ph-rows">
     {of.map((r) => (
-      <button key={r.label} onClick={r.run}>
+      <button key={r.icon} onClick={r.run}>
         <Icon name={r.icon} size={20} />
         <span>
           {r.label}
