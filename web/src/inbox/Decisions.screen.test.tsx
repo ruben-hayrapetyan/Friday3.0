@@ -117,8 +117,9 @@ describe("what only you can decide", () => {
   })
 
   it("opens a late task from its decision", { timeout: 90_000 }, async () => {
-    await friday.c("add", { title: "Another huge report", preset: "Assignment", duration_min: 1800, due: `${day(1)}T10:00` })
-    await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late")).toBe(true), { timeout: 60_000, interval: 500 })
+    const made = await friday.c<{ result: { item: { id: number } } }>("add", { title: "Another huge report", preset: "Assignment", duration_min: 1800, due: `${day(1)}T10:00` })
+    const { id } = made.result.item // its own lateness, whatever else is late already
+    await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late" && d.items?.some((i) => i.item_id === id))).toBe(true), { timeout: 60_000, interval: 500 })
     const { user } = await openInbox()
     await user.click(await findRow(/will be late/))
     const inIt = () => screen.queryAllByRole("button", { name: /Another huge report/ }).find((b) => !rows().includes(b)) // its row may name it too
