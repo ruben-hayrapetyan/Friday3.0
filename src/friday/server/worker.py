@@ -58,10 +58,12 @@ def child(pipe: Connection, cancel_buffer: object, plugin_dir: Path) -> None:
         pipe.send(answer_to(*job, cancel))
 
 
-def answer_to(snapshot: Snapshot, warm: bool, cancel: np.ndarray | None) -> tuple[str, Any]:
+def answer_to(
+    snapshot: Snapshot, warm: bool, cancel: np.ndarray | None, plan: Callable[..., Any] = plan_snapshot
+) -> tuple[str, Any]:
     """Its plan, or what the solve raised, whatever it was: that's reported, and the worker lives on."""
     try:
-        return "plan", plan_snapshot(snapshot, warm, cancel)
+        return "plan", plan(snapshot, warm, cancel)
     except Exception:
         return "error", traceback.format_exc()
 

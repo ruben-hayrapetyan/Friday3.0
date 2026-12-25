@@ -20,14 +20,14 @@ from friday.engine.late_anyway import count_in_full
 from friday.engine.problem import Problem
 from friday.engine.repair import repair
 from friday.engine.scheduler import could_be_less_late, deadline_fallback
-from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
+from friday.planner.assemble import AssembledPlan, PlannedBlock, late_hours, planned_blocks
 from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
 from friday.planner.build import held as slots_of
 from friday.planner.learning import learnable
+from friday.planner.made import made
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
 from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, due_of, read_snapshot, take_snapshot
-from friday.planner.solve import solve
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 from friday.planner.timed import is_sitting
 
@@ -68,8 +68,7 @@ def replan(
 def plan_snapshot(snapshot: Snapshot, warm: bool, cancel: np.ndarray | None = None) -> AssembledPlan:
     """The plan keeps your locks; a lock that makes work late is a question in the Inbox (27 Oct: "put that under
     review… in the inbox"), not a plan that waits for an answer while the calendar shows a placeholder."""
-    solved = solve(snapshot, warm, cancel)
-    assembled = assemble(snapshot, solved)
+    assembled = made(snapshot, warm, cancel)
     conflicts = lock_conflicts(snapshot, assembled)
     if conflicts:
         assembled.report["conflicts"] = conflicts

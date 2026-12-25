@@ -12,7 +12,7 @@ function browser() {
   const open = new Set<Between>()
   const turns: (() => void)[] = []
   let taken = false
-  function tab(friday: (asked: ToFriday) => string = () => "[]", starts: Promise<void> = Promise.resolve(), built = 1) {
+  function tab(friday: (asked: ToFriday) => string | Promise<string> = () => "[]", starts: Promise<void> = Promise.resolve(), built = 1) {
     const heard: FromFriday[] = []
     let tell: (told: Told) => void = () => undefined
     let going = false
@@ -35,7 +35,11 @@ function browser() {
       start: async (telling) => {
         tell = telling
         await starts
-        return (asked) => ({ id: asked.id, status: 200, body: friday(asked) })
+        return (asked) => {
+          const said = friday(asked)
+          const answer = (body: string) => ({ id: asked.id, status: 200, body })
+          return typeof said === "string" ? answer(said) : said.then(answer)
+        }
       },
     })
     const close = () => {
@@ -157,5 +161,36 @@ describe("several tabs of Friday", () => {
     const other = browser()(undefined, Promise.reject({ name: "ErrnoError", errno: 44 }))
     await settled()
     expect(other.heard).toEqual([{ failed: '{"name":"ErrnoError","errno":44}' }])
+  })
+
+  it("passes on what takes a plan first once it's there, to the tab that asked, and answers the rest meanwhile", async () => {
+    const tab = browser()
+    const made: (() => void)[] = []
+    const friday = ({ url }: ToFriday) => (url.endsWith("whatif") ? new Promise<string>((said) => made.push(() => said("tried"))) : "at once")
+    const first = tab(friday)
+    const second = tab(friday)
+    await settled()
+    first.ask(asks(1, "/api/q/whatif"))
+    second.ask(asks(2, "/api/q/whatif"))
+    first.ask(asks(3))
+    second.ask(asks(4))
+    await settled()
+    const answers = (of: typeof first) => of.heard.filter((said) => "id" in said).map((said) => [said.id, said.body])
+    expect([answers(first), answers(second)]).toEqual([[[3, "at once"]], [[4, "at once"]]])
+    made.forEach((done) => done())
+    await settled()
+    expect([answers(first), answers(second)]).toEqual([[[3, "at once"], [1, "tried"]], [[4, "at once"], [2, "tried"]]])
+  })
+
+  it("asks the next tab when the one making a plan for it closes", async () => {
+    const tab = browser()
+    const first = tab(() => new Promise<string>(() => undefined))
+    const second = tab(() => "from the second")
+    await settled()
+    second.ask(asks(1, "/api/q/whatif"))
+    await settled()
+    first.close()
+    await settled()
+    expect(second.heard).toContainEqual({ id: 1, status: 200, body: "from the second" })
   })
 })

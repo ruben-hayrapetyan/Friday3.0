@@ -19,13 +19,19 @@ from friday.api.types import CommandResult
 from friday.commands.all import REGISTRY
 from friday.commands.backups import CHOSEN, backup
 from friday.commands.registry import Spec
+from friday.commands.whatif import REPLACED
+from friday.core.items import FieldError
+from friday.page.asked import Question, Questions
 from friday.page.planner import Other, PagesSupervisor
+from friday.planner.store import generation
 from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
 from friday.server.events import Hub
 from friday.server.jobs import PLANNING, run_due
 
 NO_PLUGINS = Path("/nowhere")
+LATER = (0, "")  # no answer yet
+NEWEST = "whatif"  # only the newest try counts, as on a server (commands/whatif.py)
 
 
 class Telling(Hub):
@@ -57,7 +63,10 @@ class Page:
     def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock,
                  other: Other | None = None) -> None:  # fmt: skip
         """`other`: the page's worker that makes full plans; without one, a plan is made here when it's asked for."""
-        self.services = Services(db_path, clock, NO_PLUGINS, Telling(tell))
+        self.questions = Questions(self.generation, lambda job: self.supervising().lent().send(job, asked=True),
+                                   lambda: self.supervising().spawn())  # fmt: skip
+        # one asked again with a plan made for it is asked at the same moment
+        self.services = Services(db_path, lambda: self.questions.now or clock(), NO_PLUGINS, Telling(tell))
         self.planner: PagesSupervisor | None = None
         if other is not None:
             self.planner = PagesSupervisor(other, db_path, self.services.hub, clock, NO_PLUGINS)
@@ -67,7 +76,7 @@ class Page:
     def planning(self) -> float | None:
         """Goes on with a full plan: what's due of it is done. In how many seconds there's more, or None when that waits
         for a change or for the other worker."""
-        if not self.planner:
+        if not self.planner or self.questions.waiting:  # what you asked goes first
             return None
         with self.services.connection() as conn:
             self.planner.turn(conn)
@@ -77,13 +86,25 @@ class Page:
         """The other worker's answer."""
         if self.planner:
             self.planner.reached.hear(answer)
+            if self.questions.waiting and self.planner.reached.poll(0):
+                self.questions.heard(*self.planner.reached.recv())
         return self.planning()
+
+    def generation(self) -> int:
+        with self.services.connection() as conn:
+            return generation(conn, 1)
+
+    def supervising(self) -> PagesSupervisor:
+        assert self.planner is not None  # or no question would wait
+        return self.planner
 
     def planner_gone(self, why: str) -> float | None:
         """The other worker ended by itself, or never began: short of memory, as on a phone; what the browser says of
         it is there for a bug report (Diagnose)."""
         if self.planner:
             self.planner.reached.ended(why)
+            if self.questions.waiting:
+                self.questions.worker_ended(why)
         return self.planning()
 
     def minute(self) -> None:
@@ -105,8 +126,25 @@ class Page:
         target.parent.mkdir(exist_ok=True)
         return str(target)
 
-    def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str]) -> tuple[int, str]:
-        """The status and the JSON for what the web app asked."""
+    def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str],
+               later: Callable[[int, str], None] | None = None) -> tuple[int, str]:  # fmt: skip
+        """The status and the JSON for what the web app asked; `LATER` when it waits for a plan, and `later` is given
+        them once it's made (page/asked.py)."""
+        run = lambda: self.answered(method, url, body, headers)  # noqa: E731
+        if self.planner is None or later is None:
+            return run()
+        name, said = urlsplit(url).path.rsplit("/", 1)[-1], list[tuple[int, str]]()
+        if name == NEWEST:
+            self.questions.replaced(name, (422, written_down(server.refused(FieldError("changes", REPLACED))[1])))
+        waited = False
+
+        def done(answer: tuple[int, str]) -> None:
+            later(*answer) if waited else said.append(answer)
+
+        waited = not self.questions.ask(Question(name, run, done, self.services.clock()))
+        return LATER if waited else said[0]
+
+    def answered(self, method: str, url: str, body: str | None, headers: Mapping[str, str]) -> tuple[int, str]:
         parts = urlsplit(url)
         asked = Asked({k.lower(): v for k, v in headers.items()})
         try:
@@ -115,7 +153,7 @@ class Page:
             status, said = 422, {"detail": wrong.detail}
         except Exception as error:  # noqa: BLE001 (said to you, and kept in Settings → Advanced → Diagnose)
             status, said = server.refused(error) or server.failed(self.services, method, parts.path, 1, error)
-        return status, json.dumps(said, ensure_ascii=False, separators=(",", ":"))
+        return status, written_down(said)
 
     def found(self, method: str, path: str, address: str, body: str | None, asked: Asked) -> Answer:
         _, _, kind, name = path.split("/", 3) if path.count("/") == 3 else ("", "", "", "")
@@ -135,6 +173,10 @@ class Page:
             out = server.look(self.services, spec, asked, inp)
         return 200, written(spec).dump_python(written(spec).validate_python(out, from_attributes=True), mode="json",
                                               by_alias=True)  # fmt: skip
+
+
+def written_down(said: Any) -> str:
+    return json.dumps(said, ensure_ascii=False, separators=(",", ":"))
 
 
 def in_address(model: type[BaseModel], given: Mapping[str, list[str]]) -> dict[str, Any]:

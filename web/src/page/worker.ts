@@ -4,11 +4,11 @@ import { keepFiles, KEPT, type Handle } from "./files"
 import { changes, type Body, type ToFriday } from "./messages"
 import { other } from "./other"
 import { openPython, type Python } from "./python"
-import { oneForAll, wordsOf, type Answer, type Between, type Tab } from "./tabs"
+import { oneForAll, wordsOf, type Answer, type Between, type Friday, type Tab } from "./tabs"
 
 /** In how many seconds there's more of a full plan to do; none, when that waits for a change or an answer. */
 type More = number | undefined
-type Page = { minute: () => void; planning: () => More; planned: (plan: unknown) => More; planner_gone: (why: string) => More; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
+type Page = { minute: () => void; planning: () => More; planned: (plan: unknown) => More; planner_gone: (why: string) => More; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown, later: (status: number, text: string) => void) => { toJs: () => [number, string]; destroy: () => void } }
 
 declare const __BUILT__: number // when this version was made (in-page.ts)
 
@@ -24,7 +24,7 @@ const ask = oneForAll({
   start,
 })
 
-async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFriday) => Answer> {
+async function start(tell: Parameters<Tab["start"]>[0]): Promise<Friday> {
   const files = await openFiles()
   const python = await openPython().catch((e) => {
     throw new Error(NOT_LOADED, { cause: e })
@@ -56,10 +56,13 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFrida
         return { id, status: 500, body: JSON.stringify({ message: `This browser couldn't copy your week (${wordsOf(e)}).` }) }
       }
     }
-    const said = friday.answer(method, url, (body as string | null) ?? undefined, python.toPy(headers))
+    let later: (said: Answer) => void = () => undefined
+    const once = new Promise<Answer>((said) => (later = said))
+    const said = friday.answer(method, url, (body as string | null) ?? undefined, python.toPy(headers), (status, text) => later({ id, status, body: text }))
     const [status, text] = said.toJs()
     said.destroy()
     settle() // on the disk before it's said to be done
+    if (!status) return once // the other worker makes a plan for it first
     if (changes({ method, url })) setTimeout(() => goOn(friday.planning())) // once you have your answer
     return { id, status, body: text }
   }

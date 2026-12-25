@@ -6,7 +6,8 @@ import pickle
 import time
 from typing import Any, Protocol
 
-from friday.planner.service import MAKING
+from friday.planner.made import made
+from friday.planner.service import MAKING, plan_snapshot
 from friday.server.worker import Supervisor, answer_to
 
 
@@ -20,8 +21,8 @@ class Other(Protocol):
 
 def solved(job: bytes) -> bytes:
     """In that worker: the plan of a week it was sent, or why there's none."""
-    number, snapshot, warm = pickle.loads(job)
-    return pickle.dumps((number, answer_to(snapshot, warm, None)))
+    number, asked, snapshot, warm = pickle.loads(job)
+    return pickle.dumps((number, answer_to(snapshot, warm, None, made if asked else plan_snapshot)))
 
 
 class Reached:
@@ -39,9 +40,10 @@ class Reached:
         self.other.begin()
         self.alive = True
 
-    def send(self, job: tuple[Any, bool]) -> None:
+    def send(self, job: tuple[Any, bool], asked: bool = False) -> None:
+        """`asked`: a plan for something you asked (page/asked.py), not the one Friday keeps."""
         self.sent += 1
-        self.other.solve(pickle.dumps((self.sent, *job)))
+        self.other.solve(pickle.dumps((self.sent, asked, *job)))
 
     def hear(self, answer: bytes) -> None:
         number, said = pickle.loads(answer)
@@ -78,6 +80,15 @@ class PagesSupervisor(Supervisor):
         """Nothing reaches a worker while it works, so the one making a plan nobody wants is ended: the next turn finds
         it gone, as a process that died, and begins another."""
         self.reached.alive = False
+
+    def lent(self) -> Reached:
+        """The worker, for what you asked: a plan it was making is put off, and made after."""
+        if self.job is not None or not self.reached.alive:
+            if self.job is not None and not self.job.cancelled:
+                self.request(0, self.job.warm, self.job.reason)
+            self.job = None
+            self.spawn()
+        return self.reached
 
     def begins(self) -> None:
         """Nothing to tell the one about to solve: it was begun afresh if there was."""
