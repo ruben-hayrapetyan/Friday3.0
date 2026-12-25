@@ -2,6 +2,7 @@
 can't tell. Black box: the same questions to a real server and to a page's, each with a week of its own, the same."""
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,9 @@ class Both:
         theirs = self.server.request(method, url, content=text, headers={"content-type": "application/json"} | named)
         status, mine = self.page.answer(method, url, text, named)
         mine = mine.replace(*(str(s.db_path.parent) for s in (self.page.services, self.server.app.state.services)))
-        assert (status, json.loads(mine)) == (theirs.status_code, theirs.json()), f"{method} {url} {text}"
+        # how long its plan took is each one's own (25 Dec: 0.5 s here and 0.6 there, on a busy machine)
+        said, other = (re.sub(r", \d+\.\d s, ", ", a moment, ", one) for one in (mine, theirs.text))
+        assert (status, json.loads(said)) == (theirs.status_code, json.loads(other)), f"{method} {url} {text}"
         return status, json.loads(mine)
 
 

@@ -70,7 +70,7 @@ const DID: Record<string, string> = {
   depend: "made one thing wait for another", undepend: "let something go ahead without waiting", go_on_without: "let to-dos go on without one they waited for",
   archived_restore: "brought back something archived", duplicates_merge: "merged duplicates", undo: "undid something",
   suggestion_accept: "accepted something from the Inbox", batch_accept: "accepted several things from the Inbox",
-  template_apply: "made a project from a template", import_personal: "brought in your old lists",
+  template_apply: "made a project from a template", plate_save: "wrote down what's on your plate", import_personal: "brought in your old lists",
   // where things go
   pin: "pinned a block", unpin: "unpinned a block", shove: "cleared some time", unshove: "gave time back",
   pace: "changed the pace", pace_delete: "deleted a pace", pace_save: "changed a saved pace", day_override: "changed a day's limits",
