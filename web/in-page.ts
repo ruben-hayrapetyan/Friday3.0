@@ -14,7 +14,9 @@ export function fridayInPage(): Plugin {
     },
     writeBundle({ dir }) {
       cpSync(python, path.join(dir!, "pyodide"), { recursive: true });
-      execFileSync("python3", ["-I", path.resolve(__dirname, "scripts/pack-friday.py"), path.join(dir!, "friday.zip")]);
+      const packed = path.join(dir!, "friday.zip");
+      execFileSync("python3", ["-I", path.resolve(__dirname, "scripts/pack-friday.py"), packed]);
+      execFileSync(process.execPath, [path.resolve(__dirname, "scripts/compile-friday.mjs"), packed]);
     },
   };
 }
