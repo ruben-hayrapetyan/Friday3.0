@@ -147,7 +147,8 @@ def test_the_copy_of_your_data_is_kept_until_it_has_come_up(root: Path, tmp_path
     let_answer.set()
     assert within(20, lambda: not (data / "before-update").exists())
     assert not (root / "trying").exists(), "start.sh has nothing to put back by then"
-    assert sorted(f.name for f in data.iterdir()) == ["friday.db"]
+    # it's named aside, then deleted: nothing of it's left soon after (25 Dec, GitHub's checks looked in between)
+    assert within(20, lambda: [f.name for f in data.iterdir()] == ["friday.db"]), sorted(data.iterdir())
 
 
 def test_the_macs_server_asks_itself_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: Callable) -> None:
