@@ -19,6 +19,7 @@ import "./theme/nocturne.css"
 import "./theme/friday.css"
 import App from "./App"
 import { command } from "./api/client"
+import { setWire } from "./api/wire"
 import { tellWindow } from "./lib/windowKeeps"
 import { applyLook, loadLook } from "./theme/look"
 
@@ -37,8 +38,14 @@ window.addEventListener("unhandledrejection", (e) => {
 applyLook(loadLook()) // before the first draw: put on after it, a light page opened dark for a moment (23 Dec, the audit)
 tellWindow()
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+function draw(): void {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
+
+// Friday with no server (`vite build --mode page`) answers from inside the page; other builds carry none of it.
+if (import.meta.env.MODE === "page") void import("./page/start").then(({ inPage }) => (setWire(inPage()), draw()))
+else draw()

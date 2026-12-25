@@ -60,7 +60,7 @@ export function oneForAll({ page, others, turn, start }: Tab): (asked: ToFriday)
       friday = await start(tell)
       begun = { ready: true }
     } catch (e) {
-      begun = { failed: e instanceof Error ? e.message : String(e) }
+      begun = { failed: (e as Error)?.message || JSON.stringify(e) } // the browser's Python throws plain objects too
     }
     tell(begun)
     const left = [...waiting.values()]

@@ -1,0 +1,20 @@
+// What the build that needs no server carries beside the app (`vite build --mode page`, change 1): the browser's Python
+// (web/get-pyodide.sh fetches it) and Friday's own code.
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync } from "node:fs";
+import path from "node:path";
+import type { Plugin } from "vite";
+
+export function fridayInPage(): Plugin {
+  const python = path.resolve(__dirname, "pyodide");
+  return {
+    name: "friday-in-page",
+    buildStart() {
+      if (!existsSync(python)) this.error("The browser's Python isn't here yet: bash web/get-pyodide.sh");
+    },
+    writeBundle({ dir }) {
+      cpSync(python, path.join(dir!, "pyodide"), { recursive: true });
+      execFileSync("python3", ["-I", path.resolve(__dirname, "scripts/pack-friday.py"), path.join(dir!, "friday.zip")]);
+    },
+  };
+}

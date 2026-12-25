@@ -113,5 +113,8 @@ describe("several tabs of Friday", () => {
     const third = tab()
     await settled()
     for (const t of [first, second, third]) expect(t.heard).toEqual([{ failed: "no room to keep your week" }])
+    const other = browser()(undefined, Promise.reject({ name: "ErrnoError", errno: 44 }))
+    await settled()
+    expect(other.heard).toEqual([{ failed: '{"name":"ErrnoError","errno":44}' }])
   })
 })
