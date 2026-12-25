@@ -1,6 +1,7 @@
 """Settings and paces (DESIGN §17): settings_set, pace, pace_save, pace_delete, day_override."""
 
 import json
+import sqlite3
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -27,7 +28,7 @@ from friday.core.settings import VIEW_ONLY, SleepDay, changed_in_part, check_hhm
 from friday.core.time import format_utc, parse_utc, to_local, to_utc
 from friday.ingest import local_models
 from friday.planner.snapshot import pace_periods
-from friday.planner.store import kv_get, settings_version
+from friday.planner.store import kv_get, kv_set, load_settings, settings_version
 
 
 def write_setting(ctx: Ctx, key: str, value: Any, reshapes: bool = True) -> Any:
@@ -176,6 +177,28 @@ RESHAPING = {"rules", "sleep", "daily_cap", "energy_map", "kind_order", "event_k
 def loosen_next_replan(ctx: Ctx, stability: float) -> None:
     """How much the next replan holds today's plan (`minimize_changes`' scale); it applies once."""
     ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "next_stability"}, {"value": json.dumps(stability)})
+
+
+def plan_wanted(conn: sqlite3.Connection, user_id: int) -> tuple[dict[str, Any], list[Any], Any]:
+    """What you've set that loosens the next replan when you change it: rules and hours, projects' paces, your pace."""
+    marks = ", ".join("?" * len(RESHAPING))
+    found = rows(conn, f"SELECT key, value FROM settings WHERE user_id = ? AND key IN ({marks}) ORDER BY key",
+                 [user_id, *sorted(RESHAPING)])  # fmt: skip
+    kept = {r["key"]: json.loads(r["value"]) for r in found}
+    if "rules" in kept:  # but not what one is called (project_options.renamed)
+        kept["rules"] = [{k: v for k, v in r.items() if k != "reason"} for r in kept["rules"]]
+    projects = kv_get(conn, "project_options", {}, user_id) or {}
+    return kept, sorted((k, v.get("pacing")) for k, v in projects.items()), pace_periods(conn, user_id)
+
+
+def loosened_too(conn: sqlite3.Connection, before: Any, user_id: int) -> None:
+    """You changed one of those on another device: the next replan follows it here as it would have there (25 Dec, a
+    phone put away before it had planned; the laptop's plan held every block where it was)."""
+    (*were, pace), (*are, now) = before, plan_wanted(conn, user_id)
+    if were != are:
+        kv_set(conn, "next_stability", 0.0, user_id)
+    elif pace != now:
+        kv_set(conn, "next_stability", load_settings(conn, user_id)["pace"].switch_stability, user_id)
 
 
 def dials_now(ctx: Ctx, periods: list[PacePeriod]) -> Dials:

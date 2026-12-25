@@ -4,7 +4,7 @@ plan on all of them, and what becomes of letters that are late, lost or not to b
 import json
 import random
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from hashlib import blake2b
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from friday.core.numbers import begin
 from friday.core.problems import kept
 from friday.devices.changes import TABLES, Step
 from friday.devices.postbox import INVITED_S, YEAR, served
+from friday.planner.store import kv_get
 from friday.server import link, worker
 from friday.server.carrier import Carrier, seal
 from friday.server.link import OVER, WAIT_S, packed
@@ -280,6 +281,53 @@ def test_one_that_hears_no_plan_makes_its_own_and_passes_it_on(two: list[Device]
     assert laptop.shown() == phone.shown()
     laptop.makes_its_plan()
     assert laptop.made == 0
+
+
+def pressed_a_rule(device: Device, essay: int) -> None:
+    device.do("rule_add", text="avoid work after 9pm")
+
+
+def switched_pace(device: Device, essay: int) -> None:
+    device.do("pace", name="Easy")
+
+
+def paced_a_project(device: Device, essay: int) -> None:
+    device.do("project_set", id=essay, pacing="front")
+
+
+def rule_then_pace(device: Device, essay: int) -> None:
+    pressed_a_rule(device, essay)
+    device.post.send()
+    switched_pace(device, essay)
+
+
+def renamed_it(device: Device, essay: int) -> None:
+    """Its rule says its new name, and holds as it did."""
+    device.do("edit", id=essay, title="Essay on Hume")
+
+
+@pytest.mark.parametrize(
+    ("press", "held"),
+    [(pressed_a_rule, 0.0), (switched_pace, 0.2), (paced_a_project, 0.0), (rule_then_pace, 0.2), (renamed_it, None)],
+)
+def test_a_plan_asked_for_on_one_and_made_on_the_other_isnt_held_where_it_was(
+    two: list[Device], press: Callable[[Device, int], None], held: float | None
+) -> None:
+    """A rule changed on the phone, put away before it had planned: the laptop's plan follows the rule once, as the
+    phone's would have."""
+    laptop, phone = two
+    laptop.do("add", title="Essay", preset="Project", duration_min=300, due="2026-10-30T17:00")
+    essay = next(i["id"] for i in laptop.ask("items") if i["title"] == "Essay")
+    laptop.do("project_set", id=essay, early_days=2)
+    settled(two)
+    press(phone, essay)
+    phone.post.send()
+    laptop.post.hear(0)
+    assert kv_get(laptop.conn, "next_stability") == held
+    laptop.makes_its_plan()
+    assert kv_get(laptop.conn, "next_stability") is None
+    settled(two)
+    assert kv_get(phone.conn, "next_stability") is None and laptop.shown() == phone.shown()
 
 
 def test_changed_on_both_while_apart_one_plans_for_both(two: list[Device]) -> None:

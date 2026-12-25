@@ -21,6 +21,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 from friday.commands.registry import bump_generation
+from friday.commands.settings import loosened_too, plan_wanted
 from friday.core import among, numbers
 from friday.core.among import DEVICES
 from friday.core.db import joined, rows
@@ -321,7 +322,9 @@ class Link:
             return
         if message["v"] > VERSION:
             raise Newer
+        wanted = plan_wanted(conn, self.user_id)
         changed = step.hear([Said(*one) for one in message["said"]], self.clock_ms())
+        loosened_too(conn, wanted, self.user_id)
         if message["whole"]:
             self.keep(conn, letters=0)
         if changed and message["plans"]:
