@@ -285,6 +285,19 @@ def test_long_work_beside_a_time_is_due_then(text: str, title: str, kind: str) -
     assert fields(format_line(said)) == said
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["thesis 10h mon 3pm", "thesis 6h mon 3pm", "mon 3pm thesis 10h", "dissertation 20h mon 3pm",
+     "portfolio 8h mon 3pm", "grant application 12h mon 3pm", "figure out taxes 7h mon 3pm"],
+)  # fmt: skip
+def test_six_hours_or_more_of_what_friday_knows_no_kind_of_is_work_due_then(text: str) -> None:
+    """25 Dec, the user's yes: anything of 6 hours or more without a known kind is a to-do."""
+    said = fields(text)
+    assert said["due_local"] == "2026-12-28T15:00" and said["duration_units"] >= 24
+    assert not {"start_local", "end_local", "release_local"} & set(said)
+    assert fields(format_line(said)) == said
+
+
 def test_it_is_the_same_as_saying_due() -> None:
     for text in ("essay 10h mon 3pm", "essay 10h every mon 3pm", "essay 10h 3pm", "essay 10h tonight 11:59",
                  "essay ~8h-10h mon 3pm", "essay 10h every other friday 5pm"):  # fmt: skip
@@ -317,6 +330,24 @@ def test_and_for_someone_out_of_school() -> None:
         ("project meeting 4h mon 9am", "28T13:00"),
         ("essay workshop 4h mon 9am", "28T13:00"),
         ("thesis 4h mon 9am", "28T13:00"),  # no kind Friday knows by its name
+        ("thesis 5.5h mon 9am", "28T14:30"),
+        ("thesis mon 9am for 10h", "28T19:00"),
+        ("thesis 10h mon 9am /event", "28T19:00"),
+        # six hours or more, and somewhere you are for that long
+        ("hackathon 10h mon 9am", "28T19:00"),
+        ("spring hackathon finals 10h mon 9am", "28T19:00"),
+        ("music festival 10h mon 9am", "28T19:00"),
+        ("Sarah's wedding 8h mon 9am", "28T17:00"),
+        ("conference 8h mon 9am", "28T17:00"),
+        ("drive to Boston 6h mon 9am", "28T15:00"),
+        ("road trip 9h mon 9am", "28T18:00"),
+        ("ski day 8h mon 9am", "28T17:00"),
+        ("camping 10h mon 9am", "28T19:00"),
+        ("volunteering 6h mon 9am", "28T15:00"),
+        ("babysitting 7h mon 9am", "28T16:00"),
+        ("on call 12h mon 9am", "28T21:00"),
+        ("brainstorming with Sam 6h mon 9am", "28T15:00"),
+        ("internship 8h mon 9am", "28T17:00"),
         ("flight 10h mon 9am", "28T19:00"),
         ("shift 10h mon 9am", "28T19:00"),
         ("work 8h mon 9am", "28T17:00"),

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from friday.core.calendars import STARTER_CATEGORIES, CategorySettings, category_of
 from friday.core.dates import (
     ISO_DATE,
     MONTH_DAY,
@@ -189,6 +190,18 @@ GONE_TO = frozenset(
     "hackathon contest competition tournament group club class lab lecture discussion recitation section trip party "
     "talk panel fair demo showcase defense kickoff retreat camp marathon rehearsal shift hours day night".split()
 )
+# With no word for its kind, this long is work ("thesis 10h Mon 3pm": 25 Dec, the user's yes), but for what you spend a
+# day at: the starter categories' words, those above wherever they stand, these, and anything with someone.
+NO_KIND_WORK_MIN = 360
+A_DAY_AT = GONE_TO | frozenset(
+    "with festival convention summit congress workday drive driving ski skiing snowboarding surfing sailing "
+    "fishing hunting camping cruise tour visit visiting stay vacation holiday off sleep nap rest fasting "
+    "volunteering volunteer babysitting babysit dogsitting housesitting duty call standby rotation clinic surgery "
+    "graduation ceremony orientation reunion race match show play tryouts audition parade carnival rave beach "
+    "park zoo museum shopping picnic bbq barbecue cookout sleepover regatta tailgate roadtrip road layover ferry "
+    "bootcamp bar bat".split()
+)
+EVENT_WORDS = CategorySettings(categories=STARTER_CATEGORIES)
 BEFORE_WHAT_IT_IS_FOR = re.compile(
     r"\b(?:for|with|in|on|at|about|to|of|by|from|and|before|after|this|next)\b|[^\w\s'’&-]"
 )
@@ -1386,7 +1399,8 @@ class Parser:
         the user's answer: "essay 10h Mon 3pm" is ten hours of work due then; it was an event from 3pm to 1am).
 
         Work is what Friday would guess is an assignment, a project, reading or getting ready for an exam (or a kind you
-        typed that is one), and not something you go to. It's long when it's more than one sitting. With "for", an end
+        typed that is one), and not something you go to. It's long when it's more than one sitting; of six hours or
+        more, it's work with no word for its kind too, but for what you spend a day at (`A_DAY_AT`). With "for", an end
         of its own, or anything else, the length is the event's."""
         as_an_event = self.for_so_long or self.ends_as_said or self.week_days or not self.timed
         if as_an_event or self.length_said <= ONE_SITTING_MIN or not self.is_work():
@@ -1412,7 +1426,10 @@ class Parser:
         title = self.fields["title"]
         kind = guess_preset(title, SCHOOLWORK) or ("Assignment" if HANDED_IN.search(title) else None)
         words = [w for w in BEFORE_WHAT_IT_IS_FOR.split(title.lower())[0].split() if w.isalpha()]
-        if kind is None or (words and (words[-1] in GONE_TO or words[0] in ("go", "attend"))):
+        if kind is None:
+            known = {*re.findall(r"[a-z]+", title.lower())} & A_DAY_AT or category_of(title, EVENT_WORDS)
+            return self.length_said >= NO_KIND_WORK_MIN and not known
+        if words and (words[-1] in GONE_TO or words[0] in ("go", "attend")):
             return False
         return kind != "Exam prep" or bool(GETTING_READY.search(title))
 
