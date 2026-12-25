@@ -5,6 +5,7 @@
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import type { Block } from "./client"
+import { events, type Stream } from "./wire"
 
 export const GHOSTS = ["ghosts"] as const
 
@@ -124,10 +125,10 @@ export function useServerEvents(): void {
   const client = useQueryClient()
   useEffect(() => {
     let dropped = false
-    let source: EventSource | null = null
+    let source: Stream | null = null
     let leaving: ReturnType<typeof setTimeout> | undefined
     const open = () => {
-      const mine = (source = new EventSource("/events"))
+      const mine = (source = events())
       mine.onerror = () => {
         dropped = true
         streamLive = false

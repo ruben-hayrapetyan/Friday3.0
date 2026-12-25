@@ -2,6 +2,7 @@
 
 import { noteResponse } from "./offline"
 import type { components, operations } from "./schema"
+import { ask } from "./wire"
 
 export type Schemas = components["schemas"]
 type Ops = operations
@@ -139,7 +140,7 @@ export async function command<N extends CommandName>(
   // signal: to stop waiting (Ask's Stop, 3 Nov); the server finishes on its own and what it answers is dropped
   options: { preview?: boolean | "full"; signal?: AbortSignal } = {},
 ): Promise<Output<N>> {
-  const response = await fetch(`/api/c/${name}${options.preview ? `?preview=${options.preview}` : ""}`, {
+  const response = await ask(`/api/c/${name}${options.preview ? `?preview=${options.preview}` : ""}`, {
     method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
     body: JSON.stringify(input),
@@ -152,7 +153,7 @@ export async function command<N extends CommandName>(
 }
 
 export async function queryBody<N extends BodyQueryName>(name: N, body: Json<Body<N>>, signal?: AbortSignal): Promise<Output<N>> {
-  return inTurn(laneOf(name, body), async () => read(await fetch(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })))
+  return inTurn(laneOf(name, body), async () => read(await ask(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })))
 }
 
 export async function query<N extends QueryName>(name: N, params?: QueryParams<N>, signal?: AbortSignal): Promise<Output<N>> {
@@ -162,10 +163,10 @@ export async function query<N extends QueryName>(name: N, params?: QueryParams<N
     for (const v of Array.isArray(value) ? value : [value]) search.append(key, String(v))
   }
   const text = search.toString()
-  return inTurn(laneOf(name), async () => read(await fetch(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
+  return inTurn(laneOf(name), async () => read(await ask(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
 }
 
 /** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
 export async function sendBackup(file: Blob): Promise<{ file: string }> {
-  return read(await fetch("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
+  return read(await ask("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
 }

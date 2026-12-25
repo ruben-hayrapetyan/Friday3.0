@@ -1,0 +1,29 @@
+// How the app reaches Friday: its server on this computer, or, with no computer of its own to run on, the Friday inside
+// the page (src/page/, change 1). Every question, change and live update goes through here.
+
+/** The live updates, as much of an EventSource as the app uses. */
+export type Stream = {
+  onopen: ((e: Event) => void) | null
+  onerror: ((e: Event) => void) | null
+  addEventListener: (event: string, heard: (e: Event) => void) => void
+  close: () => void
+}
+
+export type Wire = {
+  ask: (url: string, init?: RequestInit) => Promise<Response>
+  events: () => Stream
+}
+
+export const THE_SERVER: Wire = {
+  ask: (...given) => fetch(...given),
+  events: () => new EventSource("/events"),
+}
+
+let wire = THE_SERVER
+
+export function setWire(to: Wire): void {
+  wire = to
+}
+
+export const ask: Wire["ask"] = (...given) => wire.ask(...given)
+export const events: Wire["events"] = () => wire.events()
