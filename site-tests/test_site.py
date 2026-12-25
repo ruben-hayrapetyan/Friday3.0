@@ -327,7 +327,7 @@ def test_whats_new_download_is_matched_to_the_computer_like_the_home_page() -> N
     same download.js as the home page; older versions have no download."""
     page = (SITE / "whats-new.html").read_text()
     assert page.count("data-download>Download</a>") == 1 and page.count("data-download-other hidden") == 1
-    assert '<script src="/download.js"></script>' in page
+    assert re.search(r'<script src="/download\.js"( data-linux)?></script>', page)  # with it once Linux is out
     current = re.search(r'<div class="version" id="([^"]+)">', page)[1]  # newest first
     assert f'href="/get/Friday-{current}.dmg" download data-download>' in page
 

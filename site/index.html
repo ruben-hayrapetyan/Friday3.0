@@ -58,9 +58,10 @@
       and plans again when something changes.</p>
     <div class="actions">
       <a class="button" href="/get/Friday-0.9.0.dmg" download data-download>Download for Mac</a>
+      <a class="button" href="#linux" data-mac-only>Download for Linux</a>
       <a class="button ghost" href="#how">See how it plans</a>
     </div>
-    <p class="specs" data-not-linux>Free · Version 0.9.0 · Apple silicon, macOS 14 or later · <a href="#iphone">iPhone too</a> · <a href="/terms.html">Terms</a></p>
+    <p class="specs" data-not-linux>Free · Version 0.9.0 · Apple silicon Mac (macOS 14 or later) or 64-bit Linux · <a href="#iphone">iPhone too</a> · <a href="/terms.html">Terms</a></p>
     <p class="specs" data-for-linux hidden>Free · Version 0.9.0 · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>
     <p class="other" data-download-other hidden></p>
 
@@ -288,13 +289,15 @@
     <p class="specs">Free · 0.9.0 · 243 MB · Apple silicon, macOS 14 or later · <a href="/terms.html">Terms</a></p>
     <p class="other" data-download-other hidden></p>
     <p class="also">On your iPhone too: <a href="https://apps.apple.com/app/id6846520990">Friday for iPhone</a> on the App Store.</p>
-    <p class="also">On Linux too: <a href="/get/Friday-0.9.0-linux-x86_64.deb" download>.deb</a>, <a href="/get/Friday-0.9.0-linux-x86_64.rpm" download>.rpm</a> or <a href="/help.html#linux">a line for the terminal</a>.</p>
     </div>
-    <div class="linux-ways" id="linux" data-for-linux hidden>
-      <div class="way"><h3>Ubuntu, Debian, Mint</h3><a class="button" href="/get/Friday-0.9.0-linux-x86_64.deb" download>Download .deb</a><p>Double-click it to install, then open Friday from your apps. Ubuntu says it's potentially unsafe, as it does of every app from a website.</p></div>
-      <div class="way"><h3>Fedora, openSUSE</h3><a class="button" href="/get/Friday-0.9.0-linux-x86_64.rpm" download>Download .rpm</a><p>Double-click it to install, then open Friday from your apps.</p></div>
-      <div class="way"><h3>Any other</h3><code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code><button class="button small ghost" type="button" data-copy="curl -fsSL https://friday-scheduler.com/linux.sh | bash">Copy</button><p>Paste it in a terminal. It installs Friday just for you.</p></div>
-      <p class="specs">Free · 0.9.0 · 358 MB · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>
+    <div class="for-linux" id="linux">
+      <h3>Friday for Linux</h3>
+      <div class="linux-ways">
+        <div class="way"><h3>Ubuntu, Debian, Mint</h3><a class="button" href="/get/Friday-0.9.0-linux-x86_64.deb" download>Download .deb</a><p>Double-click it to install, then open Friday from your apps. Ubuntu says it's potentially unsafe, as it does of every app from a website.</p></div>
+        <div class="way"><h3>Fedora, openSUSE</h3><a class="button" href="/get/Friday-0.9.0-linux-x86_64.rpm" download>Download .rpm</a><p>Double-click it to install, then open Friday from your apps.</p></div>
+        <div class="way"><h3>Any other</h3><code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code><button class="button small ghost" type="button" data-copy="curl -fsSL https://friday-scheduler.com/linux.sh | bash">Copy</button><p>Paste it in a terminal. It installs Friday just for you.</p></div>
+        <p class="specs">Free · 0.9.0 · 358 MB · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>
+      </div>
     </div>
   </div></section>
 </main>
