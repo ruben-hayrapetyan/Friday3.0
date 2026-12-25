@@ -131,6 +131,11 @@ class Apart(NamedTuple):
     others: list[Said]
 
 
+def guessed(said: Said) -> bool:
+    """Whether a to-do's length is one Friday gave it."""
+    return said.part == "length" and json.loads(said.said or "{}").get("duration_source") in ("estimate", "preset")
+
+
 def text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -264,12 +269,15 @@ class Step:
         return {part: text(values) for part, values in found.items()}
 
     def heads(self, tbl: str, key: str) -> dict[str, list[Said]]:
-        """What's said of a row, by part, the latest last."""
+        """What's said of a row, by part, the latest last. A length you gave is after any Friday guessed: it looks at
+        its guesses again at night, on a device that may not have heard of yours yet."""
         found: dict[str, list[Said]] = defaultdict(list)
         for r in self.conn.execute(
             "SELECT tbl, key, part, at_ms, device, said, seen FROM in_step WHERE tbl = ? AND key = ? "
             "ORDER BY at_ms, device", [tbl, key]):  # fmt: skip
             found[r["part"]].append(Said(*r[:6], json.loads(r["seen"])))
+        if tbl == "items" and len(found.get("length", ())) > 1:
+            found["length"].sort(key=guessed, reverse=True)
         return found
 
     def stands(self, tbl: str, key: str) -> dict[str, str | None]:
@@ -553,6 +561,17 @@ class Step:
             "SELECT DISTINCT tbl, key, part FROM in_step WHERE apart = 1 ORDER BY tbl, key, part"
         ).fetchall():
             if part not in QUIET and (part == THERE or self.there(tbl, key)):
+                *others, stands = self.heads(tbl, key)[part]
+                out.append(Apart(tbl, key, part, stands, others))
+        return out
+
+    def twice(self, tbl: str, part: str) -> list[Apart]:
+        """What was said apart of rows still there, alike or not."""
+        found = self.conn.execute("SELECT key FROM in_step WHERE tbl = ? AND part = ? GROUP BY key HAVING count(*) > 1 "
+                                  "ORDER BY key", [tbl, part]).fetchall()  # fmt: skip
+        out = []
+        for (key,) in found:
+            if self.there(tbl, key):
                 *others, stands = self.heads(tbl, key)[part]
                 out.append(Apart(tbl, key, part, stands, others))
         return out

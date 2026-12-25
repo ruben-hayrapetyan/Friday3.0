@@ -136,6 +136,33 @@ class AsksLaterOut(Model):
     later: dict[str, str]
 
 
+class ApartChoice(Model):
+    """One answer to what your devices said apart."""
+
+    said: str  # which of them: what `apart_say` takes
+    label: str
+    text: str | None  # all of it, where the label only says whose it is (your notes)
+
+
+class ApartQuestion(Model):
+    key: str
+    evidence: str
+    title: str
+    why: str  # who said what, and what stands until you say
+    choices: list[ApartChoice]  # the one that stands last
+
+
+class ApartOut(Model):
+    """Changed on two of your devices while apart: what the Inbox asks (change 1)."""
+
+    asked: list[ApartQuestion]
+
+
+class ApartSayInput(Model):
+    key: str
+    said: str
+
+
 class TermsOut(Model):
     """Friday's terms as they are now, and whether you have yet to accept them."""
 

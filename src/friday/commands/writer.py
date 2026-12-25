@@ -148,6 +148,19 @@ class Writer:
                 self.update(table, key, values)
 
     @contextmanager
+    def written(self, table: str, key: Key) -> Iterator[None]:
+        """A row another part of Friday writes (devices/changes.py), kept as any change here is: Undo puts it back."""
+        before = self.fetch(table, key)
+        yield
+        after = self.fetch(table, key)
+        if before == after:
+            return
+        op = "insert" if before is None else "delete" if after is None else "update"
+        rows = {"before": before, "after": after}
+        change = {"op": op, "table": table, "key": key}
+        self.changes.append(change | {side: row for side, row in rows.items() if row is not None})
+
+    @contextmanager
     def together(self) -> Iterator[None]:
         """The writes made inside, all of them or, if one is refused, none; for a command that goes on without it."""
         kept = len(self.changes)

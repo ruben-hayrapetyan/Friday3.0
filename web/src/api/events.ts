@@ -28,7 +28,7 @@ const REFRESH: Record<string, string[]> = {
 // announce): the to-dos and what's read from them, not settings, rules, terms, meals or sleep. Any other command
 // still refreshes everything; the plan's own queries come with plan.changed once it's planned again (12 Nov: a click
 // had the page read some 35 things at once, and the next click waited behind them).
-const WORK = ["items", "item", "status", "now", "calendar", "vacation_day", "review", "week_review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "inbox", "to_review", "duplicates", "questions", "asks_later", "insights", "load", "triage", "brief", "why", "why_not", "rule_totals", "series_list", "log_list", "events", "changes"]
+const WORK = ["items", "item", "status", "now", "calendar", "vacation_day", "review", "week_review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "inbox", "to_review", "duplicates", "questions", "asks_later", "apart", "insights", "load", "triage", "brief", "why", "why_not", "rule_totals", "series_list", "log_list", "events", "changes"]
 const BY_COMMAND: Record<string, string[]> = Object.fromEntries([
   ...["suggestion_reject", "suggestion_restore", "done", "reopen", "drop", "stop", "pin", "unpin", "skip", "settle", "depend", "undepend", "event_hold", "event_keep", "event_choice", "reorder", "progress", "log", "stuck", "sitting_edit", "sitting_delete", "review_task"].map((c) => [c, WORK]),
   // A tag these name is made when it's new: the tags too (24 Dec, the audit: "#biology" typed for the first time wore its

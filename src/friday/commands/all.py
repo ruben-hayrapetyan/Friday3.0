@@ -2,6 +2,7 @@
 
 from friday.commands import (  # noqa: F401
     ai,
+    apart,
     archive,
     asks,
     backups,

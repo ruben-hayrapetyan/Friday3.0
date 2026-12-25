@@ -31,6 +31,22 @@ VERBS = {
         False,
         "The models a provider offers, to choose from: the service's own list once its key is in (names change too often to guess), or what Ollama has on this Mac.",
     ),
+    "apart": Verb(
+        "GET",
+        "/api/q/apart",
+        commands.Empty,
+        False,
+        False,
+        "What two of your devices said of one thing while apart, for the Inbox to ask: the later stands until you say.",
+    ),
+    "apart_say": Verb(
+        "POST",
+        "/api/c/apart_say",
+        commands.ApartSayInput,
+        True,
+        True,
+        "You said which: it stands on all your devices, and isn't asked again.",
+    ),
     "archived_ok": Verb(
         "POST",
         "/api/c/archived_ok",

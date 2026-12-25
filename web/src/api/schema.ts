@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/apart_say": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** You said which: it stands on all your devices, and isn't asked again. */
+        post: operations["apart_say"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/archived_ok": {
         parameters: {
             query?: never;
@@ -3101,6 +3118,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What two of your devices said of one thing while apart, for the Inbox to ask: the later stands until you say. */
+        get: operations["apart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/areas": {
         parameters: {
             query?: never;
@@ -4855,6 +4889,67 @@ export interface components {
             kind: string;
             /** Latest Start */
             latest_start: string;
+        };
+        /**
+         * ApartChoice
+         * @description One answer to what your devices said apart.
+         */
+        ApartChoice: {
+            /** Said */
+            said: string;
+            /** Label */
+            label: string;
+            /** Text */
+            text: string | null;
+        };
+        /**
+         * ApartOut
+         * @description Changed on two of your devices while apart: what the Inbox asks (change 1).
+         */
+        ApartOut: {
+            /** Asked */
+            asked: components["schemas"]["ApartQuestion"][];
+        };
+        /** ApartQuestion */
+        ApartQuestion: {
+            /** Key */
+            key: string;
+            /** Evidence */
+            evidence: string;
+            /** Title */
+            title: string;
+            /** Why */
+            why: string;
+            /** Choices */
+            choices: components["schemas"]["ApartChoice"][];
+        };
+        /** ApartSayInput */
+        ApartSayInput: {
+            /** Key */
+            key: string;
+            /** Said */
+            said: string;
+        };
+        /** ApartSayResult */
+        ApartSayResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
         };
         /** ArchivedOkResult */
         ArchivedOkResult: {
@@ -14949,6 +15044,43 @@ export interface operations {
             };
         };
     };
+    apart_say: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApartSayInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApartSayResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     archived_ok: {
         parameters: {
             query?: {
@@ -21581,6 +21713,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApartOut"];
                 };
             };
         };

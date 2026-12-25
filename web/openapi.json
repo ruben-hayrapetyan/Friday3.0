@@ -154,6 +154,77 @@
     }
    }
   },
+  "/api/c/apart_say": {
+   "post": {
+    "summary": "You said which: it stands on all your devices, and isn't asked again.",
+    "operationId": "apart_say",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApartSayInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApartSayResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/archived_ok": {
    "post": {
     "summary": "Let the Inbox's note about work archived at its due go; the work stays archived.",
@@ -13077,6 +13148,24 @@
     }
    }
   },
+  "/api/q/apart": {
+   "get": {
+    "summary": "What two of your devices said of one thing while apart, for the Inbox to ask: the later stands until you say.",
+    "operationId": "apart",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApartOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/areas": {
    "get": {
     "summary": "Every area with its color.",
@@ -16919,6 +17008,182 @@
      "latest_start"
     ],
     "title": "Alert"
+   },
+   "ApartChoice": {
+    "properties": {
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "said",
+     "label",
+     "text"
+    ],
+    "title": "ApartChoice",
+    "description": "One answer to what your devices said apart."
+   },
+   "ApartOut": {
+    "properties": {
+     "asked": {
+      "items": {
+       "$ref": "#/components/schemas/ApartQuestion"
+      },
+      "type": "array",
+      "title": "Asked"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "asked"
+    ],
+    "title": "ApartOut",
+    "description": "Changed on two of your devices while apart: what the Inbox asks (change 1)."
+   },
+   "ApartQuestion": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "evidence": {
+      "type": "string",
+      "title": "Evidence"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "why": {
+      "type": "string",
+      "title": "Why"
+     },
+     "choices": {
+      "items": {
+       "$ref": "#/components/schemas/ApartChoice"
+      },
+      "type": "array",
+      "title": "Choices"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "evidence",
+     "title",
+     "why",
+     "choices"
+    ],
+    "title": "ApartQuestion"
+   },
+   "ApartSayInput": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "said"
+    ],
+    "title": "ApartSayInput"
+   },
+   "ApartSayResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "ApartSayResult"
    },
    "ArchivedOkResult": {
     "properties": {
