@@ -32,12 +32,13 @@
 
 <h2 id="install">Getting Friday</h2>
 <ol>
-  <li><a href="/#get">Download Friday</a> (a 237 MB disk image). It needs a Mac with Apple silicon (M1 or newer)
+  <li><a href="/#get">Download Friday</a> (a 243 MB disk image). It needs a Mac with Apple silicon (M1 or newer)
     and macOS 14 or later.</li>
-  <li>Open <code>Friday-0.8.2.dmg</code> from your Downloads, and drag Friday onto the Applications folder beside
+  <li>Open <code>Friday-0.9.0.dmg</code> from your Downloads, and drag Friday onto the Applications folder beside
     it.</li>
   <li>Open Friday from Applications.</li>
 </ol>
+<p>On Linux instead? <a href="#linux">Friday on Linux</a>.</p>
 
 <h2 id="first-run">The first time it opens</h2>
 <p>Friday walks you through a town from waking up to going to bed, with a few questions on the way: when you get up
@@ -102,8 +103,37 @@
   (Settings on your iPhone, System Settings on your Mac). No Mac yet? The app shows a sample week to try, kept on your
   phone.</p>
 
+<h2 id="linux">Friday on Linux</h2>
+<p>It needs a 64-bit Intel or AMD computer, and a Linux about as new as Ubuntu 20.04, Debian 11 or Fedora 29.</p>
+<ul>
+  <li><b>Ubuntu, Debian, Mint:</b> download the <a href="/get/Friday-0.9.0-linux-x86_64.deb" download>.deb</a>, double-click it to install it, then
+    open Friday from your apps. Ubuntu's App Center says it's potentially unsafe and asks whether you're sure, as it does
+    for every app that comes from a website; then it asks for your password.</li>
+  <li><b>Fedora, openSUSE:</b> the same with the <a href="/get/Friday-0.9.0-linux-x86_64.rpm" download>.rpm</a>.</li>
+  <li><b>Any other,</b> or if you'd rather use a terminal: paste this line. It installs Friday just for you.<br>
+    <code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code></li>
+</ul>
+<p>The first time you open it, Friday puts itself in your home folder, which takes up to a minute. It then has a window of
+  its own, and it updates itself there. Closing the window leaves Friday running for its timer and notifications; Quit
+  Friday, in its menu in the top bar or with Ctrl+Q in its window, stops it.</p>
+<p>On Ubuntu 23.10 or newer, the terminal's line asks for your password once: Ubuntu lets only programs it knows open a
+  window like Friday's. If you skip it, Friday opens in your browser instead.</p>
+<p>For Google Calendar, add your Google account to your computer (Settings → Online Accounts, on Ubuntu, Fedora and
+  other GNOME desktops) and keep Calendar on. Its calendars come into Friday within a minute, and events you make in
+  Friday can go to them. A desktop without that brings a calendar in by its private link, to read only: Settings →
+  Integrations shows you where to find it.</p>
+<p>No icon in the top bar? Your desktop may have no place for one. On GNOME (Fedora, Debian), the AppIndicator extension
+  adds it. Settings → Shortcuts says what your desktop has.</p>
+<p>Friday for iPhone, Apple Reminders and Things need a Mac.</p>
+<p>To remove Friday, run the line for how you installed it, in a terminal: the .deb,
+  <code>sudo apt remove friday-planner</code>; the .rpm, <code>sudo dnf remove friday-planner</code> (on openSUSE,
+  <code>sudo zypper remove friday-planner</code>); the terminal's line,
+  <code>~/.local/share/friday-app/uninstall.sh</code>. Your data stays in <code>~/.local/share/friday</code> and
+  <code>~/.config/friday</code> until you delete them.</p>
+
 <h2 id="data">Where your data is</h2>
-<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
+<p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac (on Linux,
+  <code>~/.local/share/friday</code>), with a backup made
   every night in its <code>backups</code> folder. Nothing is kept anywhere else unless you link your iPhone or connect a
   service (<a href="/privacy.html">Privacy</a>).</p>
 <p>To go back to one, press Restore in Settings → Integrations, under your boxes, and choose a night, or a backup you
@@ -135,7 +165,7 @@
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
   <p class="credit">Apple, the Apple logo, iPhone, Mac, iCloud and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc., registered in the U.S. and other countries.</p>
 </div></footer>
-<script src="/download.js"></script>
+<script src="/download.js" data-linux></script>
 <script src="/site.js"></script>
 </body>
 </html>
