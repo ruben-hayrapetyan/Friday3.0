@@ -357,12 +357,16 @@ async function visit(page, base, state, width, findings) {
   const steps = async () => {
     for (const k of state.keys ?? []) await press(page, k), await evaluate(page, SETTLE)
     if (state.pick) {
-      await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
-      // the last ones: a past block (done or missed) can't be picked
-      const picked = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
-      if (!picked) throw new Error(`nothing matches ${state.pick}`)
-      await evaluate(page, SETTLE)
-      if (!(await until(page, `!!document.querySelector('[aria-label$=" picked"]')`))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
+      const picked = `!!document.querySelector('[aria-label$=" picked"]')`
+      const pick = async () => {
+        await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
+        // the last ones: a past block (done or missed) can't be picked
+        const some = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
+        if (some) await evaluate(page, SETTLE)
+        return some && (await until(page, picked))
+      }
+      // late in the evening a day has none left to pick (25 Dec): the next page's
+      if (!(await pick()) && !((await until(page, CLICK("Next"))) && (await evaluate(page, SETTLE), await pick()))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
     }
     for (const name of state.click ?? []) {
       if (name.endsWith("?") && !name.endsWith("Why?")) {
