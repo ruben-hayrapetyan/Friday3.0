@@ -9,6 +9,7 @@ import { query } from "@/api/client"
 import { Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
+import { computerWords, useOnLinux } from "@/host"
 import { useShell } from "@/shell/ShellContext"
 import { usePresets } from "@/todo/AddBox"
 import { ACCOUNTS, PRIVACY } from "./MacAccounts"
@@ -21,6 +22,7 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
   const google = useCalendars().data
   const onMac = useMacCalendars().data
   const calendars = (mac ? onMac : google) ?? []
+  const linux = useOnLinux()
   const [open, setOpen] = useState(false)
   if (!calendars.length)
     return (
@@ -38,7 +40,7 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
             .
           </>
         ) : (
-          "Google's calendars appear after the first sync once Google is connected (Settings → Integrations → Google Calendar), or through the Mac app above."
+          `Google's calendars appear after the first sync once Google is connected (Settings → Integrations → Google Calendar)${linux ? "" : ", or through the Mac app above"}.`
         )}
       </span>
     )
@@ -47,7 +49,7 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
     <div style={{ display: "flex", flexDirection: "column" }}>
       <button className="fr-plain fr-hover" onClick={() => setOpen(!open)} aria-expanded={open} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", margin: "0 -10px", borderRadius: "var(--radius-md)", textAlign: "left" }}>
         <Icon name={open ? "caret-down" : "caret-right"} size={13} style={{ color: "var(--color-neutral-400)" }} />
-        <span style={{ fontWeight: 500 }}>{mac ? "On this Mac" : "Calendars"}</span>
+        <span style={{ fontWeight: 500 }}>{mac ? computerWords("On this Mac", linux) : "Calendars"}</span>
         <span className="fr-kicker" style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {reading.length} of {calendars.length} read{reading.length ? `: ${reading.map((c) => c.name).join(", ")}` : ""}
         </span>
@@ -70,6 +72,7 @@ function byAccount(calendars: Listed, order: string[]): [string | null, Listed][
 function List({ calendars, mac }: { calendars: Listed; mac: boolean }) {
   const { today } = useShell()
   const presets = usePresets()
+  const linux = useOnLinux()
   const order = (useGoogleAccess()?.accounts ?? []).map((a) => a.email)
   const save = useCommand("calendar_set", { label: (o) => o.result.message ?? "Saved" })
   const set = (change: { id: string; on?: boolean; kind?: string; trusted?: boolean; editable?: boolean }) => save({ ...change, mac })
@@ -114,7 +117,7 @@ function List({ calendars, mac }: { calendars: Listed; mac: boolean }) {
                 <span className="fr-cal-skip" style={{ opacity: c.on ? 1 : 0.4 }}>
                   <Switch on={c.trusted} onToggle={() => c.on && set({ id: c.id, trusted: !c.trusted })} label={`${c.name} straight to the plan`} />
                 </span>
-                <span className="fr-cal-edit" style={{ opacity: c.on && c.writable ? 1 : 0.4 }} title={c.writable ? undefined : `${mac ? "The Mac" : "Google"} doesn't let you change this calendar's events`}>
+                <span className="fr-cal-edit" style={{ opacity: c.on && c.writable ? 1 : 0.4 }} title={c.writable ? undefined : `${mac ? computerWords("The Mac", linux) : "Google"} doesn't let you change this calendar's events`}>
                   <Switch on={!!c.editable} onToggle={() => c.on && c.writable && set({ id: c.id, editable: !c.editable })} label={`Save changes to ${c.name}`} />
                 </span>
               </div>
@@ -124,7 +127,7 @@ function List({ calendars, mac }: { calendars: Listed; mac: boolean }) {
       </div>
       <span className="fr-kicker" style={{ display: "block", paddingTop: 8, textWrap: "pretty" }}>
         {mac
-          ? "Calendars Friday already gets from Google, subscriptions and birthdays start off, so nothing comes in twice. “Edit here” sends your changes back to your Mac’s calendar; your notes stay in Friday. "
+          ? computerWords("Calendars Friday already gets from Google, subscriptions and birthdays start off, so nothing comes in twice. “Edit here” sends your changes back to your Mac’s calendar; your notes stay in Friday. ", linux)
           : "“Edit here” sends your changes back to Google; your notes stay in Friday. "}
         “Per event” sorts each event by its title; a kind reads every event as that kind. Turning a calendar off drops its suggestions you haven’t answered.
       </span>

@@ -165,8 +165,8 @@ class StartInput(Model):
     id: int
     alongside: bool = False  # keep what's being timed going too: two things at once (2 Nov)
     replaces: int | None = None  # of several being timed, the one it's started instead of: only that one stops (23 Dec)
-    # when you tapped Start (the phone's, local, to the second when said): a minute or more before the command came (a
-    # Mac asleep, iCloud slow), it counts from then; else from now (18 Dec)
+    # when you tapped Start (the phone's, local, to the second when said): it counts from then, however soon or late it
+    # came (a Mac asleep, iCloud slow; 18 Dec, and 24 Dec, the user's answer); else from now
     at: str | None = None
 
 
@@ -178,8 +178,7 @@ class StuckInput(Model):
 class StopInput(Model):
     id: int | None = None  # which of the things being timed; the one started last when not said
     done: bool = False
-    # when you stopped, if earlier than now (you forgot the timer): local time; to the second, a phone's tap, from then
-    # when it came a minute or more later (18 Dec)
+    # when you stopped, if earlier than now (you forgot the timer): local time; to the second, a phone's tap (18 Dec)
     at: str | None = None
 
 
@@ -330,8 +329,30 @@ class WhatIfInput(Model):
     with_hidden: bool = False  # the calendar's events of calendars you hid too, as `plan` gives them
 
 
+class WhatIfShoveInput(Model):
+    """A shove about to be tried in What if: what it would ask, after the changes tried so far."""
+
+    changes: list[WhatIfChange]
+    range: str  # as `shove` takes it
+    decision: Literal["ask", "keep_must_dos"] = "ask"
+
+
+class WhatIfShoveOut(Model):
+    must_do: list[MustDo] = []  # what it would make late: the question to ask before it's tried
+    nothing: str | None = None  # why nothing would be kept free, its must-dos kept
+
+
 class WhatIfKeepInput(Model):
     changes: list[WhatIfChange]  # kept together: one Undo takes them all back
+
+
+class BackupInput(Model):
+    file: str  # one that `backups` lists, or the file you chose
+
+
+class Restored(Changed):
+    name: str  # what Friday is as of: "last night, 3:30am"
+    come_back: str | None  # the backup of how things were, for today
 
 
 class WhatIfKept(Changed):
@@ -1131,6 +1152,7 @@ class MacCalendar(Model):
     type: Literal["local", "caldav", "exchange", "subscription", "birthday", "other"] = "other"
     color: str | None = None  # "#rrggbb"
     writable: bool = False
+    unread: bool = False  # listed but not read this time (Linux/calendars.py): what Friday has of it stays
 
 
 class MacEvent(Model):
@@ -1149,6 +1171,8 @@ class MacEvent(Model):
     zone: str | None = None  # whose clock the repeat keeps ("Asia/Tokyo"); none: the time wherever you are
     free: bool = False  # shown as free (availability)
     declined: bool = False  # you declined the invitation
+    guests: int = Field(0, ge=0)  # people invited, without you or a room (24 Dec); what it has stays in its account
+    call: bool = False  # its link is a video call's
     location: str = ""  # where it is, as Calendar has it
     # its first alarm, minutes before it starts; none: no alarm (21 Dec); a whole day's may be after its midnight
     # (-540: 9am on the day)
@@ -1168,6 +1192,7 @@ class MacWrittenInput(Model):
     ok: bool
     error: str | None = None  # why not, when it couldn't
     gone: bool = False  # the event wasn't on its calendar any more
+    later: bool = False  # not made, for now: its calendar can't be reached (Friday for Linux); asked for again
     notes: str | None = None  # its description there, when it was deleted to be made elsewhere (`moving`)
     event: MacEvent | None = None  # the event as it is after the change (its id moves with a one-off event's start)
 

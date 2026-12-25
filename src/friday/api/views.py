@@ -33,6 +33,10 @@ class ItemDetail(Model):
     depends_on: list[dict[str, Any]]
     note: str | None = None  # with no time: why, in the plan's words ("No room before its due", "Waits for …")
     cut: str | None = None  # exam prep your rule cut with every exam's: "Cut to 27 h of 60 h: your rule cuts …"
+    # What an event's calendar has of it that another service's can't take along ("Its 3 guests and video call stay
+    # behind"), and the calendars it goes to whole (24 Dec: commands/moving.stays_behind)
+    stays_behind: str | None = None
+    whole_to: list[str] = []
 
 
 class ParseOutput(Model):
@@ -153,7 +157,13 @@ class StatusOut(Model):
     server_pid: int = 0
     server_build: str | None = None
     server_orphan: bool = False
-    data_dir: str = ""  # the folder its data is kept in, your home as "~": the steps to restore a backup name it
+    # Friday for Linux (FRIDAY_APP_HOST=linux, H251): Friday's server in the browser, no Mac app around it,
+    # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
+    host: Literal["linux"] | None = None
+    # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
+    # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
+    desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
+    data_dir: str = ""  # the folder its data is kept in, your home as "~"
     generation: int
     plan_id: int | None
     plan_generation: int | None
@@ -628,6 +638,30 @@ class TestUserOut(Model):
     device: bool = False  # joined with this device's own key (H233: an invite, or a swapped code); the key stays here
 
 
+class BackupOut(Model):
+    file: str
+    name: str  # "last night, 3:30am", "Wed, Dec 23, 3:30am"
+    at: str | None  # local; None for a new Friday's, with nothing in it
+    before: bool  # made just before you went back to another
+
+
+class BackupsOut(Model):
+    """The backups Friday keeps, newest first, and the one it went back to today, if it did."""
+
+    backups: list[BackupOut]
+    restored: str | None = None  # Friday is as it was then: "last night, 3:30am"
+    come_back: str | None = None  # the backup of today as it was before
+
+
+class BackupLook(Model):
+    """What going back to a backup would undo."""
+
+    file: str
+    name: str
+    said: str  # "What you did since then goes: 6 to-dos added, 4 ticked off."
+    nothing: bool  # you did nothing since
+
+
 class UpdateStatusOut(Model):
     """Friday's own updater."""
 
@@ -637,7 +671,9 @@ class UpdateStatusOut(Model):
     last_checked: str | None = None  # Friday's clock with its zone: 2026-11-19T13:40+09:00
     state: Literal["idle", "checking", "downloading", "ready", "failed"]
     progress: float = 0.0  # while downloading, 0 to 1
+    trying: bool = False  # downloaded, and tried on a copy of your data before it's ready (sync/trying.py)
     message: str | None = None  # why it failed, or that it stopped, in a sentence
+    held: str | None = None  # a version that's out but not for this computer: "Friday 0.9.5 needs a newer macOS"
     versions: list[UpdateVersionOut] = []  # newer than yours, newest first: each one's notes
     popup: bool = False  # ask about it now: newer, not put off with Later this launch (H124, H145)
     whats_new: list[UpdateVersionOut] = []  # what changed in the version you now have, until you've read it (H118)
@@ -668,11 +704,12 @@ class SetAsideOut(Model):
 
 
 class ArchivedOut(Model):
-    """Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks."""
+    """Work archived when its due passed, pointless after it, or an exam's prep when the exam began
+    (commands/pointless.py): in the Inbox for two weeks."""
 
     id: int
     title: str
-    why: str  # "Its exam is over"
+    why: str  # "Its exam is over", "Its exam has started"
     at: str  # when, UTC
 
 
@@ -737,8 +774,11 @@ class RuleReadOut(Model):
     strength: str
     sentence: str
     effect: str
+    # How firmly it holds at each strength, to follow `effect` as it stands (". It never bends."); empty for a kind with
+    # no strength to pick
+    holds: dict[str, str] = {}
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
-    also: list["RuleReadOut"] = []  # the sentence's other rules, when it says several stretches of the day (8 Nov)
+    also: list["RuleReadOut"] = []  # the sentence's other rules, when it says more than one (`read_all`)
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
     # whose kept history starts over, and that rule's sentence.
     starts_over: bool = False
@@ -787,6 +827,8 @@ class RuleNumber(Model):
     step: float
     said: str
     one: str
+    whole: float | None = None  # this many or more is all of it (Setup's "All of it"), said as `whole_said`
+    whole_said: str | None = None
 
 
 class SetupOut(Model):
@@ -1030,6 +1072,8 @@ class MealChangeOut(Model):
     planned_min: int  # the routine's length now
     usual_min: int  # what you take
     new_min: int  # what it would be planned at: what you take, up to the quarter hour
+    # "weekdays" or "weekends": which of the meal's two routines it's about; None for its only one
+    days: str | None = None
 
 
 class MealTimeOut(Model):
@@ -1041,6 +1085,7 @@ class MealTimeOut(Model):
     end: str
     new_start: str  # the window offered
     new_end: str
+    days: str | None = None  # which of the meal's two routines, as MealChangeOut has it
 
 
 class MealPlanOut(Model):
@@ -1050,6 +1095,7 @@ class MealPlanOut(Model):
     plan: bool
     usual_start: str | None = None  # HH:MM: when you usually have it
     usual_min: int | None = None
+    days: str | None = None  # the days you skip it on, when its other routine stays; None for all of it
 
 
 class MealsOut(Model):

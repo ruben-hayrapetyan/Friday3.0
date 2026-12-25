@@ -249,6 +249,9 @@ struct Snapshot: Decodable, Equatable {
         // "proposed" (Friday would give it to work: yours to decide), "open" (its time free for work), "holds" (its
         // time is a task's)
         var held: String? = nil
+        /// An event whose time stays yours: one you work through, one marked free (the Mac's `left_out`). It's on while
+        /// nothing else is, and never what's next (24 Dec, the user's answer: as on the Mac, it doesn't end your free time).
+        var open: Bool? = nil
         var id: String { key }
         var isFixed: Bool { fixed ?? false }
         /// Added here and still on its way to the Mac: not a meal of no routine, whose id is negative too (23 Dec, the
@@ -555,6 +558,7 @@ struct Snapshot: Decodable, Equatable {
         var b = Block(key: "F\(e.id)@\(start)", itemId: e.id, title: e.title, preset: e.preset, start: start, end: end,
                       fixed: true, paint: e.paint)
         b.held = Day.held(e)
+        if e.leftOut != nil { b.open = true }  // not from `held`: one you marked free can have a suggestion on it too
         return b
     }
 

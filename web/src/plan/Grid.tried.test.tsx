@@ -43,6 +43,39 @@ function trying(command: string, input: Record<string, unknown>, created: number
   })
 }
 
+describe("a to-do What if moved", () => {
+  // 25 Dec, looked at in a browser: Tuesday's work, done, "moved from Fri 8:15am"
+  it("says from where on the block that moved, and on no other of it", () => {
+    const block = (at: string, more: object = {}) => ({ key: `T3@${DAY}T${at}`, item_id: 3, title: "Essay draft", preset: "Assignment", start: `${DAY}T${at}`, end: `${DAY}T${String(Number(at.slice(0, 2)) + 1).padStart(2, "0")}:00`, ...more })
+    const tried = { made: new Set(), changed: new Set(), gone: new Set(), goneBy: new Map(), moved: new Map([[`T3@${DAY}T14:00`, "2026-12-23T08:15"]]), pending: false }
+    const plan = { plan_id: 1, fixed: [], day_hours: {}, sessions: [], tried, blocks: [block("08:00", { state: "done" }), block("14:00"), block("17:00")] } as unknown as TrialPlan
+    onePage(DAY, <Grid dates={[DAY]} calendar={calendar} plan={plan} marginRight={0} />, { items: [], meals: { on: false } })
+    const said = [...document.querySelectorAll<HTMLElement>("[data-block-key]")].filter((e) => e.textContent?.includes("moved from")).map((e) => e.dataset.blockKey)
+    expect(said).toEqual([`T3@${DAY}T14:00`])
+  })
+})
+
+describe("a block that says where it moved from", () => {
+  // 25 Dec, looked at in a browser: an hour's dinner had its third line cut through at the bottom
+  const lines = (length: number) => {
+    cleanup()
+    const end = `${DAY}T${String(14 + Math.floor(length / 60)).padStart(2, "0")}:${String(length % 60).padStart(2, "0")}`
+    const dinner = { key: `T3@${DAY}T14:00`, item_id: 3, title: "Dinner", preset: "Meal", start: `${DAY}T14:00`, end }
+    const tried = { made: new Set(), changed: new Set(), gone: new Set(), goneBy: new Map(), moved: new Map([[dinner.key, "2026-12-23T08:15"]]), pending: false }
+    onePage(DAY, <Grid dates={[DAY]} calendar={calendar} plan={{ plan_id: 1, fixed: [], day_hours: {}, sessions: [], tried, blocks: [dinner] } as unknown as TrialPlan} marginRight={0} />, { items: [], meals: { on: false } })
+    const box = document.querySelector<HTMLElement>("[data-block-key]") as HTMLElement
+    return { said: box.textContent, px: Number.parseFloat(box.style.height) }
+  }
+  it("has a line for it, and one for its time where both fit", () => {
+    for (const length of [45, 60, 75, 90, 120]) {
+      const { said, px } = lines(length)
+      const fits = px >= 4 + 12 * 1.3 + 2 * 11 * 1.3 // Pieces.tsx: its top's padding, the title, two lines under it
+      expect(said, String(length)).toContain("moved from Wed 8:15am")
+      expect(said?.includes("2pm–"), String(length)).toBe(fits)
+    }
+  })
+})
+
 describe("an event drawn before Friday has it", () => {
   it("isn't opened, edited or dragged until it's Friday's", () => {
     const { box, state, click, edit } = open(gym(-1766570000000))

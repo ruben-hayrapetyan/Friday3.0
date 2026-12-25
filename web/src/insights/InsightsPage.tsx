@@ -25,7 +25,7 @@ import { addDays, shortHour } from "@/lib/time"
 import { dockRoom } from "@/now/dockRoom"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence, weekLabel } from "@/lib/load"
-import { switchWords } from "./lengthsWords"
+import { switchWords, timedWords } from "./lengthsWords"
 
 export { Section }
 
@@ -85,7 +85,7 @@ export function InsightsPage() {
               <Big big={`${data.hours} h`} line="of work recorded" />
               <Big big={data.estimate_ratio ? `${data.estimate_ratio}×` : "—"} line={data.estimate_ratio ? "how long things take against the estimate" : "Finish a few things to compare with estimates"} />
             </div>
-            <Section title="How long things really take" note={`Actual time against the estimate, by kind. ${data.timed ?? 0} of ${data.done} finished ${data.done === 1 ? "thing was" : "things were"} timed; the rest were checked off without a time.`}>
+            <Section title="How long things really take" note={`Actual time against the estimate, by kind. ${timedWords(data.timed ?? 0, data.done)}`}>
               <Accuracy kinds={data.by_kind} />
             </Section>
             <Section title="When you get things done" note={`Time worked in each hour, the last ${data.weeks} weeks together`} right={<Legend />}>
@@ -224,7 +224,7 @@ function LoadLegend() {
         Capacity
       </span>
       <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--fr-due)" }} />
+        <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--fr-now)" }} />
         Deadline
       </span>
     </span>
@@ -258,7 +258,7 @@ function Load() {
                   {w.due.length > 0 && (
                     <span title={w.due.map((d) => d.title).join(", ")} style={{ position: "absolute", top: 6, left: 6, display: "flex", gap: 3 }}>
                       {w.due.slice(0, 5).map((d) => (
-                        <span key={d.item_id} style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--fr-due)" }} />
+                        <span key={d.item_id} style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--fr-now)" }} />
                       ))}
                     </span>
                   )}

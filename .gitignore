@@ -63,6 +63,13 @@ site/downloads/
 .mutants/
 mutants/
 
+# Friday for Linux: what Linux/build.sh makes, and what tests/linux/ says (kept on this Mac, never in git)
+Linux/build/
+Linux/build-log.txt
+tests/linux/results/
+linux-*.txt
+tests/linux/hub-copy/
+
 # The iPhone app: its Xcode project and Info.plist are made from iPhone/project.yml (xcodegen)
 iPhone/FridayPhone.xcodeproj/
 iPhone/Generated/

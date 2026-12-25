@@ -11,7 +11,8 @@
 // and Google's commands can't be handed those, so a key for them is offered, quietly, for that alone.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { errorWords, query, type Schemas } from "@/api/client"
 import { Icon, Menu } from "@/components/fr/controls"
 import { Card } from "@/dialogs/SetupParts"
@@ -20,11 +21,13 @@ import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
 import { useInbox } from "@/inbox/InboxPage"
 import { AskRemove } from "./AskRemove"
+import { computerWords, thisComputer, useOnLinux } from "@/host"
 
-export type Provider = "claude" | "openai" | "gemini" | "grok" | "muse" | "compatible" | "local"
+export type Provider = "none" | "claude" | "openai" | "gemini" | "grok" | "muse" | "compatible" | "local"
 
 export interface AiState {
   provider: Provider
+  none: boolean // you chose none (24 Dec): nothing is sent to an AI, and what needs one says where to choose it
   name: string // what the app calls it: "Claude", "GPT", "Gemini", "Grok", "Muse", "AI"
   ready: boolean
   key: boolean
@@ -32,6 +35,7 @@ export interface AiState {
   command: string | null // its command ("claude", "codex", "agy", "gemini"), when installed on this Mac
   via: "command" | "key" // asked through the command or the API key: your choice when both could (C95)
   why: string | null
+  mail?: string | null // why it reads everything but your mail (Google's agy, 24 Dec), and what to choose
   note: string | null
   base_url: string | null
   model?: string
@@ -41,14 +45,16 @@ export interface AiState {
 export function useAi(): AiState {
   const llm = useInbox().data?.llm as Partial<AiState> | undefined
   return {
-    provider: (llm?.provider as Provider) ?? "claude",
-    name: llm?.name ?? "Claude",
+    provider: (llm?.provider as Provider) ?? "none",
+    none: llm?.provider === "none",
+    name: llm?.name ?? "AI", // until it's known, no AI is named that you may not have chosen
     ready: !!llm?.ready,
     key: !!llm?.key,
     cli: !!llm?.cli,
     command: llm?.command ?? null,
     via: llm?.via === "key" ? "key" : "command",
     why: llm?.why ?? null,
+    mail: llm?.mail ?? null,
     note: llm?.note ?? null,
     base_url: llm?.base_url ?? null,
     model: llm?.model,
@@ -58,12 +64,31 @@ export function useAi(): AiState {
 export const CHOICES: { id: Provider; title: string; note: string; keyFrom?: string }[] = [
   { id: "claude", title: "Claude", note: "Anthropic's. Through Claude Code on this Mac (no key needed) or an API key: your choice.", keyFrom: "console.anthropic.com" },
   { id: "openai", title: "OpenAI", note: "GPT. Through the codex command (signed in with ChatGPT) or an API key: your choice.", keyFrom: "platform.openai.com" },
-  { id: "gemini", title: "Gemini", note: "Google's. Through Google's agy or gemini command (signed in with Google) or an API key: your choice.", keyFrom: "aistudio.google.com" },
+  { id: "gemini", title: "Gemini", note: "Google's. Through Google's agy (your mail aside) or gemini command (signed in with Google) or an API key: your choice.", keyFrom: "aistudio.google.com" },
   { id: "grok", title: "Grok", note: "xAI's, with an API key.", keyFrom: "console.x.ai" },
   { id: "muse", title: "Muse", note: "Meta's, in preview, with an API key from Meta." },
   { id: "compatible", title: "Another service", note: "Anything that speaks OpenAI's API: OpenRouter, Groq, Together, LM Studio…" },
   { id: "local", title: "On this Mac", note: "An open model, downloaded here and run by Ollama: free and private, but slow." },
+  { id: "none", title: "None", note: "Friday plans and times as always. Nothing is sent to an AI." },
 ]
+
+/** Settings → Integrations with the AI's box open. */
+export const CHOOSE_AI = "/settings/integrations?open=ai"
+
+/** What needs an AI, with none chosen: why it waits, and the way to choose one (24 Dec, the user's answer: the buttons
+ * that need one say where, instead of failing). Nothing while there is one. */
+export function NoAi({ children, onChoose }: { children: ReactNode; onChoose?: () => void }) {
+  const navigate = useNavigate()
+  if (!useAi().none) return null
+  return (
+    <span className="fr-kicker" style={{ textWrap: "pretty" }}>
+      {children}{" "}
+      <button type="button" className="fr-link" onClick={onChoose ?? (() => navigate(CHOOSE_AI))}>
+        Choose an AI
+      </button>
+    </span>
+  )
+}
 
 /** Each service's mark and color, on its card in setup. */
 const MARKS: Record<Provider, [string, string]> = {
@@ -74,6 +99,7 @@ const MARKS: Record<Provider, [string, string]> = {
   muse: ["meta-logo", "var(--st-class)"],
   compatible: ["plugs-connected", "var(--st-free)"],
   local: ["laptop", "var(--st-work)"],
+  none: ["prohibit", "var(--st-free)"],
 }
 
 type Llm = { provider: Provider; model: string; small_model: string; base_url: string | null; daily_calls: number; daily_tokens: number; via?: "command" | "key" }
@@ -86,10 +112,12 @@ function useRefresh() {
 
 /** Choose the AI, give its key, choose its model, check it. */
 export function AiConnect({ compact = false }: { compact?: boolean }) {
+  const linux = useOnLinux()
   const ai = useAi()
   const llm = (useSettings().data as { llm?: Llm } | undefined)?.llm
   const demo = !!useStatus().data?.demo
   const save = useCommand("settings_set", { label: () => "Saved" })
+  const stop = useCommand("local_model_cancel", { label: (o) => o.result.message ?? "Stopped" })
   const refresh = useRefresh()
   // On this Mac only opens its models: choosing one switches Friday to it once it's here, and until then the AI you had
   // stays (23 Dec, the audit: the click alone saved it, with no model yet, so mail waited unread)
@@ -112,6 +140,8 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   const shown = picking ? "local" : llm.provider
   const choose = async (provider: Provider) => {
     setLooking(provider === "local")
+    // None already, and an open model on its way here: it would become your AI once it came
+    if (provider === "none" && download === "downloading") await stop({})
     if (provider === llm.provider || provider === "local") return
     const going = friday(local.data, llm)
     if (going) return setLeaving(provider)
@@ -131,7 +161,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         // In setup (29 Oct): its cards, each service's mark on it
         <div className="st-cards" role="radiogroup" aria-label="Which AI">
           {CHOICES.map((c, i) => (
-            <Card key={c.id} on={c.id === shown} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={c.title} badge={c.id === "muse" ? "preview" : undefined} note={c.note} onPick={() => choose(c.id)} i={i} />
+            <Card key={c.id} on={c.id === shown} glyph={<Icon name={MARKS[c.id][0]} fill size={22} />} hue={MARKS[c.id][1]} title={computerWords(c.title, linux)} badge={c.id === "muse" ? "preview" : undefined} note={computerWords(c.note, linux)} onPick={() => choose(c.id)} i={i} />
           ))}
         </div>
       ) : (
@@ -157,11 +187,11 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
                 }}
               >
                 <span style={{ fontWeight: 500, display: "flex", gap: 6, alignItems: "center" }}>
-                  {c.title}
+                  {computerWords(c.title, linux)}
                   {c.id === "muse" && <span className="fr-kicker">preview</span>}
                 </span>
                 <span className="fr-kicker" style={{ textWrap: "pretty", lineHeight: 1.35 }}>
-                  {c.note}
+                  {computerWords(c.note, linux)}
                 </span>
               </button>
             )
@@ -170,7 +200,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
       )}
       {leaving && (
         <Confirm
-          text={`Friday will remove ${llm.model}, which it downloaded to this Mac, and read with ${CHOICES.find((c) => c.id === leaving)?.title}. Models you had before are kept. Downloading it again later takes a while.`}
+          text={`Friday will remove ${llm.model}, which it downloaded to ${thisComputer(linux)}, and ${leaving === "none" ? "ask no AI" : `read with ${computerWords(CHOICES.find((c) => c.id === leaving)?.title ?? "", linux)}`}. Models you had before are kept. Downloading it again later takes a while.`}
           yes="Switch and remove it"
           onYes={leave}
           onNo={() => setLeaving(null)}
@@ -181,11 +211,12 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         {["openai", "gemini", "grok", "muse"].includes(shown) && <ServiceSetup key={shown} llm={llm} ai={ai} keyFrom={chosen.keyFrom} onKey={onKey} />}
         {shown === "compatible" && <OtherSetup llm={llm} ai={ai} onKey={onKey} />}
         {shown === "local" && <LocalSetup llm={llm} local={local.data} />}
+        {shown === "none" && <span className="fr-kicker">Mail, documents, Slack and Ask wait until you choose one.</span>}
         {/* while you look at the models, that the AI you have still reads; what it lacks is said under it, not here */}
-        {!(shown === "local" && local.data?.download?.status === "downloading") && !(picking && !ai.ready) && <Status ai={ai} />}
+        {shown !== "none" && !ai.none && !(shown === "local" && local.data?.download?.status === "downloading") && !(picking && !ai.ready) && <Status ai={ai} />}
         {/* a check is of one AI, model and key: another of any, the last one's "works" goes (23 Dec, and its key 24 Dec,
             the audit: "That key was refused" stood under the new one) */}
-        {ai.ready && !picking && <AiCheck key={[llm.provider, llm.model, llm.small_model, llm.base_url, ai.via, keys].join(" ")} />}
+        {ai.ready && !picking && shown !== "none" && <AiCheck key={[llm.provider, llm.model, llm.small_model, llm.base_url, ai.via, keys].join(" ")} />}
       </div>
     </div>
   )
@@ -203,20 +234,23 @@ const full = (name: string) => {
 }
 
 function Status({ ai }: { ai: AiState }) {
+  const here = (why?: string | null) => why?.replace(/,? (in|to) Settings → Integrations → AI\.?$/, "") // you're there
+  const all = ai.ready && !ai.mail
   return (
-    <span style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 12, color: ai.ready ? "var(--color-accent-300)" : "var(--fr-warn)" }}>
-      <Icon name={ai.ready ? "check-circle" : "warning-circle"} size={13} style={{ flex: "none", position: "relative", top: 2 }} />
-      {ai.ready ? `Friday reads with ${ai.name === "AI" ? "it" : ai.name}.` : ai.why?.replace(/ (in|to) Settings → Integrations → AI\.?$/, "")}
+    <span style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 12, color: all ? "var(--color-accent-300)" : "var(--fr-warn)" }}>
+      <Icon name={all ? "check-circle" : "warning-circle"} size={13} style={{ flex: "none", position: "relative", top: 2 }} />
+      {ai.ready ? `Friday reads with ${ai.name === "AI" ? "it" : ai.name}.${ai.mail ? ` ${here(ai.mail)}.` : ""}` : here(ai.why)}
     </span>
   )
 }
 
 export function ClaudeSetup({ ai, onKey }: { ai: AiState; onKey?: () => void }) {
+  const linux = useOnLinux()
   if (ai.cli && ai.via === "command")
     return (
       <>
         <Via ai={ai} />
-        <span style={{ fontSize: 13 }}>Uses Claude Code on this Mac, signed in as you: no key needed, photos and scanned PDFs included.</span>
+        <span style={{ fontSize: 13 }}>Uses Claude Code on {thisComputer(linux)}, signed in as you: no key needed, photos and scanned PDFs included.</span>
         <KeyField provider="claude" label="Anthropic API key" has={ai.key} onKey={onKey} optional from="console.anthropic.com" note="A backup, used only if Claude Code fails." />
       </>
     )
@@ -234,6 +268,7 @@ const COMMAND_NAME: Record<string, string> = { claude: "Claude Code on this Mac"
 /** Ask through the command or through an API key, when both could (C95, 10 Nov: "the user should have the choice between
  * cli commands or api key for ai's that have both"). With the key chosen, only the key is used. */
 function Via({ ai }: { ai: AiState }) {
+  const linux = useOnLinux()
   const save = useCommand("settings_set", { label: () => "Saved" })
   const refresh = useRefresh()
   const pick = async (via: "command" | "key") => {
@@ -241,7 +276,7 @@ function Via({ ai }: { ai: AiState }) {
     await save({ key: "llm", value: { via } })
     refresh()
   }
-  const options: ["command" | "key", string][] = [["command", COMMAND_NAME[ai.command ?? ""] ?? `The ${ai.command} command`], ["key", "An API key"]]
+  const options: ["command" | "key", string][] = [["command", computerWords(COMMAND_NAME[ai.command ?? ""] ?? `The ${ai.command} command`, linux)], ["key", "An API key"]]
   return (
     <div role="radiogroup" aria-label={`Ask ${ai.name} through`} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 13 }}>
       <span>Ask {ai.name === "AI" ? "it" : ai.name} through</span>
@@ -270,10 +305,11 @@ function Via({ ai }: { ai: AiState }) {
 const SIGNED_IN: Record<string, string> = { codex: "signed in with ChatGPT", agy: "signed in with your Google account", gemini: "signed in with your Google account" }
 const TO_INSTALL: Partial<Record<Provider, string>> = {
   openai: "Or install OpenAI’s codex command and sign in with ChatGPT: then no key is needed.",
-  gemini: "Or install Google’s agy command and sign in with your Google account: then no key is needed.",
+  gemini: "Or install Google’s agy command and sign in with your Google account: then only your mail needs a key.",
 }
 
 function ServiceSetup({ llm, ai, keyFrom, onKey }: { llm: Llm; ai: AiState; keyFrom?: string; onKey: () => void }) {
+  const linux = useOnLinux()
   const [moved, setMoved] = useState(!!llm.base_url)
   const label = `${CHOICES.find((c) => c.id === llm.provider)?.title} API key`
   // Its command on this Mac, as you chose: no key, and no model to choose (the command picks its own). Photos and scanned
@@ -283,7 +319,7 @@ function ServiceSetup({ llm, ai, keyFrom, onKey }: { llm: Llm; ai: AiState; keyF
       <>
         <Via ai={ai} />
         <span style={{ fontSize: 13 }}>
-          Uses the {ai.command} command on this Mac{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed.
+          Uses the {ai.command} command on {thisComputer(linux)}{SIGNED_IN[ai.command] ? `, ${SIGNED_IN[ai.command]}` : ""}: no key needed{ai.command === "agy" ? ", except for your mail" : ""}.
         </span>
         <KeyField provider={llm.provider} label={label} has={ai.key} onKey={onKey} optional from={keyFrom} note="For photos and scanned PDFs (a syllabus scan), which the command can’t be handed." />
       </>
@@ -364,7 +400,7 @@ function KeyField(props: { provider: Provider; label: string; has: boolean; onKe
           <AskRemove
             className="fr-link"
             style={{ color: "var(--fr-due)" }}
-            says="Remove this key? It's deleted from this Mac, and Friday can't bring it back: to use it again you'd paste it, or make a new one."
+            says={computerWords("Remove this key? It's deleted from this Mac, and Friday can't bring it back: to use it again you'd paste it, or make a new one.")}
             onYes={forget}
           />
         </span>
@@ -424,7 +460,7 @@ function AddressField({ llm, label }: { llm: Llm; label: string }) {
 function ModelPicker({ llm, free = false }: { llm: Llm; free?: boolean }) {
   const listed = useQuery({
     queryKey: ["ai_models", llm.provider, llm.base_url],
-    queryFn: () => query("ai_models", { provider: llm.provider, base_url: llm.base_url }),
+    queryFn: () => query("ai_models", { provider: llm.provider as Exclude<Provider, "none">, base_url: llm.base_url }),
     staleTime: 60_000,
   })
   const [typed, setTyped] = useState("")
@@ -555,6 +591,7 @@ function LocalSetup({ llm, local }: { llm: Llm; local: Local | undefined }) {
 }
 
 function ModelRow({ m, active, busy, onUse }: { m: Schemas["LocalModel"]; active: boolean; busy: boolean; onUse: () => void }) {
+  const linux = useOnLinux()
   const size = m.size_gb ? `${m.here ? "" : "about "}${m.size_gb} GB` : ""
   return (
     <div className="fr-row" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 12, alignItems: "center", padding: "8px 0" }}>
@@ -563,7 +600,7 @@ function ModelRow({ m, active, busy, onUse }: { m: Schemas["LocalModel"]; active
           <span style={{ fontWeight: 500 }}>{m.label}</span>
           <span className="fr-kicker mono">{m.name}</span>
           {size && <span className="fr-kicker">{size}</span>}
-          {m.here && <span className="fr-kicker" style={{ color: "var(--color-accent-300)" }}>{m.friday ? "on this Mac, downloaded by Friday" : "on this Mac, yours: never removed"}</span>}
+          {m.here && <span className="fr-kicker" style={{ color: "var(--color-accent-300)" }}>{computerWords(m.friday ? "on this Mac, downloaded by Friday" : "on this Mac, yours: never removed", linux)}</span>}
         </span>
         {m.note && <span className="fr-kicker">{m.note}</span>}
       </span>
@@ -610,7 +647,7 @@ export function AiCheck() {
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {checks?.map((c) => (
         <span key={c.model + c.job} style={{ display: "flex", gap: 8, fontSize: 12, alignItems: "baseline" }}>
-          <Icon name={c.ok ? "check-circle" : "x-circle"} size={14} style={{ color: c.ok ? "var(--color-accent-300)" : "var(--fr-due)", flex: "none" }} />
+          <Icon name={c.ok ? "check-circle" : "x-circle"} size={14} style={{ color: c.ok ? "var(--color-accent-300)" : "var(--fr-now)", flex: "none" }} />
           <span>
             <b style={{ fontWeight: 500 }}>{c.model}</b> <span className="fr-kicker">({c.job.toLowerCase()})</span>: {c.ok ? "works" : c.said}
           </span>

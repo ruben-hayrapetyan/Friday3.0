@@ -5,6 +5,7 @@
 // Gmail or when Google asks. Gmail's switch is here too. The Google Calendar and Gmail cards and setup's last step
 // share these; the accounts' list is in GoogleAccounts.
 
+import { thisComputer, useOnLinux } from "@/host"
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
@@ -253,6 +254,7 @@ const STEPS: { what: string; how: string; link?: [string, string] }[] = [
 
 /** Before the first sign-in: what the key file is, how to get one, and a way to choose it. */
 function KeyFile() {
+  const linux = useOnLinux()
   const client = useQueryClient()
   const file = useRef<HTMLInputElement>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -268,7 +270,7 @@ function KeyFile() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, alignItems: "flex-start" }}>
       <span style={{ fontSize: 12, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
-        Google only lets apps it knows read your calendar. Friday is your own app, so you introduce it to Google once, for free: Google gives you a small <b style={{ fontWeight: 500 }}>key file</b> (client_secret_….json). It's Friday's ID card, not your password, and it stays on this Mac. About five minutes:
+        Google only lets apps it knows read your calendar. Friday is your own app, so you introduce it to Google once, for free: Google gives you a small <b style={{ fontWeight: 500 }}>key file</b> (client_secret_….json). It's Friday's ID card, not your password, and it stays on {thisComputer(linux)}. About five minutes:
       </span>
       <ol style={{ margin: 0, paddingLeft: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8, alignSelf: "stretch" }}>
         {STEPS.map((step, n) => (

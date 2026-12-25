@@ -16,10 +16,11 @@ from friday.commands import ahead
 from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
-from friday.commands.mail import read_mail, switched_off
+from friday.commands.mail import MAIL_KINDS, read_mail, switched_off
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.commands.underway import ids_on_the_way
+from friday.core import linux_app
 from friday.core.db import one, rows
 from friday.core.integrations import GcalSettings
 from friday.core.plain import OFFLINE, SIGN_IN_GONE, kept, once, out_of_credit, status_of
@@ -28,7 +29,7 @@ from friday.core.time import format_local, format_utc, parse_utc, planning_date,
 from friday.ingest import extract, ics, llm
 from friday.ingest.ics import Found
 from friday.integrations import canvas, outlook
-from friday.planner.store import area_names, kv_get, kv_set, load_settings, settings_version
+from friday.planner.store import another_ai, area_names, kv_get, kv_set, load_settings, settings_version
 from friday.sync import gcal, google_auth, imap_any, imap_mail
 
 Fetch = Callable[[str], str]
@@ -197,9 +198,14 @@ WHO = {
     "gmail": "Gmail",
     "mail": "Your mail",
     "gcal": "Google Calendar",
-    "mac": "Your Mac's calendars",
+    "mac": "Your Mac's calendars",  # said through `whose`
     "canvas": "Canvas",
 }
+
+
+def whose(kind: str) -> str:
+    """What can't be read, as its error says it."""
+    return linux_app.computer_words(WHO.get(kind, "It"))
 
 
 def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, read: Callable[[], int]) -> int:
@@ -210,7 +216,7 @@ def guarded(conn: sqlite3.Connection, kind: str, now_utc: int, user_id: int, rea
         conn.execute(
             "UPDATE sources SET last_error = ?, failures = failures + 1, last_sync_utc = ? "
             "WHERE user_id = ? AND kind = ?",
-            [kept(error, WHO.get(kind, "It")), format_utc(now_utc), user_id, kind],
+            [kept(error, whose(kind)), format_utc(now_utc), user_id, kind],
         )
         return 0
 
@@ -303,7 +309,7 @@ def read_mac(conn: sqlite3.Connection, settings: dict, now_utc: int, user_id: in
 
         def read(calendar_id: str | None = config.get("calendar"), way: ics.Reading = way) -> list[Found]:
             if calendar_id not in listed:
-                raise LookupError("no longer on your Mac")
+                raise LookupError(linux_app.computer_words("no longer on your Mac"))
             # as it is now, not as the sync began: what the Mac app made or moved since is in it (23 Dec, the audit)
             mine = kv_get(conn, "mac_events", {}, user_id).get(calendar_id, [])
             rules = {
@@ -511,33 +517,43 @@ def extract_pending(
         pending = [r for r in pending if not command.failed_before(r["id"])]
     if not pending:
         return 0
+    settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
+    if client is None and not (pending := without_mail_held(conn, pending, settings["llm"])):
+        return 0
     if now_utc < command.next:
         # each good reading of a mailbox takes its error away; why its mail waits is said until it doesn't (24 Dec, the
         # audit: signed out, the AI was named for ten minutes of each hour). One that can't be reached says that.
         for source_id in {r["source_id"] for r in pending} if command.why else ():
             conn.execute("UPDATE sources SET last_error = ? WHERE id = ? AND failures = 0", [command.why, source_id])
         return 0
-    settings = settings | {"llm": load_settings(conn, user_id)["llm"]}  # the AI as you have it now
+    # mail has a reader of its own where Google's agy reads the rest (24 Dec): the key behind it
+    apart = client is None and llm.on_show(settings["llm"])
     client = client or llm.client(settings["llm"])
     if client is None:
-        waiting = {r["source_id"] for r in pending}
-        for source_id in waiting:
-            why = f"{llm.missing(settings['llm'])}, so this waits unread"
+        # None is your choice, not the mailbox's trouble: its box says what waits, and where to choose one (24 Dec)
+        waiting = {(r["source_id"], r["kind"]) for r in pending} if settings["llm"].provider != "none" else ()
+        for source_id, kind in waiting:
+            why = f"{llm.missing(settings['llm'], mail=kind in MAIL_KINDS)}, so this waits unread"
             conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, source_id])
         return 0
+    readers = {False: client, True: llm.client(settings["llm"], mail=True) if apart else client}
+    down: set[bool] = set()  # which of the two isn't answering: what it would read waits, the other's goes on
     tz, budget = settings["time"].timezone, settings["llm"]
     today = planning_date(now_utc, tz, minutes_of(settings["time"].day_start))
     areas, presets = list(area_names(conn, user_id).values()), list(settings["presets"])
     made = 0
     for r in command.in_line(pending):
-        if not command.waits(r["id"]):  # its mailbox was removed, or it was, while others were read
+        by = apart and r["kind"] in MAIL_KINDS
+        if by in down or not command.waits(r["id"]):  # its mailbox was removed, or it was, while others were read
             continue
+        if another_ai(conn, budget, user_id):  # None chosen since, or another: the rest aren't this one's to read
+            break
         used = spend(conn, user_id, today.isoformat())
         if used["calls"] >= budget.daily_calls or used["tokens"] >= budget.daily_tokens:
             break  # the rest wait for tomorrow; each says so (`inbox.waits_for`), and the AI's card its budget
         try:
             proposals, syllabus, tokens = extract.extract(
-                client,
+                readers[by],
                 budget.model,
                 r["content"] + thread_note(conn, r),
                 r["media_type"],
@@ -556,11 +572,13 @@ def extract_pending(
                     fix = "Check or replace it in Settings → Integrations → AI."
                     why = f"The AI refused the key from {where} ({status_of(error)}). {fix}"
                 conn.execute("UPDATE sources SET last_error = ? WHERE id = ?", [why, r["source_id"]])
-                break
+                down.add(by)
+                continue
             failed = once(why)  # nothing tries it again by itself: "Read again" does
             conn.execute("UPDATE raw_inputs SET status = 'failed', error = ? WHERE id = ?", [failed, r["id"]])
             if own:
-                break  # the command isn't asked again for a while
+                down.add(by)  # the command isn't asked again for a while
+                continue
             conn.execute(ANSWERS, [r["source_id"]])
             continue
         command.answered()
@@ -572,6 +590,18 @@ def extract_pending(
         made += suggest(conn, settings, now_utc, user_id, r["id"], proposals, bool(r["trusted"]), r["source"], batch)
         conn.execute("UPDATE raw_inputs SET status = 'extracted' WHERE id = ?", [r["id"]])
     return made
+
+
+def without_mail_held(conn: sqlite3.Connection, pending: list[dict], ai: Any) -> list[dict]:
+    """What waits, without the mail when the AI you chose isn't handed any (`llm.no_mail`): that waits until you choose
+    another way, and its mailbox says so, unless it can't be reached, which it says first."""
+    why = llm.no_mail(ai)
+    if why is None:
+        return pending
+    for box in {r["source_id"] for r in pending if r["kind"] in MAIL_KINDS}:
+        conn.execute("UPDATE sources SET last_error = ? WHERE id = ? AND failures = 0",
+                     [f"{why}. Until then your mail waits unread", box])  # fmt: skip
+    return [r for r in pending if r["kind"] not in MAIL_KINDS]
 
 
 def thread_note(conn: sqlite3.Connection, r: dict) -> str:

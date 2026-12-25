@@ -19,6 +19,7 @@ from pydantic import BaseModel, ValidationError
 
 from friday.api.types import ChangeOut, CommandResult
 from friday.commands.writer import Writer
+from friday.core import linux_app
 from friday.core import zones as zones_module
 from friday.core.dates import read_moment
 from friday.core.db import SLOW_MS, begin_write, one, waited
@@ -146,6 +147,7 @@ class Spec:
     affects_plan: bool
     summary: str
     logged: bool = True  # False: runs outside the registry's transaction and log (replan writes plans itself)
+    alone: bool = False  # True: nothing else of Friday's runs meanwhile (server/gate.py): it goes back to a backup
     # Its slow part (seconds of planning), run before the database is taken to write and found in `ctx.worked`, so
     # other clicks don't wait for it (23 Dec, the audit: a tick made while Shove listed the must-dos on a full week
     # failed after five seconds of waiting).
@@ -190,12 +192,14 @@ def command(
     mutates: bool = True,
     affects_plan: bool = False,
     logged: bool = True,
+    alone: bool = False,
     work_out: Callable[[Ctx, Any], Any] | None = None,
 ) -> Callable:
     def register(fn: Callable) -> Callable:
         hints = get_type_hints(fn)
         said = first_sentence(fn.__doc__ or name)
-        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], mutates, affects_plan, said, logged, work_out)
+        given = (mutates, affects_plan, said, logged, alone, work_out)
+        REGISTRY[name] = Spec(name, fn, hints["inp"], hints["return"], *given)
         return fn
 
     return register
@@ -259,10 +263,12 @@ def run(
 YOURS_ONLY = frozenset({
     "token_add", "token_remove", "phone_set", "phone_pair", "phone_forget", "ai_key_set", "ai_check", "ai_models",
     "gmail_app_set", "google_connect", "google_connect_cancel", "google_remove", "google_client_save",
-    "local_model_use", "local_model_cancel", "update_start", "update_stop", "import_personal", "terms_accept",
+    "local_model_use", "local_model_cancel", "update_start", "update_install", "update_stop", "import_personal",
+    "terms_accept",
     "integration_connect", "integration_disconnect", "mail_app_set", "mail_app_forget",
     # which versions this Friday is offered (H224): yours to choose, however you join
     "update_test_join", "update_test_invite", "update_test_leave",
+    "backups", "backup_look", "backup_restore",  # everything you did since goes (24 Dec)
 })  # fmt: skip
 YOURS_ONLY_SETTINGS = frozenset({"phone", "llm", "webhooks", "google", "gcal", "gmail", "server", "updates", "notify"})
 
@@ -284,7 +290,10 @@ def assistant_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str,
             why = f"undoing {undone['command']}"
     if why:
         raise FieldError(
-            "command", f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            "command",
+            linux_app.computer_words(
+                f"Only you can do that ({why}), not an assistant: do it in Friday's Settings on your Mac"
+            ),
         )
 
 
@@ -498,9 +507,10 @@ def run_in_transaction(
 
 
 def as_tried(name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """A change's input as it's tried, or kept from What if. A shove there asks nothing: what it would make late is
-    what the try says, so it's made as "Shove anyway" (23 Dec, the audit: asking first, it cleared nothing, and that
-    read as "Fits: nothing gets later" and was kept as nothing)."""
+    """A change's input as it's tried, or kept from What if. A shove's question is asked before it's tried
+    (commands/whatif.py whatif_shove, 24 Dec); one tried without an answer, with nothing to ask or by your AI, is made
+    as "Shove anyway", and what it makes late is what the try says (23 Dec, the audit: asking, it cleared nothing, and
+    that read as "Fits: nothing gets later" and was kept as nothing)."""
     asks = name == "shove" and payload.get("decision", "ask") == "ask"
     return payload | {"decision": "shove_anyway"} if asks else payload
 

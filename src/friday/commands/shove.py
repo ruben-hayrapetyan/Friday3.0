@@ -153,19 +153,29 @@ def must_dos_if_any(ctx: Ctx, snapshot: Snapshot, planning: BuildInput, spans: l
 
 
 def work_out(ctx: Ctx, inp: ShoveInput) -> Clearing:
-    spans = [(a, b) for a, b in parse_range(ctx, inp.range) if b > a]
     if inp.decision == "cancel":
         return Clearing([], message="Nothing changed")
-    if not spans:
-        raise FieldError("range", f"{inp.range!r} is no time at all")
     if inp.decision == "shove_anyway":
-        return Clearing(spans)
+        return Clearing(spans_of(ctx, inp.range))
     # inside another command's transaction (kept from What if), it's read in that one
     read = read_snapshot if ctx.conn.in_transaction else take_snapshot
-    snapshot = read(ctx.conn, ctx.now_utc, ctx.user_id)
+    return clearing(ctx, read(ctx.conn, ctx.now_utc, ctx.user_id), inp.range, inp.decision)
+
+
+def spans_of(ctx: Ctx, given: str) -> list[Range]:
+    spans = [(a, b) for a, b in parse_range(ctx, given) if b > a]
+    if not spans:
+        raise FieldError("range", f"{given!r} is no time at all")
+    return spans
+
+
+def clearing(ctx: Ctx, snapshot: Snapshot, given: str, decision: str) -> Clearing:
+    """What clearing a range asks, or clears around the must-dos kept, with things as they are in `snapshot`: yours, or
+    what What if is trying (commands/whatif.py whatif_shove)."""
+    spans = spans_of(ctx, given)
     planning = build_input(snapshot)
     late = must_dos_if_any(ctx, snapshot, planning, spans)
-    if inp.decision == "keep_must_dos":
+    if decision == "keep_must_dos":
         return keeping(ctx, snapshot, planning, spans, late)
     if not late:
         return Clearing(spans)

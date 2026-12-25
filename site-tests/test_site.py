@@ -469,6 +469,9 @@ def test_privacy_says_what_the_terms_say_about_what_leaves_your_mac() -> None:
         "Tailscale",
     ):
         assert said in privacy and said in terms, said
+    # 24 Dec: what goes to an AI unasked, in both
+    assert "without you asking" in privacy and "without you asking" in terms
+    assert "If you choose None, no AI gets anything" in terms
 
 
 def test_the_pages_say_what_needs_an_ai() -> None:
@@ -484,8 +487,8 @@ def test_the_pages_say_what_needs_an_ai() -> None:
 
 
 # 24 Dec, the audit: the privacy page said an AI gets "what you ask it" and what it reads for you, "if you connect" one.
-# Friday also sends it the names, times and places of your events on its own, every minute there are new ones, and uses
-# Claude Code from the first day when it's on the Mac, connected or not.
+# Friday also sends it the names, times and places of your events on its own, every minute there are new ones. The same
+# day, the user's answer: Friday no longer uses Claude Code because it's there; it asks none until you choose one.
 
 
 def said_on(page: str) -> str:
@@ -545,9 +548,10 @@ def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
         "each new email's text",
         "Slack messages that mention you",
         "without you asking",
-        "Claude Code", "from the first day, even if you skip the AI in Setup",
+        "asks none until you choose one", "it stays None, even with Claude Code on your Mac, and none of this is sent",
+        "If your Friday already used Claude Code before it had None to choose, it goes on using it",
         "on your own Mac keeps all of it on your Mac",
-        "With no AI set up and no Claude Code on your Mac, none of this is sent",
+        "To send nothing, choose None under AI",
     ):  # fmt: skip
         assert words in page, words
 
@@ -555,16 +559,19 @@ def test_the_privacy_page_names_what_the_ai_gets_of_your_plan() -> None:
 def test_the_other_pages_agree_with_the_privacy_page_about_the_ai() -> None:
     for page in ("index.html", "features.html", "help.html"):
         text = said_on(page)
-        assert "Claude Code" in text and "sorts your events by their names" in text, page
+        assert "asks none, not even Claude Code on your Mac, until you choose one" in text, page
+        assert "uses it until you choose another" not in text and "sorts your events by their names" in text, page
         assert 'href="/privacy.html#ai"' in (SITE / page).read_text(), page
         assert "only asking in words and reading your mail" not in text, page
     assert 'id="ai"' in (SITE / "privacy.html").read_text()
     readme = " ".join((ROOT / "README.md").read_text().split())
-    assert "Claude Code" in readme and "sorts your events by their names" in readme
+    assert "asks none, not even Claude Code on your Mac, until you choose one" in readme
+    assert "sorts your events by their names" in readme
     assert "Without an AI, none of this is sent" not in said_on("privacy.html")
-    # Friday's own default: Claude, through its command
+    assert "leave the key empty" not in said_on("privacy.html")  # how you had to say None before there was one
+    # Friday's own default: none
     llm = (ROOT / "src" / "friday" / "core").rglob("*.py")
-    assert any(re.search(r"class LlmSettings.*?provider: .*?= \"claude\"", p.read_text(), re.S) for p in llm)
+    assert any(re.search(r"class LlmSettings.*?provider: .*?= \"none\"", p.read_text(), re.S) for p in llm)
 
 
 def test_the_walk_is_described_by_the_questions_it_asks() -> None:

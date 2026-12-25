@@ -34,6 +34,7 @@ JOINED_AHEAD = re.compile(r"^(\d+(?:\.\d+)?)([a-z]+)$")  # 3d, 2wks, 1.5h
 MONTH_DAY = re.compile(r"^(\d{1,2})-(\d{1,2})$")
 SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?$")  # 10/30, 10/30/26
 ONE_END = r"(noon|midnight|\d{1,2}(?::\d{2})?(?:am|pm)?)"
+BARE_TIME = re.compile(r"^([1-9]|1[0-2])(?::([0-5]\d))?$")  # 1, 12, 1:30: which half of the day isn't said
 TIME_RANGE = re.compile(rf"^{ONE_END}-{ONE_END}$")  # 3-4pm, 10:10-11:25, noon-1pm
 DAY_NUMBER = re.compile(r"^(\d{1,2})(?:st|nd|rd|th)?$")  # 5, 5th
 DASHES = re.compile("[–—]")  # Friday's own dash, "3–4pm"
@@ -129,8 +130,9 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
     """Start and end minutes in `3-4pm` (the start takes the end's am or pm), `7:30pm-9pm` or `10:10-11:25`. One that
     goes on after midnight ends past 1440: 10pm-1am, 22:00-06:00, 10-2am (23 Dec, the audit: "party 10pm-1am" was a
     to-do due that night); only when that's plain, so 5pm-3pm isn't 22 hours. An end that's only an hour is the first
-    such one after the start, that same day: 9am-5, 10:30-12, noon-1 (24 Dec, the audit: "work fri 9am-5" was a to-do
-    due that day)."""
+    such one after the start: 9am-5, 10:30-12, noon-1 (24 Dec, the audit: "work fri 9am-5" was a to-do due that day).
+    From a start that says it's pm, that may be after midnight: 10pm-1, 8pm-12, 10pm-1:30 (24 Dec, the user's answer:
+    "party fri 10pm-1" is 10pm to 1am). Any other start doesn't say so much: 6:30-5 is no range."""
     match = TIME_RANGE.match(text)
     if not match:
         return None
@@ -139,8 +141,8 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
         start = 0 if first == "midnight" else parse_time(first)
         if start is None:
             return None
-        end = start + ((int(last) * 60 - start) % (12 * 60) or 12 * 60)
-        return (start, end) if end < 24 * 60 else None  # 10pm-1 doesn't say it goes on after midnight
+        end = first_such(last, start)
+        return (start, end) if end < 24 * 60 or says_pm(first) else None
     suffix = {"noon": "am", "midnight": "pm"}.get(last) or (last[-2:] if last.endswith(("am", "pm")) else "")
     said = first.endswith(("am", "pm")) or first in TIME_WORDS  # which half of the day the start is in
     if first.isdecimal() and ":" in last and not suffix:
@@ -162,7 +164,20 @@ def parse_time_range(text: str) -> tuple[int, int] | None:
         hour, _, minute = last.partition(":")  # 22:00-6:00: on a 24-hour clock, as its start is
         if int(hour) < 12:
             end = (int(hour) + 24) * 60 + int(minute or 0)
+    if start >= end and first.endswith("pm") and BARE_TIME.match(last):
+        end = first_such(last, start)  # 10pm-1:30; "13:30-12:00" is on a 24-hour clock, and ends before it starts
     return (start, end) if start < end else None
+
+
+def says_pm(text: str) -> bool:
+    """Whether a time says it's after noon: 10pm, 22:00; not 6:30, which is only read so."""
+    return text.endswith("pm") or (":" in text and int(text.split(":")[0]) > 12)
+
+
+def first_such(text: str, start: int) -> int:
+    """The first time after `start` that a clock shows this (1, 1:30), within twelve hours."""
+    hour, _, minute = text.partition(":")
+    return start + ((int(hour) * 60 + int(minute or 0) - start) % (12 * 60) or 12 * 60)
 
 
 def time_start(text: str) -> int | None:

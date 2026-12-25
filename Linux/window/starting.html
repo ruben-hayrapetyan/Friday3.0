@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Friday</title>
+<style>
+  :root { color-scheme: light dark; --bg: #faf8f3; --ink: #2b2925; --soft: #6d6860; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #171614; --ink: #ece8df; --soft: #a39d92; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 40px; box-sizing: border-box;
+    background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; text-align: center; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  p { margin: 0; color: var(--soft); max-width: 46ch; overflow-wrap: anywhere; user-select: text; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--soft); border-radius: 8px; padding: 6px 16px; }
+  [hidden] { display: none; }
+</style>
+<img src="friday.png" alt="">
+<h1 id="title" role="status">Starting Friday…</h1>
+<p id="why" hidden></p>
+<button id="again" hidden>Try again</button>
+<script src="starting.js"></script>
+</html>

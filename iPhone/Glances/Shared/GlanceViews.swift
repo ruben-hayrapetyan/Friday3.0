@@ -112,7 +112,7 @@ struct TimerLine: View {
                     .foregroundStyle(.secondary).padding(.horizontal, 5).padding(.vertical, 3)
                     .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
             }
-            TimerCount(from: state.sittingFrom, color: past ? Look.now : Look.ink)
+            TimerCount(from: state.sittingFrom, color: past ? Look.due : Look.ink)
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .accessibilityElement(children: .combine)
@@ -169,7 +169,7 @@ struct GlanceEntryView: View {
 
     private var label: some View {
         HStack {
-            Text(kicker).foregroundStyle(glance.kind == .timing || glance.kind == .on ? Look.now : .secondary)
+            Text(kicker).foregroundStyle(glance.kind == .timing || glance.kind == .on ? Look.due : .secondary)
             Spacer()
             if glance.kind == .timing {
                 LiveRing(from: glance.ringFrom, to: glance.ringTo, color: color, width: 3, at: at).frame(width: 20, height: 20)

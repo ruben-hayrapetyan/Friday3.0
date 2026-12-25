@@ -173,6 +173,37 @@ def test_whatif_refuses_what_it_cant_try(friday: Friday, body: dict, where: str)
     assert where in [str(e["loc"][-1]) for e in answer.json()["detail"]]
 
 
+# whatif_shove
+
+
+def asked(friday: Friday, *changes: tuple[str, dict], decision: str = "ask") -> dict:
+    body = {"changes": [{"command": c, "input": i} for c, i in changes], "range": f"14:00-18:00 {TOMORROW}",
+            "decision": decision}  # fmt: skip
+    answer = friday.http.post("/api/q/whatif_shove", json=body)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_whatif_shove_asks_first_and_what_you_choose_is_tried_and_kept(friday: Friday) -> None:
+    # 24 Dec, the user's answer: What if tried a shove as "Shove anyway", asking nothing
+    planned(friday)
+    kept = (friday.q("items", status="all"), friday.q("log_list", limit=5))
+    out = asked(friday, ("add", {"text": "laundry ~1h"}))
+    assert [m["title"] for m in out["must_do"]] == ["Essay"] and out["nothing"] is None
+    assert asked(friday, decision="keep_must_dos")["nothing"] is None
+    assert (friday.q("items", status="all"), friday.q("log_list", limit=5)) == kept
+    given = {"range": f"14:00-18:00 {TOMORROW}", "decision": "keep_must_dos"}
+    trial = tried(friday, ("shove", given))
+    assert trial["changes"][0]["said"].endswith("free, Essay kept there") and trial["later"] == []
+    made = friday.http.post("/api/c/whatif_keep", json={"changes": [{"command": "shove", "input": given}]})
+    assert made.status_code == 200, made.text
+    planned(friday)
+    assert essay(friday) not in late(friday) and fixed(friday)["Shoved"]
+    friday.c("undo", command_id=made.json()["command_id"])
+    planned(friday)
+    assert "Shoved" not in fixed(friday)
+
+
 # whatif_ready
 
 

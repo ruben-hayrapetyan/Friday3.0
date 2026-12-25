@@ -22,6 +22,12 @@ commands = ["ask_later", "asks_later"]
 pages = ["/inbox"]
 
 [[feature]]
+id = "backups"
+name = "Going back to a backup"
+commands = ["backup_look", "backup_restore", "backups"]
+pages = ["/settings/integrations"]
+
+[[feature]]
 id = "beat_plan"
 name = "Beating the plan (Insights)"
 commands = ["beat_plan"]
@@ -384,7 +390,7 @@ pages = ["/"]
 [[feature]]
 id = "updates"
 name = "Updates: look, install later, test users' versions, what's new"
-commands = ["update_check", "update_later", "update_start", "update_status", "update_stop", "update_test_invite", "update_test_join", "update_test_leave", "whats_new_seen"]
+commands = ["update_check", "update_install", "update_later", "update_start", "update_status", "update_stop", "update_test_invite", "update_test_join", "update_test_leave", "whats_new_seen"]
 pages = ["/settings/updates"]
 
 [[feature]]
@@ -402,5 +408,5 @@ pages = ["/"]
 [[feature]]
 id = "whatif"
 name = "What if"
-commands = ["whatif", "whatif_keep", "whatif_ready"]
+commands = ["whatif", "whatif_keep", "whatif_ready", "whatif_shove"]
 pages = ["/"]

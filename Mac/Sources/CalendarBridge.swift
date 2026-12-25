@@ -641,6 +641,11 @@ enum MacPayload {
         if let location = e.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty {
             out["location"] = location
         }
+        // what stays in its account when it's moved to another's, which the Calendar menu says (24 Dec, the user's
+        // answer); its attachments EventKit doesn't give
+        let asked = guests((e.attendees ?? []).map { ($0.isCurrentUser, $0.participantType) })
+        if asked > 0 { out["guests"] = asked }
+        if isCall(e.url) { out["call"] = true }
         out["alert_min"] = alertMinutes(e).map { $0 as Any } ?? NSNull()  // none said: Friday gives it no alert
         if e.isAllDay {
             out["start"] = day(start)
@@ -659,6 +664,18 @@ enum MacPayload {
             if let rule = e.recurrenceRules?.first { out["rule"] = Self.rrule(rule) }
         }
         return out
+    }
+
+    /// How many people an event asks: not you, nor a room.
+    static func guests(_ invited: [(you: Bool, type: EKParticipantType)]) -> Int {
+        invited.filter { !$0.you && $0.type != .room && $0.type != .resource }.count
+    }
+
+    /// Whether an event's link is a video call's, by whose it is.
+    static func isCall(_ url: URL?) -> Bool {
+        guard let host = url?.host?.lowercased() else { return false }
+        return ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com"]
+            .contains { host == $0 || host.hasSuffix(".\($0)") }
     }
 
     /// A repeat as an RRULE, all of it as Calendar keeps it: how often, every how many, which weekdays (numbered in a

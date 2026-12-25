@@ -12,8 +12,10 @@ class Model(BaseModel):
 
 
 # The AI Friday reads with (28 Oct: "check whether friday only works with claude or whether it is compatible with
-# OpenAI, or any other agent"; "what about for muse, instinct, gemini, grok, and some open source ones too").
-Provider = Literal["claude", "openai", "gemini", "grok", "muse", "compatible", "local"]
+# OpenAI, or any other agent"; "what about for muse, instinct, gemini, grok, and some open source ones too"). "none":
+# nothing is sent to an AI (24 Dec, the user's answer: "None" is a choice, and what a new Friday starts with, so Claude
+# Code found on the computer isn't asked until you choose it; migration 059 keeps Claude for whoever had it).
+Provider = Literal["none", "claude", "openai", "gemini", "grok", "muse", "compatible", "local"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,7 @@ class ProviderInfo:
 
 
 PROVIDERS: dict[str, ProviderInfo] = {
+    "none": ProviderInfo("AI", None, "", None, None, needs_key=False),
     "claude": ProviderInfo("Claude", None, "anthropic", "ANTHROPIC_API_KEY", ("claude-sonnet-5-5", "claude-haiku-5-5")),
     "openai": ProviderInfo("GPT", "https://api.openai.com/v1", "openai", "OPENAI_API_KEY", ("gpt-5", "gpt-5-mini")),
     # Model names change too often to guess: chosen from the service's own list once its key is in.
@@ -52,7 +55,7 @@ KNOWN_DEFAULTS = {m for pair in DEFAULT_MODELS.values() for m in pair}
 
 
 class LlmSettings(Model):
-    provider: Provider = "claude"
+    provider: Provider = "none"
     model: str = DEFAULT_MODELS["claude"][0]  # reads mail and documents; "" until one is chosen
     small_model: str = DEFAULT_MODELS["claude"][1]  # sorts what comes in: each item's kind, title, deadline or time
     base_url: str | None = None  # another service's OpenAI-style address, or a named one's when it moved
@@ -74,7 +77,7 @@ class LlmSettings(Model):
     def an_address_only_where_one_is_given(self) -> "LlmSettings":
         """OpenAI, Gemini and Grok are asked at their own: an address left from the service before them sent them its
         requests and their key, and the page shows none for them (23 Dec, the audit)."""
-        if self.provider in ("openai", "gemini", "grok"):
+        if self.provider in ("none", "openai", "gemini", "grok"):
             self.base_url = None
         return self
 

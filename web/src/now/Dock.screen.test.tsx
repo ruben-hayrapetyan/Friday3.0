@@ -108,8 +108,19 @@ describe("timing something", () => {
     // 16 Dec: "1m of 2h done", so 1:59 left)
     const lefts = [all, all - 1].map((m) => span(m).replace(":", "\\:")).join("|")
     expect(await inDock().findByText(new RegExp(`· (${lefts}) left · then Lab report`))).toBeTruthy()
-    await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, 9) } }))
-    expect(await inDock().findByText(/· 0:09 left · then Lab report/)).toBeTruthy() // something else next: this block's end
+    let end = ""
+    await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: (end = at(local, 9)) } }))
+    // something else next: when this block ends, never a second "left" beside the work's own (25 Dec: "0:36 left · then
+    // Dinner 7:30pm" over "about 1h left")
+    expect((await inDock().findByText(/· then Lab report/)).textContent).toMatch(new RegExp(`^· until ${clock(end)} · then Lab report`))
+    expect(inDock().getAllByText(/ left\b/).length).toBe(1) // the work's, by its estimate
+    // ending when the next begins, or by a reckoning after it (timing what isn't planned now), the next one's time says it
+    for (const later of [0, 46]) {
+      await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, 30 + later) }, next: was.next && { ...was.next, start: at(local, 30) } }))
+      expect((await inDock().findByText(/· then Lab report/)).textContent).toMatch(/^· then Lab report/)
+    }
+    await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, -5) } }))
+    expect(await inDock().findByText(/· past its time · then Lab report/)).toBeTruthy()
     await friday.c("stop", { id: a.item_id })
   })
 
@@ -647,6 +658,7 @@ describe("sleep and meals, tracked", () => {
       () => {
         const found = document.querySelector<HTMLElement>('[data-block-key^="M"]')
         expect(found).not.toBeNull()
+        expect(found?.closest('[aria-busy="true"]'), "its days are still on their way: nothing there can be pressed yet").toBeNull()
         return found as HTMLElement
       },
       { timeout: 10_000 },

@@ -83,7 +83,7 @@ export default [
       await click("All day")
       await has("Keep must-dos", "body", 60_000)
       await click("Keep must-dos")
-      await has("It’s yours now")
+      await has("It’s yours now", "body", 60_000) // it plans up to three times: with the range, then what's kept in it
       await planned()
       const plan = await q("plan", { start: `${on}T04:00`, end: `${next}T04:00` })
       const kept = plan.blocks.filter((b) => b.item_id === id)

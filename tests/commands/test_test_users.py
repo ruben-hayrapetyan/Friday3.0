@@ -8,7 +8,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from email.message import Message
 from pathlib import Path
 
@@ -40,6 +40,8 @@ class Site:
         self.keys: dict[str, str] = {}  # key → name
         self.joined: list[dict] = []  # each device that joined, as Friday described it
         self.had: list[str | None] = []  # the key each joining Friday said it had
+        self.refuses: set[str] = set()  # downloads it hasn't any more, whoever asks
+        self.after_refusing: Callable[[], None] = lambda: None
 
     def __call__(self, request: urllib.request.Request, timeout: int) -> io.BytesIO:
         sent = request.get_header("X-friday-test-user")
@@ -54,6 +56,10 @@ class Site:
         if self.down:
             raise OSError("no route to host")
         if request.full_url != FEED:
+            theirs = key in self.keys or (sent or "").replace("-", "") in self.codes
+            if request.full_url in self.refuses or ("/test/" in request.full_url and not theirs):
+                self.after_refusing()
+                raise urllib.error.HTTPError(request.full_url, 404, "Not Found", Message(), io.BytesIO(b""))
             return io.BytesIO(b"Friday 0.3.0's disk image")
         feed: dict = {"current": self.everyone[0]["version"], "versions": self.everyone}
         if key is not None:  # a wrong key gets exactly the public feed
@@ -218,8 +224,10 @@ def waits_to_go_in(app: App, theirs: bool, site: Site) -> dict:
 def test_a_test_version_waiting_to_go_in_isnt_ready_from_the_moment_you_leave(app: App, site: Site) -> None:
     """23 Dec, the audit: the page has the Mac app drop what isn't ready any more, by the answer to leaving."""
     waits_to_go_in(app, True, site)
+    site.held = threading.Event()  # the look that leaving asks for hasn't its answer yet
     left = app.do("update_test_leave")
     assert (left["state"], left["staged"]) == ("checking", None)
+    site.held.set()
     left = finish(app)
     assert (left["state"], left["staged"]) == ("idle", None)
     assert [v["version"] for v in left["versions"]] == ["0.2.0"]
@@ -269,6 +277,160 @@ def test_removed_in_the_hub_the_test_version_doesnt_go_in(app: App, site: Site, 
     going.join(10)
     left = app.do("update_status")
     assert (left["state"], left["staged"]) == ("idle", None) and left["test_user"]["known"] is False
+
+
+# 24 Dec, the user's answer: what waits is dropped for someone removed as a test user too. The look that hears of it
+# undid "ready", and the page has the Mac app let go of it; but a page loaded afresh since it handed the version over
+# has nothing to undo, nor has a server started again since, and the Mac app put it in as Friday quit.
+
+
+def waits_on_disk(app: App, theirs: bool, site: Site) -> Path:
+    staged = Path(waits_to_go_in(app, theirs, site)["staged"])
+    assert staged.is_dir()
+    return staged
+
+
+@pytest.mark.parametrize("since", ["", "the server started again"])
+@pytest.mark.parametrize("by", ["you", "the job"])
+def test_removed_in_the_hub_what_waited_is_gone_from_the_computer(app: App, site: Site, by: str, since: str) -> None:
+    staged = waits_on_disk(app, True, site)
+    if since:
+        updates.RUNS.clear()
+    site.codes.clear()
+    if by == "you":
+        app.do("update_check")
+        finish(app)
+    else:
+        updates.check_due(app.conn, app.now_utc, 1)
+    assert not staged.exists(), "whoever still holds it has nothing to put in"
+    left = app.do("update_status")
+    assert (left["state"], left["staged"], left["test_user"]["known"]) == ("idle", None, False)
+    assert [v["version"] for v in left["versions"]] == ["0.2.0"], "and what's offered is everyone's"
+
+
+def test_only_versions_folders_are_ever_thrown_away(app: App, site: Site, tmp_path: Path) -> None:
+    """With what one that stopped here had left on its way out."""
+    folder = tmp_path / "updates"
+    for name in ("0.1.5", ".unused-0.1.5", ".unused-0.1.4", "Photos", ".unused-things", "0.2.0"):
+        (folder / name / "inside").mkdir(parents=True)
+    (folder / "notes.txt").write_text("yours")
+    launch(app)  # offers 0.2.0
+    for thread in [t for t in threading.enumerate() if t.name == "update-unused"]:
+        thread.join(10)
+    assert sorted(f.name for f in folder.iterdir()) == [".unused-things", "0.2.0", "Photos", "notes.txt"]
+
+
+def test_removed_while_offline_its_dropped_when_friday_is_next_told(app: App, site: Site) -> None:
+    staged = waits_on_disk(app, True, site)
+    site.codes.clear()
+    site.down = True
+    for _ in range(2):
+        updates.check_due(app.conn, app.now_utc, 1)
+        still = app.do("update_status")
+        assert (still["state"], still["staged"], still["test_user"]["known"]) == ("ready", str(staged), True)
+    assert staged.is_dir()
+    site.down = False
+    updates.check_due(app.conn, app.now_utc, 1)
+    assert not staged.exists() and app.do("update_status")["state"] == "idle"
+
+
+@pytest.mark.parametrize("down", [False, True])
+def test_leaving_what_waited_is_gone_at_once(app: App, site: Site, down: bool) -> None:
+    staged = waits_on_disk(app, True, site)
+    site.down = down
+    app.do("update_test_leave")
+    assert not staged.exists()
+    finish(app)
+
+
+@pytest.mark.parametrize("how", ["removed", "left"])
+def test_everyones_version_that_waits_is_never_dropped_with_the_test(app: App, site: Site, how: str) -> None:
+    staged = waits_on_disk(app, False, site)
+    site.everyone.insert(0, site.test)
+    if how == "removed":
+        site.codes.clear()
+        updates.check_due(app.conn, app.now_utc, 1)
+    else:
+        app.do("update_test_leave")
+        finish(app)
+    after = app.do("update_status")
+    assert staged.is_dir() and (after["state"], after["staged"]) == ("ready", str(staged))
+
+
+def test_one_who_was_removed_takes_everyones_version_and_it_waits_through_every_look(
+    app: App, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the two lines, where everyone's number is the lower one, with the key the site no longer knows still sent."""
+    monkeypatch.setenv("FRIDAY_APP_VERSION", "0.9.3.1")
+    site.everyone = [version("0.8.4.0", "Everyone's.")]
+    site.test = version("0.9.4.1", "Test users'.") | {
+        "url": "https://site.example/test/Friday-0.9.4.1.dmg",
+        "test": True,
+    }
+    theirs = waits_on_disk(app, True, site)
+    site.codes.clear()
+    updates.check_due(app.conn, app.now_utc, 1)
+    assert not theirs.exists()
+    app.do("update_start")
+    ready = finish(app)
+    assert ready["state"] == "ready" and "/0.8.4.0/" in ready["staged"]
+    for _ in range(2):
+        updates.check_due(app.conn, app.now_utc, 1)
+        after = app.do("update_status")
+        assert (after["state"], after["staged"]) == ("ready", ready["staged"]) and Path(ready["staged"]).is_dir()
+
+
+def test_a_version_dropped_can_be_had_again(app: App, site: Site) -> None:
+    waits_on_disk(app, True, site)
+    app.do("update_test_leave")
+    finish(app)
+    join(app)
+    app.do("update_start")
+    again = finish(app)
+    assert again["state"] == "ready" and Path(again["staged"]).is_dir()
+
+
+# Update pressed in the hour before Friday hears of it: the site refuses the download, and Friday said it hadn't
+# finished, to check the connection and press Update again, and went on offering it.
+
+
+@pytest.mark.parametrize("how", ["removed", "taken back"])
+def test_a_download_the_site_refuses_is_looked_into_at_once(app: App, site: Site, how: str) -> None:
+    launch(app)
+    join(app)
+    if how == "removed":
+        site.codes.clear()
+    else:  # in the hub: test users have none now, and Ana is one still
+        site.refuses = {site.test["url"]}
+        site.test = version("0.1.0", "The one you have.") | {"test": True}
+    app.do("update_start")
+    said = finish(app)
+    assert said["message"] == "Friday 0.3.0 isn't offered to you any more, so nothing was downloaded."
+    assert (said["state"], said["staged"]) == ("idle", None)
+    assert [v["version"] for v in said["versions"]] == ["0.2.0"]
+    assert said["test_user"]["known"] is (how == "taken back")
+
+
+def test_one_the_site_refuses_and_still_offers_is_a_download_that_didnt_finish(app: App, site: Site) -> None:
+    launch(app)
+    join(app)
+    site.refuses = {site.test["url"]}
+    app.do("update_start")
+    said = finish(app)
+    assert said["state"] == "failed" and "press Update again" in said["message"]
+    assert said["versions"][0]["version"] == "0.3.0"
+
+
+def test_a_refused_download_with_the_site_then_out_of_reach_says_only_that_it_didnt_finish(
+    app: App, site: Site
+) -> None:
+    launch(app)
+    join(app)
+    site.refuses = {site.test["url"]}
+    site.after_refusing = lambda: setattr(site, "down", True)
+    app.do("update_start")
+    said = finish(app)
+    assert said["state"] == "failed" and "press Update again" in said["message"]
 
 
 def test_a_site_out_of_reach_keeps_the_code_to_check_next_time(app: App, site: Site) -> None:

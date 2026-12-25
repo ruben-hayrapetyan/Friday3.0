@@ -114,7 +114,7 @@ struct LiveTimerWidget: Widget {
                     Text(state.title).font(Look.head(.headline)).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    TimerCount(from: state.sittingFrom, color: context.isStale ? Look.now : color)
+                    TimerCount(from: state.sittingFrom, color: context.isStale ? Look.due : color)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     TimerMore(state: state)
@@ -124,7 +124,7 @@ struct LiveTimerWidget: Widget {
                     .frame(width: 20, height: 20)
             } compactTrailing: {
                 TimerCount(from: state.sittingFrom, font: .system(.callout, design: .monospaced).weight(.semibold), width: 58,
-                           color: context.isStale ? Look.now : color)
+                           color: context.isStale ? Look.due : color)
             } minimal: {
                 LiveRing(from: state.ringFrom, to: state.ringTo, color: color, width: 3, past: context.isStale)
                     .frame(width: 20, height: 20)

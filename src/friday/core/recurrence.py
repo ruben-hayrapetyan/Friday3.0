@@ -2,7 +2,9 @@
 
 import calendar
 import re
+from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
+from itertools import islice, takewhile
 
 from dateutil.rrule import rrulestr
 
@@ -180,7 +182,7 @@ def byday(word: str) -> str | None:
 def is_valid_rule(rule: str) -> bool:
     try:
         repeat, _ = rule_and_skips(rule)
-        rrulestr(repeat, dtstart=datetime(2026, 1, 1))
+        times_of_rule(repeat, datetime(2026, 1, 1))
     except (ValueError, TypeError):
         return False
     return True
@@ -218,6 +220,51 @@ def skips_moved(rule: str, by: timedelta) -> str:
     return ";".join(
         re.sub(r"\d{8}T\d{6}", moved, part) if part.upper().startswith("EXDATE=") else part for part in rule.split(";")
     )
+
+
+SHORT_MONTHS = "SKIP=BACKWARD"  # the calendar standard's (RFC 7529) "a day the month hasn't got is its last"
+OWN_DAY = "X-DAY="  # the day of the month a rule that names none is on, when its start is a shorter month's last
+
+
+def on_last_days(rule: str, own_day: int | None = None) -> str:
+    """The rule on the last day of a month too short for its day (24 Dec, the user's answer: "every month on the 31st"
+    was skipped in the shorter ones): how Friday's own to-dos and routines are read. A calendar's events pass such a
+    month over, as Google does. `own_day`: the day it's on, for "every month" begun on one of those last days."""
+    return ";".join([without_own_day(rule), *([f"{OWN_DAY}{own_day}"] if own_day else []), SHORT_MONTHS])
+
+
+def own_day_of(rule: str) -> int | None:
+    """The day of the month a rule has kept (`on_last_days`)."""
+    kept = rule_parts(rule).get(OWN_DAY[:-1])
+    return int(kept) if kept else None
+
+
+def without_own_day(rule: str) -> str:
+    """The rule as anything but Friday writes it."""
+    return ";".join(p for p in rule.split(";") if not p.upper().startswith((OWN_DAY, SHORT_MONTHS)))
+
+
+def times_of_rule(rule: str, dtstart: datetime) -> Iterator[datetime]:
+    """A rule's times from `dtstart` on, with nothing left out yet. One on the last day of a shorter month (`SKIP=`,
+    `on_last_days`) is read as on its days and every month's last, and that last is kept where the month has no such
+    day; so many times (COUNT) are counted after."""
+    parts, plain = rule_parts(rule), without_own_day(rule)
+    kept = own_day_of(rule)
+    said = [int(d) for d in parts.get("BYMONTHDAY", "").split(",") if d] or [kept or dtstart.day]
+    by_date = parts.get("FREQ") in ("MONTHLY", "YEARLY") and {"BYDAY", *SET_DATE_PARTS}.isdisjoint(parts)
+    if SHORT_MONTHS not in rule.upper() or not by_date or max(said) < 29:
+        return iter(rrulestr(plain, dtstart=dtstart))
+    asked = {k: v for k, v in rule_parts(plain).items() if k != "COUNT"}
+    if parts["FREQ"] == "YEARLY" and "BYMONTHDAY" not in parts:
+        asked.setdefault("BYMONTH", str(dtstart.month))
+    asked["BYMONTHDAY"] = ",".join(map(str, sorted({*said, -1})))
+
+    def its_own(at: datetime) -> bool:
+        length = calendar.monthrange(at.year, at.month)[1]
+        return bool({at.day, at.day - length - 1} & set(said)) or (at.day == length and max(said) > length)
+
+    times = filter(its_own, rrulestr(";".join(f"{k}={v}" for k, v in asked.items()), dtstart=dtstart))
+    return islice(times, int(parts["COUNT"])) if "COUNT" in parts else times
 
 
 def local_until(part: str) -> str:
@@ -268,6 +315,8 @@ def describe_frequency(parts: dict[str, str]) -> str:
     if freq == "MONTHLY":
         every = "Monthly" if interval == 1 else f"Every {interval} months"
         on = monthly_days(parts)
+        if on and "SKIP" in parts and {"29", "30", "31"} & set(parts.get("BYMONTHDAY", "").split(",")):
+            on += ", or a shorter month's last day"  # Friday's own (`on_last_days`): some months haven't got its day
         return f"{every} on the {on}" if on else every
     if freq == "YEARLY":
         return "Yearly" if interval == 1 else f"Every {interval} years"
@@ -324,15 +373,13 @@ def occurrences(rule: str, dtstart: datetime, start: datetime, end: datetime) ->
     """Local occurrence times in [start, end), less the ones it skips. Local, so a weekly 08:00 stays 08:00 across
     DST changes."""
     repeat, skips = rule_and_skips(rule)
-    return [t for t in rrulestr(repeat, dtstart=dtstart).between(start, end, inc=True) if t < end and t not in skips]
+    until_then = takewhile(lambda t: t < end, times_of_rule(repeat, dtstart))
+    return [t for t in until_then if t >= start and t not in skips]
 
 
 def next_occurrence(rule: str, dtstart: datetime, after: datetime) -> datetime | None:
     repeat, skips = rule_and_skips(rule)
-    found = rrulestr(repeat, dtstart=dtstart).after(after)
-    while found is not None and found in skips:
-        found = rrulestr(repeat, dtstart=dtstart).after(found)
-    return found
+    return next((t for t in times_of_rule(repeat, dtstart) if t > after and t not in skips), None)
 
 
 def rule_days(rule: str, first: date, last: date) -> list[date]:

@@ -16,7 +16,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { CLICK, SETTLE, evaluate, go, load, openChrome, press, serveSample, until, wait } from "./browser.mjs"
+import { CLICK, HELD, SETTLE, evaluate, go, load, openChrome, press, serveSample, until, wait } from "./browser.mjs"
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DETECT = readFileSync(path.join(HERE, "overflow-detect.js"), "utf8")
@@ -32,8 +32,8 @@ const between = option("--widths") ? [] : [720, 1000]
 
 // What to look at: a page (or, given the server's address, a function finding one), and what to press there first.
 // `open` presses every folded row's button (in the page's column, or in the one a selector names); `each` opens every
-// match of a selector in turn (pressing Escape between, or its own button again with `keep`), pressing `after` in each; `keys` are pressed as a person would; `click` is a button's name (its words or aria-label), and one
-// ending in "?" is pressed only if it's there.
+// match of a selector in turn (pressing Escape between, or its own button again with `keep`), pressing `after` in each (one button, or a few in turn); `keys` are pressed as a person would; `click` is a button's name (its words or aria-label), and one
+// ending in "?" is pressed only if it's there; `waits` are words to look for before it's looked at.
 /** Friday working out a new plan, held: the server's status with a plan one generation behind. */
 const replanningNow = async (base) => {
   const status = await (await fetch(`${base}/api/q/status`)).json()
@@ -51,6 +51,21 @@ const lateNow = async (base) => {
       slipping: [{ item_id: 2, title: "Reading response", due, hours: 1, planned: false }],
     },
   }
+}
+/** The same while Friday works out a new plan: the note with "Replanning…" beside it, at every width (25 Dec: at 720 the
+ * note was squeezed to its icon, its count under the word). */
+const lateReplanning = async (base) => {
+  const { status } = await lateNow(base)
+  return { status: { ...status, plan_generation: status.generation - 1 } }
+}
+/** The Inbox's question about late work: a short name and a long one, each with its due (25 Dec: at 720 "gym" was under
+ * "due Wed, Dec 23, end of day"). */
+const lateAsked = async (base) => {
+  const { status } = await lateNow(base)
+  const due = new Date(Date.now() - 9 * 86400000).toISOString().slice(0, 10) // said in full: "due Wed, Dec 23, end of day"
+  const item = (id, title, hours) => ({ item_id: id, title, due: `${due}T04:00`, hours, planned: true, waiting: [], waits_for: null })
+  const asked = { key: "late", kind: "late", title: "2 things will be late", detail: "Friday can make room (skip an event, a later night, something softer later), or leave it late.", hours: 26, items: [item(1, "gym", 24), item(2, "Psychology research methods final paper draft", 2)], options: [], evidence: [] }
+  return { status: { ...status, decisions: [asked] } }
 }
 // Nights kept (23 Dec, the audit): the sample never tracks sleep, so each night's four times, drawn over one another
 // at a phone's width, were never looked at.
@@ -83,7 +98,26 @@ const lateOptions = async () => {
     },
   }
 }
+// 24 Dec, the user's answers: more finished projects than the shelf opens with, a shove that asks first in What if, and
+// an event whose calendar has more of it than another service's can take
+const manyFinished = () => ({ projects_finished: Array.from({ length: 47 }, (_, i) => ({ id: 9000 + i, title: i % 9 ? `Lab report ${47 - i}` : "Rocketry design review with the recovery system", area: "Rocketry", finished: `2026-0${1 + (i % 9)}-12T16:00`, steps: 1 + (i % 5), estimate_min: 240, actual_min: 200 + 10 * i })) })
+const shoveAsks = () => ({ whatif_shove: { must_do: [{ item_id: 1, title: "Psychology research methods final paper draft", extra_late_hours: 2.5, planned_hours_in_range: 2 }, { item_id: 2, title: "Problem set 7", extra_late_hours: 1, planned_hours_in_range: 1 }], nothing: null } })
+const staysBehind = async (base) => {
+  await withEvent(base)
+  const q = async (name) => (await fetch(`${base}/api/q/${name}`)).json()
+  const on = (cid, name, account) => ({ id: cid, name, account, writable: true, on: true, color: null })
+  return { item: { ...(await q(`item?id=${eventMade}`)), stays_behind: "Its 3 guests, 2 attachments and video call stay behind", whole_to: [] }, google_calendars: [on("a", "Classes", "you@school.edu"), on("b", "Research group at the hospital", "a.long.name.of.yours@gmail.com")] }
+}
 const SETTINGS = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "phone", "tokens", "shortcuts", "updates", "advanced"]
+/** The sample with None chosen as its AI (its own is a stand-in for Claude). */
+async function noAi(base) {
+  const [settings, inbox] = await Promise.all(["settings", "inbox"].map(async (q) => (await fetch(`${base}/api/q/${q}`)).json()))
+  const why = "No AI is chosen: choose one in Settings → Integrations → AI"
+  return {
+    settings: { ...settings, llm: { ...settings.llm, provider: "none", model: "", small_model: "" } },
+    inbox: { ...inbox, llm: { ...inbox.llm, provider: "none", name: "AI", ready: false, key: false, cli: false, why } },
+  }
+}
 const STATES = [
   { name: "plan day", path: "/", keys: ["d"] },
   { name: "plan 3 days", path: "/", keys: ["3"] },
@@ -107,14 +141,27 @@ const STATES = [
   { name: "what if tried, replanning", path: "/", answer: replanningNow, click: ["Plan…", "What if", "Show the changes?", "dinner with Sam", "Try"] },
   { name: "plan week, replanning", path: "/", answer: replanningNow, keys: ["w"] },
   { name: "plan week, late work", path: "/", answer: lateNow, keys: ["w"] },
+  { name: "plan week, late work, replanning", path: "/", answer: lateReplanning, keys: ["w"], also: [720, 1000] },
+  { name: "inbox, late work asked about", path: "/inbox", answer: lateAsked, waits: "2 things will be late", click: ["2 things will be late"], also: [720, 1000] },
   { name: "what if, late work", path: "/", answer: lateNow, click: ["Plan…", "What if"] },
+  // 24 Dec: what you type read as a to-do or a rule, a shove that asks first, a whole day you skip, and each view while
+  // its days load
+  { name: "what if, read as", path: "/", click: ["Plan…", "What if", "Show the changes?", "dinner with Sam"] },
+  { name: "what if, shove asks", path: "/", answer: shoveAsks, click: ["Plan…", "What if", "Plan…", "Shove", "Next hour"] },
+  { name: "whole day skipped", path: (base) => withWholeDay(base), keys: ["w"], each: '.fr-whole-day[title^="Career fair"]', most: 1, after: "Skip it|I'm going" },
+  { name: "plan week, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["w"], waits: "Reading your " },
+  { name: "plan day, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["d"], waits: "Reading your day…" },
+  { name: "plan month, loading", path: "/", answer: () => ({ calendar: HELD }), keys: ["m"], waits: "Reading your month…" },
+  { name: "event calendar menu", path: (base) => withEvent(base), answer: staysBehind, keys: ["w"], get each() { return `[data-block-key="F${eventMade}"]` }, most: 1, after: ["Edit", "Calendar"] },
   { name: "search", path: "/", keys: ["Meta+k"] },
   { name: "what's on this page", path: "/", click: ["Menu?", "What's on this page"] },
   { name: "tour", path: "/", click: ["Menu?", "What's on this page", "Take the tour"], then: ["Next", "Next", "Next"] },
   { name: "to-do", path: "/todo" },
   // half a screen too (24 Dec, the audit: beside its details the list had no room for a title)
   { name: "to-do details", path: "/todo", each: ".fr-todo-line", most: 2, also: [720, 1000] },
+  { name: "to-do details, how far a change goes", path: (base) => repeating(base), click: ["Soft", "Hard"] },
   { name: "projects & exams", path: "/projects" },
+  { name: "finished projects, all of them", path: "/projects", answer: manyFinished, click: ["Finished", "Show older"] },
   { name: "new exam", path: "/projects", click: ["New exam"] },
   { name: "new project", path: "/projects", click: ["New project"] },
   { name: "deadline rows", path: "/projects", each: 'section[aria-label="With a deadline"] [role="button"]', most: 3 },
@@ -153,6 +200,8 @@ const STATES = [
   // 22 Nov, the user's screenshot: the week, a break and the To-do list open: the band wrapped over five lines
   { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"] },
   { name: "break day list", path: (base) => onBreak(base), keys: ["d"] }, // beside its hours since 20 Dec (breaks/BreakLane)
+  // 25 Dec: the hours had 26 px of a phone's 390 while the day's plan was on its way
+  { name: "break day, its plan on the way", path: (base) => onBreak(base), answer: () => ({ plan: HELD }), keys: ["d"] },
   { name: "break popup", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1 },
   { name: "break popup pauses", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1, after: "Every repeating event" },
   { name: "take a break", path: "/", click: ["Plan…", "Pace", "Take a break"] },
@@ -164,6 +213,9 @@ const STATES = [
   { name: "shove", path: "/", click: ["Plan…", "Shove"] },
   { name: "pace", path: "/", click: ["Plan…", "Pace"] },
   { name: "ask", path: "/", click: ["Plan…", "Ask "] },
+  // 24 Dec: None as the AI: its box, and what the menu and Ask say instead of asking
+  { name: "ask, no AI", path: "/", answer: noAi, click: ["Plan…", "Ask "] },
+  { name: "the AI's box, None", path: "/settings/integrations?open=ai", answer: noAi },
   { name: "triage", path: "/?triage" },
   { name: "triage, late work", path: "/?triage", answer: lateOptions, click: ["Pick an event to work through…"] },
   { name: "update popup", path: "/settings/updates", answer: () => ({ update_status: UPDATE }), click: ["See what's new"] },
@@ -175,9 +227,16 @@ const STATES = [
   { name: "update popup test users", path: "/settings/updates", answer: () => ({ update_status: TESTER({ name: "Ana", known: true }) }), click: ["See what's new"] },
   { name: "terms changed", path: "/", answer: async (base) => ({ terms: { ...(await (await fetch(`${base}/api/q/terms`)).json()), accepted: "2026-01-01", needed: true, changes: ["Section 3 says plainly what Friday's code comes with", "The section on which law applies is gone"] } }) },
   { name: "setup walk", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: Array(16).fill("Start walking|Next stop|Continue") },
+  { name: "setup, an answer from the last page", path: "/settings/integrations", click: ["Change a Setup answer", "All of Setup"], then: [...Array(14).fill("Start walking|Next stop"), "Heavy days"] },
+  // 24 Dec: Restore… under "Back up": its list, what goes, and the way back to today (a "…" here would be a menu's)
+  { name: "restore, which one", path: "/settings/integrations", answer: () => ({ backups: BACKUPS() }), click: ["Restore"] },
+  { name: "restore, what goes", path: "/settings/integrations", answer: () => ({ backups: BACKUPS(), backup_look: { file: "b", name: "Wed, Dec 31, 2025, 3:30am", said: "What you did since then goes: 126 to-dos added, 12 events added only in Friday, 84 ticked off, 37 other changes.", nothing: false } }), click: ["Restore", "Wed, Dec 31, 2025, 3:30am"] },
+  { name: "restored", path: "/settings/integrations", answer: () => ({ backups: BACKUPS({ restored: "Wed, Dec 31, 2025, 3:30am", come_back: "a" }) }) },
   ...SETTINGS.map((s) => ({ name: `settings ${s}`, path: `/settings/${s}`, open: true })),
   { name: "integrations boxes", path: "/settings/integrations", each: "[data-integration]", open: true },
 ]
+
+const BACKUPS = (went = {}) => ({ backups: [["a", "today, 12:45pm", true], ["c", "last night, 3:30am", false], ["b", "Wed, Dec 31, 2025, 3:30am", false]].map(([file, name, before]) => ({ file, name, at: "2025-12-31T03:30", before })), restored: null, come_back: null, ...went })
 
 // A newer Friday to update to, as Settings → Updates would show one (a Friday run from its code never looks).
 const NOTES = (v) => ({ version: v, released: "2026-11-10", summary: `Friday ${v} plans around your shifts and reads your school's calendar feeds.`, new: ["Shifts from When I Work, Deputy and Homebase, planned around like classes"], changed: ["Settings open where you left them"], fixed: ["Sync now after the Mac wakes from sleep"] })
@@ -227,17 +286,36 @@ async function onBreak(base) {
 
 // An event an hour from now, made once: on a weekend Alex's sample has none where a phone's week starts (21 Nov,
 // Saturday: the event category menu had no event to open at 390px).
-let eventMade = false
+let eventMade = null // its number
 async function withEvent(base) {
   if (!eventMade) {
     const at = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:00`
     const start = new Date(Date.now() + 3_600_000)
     const body = { title: "Study group", when: "fixed", start: at(start), end: at(new Date(start.getTime() + 3_600_000)) }
-    await fetch(`${base}/api/c/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-    eventMade = true
+    const added = await fetch(`${base}/api/c/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    eventMade = (await added.json()).result.item.id
     await wait(1500) // planned
   }
   return "/"
+}
+
+/** A whole-day event today, made once, to skip or go to. */
+let wholeDayMade = false
+async function withWholeDay(base) {
+  if (wholeDayMade) return "/"
+  const { today } = await (await fetch(`${base}/api/q/calendar?start=2026-01-01&days=1`)).json()
+  const next = new Date(Date.parse(`${today}T00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  const body = { title: "Career fair and the evening's company dinners", when: "fixed", start: `${today}T00:00`, end: `${next}T00:00`, blocks_time: true }
+  await fetch(`${base}/api/c/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+  wholeDayMade = true
+  await wait(1500) // planned
+  return "/"
+}
+
+/** The details of a to-do that repeats. */
+async function repeating(base) {
+  const items = await (await fetch(`${base}/api/q/items?status=todo`)).json()
+  return `/todo?item=${items.find((i) => i.series_id !== null && i.when !== "fixed").id}`
 }
 
 async function offBreak(base) {
@@ -279,12 +357,16 @@ async function visit(page, base, state, width, findings) {
   const steps = async () => {
     for (const k of state.keys ?? []) await press(page, k), await evaluate(page, SETTLE)
     if (state.pick) {
-      await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
-      // the last ones: a past block (done or missed) can't be picked
-      const picked = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
-      if (!picked) throw new Error(`nothing matches ${state.pick}`)
-      await evaluate(page, SETTLE)
-      if (!(await until(page, `!!document.querySelector('[aria-label$=" picked"]')`))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
+      const picked = `!!document.querySelector('[aria-label$=" picked"]')`
+      const pick = async () => {
+        await until(page, `document.querySelectorAll(${JSON.stringify(state.pick)}).length`)
+        // the last ones: a past block (done or missed) can't be picked
+        const some = await evaluate(page, `[...document.querySelectorAll(${JSON.stringify(state.pick)})].slice(-${state.most ?? 2}).map((el) => (el.scrollIntoView({ block: "center" }), el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true })))).length`)
+        if (some) await evaluate(page, SETTLE)
+        return some && (await until(page, picked))
+      }
+      // late in the evening a day has none left to pick (25 Dec): the next page's
+      if (!(await pick()) && !((await until(page, CLICK("Next"))) && (await evaluate(page, SETTLE), await pick()))) throw new Error(`no bar of picked things after ⌘-clicking ${state.pick}`)
     }
     for (const name of state.click ?? []) {
       if (name.endsWith("?") && !name.endsWith("Why?")) {
@@ -295,6 +377,7 @@ async function visit(page, base, state, width, findings) {
       if (!(await until(page, CLICK(name)))) throw new Error(`no "${name}" to press`)
       await evaluate(page, SETTLE)
     }
+    if (state.waits && !(await until(page, `document.body.innerText.includes(${JSON.stringify(state.waits)})`))) throw new Error(`"${state.waits}" never said`)
   }
   await go(page, base, typeof state.path === "function" ? await state.path(base) : state.path)
   const scope = typeof state.open === "string" ? state.open : ".fr-gutter"
@@ -316,8 +399,8 @@ async function visit(page, base, state, width, findings) {
     if (label === null) break
     await evaluate(page, SETTLE)
     if (state.open) await evaluate(page, `document.querySelectorAll('[role=dialog] [aria-expanded="false"]:not([aria-haspopup])').forEach((b) => b.click())`).then(() => evaluate(page, SETTLE))
-    if (state.after) {
-      if (!(await until(page, CLICK(state.after)))) throw new Error(`no "${state.after}" to press in ${label}`)
+    for (const name of [state.after ?? []].flat()) {
+      if (!(await until(page, CLICK(name)))) throw new Error(`no "${name}" to press in ${label}`)
       await evaluate(page, SETTLE)
     }
     await look(page, `${state.name}: ${label}`, findings, width)

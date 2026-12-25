@@ -11,8 +11,14 @@ import { dayWords } from "./words"
 type Day = { items: { item_id: number; title: string; ticked: boolean }[] }
 const today = async () => (await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })).today
 const named = (date: string) => new RegExp(`^${dayWords(date).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}'s list`)
-const slip = (date: string) => screen.findByRole("list", { name: named(date) }, { timeout: 15_000 })
 const rows = (list: HTMLElement) => within(list).queryAllByRole("listitem")
+/** A day's list once it's read: it's under its date before that, with nothing in it (25 Dec, on a busy machine). */
+const slip = (date: string) =>
+  waitFor(() => {
+    const list = screen.getByRole("list", { name: named(date) })
+    expect(rows(list).length).toBeGreaterThan(0)
+    return list
+  }, { timeout: 15_000 })
 
 const added: number[] = []
 afterEach(async () => {

@@ -3,6 +3,7 @@
 // slider shouldn't affect other sliders' positions wether it is activly being shown or not"). Each split has its own
 // key, read and written only by it; the to-do drawer's width (shell/ShellContext.tsx) is its own as well.
 import { useCallback, useState } from "react"
+import { keep } from "./windowKeeps"
 
 /** A split: its key, where it starts, the list's least width (px), and the most of the width the list may take. */
 export interface SplitSpec {
@@ -25,19 +26,11 @@ export function loadSplit(spec: SplitSpec): number {
 }
 
 export function saveSplit(spec: SplitSpec, share: number): void {
-  try {
-    localStorage.setItem(storeKey(spec), String(Math.round(share * 1000) / 1000))
-  } catch {
-    // private mode: the place lasts this visit
-  }
+  keep(storeKey(spec), String(Math.round(share * 1000) / 1000))
 }
 
 export function forgetSplit(spec: SplitSpec): void {
-  try {
-    localStorage.removeItem(storeKey(spec))
-  } catch {
-    // nothing kept to forget
-  }
+  keep(storeKey(spec), null)
 }
 
 /** The list's width in pixels out of `total`: never under its least, and the hours always keep their share. */

@@ -46,7 +46,9 @@ from friday.engine.rules.prices import has_words
 from friday.engine.sampler import SamplerConfig, default_chains
 from friday.engine.scheduler import SchedulerConfig, StepBudget
 from friday.engine.waits import Waits, topological
+from friday.planner.free_time import as_planned
 from friday.planner.late_cutoff import past_cutoff, set_cutoffs
+from friday.planner.prep import PREP, itself_and_projects, open_until
 
 # Rules the build or the job loop applies itself, not the engine's priced or walled rules: time kept around events,
 # and meals Friday decides from tracking (`commands/eating.decide`).
@@ -244,7 +246,8 @@ def build_problem(inp: BuildInput) -> Problem:
     # A rule whose type a plugin should have defined, but didn't load, or that this version can't read, is off; the
     # plan report says so (assemble.py rules_off).
     kept = [rule for rule in settings["rules"] if rule.enabled and readable(rule)]
-    rules = [rule.model_dump(exclude={"enabled"}) for rule in kept if rule.type in RULE_TYPES]
+    ruled = [rule for rule in kept if rule.type in RULE_TYPES]
+    rules = [spec for rule in ruled for spec in as_planned(rule, asleep, grid.day_date, grid.spec.timezone)]
     rules = sleep_first(steady(rules))
     problem.rules = build_rules(
         rules + [MEAL_WINDOW, PIN_HOLD, *travel_kept(rules), *project_pace(inp, items), *break_rules(inp)]
@@ -467,8 +470,10 @@ def due_by_locks(inp: BuildInput, items: Mapping[str, EngineItem], now: int) -> 
     due by its lock, and what that waits on in turn by the latest it can start (23 Dec, the audit: only the waits you
     set by hand counted, and one link back, so a project's steps were planned after the one you locked). When there's
     no room for that, the plan says so (assemble.py lock_waits). Not for the waits Friday adds of its own accord:
-    locking those was your choice (WAITS_ADDED). What waits on a locked one, the engine starts after it anyway."""
-    locks = {k: spans[0][0] for k in items if (spans := locked_spans(inp, id_of(k), now))}
+    locking those was your choice (WAITS_ADDED). Nor by a class that holds a to-do: no lock of yours, and it had five
+    hours of the step before planned from 8pm to 1am the night before the class (24 Dec, the user's answer). What waits
+    on a locked one, the engine starts after it anyway."""
+    locks = {k: spans[0][0] for k in items if (spans := locked_spans(inp, id_of(k), now, held=False))}
     order, _ = topological(Waits({k: tuple(d.key for d in it.depends_on) for k, it in items.items()}), sorted(items))
     start_by: dict[str, int] = {}  # by when each must have begun
     for key in reversed(order):  # what waits before what it waits for
@@ -666,9 +671,14 @@ def window(item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mappin
     return release, exam_due(item, due, fixed, now)
 
 
-def locked_spans(inp: BuildInput, item_id: int, now: int) -> list[tuple[int, int]]:
-    """An item's locks still ahead, in order of start: its times fixed by you."""
-    mine = (p for p in inp.pins if p.item_id == item_id and p.kind == "locked" and p.end_utc > now)
+def locked_spans(inp: BuildInput, item_id: int, now: int, held: bool = True) -> list[tuple[int, int]]:
+    """An item's locks still ahead, in order of start: its times fixed by you, and those an event holds for it unless
+    not `held`."""
+    mine = (
+        p
+        for p in inp.pins
+        if p.item_id == item_id and p.kind == "locked" and p.end_utc > now and (held or not p.want_min)
+    )
     return sorted((p.start_utc, p.end_utc) for p in mine)
 
 
@@ -731,6 +741,22 @@ def exam_due(item: Item, due: int | None, fixed: Mapping[int, Item], now: int) -
     return max(near) if near else due
 
 
+def until_its_exam(
+    item: Item, inp: BuildInput, by_id: Mapping[int, Item], fixed: Mapping[int, Item], grid: Grid
+) -> int | None:
+    """When prep whose own due has passed is due now: as its exam starts (24 Dec, the user's answer: it stays open until
+    then, so it's planned until then too), or as the plan's days end for an exam past them. None with no exam ahead."""
+    waits: dict[int, list[int]] = {}
+    for dep in inp.dependencies:
+        waits.setdefault(dep.item_id, []).append(dep.depends_on_id)
+    if (starts := open_until(item, fixed.values(), waits, by_id, grid.now)) is not None:
+        return min(starts, grid.horizon_end)
+    # an event that's over or gone waits for nothing (snapshot.py): one the plan doesn't see is past its days
+    its = itself_and_projects(item, by_id)
+    unseen = item.preset in PREP and any(by not in by_id and not its.isdisjoint(on) for by, on in waits.items())
+    return grid.horizon_end if unseen else None
+
+
 def top_project(item: Item, by_id: Mapping[int, Item]) -> int | None:
     """The project an item is part of, at the top (an item under nothing is its own); None for one with no id."""
     seen: set[int] = set()
@@ -750,6 +776,8 @@ def described(item: Item, inp: BuildInput, grid: Grid, by_id: Mapping[int, Item]
               fixed: Mapping[int, Item]) -> EngineItem:  # fmt: skip
     """An item as the engine and its rules see it, but for how much of it there is to plan (`with_amount`)."""
     release, due = window(item, inp, by_id, fixed, grid.now)
+    if due is not None and due <= grid.now and expires(item, inp.settings):
+        due = until_its_exam(item, inp, by_id, fixed, grid) or due
     progress = inp.progress_units.get(item.id, 0)
     preset = inp.settings["presets"].get(item.preset) if item.preset else None
     created = parse_utc(item.created_utc) if item.created_utc else None

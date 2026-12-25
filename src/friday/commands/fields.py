@@ -23,7 +23,7 @@ from friday.core.time import UNIT_MIN, event_local, format_utc, parse_utc
 from friday.planner.cushion import cushion
 from friday.planner.hidden import moving_to, written_to
 from friday.planner.progress import remaining_minutes
-from friday.planner.snapshot import going_ids, with_steps
+from friday.planner.snapshot import EVENTS_SKIPPED, going_ids, with_steps
 from friday.planner.store import EventLink, area_names, event_links, kv_get, load_item
 
 UNIT_FIELDS = {
@@ -344,8 +344,12 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
     category = placed.category
     reason = left_out(item.title, calendar, item.free, ctx.settings["categories"], ctx.settings["busy"])
     # one you said you're not going to (30 Oct: "when i click an event (like salsa) it should give me the option to
-    # skip"): on your calendar still, its time Friday's to plan; an all-day one never blocked time
+    # skip"): on your calendar still, its time Friday's to plan; an all-day one never blocked time, but for one that
+    # kept its day from work, which you skip (24 Dec, the user's answer: its card and the calendar said nothing of it)
     all_day = is_whole_day(ctx, item)
+    if "events_skipped" not in ctx.memo:
+        ctx.memo["events_skipped"] = set(kv_get(ctx.conn, EVENTS_SKIPPED, [], ctx.user_id) or [])
+    skipped_day = all_day and not item.blocks_time and item.id in ctx.memo["events_skipped"]
     if reason == "free":
         # Marked free in its calendar: worked through until you choose (16 Nov, a client's note: free events had none
         # of the three choices); going, it takes your time as a busy one does; skipped, it's crossed out.
@@ -353,13 +357,15 @@ def event_facts(ctx: Ctx, item: Item) -> dict[str, Any]:
             ctx.memo["events_going"] = going_ids(ctx.conn, ctx.user_id)
         if item.id in ctx.memo["events_going"] and item.blocks_time:
             reason = None
-        elif not item.blocks_time and not all_day:
+        elif skipped_day or (not item.blocks_time and not all_day):
             reason = None  # said below: skipped or worked through, as you chose
     if not reason and not item.blocks_time and not all_day:
         # skipped, or worked through: there, but its time is work's (event_choice, 12 Nov), drawn as it is
         if "events_through" not in ctx.memo:
             ctx.memo["events_through"] = set(kv_get(ctx.conn, "events_through", [], ctx.user_id) or [])
         reason = "through" if item.id in ctx.memo["events_through"] else "skipped"
+    if not reason and skipped_day:
+        reason = "skipped"
     if "chroma_colors" not in ctx.memo:
         ctx.memo["chroma_colors"] = kv_get(ctx.conn, "chroma_colors", {}, ctx.user_id) or {}
     return {
@@ -442,6 +448,7 @@ def item_out(ctx: Ctx, item: Item, done_minutes: int = 0) -> ItemOut:
         event_kind=item.event_kind,
         status=item.status,
         series_id=item.series_id,
+        occurrence_date=item.occurrence_date,
         done_min=done_minutes,
         remaining_min=remaining_minutes(item, done_minutes) if item.when != "fixed" else None,
         estimate=item.estimate_detail,

@@ -167,7 +167,7 @@ describe("What if", () => {
     expect(view.blocks[0].start).toBe("2026-10-22T10:00") // the block moved at once
     expect(view.tried?.made.has(placeholder(0))).toBe(true)
     expect(view.tried?.gone.has(9)).toBe(true)
-    expect(view.tried?.moved.get(3)).toBe("2026-10-20T10:00") // said against your plan
+    expect([...(view.tried?.moved ?? [])]).toEqual([[view.blocks[0].key, "2026-10-20T10:00"]]) // said against your plan
     expect(view.tried?.pending).toBe(true)
   })
 
@@ -179,7 +179,7 @@ describe("What if", () => {
     const view = trialView(real, out, [first, second], 1)
     expect(view.fixed.map((f) => f.id)).toEqual([700, placeholder(1)])
     expect(view.tried?.made).toEqual(new Set([700, placeholder(1)]))
-    expect(view.tried?.moved.get(3)).toBe("2026-10-20T10:00") // the answer moved it
+    expect([...(view.tried?.moved ?? [])]).toEqual([["T3@2026-10-20T16:00", "2026-10-20T10:00"]]) // the answer moved it
     expect(view.tried?.pending).toBe(true)
   })
 
@@ -396,7 +396,12 @@ describe("moved from is said only of what moved", () => {
   })
   it("one that moved to next week says from where, on next week's page too", () => {
     const out = answer([[]], { blocks: daily(["2026-12-22", "2026-12-28", "2026-12-29"], ["2026-12-22"]) })
-    expect(trialView(plan([], daily(["2026-12-28", "2026-12-29"])), out, changes, 1, { range: RANGE, was }).tried?.moved.get(7)).toBe("2026-12-23T14:00")
+    expect(trialView(plan([], daily(["2026-12-28", "2026-12-29"])), out, changes, 1, { range: RANGE, was }).tried?.moved.get("T7@2026-12-28T14:00")).toBe("2026-12-23T14:00")
+  })
+  it("only its first block still ahead says so: not one you've done, nor the ones after it", () => {
+    // 25 Dec, looked at in a browser: Tuesday's work, done, "moved from Fri 8:15am"
+    const out = answer([[]], { blocks: daily(["2026-12-22", "2026-12-28", "2026-12-29"], ["2026-12-22"]) })
+    expect([...(trialView(plan([], daily(["2026-12-22"], ["2026-12-22"])), out, changes, 1, { range: RANGE, was }).tried?.moved ?? [])]).toEqual([["T7@2026-12-28T14:00", "2026-12-23T14:00"]])
   })
   it("while your real plan of those days is still being read, it says nothing", () => {
     expect(trialView(plan([], daily(["2026-12-28"])), answer([[]], { blocks: all }), changes, 1, { range: RANGE, was: null }).tried?.moved.size).toBe(0)
@@ -404,7 +409,7 @@ describe("moved from is said only of what moved", () => {
   it("before the answer, a block just moved is said against the page it's on", () => {
     const pin: Change = { command: "pin", input: { id: 7, start: "2026-12-28T18:00", end: "2026-12-28T19:00", from_start: "2026-12-28T14:00" } as never }
     const page = daily(["2026-12-28", "2026-12-29"])
-    expect(trialView(plan([], page), undefined, [pin], 0, { range: RANGE, was }).tried?.moved.get(7)).toBe("2026-12-28T14:00")
+    expect(trialView(plan([], page), undefined, [pin], 0, { range: RANGE, was }).tried?.moved.get("T7@2026-12-28T14:00")).toBe("2026-12-28T14:00")
     expect(trialView(plan([], page), undefined, changes, 0, { range: RANGE, was }).tried?.moved.size).toBe(0)
   })
 })

@@ -3,7 +3,7 @@
 // a test can say what a click sent. What browsers have and happy-dom doesn't is stood in for here.
 
 import { cleanup, configure } from "@testing-library/react"
-import { afterAll, afterEach, beforeAll, inject, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, expect, inject, vi } from "vitest"
 import { copyOf, freePort, putAway, SCREEN_ZONE, serve } from "./server"
 
 process.env.TZ = SCREEN_ZONE // 25 Nov: the page's clock reads Alex's zone, as the server's does (server.ts)
@@ -23,6 +23,10 @@ let base = ""
 export const friday = {
   get base() {
     return base
+  },
+  /** Where its data is: what a Friday that has run for weeks would have beside the sample's (its nightly backups). */
+  get folder() {
+    return copy!
   },
   async q<T = unknown>(name: string, params: Record<string, string> = {}): Promise<T> {
     const text = new URLSearchParams(params).toString()
@@ -45,8 +49,10 @@ export const friday = {
 beforeAll(async () => {
   const port = await freePort()
   const shiftMinutes = inject("fridayShiftMinutes")
+  // a *.linux.screen.test.tsx file's page is Friday for Linux's (host.ts): its Friday says so, as Linux/run.sh's does
+  const linux = /\.linux\.screen\.test\.tsx$/.test(expect.getState().testPath ?? "")
   copy = copyOf(inject("fridaySample"), inject("fridayRun"))
-  server = await serve(copy, port, 60, shiftMinutes)
+  server = await serve(copy, port, 60, shiftMinutes, linux ? { FRIDAY_APP_HOST: "linux" } : {})
   // the page's clock as the server's: the same days ahead, still ticking (only Date; timers stay real)
   if (shiftMinutes) vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true, now: Date.now() + shiftMinutes * 60_000 })
   base = `http://127.0.0.1:${port}`

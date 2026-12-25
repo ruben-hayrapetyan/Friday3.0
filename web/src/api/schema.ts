@@ -157,6 +157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/backup_restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go back to a backup: Friday is as it was then. */
+        post: operations["backup_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/batch_accept": {
         parameters: {
             query?: never;
@@ -2775,6 +2792,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/update_install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in). */
+        post: operations["update_install"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/update_later": {
         parameters: {
             query?: never;
@@ -3076,6 +3110,40 @@ export interface paths {
         };
         /** The questions you said "Not now" to, with the evidence each had. */
         get: operations["asks_later"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/backup_look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What going back to a backup would undo: what you did since it was made. */
+        get: operations["backup_look"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The backups Friday keeps, newest first: one from each night, and one from just before each time you went back. */
+        get: operations["backups"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3941,7 +4009,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finished projects, newest first: what each took against its steps' lengths. */
+        /** Every finished project, newest first: what each took against its steps' lengths. */
         get: operations["projects_finished"];
         put?: never;
         post?: never;
@@ -4427,6 +4495,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/whatif_shove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free. */
+        post: operations["whatif_shove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/why": {
         parameters: {
             query?: never;
@@ -4760,7 +4845,8 @@ export interface components {
         };
         /**
          * ArchivedOut
-         * @description Work archived when its due passed, pointless after it (commands/pointless.py): in the Inbox for two weeks.
+         * @description Work archived when its due passed, pointless after it, or an exam's prep when the exam began
+         *     (commands/pointless.py): in the Inbox for two weeks.
          */
         ArchivedOut: {
             /** Id */
@@ -4988,6 +5074,69 @@ export interface components {
             later: {
                 [key: string]: string;
             };
+        };
+        /** BackupInput */
+        BackupInput: {
+            /** File */
+            file: string;
+        };
+        /**
+         * BackupLook
+         * @description What going back to a backup would undo.
+         */
+        BackupLook: {
+            /** File */
+            file: string;
+            /** Name */
+            name: string;
+            /** Said */
+            said: string;
+            /** Nothing */
+            nothing: boolean;
+        };
+        /** BackupOut */
+        BackupOut: {
+            /** File */
+            file: string;
+            /** Name */
+            name: string;
+            /** At */
+            at: string | null;
+            /** Before */
+            before: boolean;
+        };
+        /** BackupRestoreResult */
+        BackupRestoreResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Restored"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
+        /**
+         * BackupsOut
+         * @description The backups Friday keeps, newest first, and the one it went back to today, if it did.
+         */
+        BackupsOut: {
+            /** Backups */
+            backups: components["schemas"]["BackupOut"][];
+            /** Restored */
+            restored?: string | null;
+            /** Come Back */
+            come_back?: string | null;
         };
         /** BatchAcceptResult */
         BatchAcceptResult: {
@@ -7134,6 +7283,13 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+            /** Stays Behind */
+            stays_behind?: string | null;
+            /**
+             * Whole To
+             * @default []
+             */
+            whole_to?: string[];
         };
         /** ItemDone */
         ItemDone: {
@@ -7279,6 +7435,8 @@ export interface components {
             status: string;
             /** Series Id */
             series_id: number | null;
+            /** Occurrence Date */
+            occurrence_date?: string | null;
             /** Done Min */
             done_min: number;
             /** Remaining Min */
@@ -7927,6 +8085,11 @@ export interface components {
              * @default false
              */
             writable?: boolean;
+            /**
+             * Unread
+             * @default false
+             */
+            unread?: boolean;
         };
         /**
          * MacEvent
@@ -7970,6 +8133,16 @@ export interface components {
              * @default false
              */
             declined?: boolean;
+            /**
+             * Guests
+             * @default 0
+             */
+            guests?: number;
+            /**
+             * Call
+             * @default false
+             */
+            call?: boolean;
             /**
              * Location
              * @default
@@ -8220,6 +8393,11 @@ export interface components {
              * @default false
              */
             gone?: boolean;
+            /**
+             * Later
+             * @default false
+             */
+            later?: boolean;
             /** Notes */
             notes?: string | null;
             event?: components["schemas"]["MacEvent"] | null;
@@ -8394,6 +8572,8 @@ export interface components {
             usual_min: number;
             /** New Min */
             new_min: number;
+            /** Days */
+            days?: string | null;
         };
         /** MealDayOut */
         MealDayOut: {
@@ -8580,6 +8760,8 @@ export interface components {
             usual_start?: string | null;
             /** Usual Min */
             usual_min?: number | null;
+            /** Days */
+            days?: string | null;
         };
         /** MealPlanResult */
         MealPlanResult: {
@@ -8704,6 +8886,8 @@ export interface components {
             new_start: string;
             /** New End */
             new_end: string;
+            /** Days */
+            days?: string | null;
         };
         /** MealUseLengthResult */
         MealUseLengthResult: {
@@ -10726,6 +10910,15 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** Restored */
+        Restored: {
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+            /** Come Back */
+            come_back: string | null;
+        };
         /** ReviewAgainResult */
         ReviewAgainResult: {
             /** Command Id */
@@ -11123,6 +11316,10 @@ export interface components {
             said: string;
             /** One */
             one: string;
+            /** Whole */
+            whole?: number | null;
+            /** Whole Said */
+            whole_said?: string | null;
         };
         /** RuleOut */
         RuleOut: {
@@ -11192,6 +11389,13 @@ export interface components {
             sentence: string;
             /** Effect */
             effect: string;
+            /**
+             * Holds
+             * @default {}
+             */
+            holds?: {
+                [key: string]: string;
+            };
             /**
              * Conflicts
              * @default []
@@ -12630,6 +12834,10 @@ export interface components {
              * @default false
              */
             server_orphan?: boolean;
+            /** Host */
+            host?: "linux" | null;
+            /** Desktop Calendars */
+            desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**
              * Data Dir
              * @default
@@ -13560,6 +13768,27 @@ export interface components {
             /** Generation */
             generation?: number | null;
         };
+        /** UpdateInstallResult */
+        UpdateInstallResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["UpdateStatusOut"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** UpdateLaterResult */
         UpdateLaterResult: {
             /** Command Id */
@@ -13625,8 +13854,15 @@ export interface components {
              * @default 0
              */
             progress?: number;
+            /**
+             * Trying
+             * @default false
+             */
+            trying?: boolean;
             /** Message */
             message?: string | null;
+            /** Held */
+            held?: string | null;
             /**
              * Versions
              * @default []
@@ -14364,6 +14600,32 @@ export interface components {
             /** Planned */
             planned: boolean;
         };
+        /**
+         * WhatIfShoveInput
+         * @description A shove about to be tried in What if: what it would ask, after the changes tried so far.
+         */
+        WhatIfShoveInput: {
+            /** Changes */
+            changes: components["schemas"]["WhatIfChange"][];
+            /** Range */
+            range: string;
+            /**
+             * Decision
+             * @default ask
+             * @enum {string}
+             */
+            decision?: "ask" | "keep_must_dos";
+        };
+        /** WhatIfShoveOut */
+        WhatIfShoveOut: {
+            /**
+             * Must Do
+             * @default []
+             */
+            must_do?: components["schemas"]["MustDo"][];
+            /** Nothing */
+            nothing?: string | null;
+        };
         /** WhatifKeepResult */
         WhatifKeepResult: {
             /** Command Id */
@@ -14767,6 +15029,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AskLaterResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    backup_restore: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRestoreResult"];
                 };
             };
             /** @description Validation Error */
@@ -20478,6 +20777,43 @@ export interface operations {
             };
         };
     };
+    update_install: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Empty"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateInstallResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_later: {
         parameters: {
             query?: {
@@ -21082,6 +21418,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AsksLaterOut"];
+                };
+            };
+        };
+    };
+    backup_look: {
+        parameters: {
+            query: {
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupLook"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupsOut"];
                 };
             };
         };
@@ -23050,6 +23437,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WhatIfReadyOut"];
+                };
+            };
+        };
+    };
+    whatif_shove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WhatIfShoveInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatIfShoveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

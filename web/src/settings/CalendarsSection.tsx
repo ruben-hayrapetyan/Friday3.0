@@ -18,6 +18,7 @@ import { CalendarChoice, saying } from "./calendarChoice"
 import { useAi } from "./AiConnect"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { accountName, useGoogleAccess } from "./GoogleConnect"
+import { computerWords, keyWords, leftOut, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
 export interface Category {
@@ -94,20 +95,22 @@ export const counts = (name: string, busy: Busy) => busy.calendars[name] ?? !ROO
 
 export function CalendarsSection() {
   const settings = useSettings().data as Record<string, unknown> | undefined
+  const linux = useOnLinux()
+  const here = useMacCalendars().data ?? [] // the computer's own: the Mac's, or a Linux desktop's where it has them (host.ts)
   const { light } = useLook()
   const save = useCommand("settings_set", { label: () => "Saved" })
   const together = useTogether("settings_set")
   const toCalendar = useCommand("events_to_calendar", { label: (o) => o.result.message ?? "Done" })
   // Every calendar a new event can go to: Google's and the Mac's, each once, the way Friday reads it (lib/calendars.ts).
-  const targets = newEventTargets(useCalendars().data ?? [], useMacCalendars().data ?? [])
+  const targets = newEventTargets(useCalendars().data ?? [], here)
   const google = (useCalendars().data ?? []).filter((c) => c.on)
-  const mac = (useMacCalendars().data ?? []).filter((c) => c.on && !google.some((g) => g.name === c.name))
+  const mac = here.filter((c) => c.on && !google.some((g) => g.name === c.name))
   const reading = [...google, ...mac] // what the plan shows, by name
   const accounts = (useGoogleAccess()?.accounts ?? []).map((a) => a.email)
   const several = accounts.length > 1
   const lost = (c: (typeof google)[number]) => !accounts.includes(c.account ?? "") // listed before its account was known
   const of = (account: string) => google.filter((c) => (c.account ?? "") === account || (account === accounts[0] && lost(c)))
-  const groups: [string | null, typeof reading][] = several ? [...accounts.map((a): [string, typeof reading] => [accountName(a), of(a)]), ["On this Mac", mac]] : [[null, reading]]
+  const groups: [string | null, typeof reading][] = several ? [...accounts.map((a): [string, typeof reading] => [accountName(a), of(a)]), [computerWords("On this Mac", linux), mac]] : [[null, reading]]
   if (!settings) return null
   const busy = settings.busy as Busy
   const look = settings.calendar_look as CalendarLook
@@ -123,9 +126,9 @@ export function CalendarsSection() {
         <Toggle on={busy.count_filtered} onToggle={() => setBusy({ count_filtered: !busy.count_filtered })} label={filter ? `${filter.label}` : "Events the filter hides"} hint={filter ? "What the categories’ filter hides" : "Set a filter under Categories"} />
       </Field>
       <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
-      <Field name="Your calendars" note="Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).">
+      <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
         {reading.length === 0 ? (
-          <span className="fr-kicker">Your calendars appear here once the Mac app or Google is connected (Settings → Integrations).</span>
+          <span className="fr-kicker">{linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
         ) : (
           groups.map(([label, list]) => (
             <Fragment key={label ?? "all"}>
@@ -175,9 +178,11 @@ export function CalendarsSection() {
           ))
         )}
       </Field>
-      <Field name="This Mac’s calendars" note="Choose which ones Friday reads and whether their events skip the Inbox. Switching one off removes its events until you switch it back on.">
-        <Calendars mac />
-      </Field>
+      {!leftOut("mac-calendars", linux, here.length > 0) && (
+        <Field name={computerWords("This Mac’s calendars", linux)} note="Choose which ones Friday reads and whether their events skip the Inbox. Switching one off removes its events until you switch it back on.">
+          <Calendars mac />
+        </Field>
+      )}
       <Field name="New events go to" note="Events you make in Friday are saved here too and take its color. Each event can pick another in its drawer.">
         <Menu
           label="New events go to"
@@ -188,7 +193,7 @@ export function CalendarsSection() {
             ...targets.map((t) => ({
               value: t.id,
               label: <CalendarName name={t.name} color={t.color} light={light} />,
-              hint: t.account && t.account !== t.name ? (t.via === "mac" ? `${t.account}, through this Mac` : accountName(t.account)) : t.via === "mac" ? "Through this Mac" : undefined,
+              hint: t.account && t.account !== t.name ? (t.via === "mac" ? computerWords(`${t.account}, through this Mac`, linux) : accountName(t.account)) : t.via === "mac" ? computerWords("Through this Mac", linux) : undefined,
             })),
           ]}
         />
@@ -279,7 +284,7 @@ function reads(pattern: string): boolean {
   }
 }
 
-const MARKED = "0 0 0 1px var(--fr-due)"
+const MARKED = "0 0 0 1px var(--fr-now)"
 
 /** The categories and the filter, saved together. A category's words are optional (31 Oct): an event no one's words
  * find is placed by what it shares with events you know, and Claude, and your choice on its card wins. */
@@ -297,7 +302,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
     setDraft(null) // nothing in it is unsaved, and it still holds the merged one, to be saved again (24 Dec, the audit)
     void merge({ name, into })
   }
-  const ai = useAi().name
+  const ai = useAi()
   const changed = JSON.stringify(draft) !== JSON.stringify(value)
   const set = (i: number, change: Partial<Category>) => setDraft({ ...draft, categories: draft.categories.map((c, j) => (j === i ? { ...c, ...change } : c)) })
   const move = (i: number, by: number) => {
@@ -321,7 +326,7 @@ function Categories({ value, onSave }: { value: CategorySettings; onSave: (value
   return (
     <Field
       name="Categories"
-      note={`Each event goes in the category you pick on its card, else the first whose words are in its title, else ${whose(ai)} best guess. Words are optional patterns, like “office hours|drop.?in”.`}
+      note={`Each event goes in the category you pick on its card, else the first whose words are in its title, else ${ai.none ? "the one events like it are in" : `${whose(ai.name)} best guess`}. Words are optional patterns, like “office hours|drop.?in”.`}
     >
       {draft.categories.map((c, i) => (
         <div key={i} className="fr-row fr-cat" style={{ padding: "8px 0" }}>

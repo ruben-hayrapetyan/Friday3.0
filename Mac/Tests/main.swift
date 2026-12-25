@@ -868,7 +868,7 @@ test("the swap waits for Friday to quit, puts the new app in place, and the old 
     func swap(waitingFor pid: Int32) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = Updater.swapArguments(pid: pid, app: app, staged: staged, reopen: false)
+        process.arguments = Updater.swapArguments(pid: pid, app: app, staged: staged, reopen: false, updates: root.appendingPathComponent("updates"))
         try? process.run()
         process.waitUntilExit()
     }
@@ -1152,7 +1152,7 @@ test("a swap that can't move the old app aside opens it again, rather than leavi
     gone.waitUntilExit()
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: true)
+    process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: true, updates: root.appendingPathComponent("updates"))
     process.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
     try? process.run()
     process.waitUntilExit()
@@ -2106,6 +2106,7 @@ planCalendarTests()
 reminderAndThingsTests()
 tellingTests()
 appTests()
+MainActor.assumeIsolated { comebackTests() }
 
 print(failures == 0 ? "All passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

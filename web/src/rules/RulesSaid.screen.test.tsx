@@ -72,3 +72,18 @@ describe("an exam's own day", () => {
     await waitFor(async () => expect((await friday.q<Rule[]>("rules")).filter((r) => r.type === "exam_focus").map((r) => r.sentence)).toEqual(["Focus on an exam's course on its day, until it starts"]))
   })
 })
+
+// 24 Dec, the user's answer: this is the two rules it says; Friday had asked what was meant
+describe("two times kept free in one sentence", () => {
+  const both = ["Keep every day 5pm–10pm free", "Keep weekends free"]
+
+  it("reads as two rules, says both and adds both", async () => {
+    const { user } = await openFriday("/rules")
+    await user.type(await screen.findByRole("textbox", { name: "New rule" }), "Keep evenings and weekends free")
+    expect(await screen.findByText("Friday read this as 2 rules")).toBeTruthy()
+    for (const rule of both) expect(screen.getByText(rule)).toBeTruthy()
+    await user.click(screen.getByRole("button", { name: "Add 2 rules" }))
+    expect((await waitForSent("rule_add")).body).toMatchObject({ text: "Keep evenings and weekends free" })
+    await waitFor(async () => expect((await friday.q<Rule[]>("rules")).map((r) => r.sentence)).toEqual(expect.arrayContaining(both)))
+  })
+})

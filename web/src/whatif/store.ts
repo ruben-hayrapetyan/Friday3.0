@@ -266,7 +266,7 @@ export interface Tried {
   changed: Set<number>
   gone: Set<number>
   goneBy: Map<number, number> // item → the place of the change that deleted it, to bring it back
-  moved: Map<number, string> // item → where its first block was in your plan
+  moved: Map<string, string> // a to-do's first block still ahead, by its key → where that was in your plan
   pending: boolean // changes staged since the last answer: drawn as tried, the week around them not planned yet
 }
 export type TrialPlan = Plan & { tried?: Tried }
@@ -327,8 +327,8 @@ export function within(plan: Plan, start: string, end: string): Plan {
 }
 
 const firsts = (blocks: Block[]) => {
-  const out = new Map<number, string>()
-  for (const b of [...blocks].sort((a, c) => a.start.localeCompare(c.start))) if (!out.has(b.item_id)) out.set(b.item_id, b.start)
+  const out = new Map<number, Block>()
+  for (const b of [...blocks].sort((a, c) => a.start.localeCompare(c.start))) if (!out.has(b.item_id)) out.set(b.item_id, b)
   return out
 }
 
@@ -422,10 +422,10 @@ export function trialView(real: Plan, answer: Schemas["WhatIfOut"] | undefined, 
   // Moved: its first block still ahead is somewhere else than in your real plan of the same days.
   const ahead = (bs: Block[]) => firsts(bs.filter((b) => !b.state && (!done || !range || inside(b, range))))
   const before = ahead((done ? (was === undefined ? real : was) : real)?.blocks ?? [])
-  const moved = new Map<number, string>()
-  for (const [item, start] of ahead(blocks)) {
-    const from = before.get(item)
-    if (from && from !== start) moved.set(item, from)
+  const moved = new Map<string, string>()
+  for (const [item, now] of ahead(blocks)) {
+    const from = before.get(item)?.start
+    if (from && from !== now.start) moved.set(now.key, from)
   }
   return { ...base, fixed, blocks, tried: { made, changed, gone: new Set(goneBy.keys()), goneBy, moved, pending: answered < changes.length } }
 }

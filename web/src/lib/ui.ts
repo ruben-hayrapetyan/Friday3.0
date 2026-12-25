@@ -1,5 +1,7 @@
 // Small preferences for this device only (no plan depends on them): the Now dock's "More time" presets.
 
+import { keep } from "./windowKeeps"
+
 const KEY = "friday-ui"
 
 export function moreTimePresets(): number[] {
@@ -14,7 +16,7 @@ export function moreTimePresets(): number[] {
 export function setMoreTimePresets(minutes: number[]): void {
   try {
     const all = JSON.parse(localStorage.getItem(KEY) ?? "{}")
-    localStorage.setItem(KEY, JSON.stringify({ ...all, moreTime: minutes }))
+    keep(KEY, JSON.stringify({ ...all, moreTime: minutes }))
   } catch {
     // private mode: the default presets stay
   }

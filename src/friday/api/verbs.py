@@ -91,6 +91,30 @@ VERBS = {
         False,
         'The questions you said "Not now" to, with the evidence each had.',
     ),
+    "backup_look": Verb(
+        "GET",
+        "/api/q/backup_look",
+        commands.BackupInput,
+        False,
+        False,
+        "What going back to a backup would undo: what you did since it was made.",
+    ),
+    "backup_restore": Verb(
+        "POST",
+        "/api/c/backup_restore",
+        commands.BackupInput,
+        True,
+        False,
+        "Go back to a backup: Friday is as it was then.",
+    ),
+    "backups": Verb(
+        "GET",
+        "/api/q/backups",
+        commands.Empty,
+        False,
+        False,
+        "The backups Friday keeps, newest first: one from each night, and one from just before each time you went back.",
+    ),
     "batch_accept": Verb(
         "POST",
         "/api/c/batch_accept",
@@ -1156,7 +1180,7 @@ VERBS = {
         commands.Empty,
         False,
         False,
-        "Finished projects, newest first: what each took against its steps' lengths.",
+        "Every finished project, newest first: what each took against its steps' lengths.",
     ),
     "proposal_answer": Verb(
         "POST",
@@ -1729,6 +1753,14 @@ VERBS = {
     "update_check": Verb(
         "POST", "/api/c/update_check", commands.Empty, True, False, "Look for a newer Friday now (Settings → Updates)."
     ),
+    "update_install": Verb(
+        "POST",
+        "/api/c/update_install",
+        commands.Empty,
+        True,
+        False,
+        "Friday for Linux: put the downloaded version in, as Settings → Updates says (H146): right away, Friday restarts on it in a few seconds; otherwise it goes in the next time Friday starts (when you next log in).",
+    ),
     "update_later": Verb(
         "POST",
         "/api/c/update_later",
@@ -1865,6 +1897,14 @@ VERBS = {
         False,
         False,
         "The plan without your changes, made as What if opens: the first change tried then plans once, not twice.",
+    ),
+    "whatif_shove": Verb(
+        "POST",
+        "/api/q/whatif_shove",
+        commands.WhatIfShoveInput,
+        False,
+        False,
+        "What a shove would ask in What if: what it would make late, with the changes being tried counted; or, with its must-dos kept, why nothing would be kept free.",
     ),
     "whats_new_seen": Verb(
         "POST",

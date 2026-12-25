@@ -1,5 +1,7 @@
 """The AI Friday reads with (DESIGN §22.5), chosen in Settings → Integrations → AI (`llm.provider`):
 
+- None: no AI is asked anything, whatever is installed or saved here (24 Dec, the user's answer). `client` is the one
+  place an AI is reached from, so with None it doesn't even look for a command, a key or Ollama.
 - Claude: the `claude` command first, signed in as you, the way personal's Mac app used it, so no key is needed while
   the server runs on your Mac: PDFs and images too, handed to it as files it may only read (`CliClient`); the Anthropic
   API when a key is set and the command fails, and wherever it isn't installed.
@@ -7,6 +9,7 @@
   "check whether friday only works with claude or whether it is compatible with OpenAI, or any other agent").
 - Gemini: Google's command when it's installed, signed in with your Google account: Antigravity's `agy`, where
   Google moved a Google account's own use in 2026, or the older `gemini` command (`GeminiCliClient`); else its key.
+  A mail is never handed to `agy` (`on_show`): only the key behind it reads one.
 
 29 Oct: "friday should use the cli whenever it can to not use the API... pasting in the api key seems pointless for
 some things". A provider with a command uses it first, its key only behind it (`Routed`). Grok, Meta's Muse, another
@@ -38,6 +41,7 @@ import anthropic
 import httpx
 
 from friday.api.nearby import on_this_computer
+from friday.core import linux_app
 from friday.core.integrations import KNOWN_DEFAULTS, PROVIDERS
 from friday.core.paths import secrets_path
 from friday.ingest import local_models
@@ -56,10 +60,15 @@ SECRETS = {p: (info.section, info.variable) for p, info in PROVIDERS.items()}
 NAMES = {p: info.name for p, info in PROVIDERS.items()}
 
 
+def provider_of(settings: Any) -> str:
+    """The provider the AI's settings choose; "none" where nothing says one."""
+    return getattr(settings, "provider", "none")
+
+
 def spoken(settings: Any = None) -> str:
     """The AI you chose as said in a sentence: "Gemini", or "the AI" for one Friday has no name for (3 Nov: "for
     non-claude systems, does it still say ask claude?"). The web app's lib/aiName.ts says it the same way."""
-    name = NAMES.get(getattr(settings, "provider", "claude"), "AI")
+    name = NAMES.get(provider_of(settings), "AI")
     return "the AI" if name == "AI" else name
 
 
@@ -69,6 +78,8 @@ def api_key(provider: str = "claude") -> str | None:
 
 def key_source(provider: str = "claude") -> tuple[str | None, str]:
     """The provider's key and where it came from, for saying which one a refusal was about."""
+    if provider == "none":
+        return None, ""  # a key kept from the AI before is left where it is, unread
     section, variable = SECRETS[provider]
     path = secrets_path()
     found = tomllib.loads(path.read_text()).get(section, {}).get("api_key") if path.exists() else None
@@ -132,11 +143,15 @@ def named_cli(chosen: str) -> Path | None:
     return named if chosen not in ("", "none") and named.exists() and os.access(named, os.X_OK) else None
 
 
-def client(settings: Any = None) -> Any | None:
-    """The AI `settings` (`llm`) choose; None when it can't be asked yet (`missing` says why). Claude, OpenAI and
-    Gemini: their command when installed (the API behind it when there's a key), else the API. The others speak
-    OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this Mac."""
-    provider = getattr(settings, "provider", "claude")
+def client(settings: Any = None, mail: bool = False) -> Any | None:
+    """The AI `settings` (`llm`) choose; None when you chose none, or it can't be asked yet (`missing` says why).
+    Claude, OpenAI and Gemini: their command when installed (the API behind it when there's a key), else the API. The
+    others speak OpenAI's chat API: Grok, Muse, a service at an address you give, or an open model Ollama runs on this
+    Mac. For a `mail`, never Google's `agy` (24 Dec, the user's answer: "don't offer it for mail"; `on_show` says why):
+    only the key behind it."""
+    provider = provider_of(settings)
+    if provider == "none":
+        return None
     if provider == "local":
         model = getattr(settings, "model", "")
         installed = local_models.Ollama().models() if model else None
@@ -150,7 +165,7 @@ def client(settings: Any = None) -> Any | None:
         if not (info.needs_key and not key) and address and getattr(settings, "model", ""):
             api = OpenAIClient(address, key, "openai" if provider == "openai" else "compatible")
         path = command_for(provider)
-        if path is None or by_key(settings):
+        if path is None or by_key(settings) or (mail and on_show(settings)):
             return api
         return Routed(CodexClient(path) if provider == "openai" else GeminiCliClient(path), api)
     key = api_key()
@@ -166,27 +181,53 @@ def by_key(settings: Any) -> bool:
     return getattr(settings, "via", "command") == "key"
 
 
+def is_agy(path: Path) -> bool:
+    """Whether a command of Google's is `agy`, which takes what it's asked on its command line; `gemini` has a stdin."""
+    return path.name.startswith("agy")
+
+
+def on_show(settings: Any) -> bool:
+    """Whether what the AI is asked can be seen on this computer: any program here can list `agy`'s command line,
+    whoever's account it runs in; every other command has it on its stdin."""
+    path = None if by_key(settings) else command_for(provider_of(settings))
+    return path is not None and is_agy(path)
+
+
+def no_mail(settings: Any) -> str | None:
+    """Why the AI you chose reads everything but mail, in words to act on; None when it isn't so."""
+    if not on_show(settings) or client(settings, mail=True) is not None:
+        return None
+    return (
+        "Google's agy command isn't given your mail, because other programs on this computer could see its text: "
+        "ask Gemini through “An API key”, or choose another AI, in Settings → Integrations → AI"
+    )
+
+
 def address_of(settings: Any) -> str | None:
     """Where a provider's chat API is: the address you gave, else its own."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     return getattr(settings, "base_url", None) or PROVIDERS[provider].address
 
 
-def missing(settings: Any = None) -> str:
-    """Why there's no AI to ask, in words to act on."""
-    provider = getattr(settings, "provider", "claude")
+def missing(settings: Any = None, mail: bool = False) -> str:
+    """Why there's no AI to ask, in words to act on; for a `mail`, without `agy`, which isn't given one."""
+    provider = provider_of(settings)
     where = "in Settings → Integrations → AI"
+    if provider == "none":
+        return f"No AI is chosen: choose one {where}"
     if provider == "local":
         model = getattr(settings, "model", "")
         if not model:
-            return f"Choose an open model to run on this Mac {where}"
+            return linux_app.computer_words(f"Choose an open model to run on this Mac {where}")
         if local_models.Ollama().models() is None:
-            return "Ollama isn't running: open it (or install it from ollama.com) to use the model on this Mac"
+            return linux_app.computer_words(
+                "Ollama isn't running: open it (or install it from ollama.com) to use the model on this Mac"
+            )
         job = local_models.DOWNLOADS.now()
         if job is not None and job.status == "downloading" and job.name == local_models.full(model):
             share = f" ({round(100 * job.completed / job.total)}%)" if job.total else ""
             return f"{model} is still downloading{share}"
-        return f"{model} isn't on this Mac yet: download it {where}"
+        return linux_app.computer_words(f"{model} isn't on this Mac yet: download it {where}")
     if provider == "compatible":
         if not getattr(settings, "base_url", None):
             return f"No address for the AI service: add it {where}"
@@ -199,7 +240,7 @@ def missing(settings: Any = None) -> str:
         tool = {"openai": ", or install the codex command and sign in with ChatGPT",
                 "gemini": ", or install Google's agy command and sign in"}.get(provider, "")  # fmt: skip
         if not api_key(provider):
-            return f"No {name} API key: add one {where}{tool}"
+            return f"No {name} API key: add one {where}{'' if mail and provider == 'gemini' else tool}"
         return f"Choose a {name} model {where}"
     return (
         "No AI: install Claude Code (the claude command), add an Anthropic API key, or choose another AI in"
@@ -209,7 +250,7 @@ def missing(settings: Any = None) -> str:
 
 def describe(settings: Any = None) -> dict[str, Any]:
     """What the app shows of the AI: which, what it's called, and whether it can be asked."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     has_key = (api_key() if provider == "claude" else api_key(provider)) is not None
     path = command_for(provider)
     asked = None if by_key(settings) else path  # the command as you'll be asked through it; installed is `command`
@@ -217,18 +258,18 @@ def describe(settings: Any = None) -> dict[str, Any]:
     return {"provider": provider, "name": NAMES[provider], "key": has_key, "cli": path is not None,
             "command": path.name if path else None, "via": "key" if by_key(settings) else "command", "ready": ready,
             "base_url": getattr(settings, "base_url", None), "note": PROVIDERS[provider].note or None,
-            "why": None if ready else missing(settings)}  # fmt: skip
+            "why": None if ready else missing(settings), "mail": no_mail(settings)}  # fmt: skip
 
 
 def models_of(settings: Any, transport: Any = None) -> list[str]:
     """The models the provider offers, for choosing one: the service's list (its /models), or what Ollama has here.
     Raises what the service said when it won't list them (a bad key)."""
-    provider = getattr(settings, "provider", "claude")
+    provider = provider_of(settings)
     if provider == "local":
         ollama = local_models.Ollama() if transport is None else local_models.Ollama(transport=transport)
         return sorted(ollama.models() or {})
-    if provider == "claude":
-        return list(PROVIDERS["claude"].models or ())
+    if provider in ("none", "claude"):
+        return list(PROVIDERS[provider].models or ())
     address = address_of(settings)
     if not address:
         return []
@@ -268,8 +309,8 @@ class CommandFailed(AISaid):
 
 
 class CantBeHanded(AISaid):
-    """Something this AI can't be given (a scan, a photo, a PDF with nothing to read its text): that input's own
-    trouble, in words to act on."""
+    """Something this AI can't be given (a scan, a photo): that input's own trouble, in words to act
+    on."""
 
 
 class APIConnectionError(AISaid):
@@ -336,7 +377,7 @@ class OpenAIClient:
                 text = pdf_text(base64.b64decode(source.get("data", "")))
                 if not text:
                     scan = "This AI service can't be handed a PDF, and this one has no text to read out"
-                    raise no_text("This AI service", scan)
+                    raise CantBeHanded(scan)
                 out.append({"type": "text", "text": f"The attached PDF, as text:\n\n{text}"})
         if all(p["type"] == "text" for p in out):
             return "\n\n".join(p["text"] for p in out)
@@ -442,14 +483,6 @@ class Routed:
 def has_files(messages: list[dict[str, Any]]) -> bool:
     return any(
         isinstance(block, dict) and block.get("type") in ("document", "image")
-        for m in messages
-        for block in (m.get("content") if isinstance(m.get("content"), list) else [])
-    )
-
-
-def has_pdf(messages: list[dict[str, Any]]) -> bool:
-    return any(
-        isinstance(block, dict) and block.get("type") == "document"
         for m in messages
         for block in (m.get("content") if isinstance(m.get("content"), list) else [])
     )
@@ -605,7 +638,7 @@ class CodexClient:
             messages, files = as_files(messages, folder)
             if any(f.suffix == ".pdf" for f in files):
                 scan = "The codex command can't be handed a scanned PDF (no text in it): it needs a key"
-                raise no_text("The codex command", scan)
+                raise CantBeHanded(scan)
             text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
             said = self.ask(folder, f"{system}\n\n{text}", explicit(model), schema, files)
             if said is None:  # the schema turned down: once more, the JSON asked for in words
@@ -649,12 +682,10 @@ class GeminiCliClient:
                **_: Any) -> Any:  # fmt: skip
         messages = [pdfs_as_text(m) for m in messages]
         if has_files(messages):
-            who = f"The {self.path.name} command"
-            cant = f"{who} can't be handed images or scanned PDFs: it needs a key"
-            raise no_text(who, cant) if has_pdf(messages) else CantBeHanded(cant)
+            raise CantBeHanded(f"The {self.path.name} command can't be handed images or scanned PDFs: it needs a key")
         schema = (output_config or {}).get("format", {}).get("schema")
         text = "\n\n".join(text_of(m.get("content")) for m in messages if m.get("role") == "user")
-        agy = self.path.name.startswith("agy")
+        agy = is_agy(self.path)
         args = [str(self.path), "--output-format", "json"]
         if explicit(model):
             args += ["--model", str(explicit(model))]
@@ -688,23 +719,13 @@ class GeminiCliClient:
 
 
 PDFTOTEXT = (Path("/opt/homebrew/bin/pdftotext"), Path("/usr/local/bin/pdftotext"))
+PDF_TIMEOUT_S = 180  # a textbook of a thousand pages takes a while
 
 
 def pdftotext_path() -> Path | None:
     """Poppler's `pdftotext`, if it's installed (Homebrew puts it in one of these)."""
     found = shutil.which("pdftotext")
     return Path(found) if found else next((p for p in PDFTOTEXT if p.exists()), None)
-
-
-def no_text(who: str, scan: str) -> CantBeHanded:
-    """Why a PDF can't be read by an AI that takes only its text: `scan`'s words when there's none in it, or the
-    program that reads it is missing (23 Dec, the audit: an ordinary PDF was called a scan, and you were sent for a
-    key, when only `pdftotext` was missing, which no Mac comes with)."""
-    if pdftotext_path() is not None:
-        return CantBeHanded(scan)
-    how = "on a Mac, `brew install poppler`" if sys.platform == "darwin" else "install poppler-utils"
-    return CantBeHanded(f"{who} takes a PDF's text only, and the program that reads it, pdftotext (from poppler), "
-                        f"isn't on this computer: {how}, then read this again")  # fmt: skip
 
 
 def pdfs_as_text(message: dict[str, Any]) -> dict[str, Any]:
@@ -729,17 +750,31 @@ def pdfs_as_text(message: dict[str, Any]) -> dict[str, Any]:
     return message | {"content": out}
 
 
-def pdf_text(data: bytes, run: Any = subprocess.run) -> str | None:
-    """A PDF's text, its layout kept (tables of due dates stay in rows); None without pdftotext or any text."""
+def pdf_readers(path: str) -> list[list[str]]:
+    """What prints the words of the PDF at `path`, the best first: `pdftotext` where it's installed, then Friday's own
+    (pdf_reader.py; the user's answer 22, 24 Dec: no Mac comes with pdftotext)."""
     tool = pdftotext_path()
-    if tool is None or not data:
+    own = [sys.executable, "-I", "-m", "friday.ingest.pdf_reader", path]
+    return [[str(tool), "-layout", "-enc", "UTF-8", path, "-"], own] if tool else [own]
+
+
+def pdf_text(data: bytes, run: Any = subprocess.run) -> str | None:
+    """A PDF's text, its layout kept (tables of due dates stay in rows); None when there's none to read in it (a scan)
+    or nothing here can open it."""
+    if not data:
         return None
     with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
         f.write(data)
         f.flush()
-        out = run([str(tool), "-layout", "-enc", "UTF-8", f.name, "-"], capture_output=True, timeout=60)
-    text = out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
-    return text or None
+        for reader in pdf_readers(f.name):
+            try:
+                out = run(reader, capture_output=True, timeout=PDF_TIMEOUT_S)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            text = out.stdout.decode("utf-8", "replace").strip() if out.returncode == 0 else ""
+            if text:
+                return text
+    return None
 
 
 def text_of(content: Any) -> str:

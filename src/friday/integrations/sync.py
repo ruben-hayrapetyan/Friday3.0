@@ -21,6 +21,7 @@ import sqlite3
 import threading
 import tomllib
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
@@ -720,8 +721,13 @@ class Sender:
     """Sends done and reopen back the moment they're queued, not at the integrations job's minute (which still sends
     anything this missed). Its own thread and connection; a failure is kept for the retry, never raised."""
 
-    def __init__(self, db_path: Any, clock: Callable[[], int]):
-        self.db_path, self.clock = db_path, clock
+    def __init__(
+        self,
+        db_path: Any,
+        clock: Callable[[], int],
+        beside: Callable[[], AbstractContextManager[None]] = nullcontext,  # server/gate.py
+    ):
+        self.db_path, self.clock, self.beside = db_path, clock, beside
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self.loop, name="friday-integrations-sender", daemon=True)
 
@@ -744,7 +750,8 @@ class Sender:
             if self.stopping.wait(SETTLE_S):
                 break
             try:
-                send_writes(conn, self.clock())
+                with self.beside():
+                    send_writes(conn, self.clock())
             except Exception:  # a bad write mustn't stop the sender; the job's minute tries again
                 log.exception("sending to integrations")
         conn.close()

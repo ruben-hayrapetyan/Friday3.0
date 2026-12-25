@@ -11,6 +11,7 @@ import { useDialogKeys } from "@/dialogs/Dialogs"
 import { useKeymap } from "@/hooks/useKeys"
 import { said } from "@/lib/shortcuts"
 import { useShell } from "./ShellContext"
+import { keyWords } from "@/host"
 
 /** What each anchored control does, in a few words. */
 export const HELP: Record<string, string> = {
@@ -79,7 +80,7 @@ export function mark(found: { key: string; rect: DOMRect }[], width: number, hei
     return {
       key,
       n: i + 1,
-      text: HELP[key],
+      text: keyWords(HELP[key]),
       box: { left: r.left - 4, top: r.top - 4, width: r.width + 8, height: r.height + 8 },
       big,
       badge: { left: clamp(at.left, width), top: clamp(at.top, height) },

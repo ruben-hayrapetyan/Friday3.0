@@ -81,7 +81,7 @@ export default [
   },
   {
     name: "an event that makes work late offers times where nothing gets later; one clicked, it fits",
-    async run({ open, type, click, has, until, q, c, base, planned, evaluate, expect }) {
+    async run({ open, type, click, has, until, text, q, c, base, planned, evaluate, expect }) {
       const due = new Date(Date.now() + 5 * 3_600_000)
       due.setMinutes(0, 0, 0)
       const work = (await c("add", { title: "E2E fit problem set", duration_min: 150, firmness: "hard", due: local(due) })).result.item
@@ -99,7 +99,7 @@ export default [
         const busy = [[local(new Date()), first.start.slice(0, 16)], [first.end.slice(0, 16), local(due)]].filter(([from, to]) => from < to)
         for (const [start, end] of busy) made.push((await c("add", { title: "E2E fit busy", when: "fixed", start, end })).result.item.id)
         const input = { title: "E2E fit clash", when: "fixed", start: first.start, end: first.end }
-        const said = await fit(base, { command: "add", input, exact: false })
+        let said = await fit(base, { command: "add", input, exact: false })
         expect(said.verdict === "late", `an event over the problem set's only free time before its due doesn't make it late: ${JSON.stringify(said)}; due ${local(due)}, first planned ${first.start.slice(11)}-${first.end.slice(11)}, busy ${JSON.stringify(busy)}`)
         expect(said.later.some((x) => x.item_id === work.id), `the problem set isn't among what gets later: ${JSON.stringify(said.later)}`)
         await open("/")
@@ -110,7 +110,15 @@ export default [
         await type("Ends", "23:30", { enter: true }) // first the end, so the start can move without the end before it
         await type("Starts", first.start.slice(11), { enter: true })
         await type("Ends", first.end.slice(11), { enter: true })
-        await has(line(said))
+        // what the server says now, not when the typing began: a quarter hour of the work's time gone by between the two
+        // is one less for the event to take (25 Dec: once in a whole run on debian, "3 h short" was looked for in vain)
+        let shows = ""
+        for (const end = Date.now() + 15_000; ; await new Promise((r) => setTimeout(r, 300))) {
+          said = await fit(base, { command: "add", input, exact: false })
+          shows = await text()
+          if (shows.includes(line(said))) break
+          expect(Date.now() < end, `the server says "${line(said)}", the page: ${shows.match(/do i have time for this\?.{0,300}/i)?.[0] ?? shows.slice(-600)}`)
+        }
         if (!said.instead?.length) return console.log("      (no time where nothing gets later: none offered)")
         await has("Nothing gets later at")
         const offered = await evaluate(`(() => {

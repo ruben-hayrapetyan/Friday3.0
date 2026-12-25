@@ -25,6 +25,7 @@ import { EndsChoice, endOf } from "./EndsChoice"
 import { type EventDraft, useShell } from "./ShellContext"
 import { useSeriesRow } from "@/settings/Repeating"
 import { TimeInput } from "@/components/fr/TimeInput"
+import { keyWords, useOnLinux } from "@/host"
 import { alertQuick, firstAlert, isQuick, otherAlerts } from "./alerts"
 
 export { draftAt, draftOf } from "./eventDraft"
@@ -65,6 +66,7 @@ function EventFit({ draft, onTime }: { draft: EventDraft; onTime: (start: string
 /** The event open in the drawer. Each opening is its own pane (keyed by `draft.opened`): what an earlier one was
  * asking or sending isn't this one's. */
 export function EventPane({ draft }: { draft: EventDraft }) {
+  const linux = useOnLinux()
   const { setEvent, closeEvent, today } = useShell()
   const { light } = useLook()
   const add = useCommand("add", { label: () => `Added ${draft.title || "the event"}`, optimistic: (c, input) => placeEvent(c, input, standIn()) })
@@ -131,6 +133,10 @@ export function EventPane({ draft }: { draft: EventDraft }) {
   const standIn = () => ({ category_color: categoryPaint(draft.title, settings?.categories?.categories ?? []), calendar_color: savingTo?.color ?? null })
   const autoName = auto?.color ? `${PIGMENTS.find((p) => p.id === auto?.color)?.name ?? auto.color}, ${auto.from}` : `Unmarked, ${auto?.from ?? "no category matches"}`
   const valid = draft.title.trim() !== "" && (draft.allDay ? lastDay >= day : toMin(draft.end) > toMin(draft.start))
+  // What its calendar has of it that another service's can't take along ("Its 3 guests and video call stay behind"),
+  // said under each of those before you pick one (24 Dec, the user's answer)
+  const behind = saved.data?.stays_behind ?? undefined
+  const staysBehind = (calendar: string) => (saved.data?.whole_to?.includes(calendar) ? undefined : behind)
   const close = () => closeEvent(draft.opened)
   // A calendar's own repeat changes there: this time only, never asked (review, 8 Nov)
   const repeating = !isNew && draft.seriesId !== null && staged === null && !external
@@ -339,8 +345,8 @@ export function EventPane({ draft }: { draft: EventDraft }) {
               move({ id: draft.id, calendar: id }).then((done) => done || mine((now) => ({ ...now, calendar: draft.calendar, savesToCalendar: draft.savesToCalendar })))
             }}
             options={[
-              { value: "", label: <CalendarName name="Only Friday" light={light} hollow />, hint: "Taken off its calendar, kept here" },
-              ...writable.map((c) => ({ value: c.id, label: <CalendarName name={c.name} color={c.color} light={light} />, hint: accounts > 1 && c.account && c.account !== c.name ? c.account : undefined })),
+              { value: "", label: <CalendarName name="Only Friday" light={light} hollow />, hint: "Taken off its calendar, kept here", note: behind },
+              ...writable.map((c) => ({ value: c.id, label: <CalendarName name={c.name} color={c.color} light={light} />, hint: accounts > 1 && c.account && c.account !== c.name ? c.account : undefined, note: staysBehind(c.id) })),
             ]}
           />
         ) : (
@@ -445,7 +451,7 @@ export function EventPane({ draft }: { draft: EventDraft }) {
             </button>
           ))}
       </div>
-      <span className="fr-kicker">⌘↩ saves · Esc closes</span>
+      <span className="fr-kicker">{keyWords("⌘↩", linux)} saves · Esc closes</span>
     </div>
   )
 }

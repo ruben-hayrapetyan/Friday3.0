@@ -6,9 +6,10 @@
 // applies as the answer comes, with one Undo; the rest still waits for Apply.
 
 import { spoken } from "@/lib/aiName"
-import { useAi } from "@/settings/AiConnect"
+import { CHOOSE_AI, useAi } from "@/settings/AiConnect"
 import { type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router"
 import { command, errorWords, type Schemas } from "@/api/client"
 import { FIT_COMMANDS, type FitCommand, FitLine } from "@/components/Fit"
 import { Box, Icon, Switch } from "@/components/fr/controls"
@@ -17,6 +18,7 @@ import { useSettings } from "@/hooks/queries"
 import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
 import { inAnotherDialog } from "@/lib/focusTrap"
 import { useShell } from "@/shell/ShellContext"
+import { keyWords, useOnLinux } from "@/host"
 import { type Applied, asking, useAsking, useTakenBack, waiting } from "./asking"
 import { useCloseMine, useDialogKeys } from "./Dialogs"
 
@@ -92,6 +94,7 @@ export const ticked = (actions: Schemas["ProposedAction"][], now: number[] = [])
 const inOrder = (kept: number[]) => [...new Set(kept)].sort((a, b) => a - b)
 
 export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
+  const linux = useOnLinux()
   const { ask, askClaude } = useShell()
   const client = useQueryClient()
   const toast = useToast()
@@ -135,13 +138,14 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const claude = (useSettings().data as { claude?: { events_without_asking?: boolean } } | undefined)?.claude
   const auto = !!claude?.events_without_asking
-  const ai = useAi().name
+  const { name: ai, none } = useAi()
+  const navigate = useNavigate()
   const saveSetting = useCommand("settings_set", { label: () => (auto ? `${ai} asks before changing events` : `${ai} changes events without asking`) })
   const box = useDialogKeys(onClose)
   const close = useCloseMine(onClose)
   useEffect(() => field.current?.focus(), [])
   const run = () => {
-    if (!text.trim() || busy) return
+    if (!text.trim() || busy || none) return
     setError(null)
     setAnswer(null)
     void putQuestion(text, purpose, { auto, ai, client, toast, see: () => askClaude(text, purpose) })
@@ -205,7 +209,16 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
           aria-label="What you want"
           style={{ minHeight: 70 }}
         />
-        {!answer && (
+        {none && !answer && !busy && (
+          // what you typed stays: the way to choose one, instead of an Ask that fails (24 Dec, the user's answer)
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="btn btn-primary" onClick={() => (onClose(), navigate(CHOOSE_AI))}>
+              Choose an AI
+            </button>
+            <span className="fr-kicker" style={{ flex: "1 1 240px", textWrap: "pretty" }}>No AI is chosen, so nothing is asked yet. Choose one in Settings → Integrations → AI, then ask.</span>
+          </div>
+        )}
+        {!answer && !(none && !busy) && (
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {busy ? (
               <>
@@ -223,7 +236,7 @@ export function AskClaudeDialog({ onClose }: { onClose: () => void }) {
                 <button className="btn btn-primary" onClick={run} disabled={!text.trim()}>
                   Ask
                 </button>
-                <span className="fr-kicker">⌘↩ asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
+                <span className="fr-kicker">{keyWords("⌘↩", linux)} asks. {auto ? "Changes to calendar events apply at once; the rest wait for you." : `${ai} only proposes; nothing changes until you apply it.`}</span>
               </>
             )}
           </div>

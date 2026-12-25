@@ -111,7 +111,7 @@ async function read<T>(response: Response): Promise<T> {
  * of their own: two of them at once used to hold half the page's turns (13 Nov). */
 export type Lane = "quick" | "planning"
 const AT_ONCE: Record<Lane, number> = { quick: 4, planning: 2 }
-const PLANNING = new Set(["whatif", "whatif_ready", "suggestion_effect", "other_way"])
+const PLANNING = new Set(["whatif", "whatif_ready", "whatif_shove", "suggestion_effect", "other_way"])
 const reading: Record<Lane, number> = { quick: 0, planning: 0 }
 const waitingReads: Record<Lane, (() => void)[]> = { quick: [], planning: [] }
 
@@ -163,4 +163,9 @@ export async function query<N extends QueryName>(name: N, params?: QueryParams<N
   }
   const text = search.toString()
   return inTurn(laneOf(name), async () => read(await fetch(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
+}
+
+/** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
+export async function sendBackup(file: Blob): Promise<{ file: string }> {
+  return read(await fetch("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
 }

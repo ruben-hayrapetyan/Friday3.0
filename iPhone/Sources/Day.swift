@@ -253,11 +253,15 @@ enum Day {
 
     /// Whether an event's card asks what you'll do in its time: not of one you hid, filtered, or that holds a to-do's time
     /// alone; nor of an all-day one, unless it keeps its day from work (24 Dec, the audit: a birthday's said "Work keeps off
-    /// its time", and skipped then gone to, it did, all day).
+    /// its time", and skipped then gone to, it did, all day), or did till you skipped it (the user's answer that day).
     static func choosable(_ e: Snapshot.Event) -> Bool {
-        if e.isAllDay && e.blocksTime != true { return false }
+        if e.isAllDay && e.blocksTime != true && e.leftOut != "skipped" { return false }
         return e.leftOut == nil || ["skipped", "through", "free"].contains(e.leftOut ?? "")
     }
+
+    /// Whether its card says only that you're going, or skipping it, with the other: a whole day kept from work isn't one
+    /// to work through (as the Mac's card, web/src/plan/BlockPopover.tsx WholeDayChoice).
+    static func asksOnlyGoing(_ e: Snapshot.Event) -> Bool { e.isAllDay && e.optional != true && e.holds == nil }
 
     /// A night's band on a day: the wind-down (from bedtime, "only if due") or the core night, minutes after midnight.
     struct Night: Equatable {
@@ -376,8 +380,12 @@ enum Day {
             return .timing(itemId: item, title: timer.title ?? "", since: timer.started,
                            block: at.first { $0.itemId == item })
         }
-        if let block = at.first(where: { !$0.isFixed }) ?? at.first { return .on(block.isFixed ? block : whole(block, in: s)) }
-        let next = today.first { $0.start > local }
+        // then an event that takes your time, though it began later, before one that doesn't; which is never what's next
+        // (24 Dec, the user's answer: as the Mac's Now bar has it, commands/queries.py now)
+        if let block = at.first(where: { !$0.isFixed }) ?? at.first(where: { $0.open != true }) ?? at.first {
+            return .on(block.isFixed ? block : whole(block, in: s))
+        }
+        let next = today.first { $0.start > local && $0.open != true }
         return .free(next: s.busyUnnamed(after: local, before: next?.start) ?? next)
     }
 

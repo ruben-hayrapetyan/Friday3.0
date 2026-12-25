@@ -1,9 +1,8 @@
 """Uploaded syllabi: what each one became (read, waiting in the inbox, failed and why), reading a failed one again,
-and a PDF read for the claude command, which takes text, by pdftotext."""
+and a PDF read for the claude command, which takes text."""
 
 import base64
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -11,7 +10,7 @@ import pytest
 
 from friday.core.items import FieldError
 from friday.ingest.llm import CliClient, pdf_text
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 
 PDF = Path(__file__).parents[1] / "fixtures" / "syllabus-line.pdf"
 
@@ -19,7 +18,7 @@ PDF = Path(__file__).parents[1] / "fixtures" / "syllabus-line.pdf"
 @pytest.fixture
 def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> App:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")  # with no AI at all, a document says it waits for one (23 Dec)
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 def test_each_upload_says_what_it_became(app: App) -> None:
@@ -88,12 +87,6 @@ def test_a_file_that_failed_uploaded_again_is_read_again(app: App) -> None:
     assert app.do("documents")[0]["status"] == "reading"
 
 
-NO_PDFTOTEXT = shutil.which("pdftotext") is None and not Path("/opt/homebrew/bin/pdftotext").exists()
-
-
-@pytest.mark.skipif(
-    shutil.which("pdftotext") is None and not Path("/opt/homebrew/bin/pdftotext").exists(), reason="no pdftotext"
-)
 def test_a_pdf_goes_to_the_claude_command_as_its_text() -> None:
     assert pdf_text(PDF.read_bytes()) == "CHEM 2090 Problem Set 3 due October 30"
     seen = {}

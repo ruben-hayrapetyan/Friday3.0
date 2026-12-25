@@ -24,6 +24,8 @@ def test_an_assistant_never_runs_what_is_yours(app: App) -> None:
                           ("gmail_app_set", {"address": "a@gmail.com", "password": "abcdefghijklmnop"}),
                           ("settings_set", {"key": "llm", "value": {"provider": "openai", "base_url": "https://x"}}),
                           ("settings_set", {"key": "webhooks", "value": {}}),
+                          ("update_start", {}), ("update_stop", {}),
+                          ("update_install", {}),  # Friday for Linux's: put in now, Friday restarts under you
                           ("settings_set", {"key": "phone", "value": {"on": True}})]:  # fmt: skip
         with pytest.raises(FieldError, match="Only you"):
             app.do(name, **payload)

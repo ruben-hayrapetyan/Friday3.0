@@ -52,8 +52,9 @@ describe("the integrations gallery", () => {
     const todo = screen.getByRole("region", { name: "To-do apps" })
     expect(within(todo).getByRole("button", { name: "Todoist" }).textContent).toContain("Your Todoist to-dos planned into your week")
     expect(within(todo).queryByRole("button", { name: /Google Calendar/ })).toBeNull()
-    // a backup to download, and where the assistants' tokens went
+    // a backup to download, one to go back to, and where the assistants' tokens went
     expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/api/backup")
+    expect(screen.getByRole("button", { name: "Restore…" })).toBeTruthy()
     expect(screen.getAllByRole("link", { name: "Tokens" }).some((a) => a.getAttribute("href") === "#/settings/tokens")).toBe(true)
   })
 

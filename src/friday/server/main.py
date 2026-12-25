@@ -1,11 +1,14 @@
 """`fridayd`: `serve` (the default) runs the API, worker and jobs; `init` sets the timezone and sleep times;
 `google-login` connects a Google account (as Connect in Settings → Integrations does; again for another account);
-`google-calendars` lists every account's calendars for `gcal.read`; `demo` serves a sample term to try Friday on."""
+`google-calendars` lists every account's calendars for `gcal.read`; `try` says whether this version starts here, on a
+copy of your data; `demo` serves a sample term to try Friday on."""
 
 import argparse
+import http.client
 import logging
 import os
 import sys
+import urllib.request
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -14,22 +17,24 @@ from typing import Any
 import uvicorn
 
 from friday.commands.registry import run
+from friday.core import linux_app
 from friday.core.db import connect
-from friday.core.paths import config_path
+from friday.core.paths import config_path, data_dir
 from friday.engine.sampler import default_chains
 from friday.planner.store import kv_get, kv_set, load_settings
-from friday.server import logs, planner_cache
+from friday.server import desktop_calendars, logs, planner_cache
 from friday.server.app import create_app, query_by_get, wall_clock
 from friday.server.config import apply_config
 from friday.server.demo import run_demo
 from friday.server.mcp import serve_stdio
 from friday.server.phone import Tailnet, TailnetListener
+from friday.server.tryout import try_here
 from friday.sim.profiles import PROFILES
 from friday.sync import gcal, google_auth
 from friday.sync.tailnet import address as tailnet_address
 from friday.sync.tailnet import name as tailnet_name
 
-DATA_DIR = Path(os.environ.get("FRIDAY_DATA_DIR", "~/.local/share/friday")).expanduser()
+DATA_DIR = data_dir()
 
 
 HERE = Path(__file__).resolve()
@@ -58,7 +63,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     commands = parser.add_subparsers(dest="command")
     serve = commands.add_parser("serve", help="run the API, the solver worker and the jobs")
-    phone = "127.0.0.1 (this Mac); for your phone, switch on Settings → Phone instead"
+    phone = linux_app.computer_words("127.0.0.1 (this Mac); for your phone, switch on Settings → Phone instead")
     serve.add_argument("--host", default="127.0.0.1", help=phone)
     serve.add_argument("--port", type=int, help="default: settings server.port (8765)")
     init = commands.add_parser("init", help="set the timezone and sleep times (run once)")
@@ -76,6 +81,8 @@ def main(argv: list[str] | None = None) -> None:
         "--client-file", type=Path, help="default: google.client_file, else google_client.json beside friday.toml"
     )
     commands.add_parser("google-calendars", help="list each Google account's calendars' names and ids, for gcal.read")
+    commands.add_parser("try", help="whether this version of Friday starts here, on a copy of your data; it plans and "
+                        "sends nothing")  # fmt: skip
     demo = commands.add_parser("demo", help="a sample student's term with stand-in Google, Gmail and AI")
     demo.add_argument("--port", type=int, default=8799)
     demo.add_argument(
@@ -93,6 +100,8 @@ def main(argv: list[str] | None = None) -> None:
         name = "-".join(["friday-demo", *([args.case] if args.case else []), *(["lived"] if args.ready else [])])
         folder = args.data_dir if args.data_dir != DATA_DIR else DATA_DIR.with_name(name)
         return run_demo(folder, args.port, serve_forever, initialize, args.case, args.ready, args.shift_minutes)
+    if args.command == "try":  # before anything of yours is made or changed
+        raise SystemExit(try_here(args.data_dir, WEB_DIST))
     args.data_dir.mkdir(parents=True, exist_ok=True)
     if args.data_dir == DATA_DIR:
         # Friday's own folder, one made before too: yours alone (23 Dec, the audit: in a home others may read, every
@@ -103,10 +112,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "init":
         initialize(db_path, args.timezone, args.bedtime, args.wake, args.margin_min)
     elif args.command == "mcp":
-        conn = connect(db_path)
-        port = load_settings(conn)["server"].port
-        conn.close()
-        serve_stdio(port, query_by_get)
+        serve_stdio(linux_app.port_beside() or port_set(db_path), query_by_get)
     elif args.command == "google-calendars":
         google_calendars(db_path.parent)
     elif args.command == "google-login":
@@ -117,14 +123,14 @@ def main(argv: list[str] | None = None) -> None:
 
 def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[], int] = wall_clock) -> None:
     conn = connect(db_path)
-    server = load_settings(conn)["server"]
+    serving = load_settings(conn)["server"]
     conn.close()
     # the port this Friday answers on, for links it hands out (a phone's pairing link, 24 Nov: it named Settings' port
     # when started with --port, so a scanned code opened whatever answered there)
-    os.environ["FRIDAY_SERVING_PORT"] = str(port or server.port)
-    where = logs.install(db_path.parent, server.log_level)
+    os.environ["FRIDAY_SERVING_PORT"] = str(port or serving.port)
+    where = logs.install(db_path.parent, serving.log_level)
     logging.getLogger("friday").info(
-        "fridayd starting on %s:%s, data in %s, log %s", host, port or server.port, db_path.parent, where
+        "fridayd starting on %s:%s, data in %s, log %s", host, port or serving.port, db_path.parent, where
     )
     planner_cache.seed()  # before the worker plans: the Mac app's compiled planner, kept outside the app
     tailnet = Tailnet()
@@ -132,22 +138,37 @@ def serve_forever(db_path: Path, host: str, port: int | None, clock: Callable[[]
     # Settings → Phone on: Friday answers on this Mac's Tailscale address too (C61). Served on every address already
     # (--host 0.0.0.0), it only keeps that address known, for the pairing rule.
     TailnetListener(
-        app, port or server.port, lambda: phone_on(db_path), tailnet, lambda: (tailnet_address(), tailnet_name()),
+        app, port or serving.port, lambda: phone_on(db_path), tailnet, lambda: (tailnet_address(), tailnet_name()),
         bind=host in ("127.0.0.1", "localhost", "::1"),
     ).start()  # fmt: skip
     # Open SSE streams never end on their own; the limit stays for a request that's slow to finish.
     config = uvicorn.Config(
         app,
         host=host,
-        port=port or server.port,
-        log_level=server.log_level,
+        port=port or serving.port,
+        log_level=serving.log_level,
         # what's asked, the words you're typing in its address, isn't written out: on Linux it went to the system's
         # journal, kept for months (23 Dec, the audit). Friday's own log names each change instead.
         access_log=False,
         timeout_graceful_shutdown=2,
         proxy_headers=False,  # the client is the socket's: an X-Forwarded-For from this Mac can't pose as another
     )
-    Quick(config, app.state.services.hub).run()
+    server = Quick(config, app.state.services.hub)
+    server.data = db_path.parent
+    server.beside = lambda: desktop_calendars.start(port or serving.port, db_path.parent)
+    server.run()
+    if server.reader is not None:
+        server.reader.stop()
+    if linux_app.restart_asked:  # Friday for Linux's updater: a new version waits for systemd to start it
+        raise SystemExit(linux_app.RESTART)
+
+
+def port_set(db_path: Path) -> int:
+    conn = connect(db_path)
+    try:
+        return load_settings(conn)["server"].port
+    finally:
+        conn.close()
 
 
 def phone_on(db_path: Path) -> bool:
@@ -158,6 +179,16 @@ def phone_on(db_path: Path) -> bool:
         conn.close()
 
 
+def answers(port: int) -> bool:
+    """Whether the server on this computer's `port` has its status to give: what the scripts and the page ask first."""
+    ask = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # never through a proxy
+    try:
+        with ask(f"http://127.0.0.1:{port}/api/q/status", timeout=30) as said:
+            return said.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 class Quick(uvicorn.Server):
     """Ends the live-update streams the moment shutdown starts. They never end on their own, so shutdown waited out
     its whole grace period for them, and quitting the Mac app took three seconds (28 Oct: "quitting the app takes a
@@ -166,10 +197,26 @@ class Quick(uvicorn.Server):
     def __init__(self, config: uvicorn.Config, hub: Any) -> None:
         super().__init__(config)
         self.hub = hub
+        self.beside: Callable[[], desktop_calendars.DesktopCalendars | None] = lambda: None
+        self.reader: desktop_calendars.DesktopCalendars | None = None
+        self.data: Path | None = None
 
     def handle_exit(self, sig: int, frame: Any) -> None:
         self.hub.close()
         super().handle_exit(sig, frame)
+
+    def stop(self) -> None:
+        """Shuts down as for a signal, from any thread (Friday for Linux's updater: linux_app.restart)."""
+        self.hub.close()
+        self.should_exit = True
+
+    async def startup(self, sockets: Any = None) -> None:
+        await super().startup(sockets=sockets)
+        if self.started:
+            linux_app.serving(self.stop)
+            # once it answers, Friday for Linux's new version came up (Linux/start.sh puts nothing back)
+            linux_app.came_up(lambda: answers(self.config.port), lambda: self.should_exit, data=self.data)
+            self.reader = self.beside()  # Friday for Linux's reader of the desktop's calendars
 
 
 def initialize(db_path: Path, timezone: str | None, bedtime: str, wake: str, margin_min: int) -> None:

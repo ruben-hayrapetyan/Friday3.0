@@ -1,13 +1,21 @@
 #!/bin/bash
 # Prepares a version of Friday for release: sets the version (VERSION and the
 # same number in pyproject.toml, web/package.json and uv.lock) and commits it, builds the Mac app (without Google's
-# client, C77), signs it with your Developer ID, makes the disk image, has Apple notarize it and staples the ticket
+# client, C77), signs it with your Developer ID, makes the disk image, tries the app in it here (25 Dec: one that doesn't
+# start is never sent; Mac/try.sh), has Apple notarize it and staples the ticket
 # to it (C88), and uploads it with its draft notes to the laptop. There it waits in
 # the admin hub for you to edit and approve the notes and press
 # Release to test users or Release to everyone (H224–H227). Nothing is released here.
 #
-#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION]    (0.8.0.0 on main, 0.9.0.1 on theirs)
-#   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION
+#   scripts/prepare-release.sh VERSION NOTES.json [--with EVERYONES_VERSION] [--no-linux]   (0.8.0.0 on main, 0.9.0.1
+#                                                                                              on test users' line)
+#   scripts/prepare-release.sh VERSION --train TEST_USERS_VERSION [--no-linux]
+#
+# Friday for Linux (H251–H254): built on debian through remote-run while the Mac app is built, signed and
+# notarized here, then tried there every way (tests/linux/all.sh: fresh systems, a person's own service, its window, its
+# packages), and uploaded beside the disk image. Everyone's (.0) brings its .deb and .rpm too, without Google's client, and the hub puts
+# them on the site when it's released (22 Dec); test users' is kept for them. --no-linux leaves it out (debian down,
+# say): people on Linux then aren't offered this version.
 #
 # The train (H236, #22): what test users have goes to everyone under everyone's own number (24 Nov, your answers:
 # "Ask, then Release", the number typed each time: test users' 0.7.1 for everyone as 0.6.9, not 0.7.1). Run on main:
@@ -56,7 +64,26 @@ SHOWN="${VERSION%.*}"  # the number people see; test users' files say they're th
 if [ "${VERSION##*.}" = 1 ]; then FILE_NAME="Friday-$SHOWN-test" VOLUME="Friday $SHOWN (test)"
 else FILE_NAME="Friday-$SHOWN" VOLUME="Friday $SHOWN"; fi
 WORK="$(mktemp -d)"
-trap 'rm -r "$WORK"' EXIT
+LINUX_PID=""
+LINUX_KEYS=("$REPO/Linux/app_keys.json" "$REPO/Linux/google_client.json")  # copies for debian, only while this runs
+stop_linux() {  # remote-run itself, so it stops the build on debian and removes its copy there, the app keys in it
+  [ -n "$LINUX_PID" ] || return 0
+  pkill -TERM -P "$LINUX_PID" 2>/dev/null || true
+  for _ in {1..30}; do kill -0 "$LINUX_PID" 2>/dev/null || return 0; sleep 1; done
+  kill "$LINUX_PID" 2>/dev/null || true
+}
+DISK=""  # the disk image's, while it's open
+let_go() {  # by its disk: by its folder, a busy Mac could close the folder and keep the disk attached (25 Dec)
+  local wait
+  [ -n "$DISK" ] || return 0
+  for wait in 0 1 2 4; do
+    sleep "$wait"
+    if hdiutil detach -quiet "$DISK"; then DISK=""; return; fi
+  done
+  hdiutil detach -quiet -force "$DISK" || echo "    Still attached: hdiutil detach $DISK" >&2
+  DISK=""
+}
+trap 'stop_linux; let_go; rm -f "${LINUX_KEYS[@]}"; rm -r "$WORK"' EXIT
 TRAIN="" TRAIN_COMMIT=""
 if [ "$NOTES" = "--train" ]; then
   TRAIN="${3:-}"
@@ -80,7 +107,7 @@ print(found["commit"])
 PY
 )" || exit 1
   NOTES="$WORK/notes.json"
-  set -- "$VERSION" "$NOTES"
+  set -- "$VERSION" "$NOTES" "${@:4}"
 fi
 [ -f "$NOTES" ] || die "no notes at '$NOTES'"
 NOTES="$(cd "$(dirname "$NOTES")" && pwd)/$(basename "$NOTES")"  # read again at the end, from the repo's folder
@@ -91,16 +118,18 @@ assert isinstance(notes.get("summary"), str) and notes["summary"].strip()
 assert all(isinstance(notes.get(k, []), list) for k in ("new", "changed", "fixed"))
 assert any(line.strip() for k in ("new", "changed", "fixed") for line in notes.get(k, []))
 PY
-WITH=""
+WITH="" LINUX=true
 shift 2
 while [ $# -gt 0 ]; do
   case "$1" in
+    --no-linux) LINUX=false; shift ;;
     --with) [[ "${2:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.0$ ]] \
               || die "--with names everyone's version this goes to test users with, like 0.8.0.0"
             WITH="$2"; shift 2 ;;
     *) die "unknown option $1" ;;
   esac
 done
+[ -z "$TRAIN" ] || [ -z "$WITH" ] || die "--with is for test users' versions, not the train's"
 unset FRIDAY_GOOGLE_CLIENT  # downloads leave Google's client out (C77): Google lets in only listed test users
 export FRIDAY_RELEASE=1  # downloads carry Friday's own app keys (Mac/app_keys.json): Trello, Microsoft, TickTick,
                         # Slack sign in for anyone (11 Nov); a release without the file says so and stops
@@ -184,6 +213,26 @@ if ! git diff --quiet HEAD -- "${NUMBERED[@]}"; then
 fi
 COMMIT="$(git rev-parse HEAD)"
 
+if $LINUX; then
+  command -v remote-run >/dev/null \
+    || die "Friday for Linux is built on debian with remote-run, which isn't here: --no-linux leaves it out"
+  echo "==> Building Friday for Linux on debian, alongside the Mac app, then trying it on fresh systems there"
+  rm -rf Linux/build tests/linux/results
+  # the files themselves: test users' checkout keeps the app keys as a link to main's, which debian was sent as a link to
+  # nowhere, so every Linux download since 0.9.0.1 had none (23 Dec, an audit). Never read here, only copied.
+  rm -f "${LINUX_KEYS[@]}"
+  install -m 0600 Mac/app_keys.json Linux/app_keys.json
+  LINUX_RUN='FRIDAY_RELEASE=1 taskset -c 0-5 tests/linux/all.sh'
+  if [ "${VERSION##*.}" = 1 ]; then  # Google lets in the test users listed there (H253)
+    if [ -f Mac/google_client.json ]; then install -m 0600 Mac/google_client.json Linux/google_client.json; fi
+  else
+    LINUX_RUN="FRIDAY_GOOGLE_CLIENT=0 $LINUX_RUN --keep-packages"
+  fi
+  ( remote-run -o Linux/build -o tests/linux/results -- bash -lc "$LINUX_RUN" >"$WORK/linux.txt" 2>&1
+    echo $? >"$WORK/linux.exit" ) &
+  LINUX_PID=$!
+fi
+
 APP="${FRIDAY_PREPARE_APP:-}"
 if [ -z "$APP" ]; then
   Mac/build.sh  # it looks for updates on the site, as every build but Friday Test does (H169)
@@ -201,6 +250,15 @@ DMG="$WORK/$FILE_NAME.dmg"
 hdiutil create -quiet -volname "$VOLUME" -srcfolder "$WORK/stage" -format ULFO -ov "$DMG"
 codesign --sign "$IDENTITY" --timestamp "$DMG" || die "the disk image couldn't be signed"
 
+echo "==> Trying it, from the disk image, before anyone gets it"
+mkdir "$WORK/mounted"
+DISK="$(hdiutil attach -nobrowse -readonly -mountpoint "$WORK/mounted" "$DMG" | awk '/^\/dev\/disk/ && !d { d = $1 } END { print d }')" \
+  || die "the disk image doesn't open"
+STARTS=true
+Mac/try.sh "$WORK/mounted/Friday.app" || STARTS=false
+let_go
+$STARTS || die "this Friday doesn't start on this Mac, so it wouldn't on theirs (above)"
+
 echo "==> Notarizing (Apple checks it; usually a few minutes)"
 # notarytool says Accepted or Invalid and exits 0 either way: the status is read, and Apple's reasons shown if not
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json" \
@@ -217,19 +275,64 @@ spctl --assess --type open --context context:primary-signature "$DMG" \
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
 BYTES="$(stat -f %z "$DMG")"
 
-python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" > "$WORK/candidate.json" <<'PY'
-import json, sys
+LINUX_FILES=()  # each "kind path", the kind as the hub names its file: tar.gz, deb, rpm
+if $LINUX; then
+  echo "==> Waiting for Friday for Linux"
+  wait "$LINUX_PID" || true
+  LINUX_PID=""
+  if [ "$(cat "$WORK/linux.exit" 2>/dev/null)" != 0 ]; then
+    tail -15 "$WORK/linux.txt" >&2 || true
+    die "Friday for Linux didn't build or didn't pass on fresh systems (above; all of it in tests/linux/results): --no-linux leaves it out"
+  fi
+  LINUX_FILES=("tar.gz Linux/build/Friday-$VERSION-linux-x86_64.tar.gz")
+  [ "${VERSION##*.}" = 1 ] \
+    || LINUX_FILES+=("deb Linux/build/friday_${VERSION}_amd64.deb" "rpm Linux/build/friday-$VERSION.x86_64.rpm")
+  for each in "${LINUX_FILES[@]}"; do
+    made="${each#* }"
+    [ -f "$made" ] || die "debian built no $made"
+    # against the sum debian took as it made it: remote-run only warns when what it brings back stopped halfway
+    (cd "$(dirname "$made")" && shasum -a 256 -c "$(basename "$made").sha256" >/dev/null 2>&1) \
+      || die "$made isn't the file debian made: it was cut short on its way back. Run this again."
+  done
+  # what it holds, by name: Friday's app keys always, Google's client only for test users (C77)
+  tar -tzf "Linux/build/Friday-$VERSION-linux-x86_64.tar.gz" >"$WORK/linux-files.txt" || die "the Linux download can't be read"
+  grep -q '/share/friday/app_keys\.json$' "$WORK/linux-files.txt" \
+    || die "the Linux download has no app keys: Trello, Microsoft, TickTick and Slack couldn't be signed in to"
+  if grep -q '/share/friday/google_client\.json$' "$WORK/linux-files.txt"; then
+    [ "${VERSION##*.}" = 1 ] || die "everyone's Linux download holds Google's client, which lets in only test users"
+  elif [ "${VERSION##*.}" = 1 ]; then
+    echo "    Google sign-in isn't in test users' Linux download: this checkout has no Mac/google_client.json"
+  fi
+fi
+
+python3 - "$NOTES" "$VERSION" "$SHA" "$BYTES" "$COMMIT" "$WITH" "$TRAIN" "$SAME" \
+  "$WORK/stage/Friday.app/Contents/Info.plist" ${LINUX_FILES[@]+"${LINUX_FILES[@]}"} \
+  > "$WORK/candidate.json" <<'PY'
+import hashlib, json, plistlib, sys
 from datetime import datetime
-notes, version, sha, size, commit, with_, train, same = sys.argv[1:]
+from pathlib import Path
+notes, version, sha, size, commit, with_, train, same, plist, *linux_files = sys.argv[1:]
+# the macOS it needs, as the app itself says: Friday on an older one isn't offered it, and says so (25 Dec)
+needs = plistlib.loads(Path(plist).read_bytes()).get("LSMinimumSystemVersion")
+if not needs:
+    sys.exit("Not prepared: the app doesn't say which macOS it needs")
+files = {kind: Path(path) for kind, path in (f.split(" ", 1) for f in linux_files)}
+said = {k: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size} for k, p in files.items()}
+linux = {**said.pop("tar.gz"), **said} if said else {}  # its download, and everyone's packages under their kind
 print(json.dumps({"version": version, "prepared": datetime.now().isoformat(timespec="seconds"), "sha256": sha,
-                  "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False}
+                  "bytes": int(size), "commit": commit, "notes": json.load(open(notes)), "approved": False,
+                  "minimum_macos": needs}
                  | ({"with": with_} if with_ else {}) | ({"same_as_with": True} if same else {})
-                 | ({"train": train} if train else {}), indent=2))
+                 | ({"train": train} if train else {})
+                 | ({"linux": linux} if linux else {}), indent=2))
 PY
 
 echo "==> Uploading to the laptop ($HOST)"
 # candidate.json goes last: the hub shows a version only once all of it has arrived
 ssh "$HOST" "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json"
 scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME.dmg"
+for each in ${LINUX_FILES[@]+"${LINUX_FILES[@]}"}; do  # named as the hub names them
+  scp -q "${each#* }" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME-linux-x86_64.${each%% *}"
+done
 scp -q "$WORK/candidate.json" "$HOST:friday-releases/candidates/$VERSION/candidate.json"
 echo "Friday $VERSION waits in the hub${FRIDAY_HUB_URL:+: $FRIDAY_HUB_URL}"

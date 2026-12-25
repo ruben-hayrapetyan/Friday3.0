@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from friday.core.db import connect
+from friday.core.integrations import LlmSettings
 from friday.ingest import llm
 from friday.planner.store import kv_get, load_settings
 from friday.server import demo, jobs
@@ -19,6 +20,20 @@ def test_init_without_a_timezone_says_how_to_give_one(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="pass --timezone, e.g. America/New_York"):
         fridayd.initialize(tmp_path / "friday.db", None, "23:30", "07:30", 60)
     assert not (tmp_path / "friday.db").exists()
+
+
+def test_init_never_writes_over_what_you_chose(tmp_path: Path) -> None:
+    """23 Dec, the audit: Friday for Linux's scripts make the first start themselves, and a Friday too busy to say it
+    was set up got the first start's sleep and time zone over its person's (Linux/friday-open, setup.sh)."""
+
+    def init(*how: str) -> tuple[str | None, set[tuple[str, str]]]:
+        fridayd.main(["--data-dir", str(tmp_path), "init", *how])
+        kept = load_settings(connect(tmp_path / "friday.db"))
+        return kept["time"].timezone, {(day.bedtime, day.wake) for day in kept["sleep"].values()}
+
+    yours = ("Europe/Paris", {("01:30", "09:30")})
+    assert init("--timezone", "Europe/Paris", "--bedtime", "01:30", "--wake", "09:30") == yours, "a first start is made"
+    assert init("--timezone", "America/New_York", "--bedtime", "23:30", "--wake", "07:30") == yours
 
 
 def test_the_timezone_is_taken_from_tz_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -49,7 +64,9 @@ def test_a_lived_in_demo_is_made_once_then_served(tmp_path: Path, monkeypatch: p
     assert served == [(folder / "friday.db", "127.0.0.1", 8799, wall_clock)] * 2  # the real clock, not shifted
     conn = connect(folder / "friday.db")
     assert kv_get(conn, "demo", False) is True and load_settings(conn)["time"].timezone == "America/New_York"
-    assert set(jobs.SAMPLE_APIS) == {"google", "mail", "client"}
+    assert set(jobs.SAMPLE_APIS) == {"google", "mail"}
+    # its AI stands in for whichever is chosen, and for none when None is (24 Dec)
+    assert llm.client(LlmSettings(provider="gemini")) is not None and llm.client(LlmSettings()) is None
 
 
 def test_a_shifted_demo_is_lived_and_served_days_from_now(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

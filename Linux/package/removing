@@ -1,0 +1,17 @@
+#!/bin/sh
+# Before the package is taken off (never while it's only replaced by a newer one), as root: each Friday it put in
+# (open marks them) with it, through its own uninstall.sh, as that person; one from the terminal stays, with what lets
+# its window open. What they planned stays in ~/.local/share/friday.
+PROFILE="${FRIDAY_PROFILE:-/etc/apparmor.d/friday-window}"
+staying="$(getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+  root="$home/.local/share/friday-app"
+  [ "$uid" -ge 1000 ] 2>/dev/null && [ -x "$root/uninstall.sh" ] || continue
+  [ -e "$root/from-package" ] || { echo "$name"; continue; }
+  runuser -u "$name" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$root/uninstall.sh" </dev/null >&2 || true
+done)"
+if [ -z "$staying" ] && [ -f "$PROFILE" ]; then
+  apparmor_parser -R "$PROFILE" 2>/dev/null || true
+  rm -f "$PROFILE"
+fi
+exit 0

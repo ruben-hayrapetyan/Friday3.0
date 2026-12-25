@@ -13,7 +13,7 @@ import { useJustShoved } from "@/pops/shoved"
 import { useLook } from "@/theme/LookProvider"
 import { type Kind, solid } from "@/theme/skin"
 import { isOff } from "./layers"
-import { clamped, detailLines, TITLE_LINE, titleLines, oneLine } from "./lines"
+import { clamped, detailLines, TITLE_LINE, titleLines, oneLine, twoUnder } from "./lines"
 
 /** What if, as calendar apps draw tentative changes: an item a tried change makes is dashed, one it changes is
  * outlined, and one it deletes stays where it was, faded and struck through. */
@@ -27,9 +27,12 @@ export const TRIED: Record<TriedLook, React.CSSProperties> = {
 export const PX = 0.8 // per minute: 48 px an hour, as drawn
 
 // Blocks share their day column's width (a deadline lane down the column took part of it until 13 Nov: DueRow.tsx).
+/** How tall a box of so many minutes is drawn, in px: a quarter hour is 12, never taller, or it covers the next one. */
+const drawnTall = (minutesTall: number) => Math.max(minutesTall * PX - 2, 10)
+
 function box(p: Placed<unknown>): CSSProperties {
   const share = 1 / p.columns
-  const height = Math.max(p.height * PX - 2, 10) // a quarter hour is 12px: never taller, or it covers the next one
+  const height = drawnTall(p.height)
   return {
     position: "absolute",
     top: p.top * PX,
@@ -90,7 +93,12 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
   const running = !!b.background && !look && !done
   const s = skinOf(kind, b.area, { isCur, sel: selected, bare: missed || running }, b.preset)
   const tall = minutes(b) >= 45
-  const lines = useLines(p.height, (movedFrom ? 1 : 0) + (inside && tall && !movedFrom ? 1 : 0), tall)
+  // An hour's box has one line under its title: where it moved from, said for a moment, or else its time (25 Dec: with
+  // both, the last was cut through). Two hours' has both.
+  const both = twoUnder(drawnTall(p.height))
+  const showsTime = tall && (both || !movedFrom)
+  const showsInside = tall && both && !!inside && !movedFrom
+  const lines = useLines(p.height, both && (movedFrom || showsInside) ? 1 : 0, tall)
   const fixedInPlace = done || !!look || running
   const [typing, setTyping] = useState(false)
   const time = retime && { typing, span: b, start: () => (setTyping(true), retime.begin()), save: retime.save, stop: () => setTyping(false) }
@@ -146,7 +154,7 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
         {(done || (!look && !!b.pinned)) && <span className="sr-only">{done ? "Done" : b.pinned === "locked" ? "Locked" : "Pinned"}</span>}
         {!tall && <Inline at={b.start} color={missed ? "var(--color-neutral-500)" : s.sub} time={look ? undefined : time} />}
       </div>
-      {tall && (
+      {showsTime && (
         <TimeLine color={missed ? "var(--color-neutral-500)" : s.sub} time={look ? undefined : time} lines={lines.detailMost}>
           {missed ? "Missed · planned again" : running ? `${clock(b.start)} start · runs by itself` : `${clock(b.start)}–${clock(b.end)}`}
           {look === "sitting" ? ` · ${dur(minutes(b))}` : b.estimated && !look ? ` · ~${dur(minutes(b))}` : ""}
@@ -155,7 +163,7 @@ export function BlockBox({ p, isCur, selected, done, look, movedFrom, tried, tod
       {movedFrom && (
         <div style={{ fontSize: 11, color: "var(--color-accent-200)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>moved from {when(movedFrom, today)}</div>
       )}
-      {inside && tall && !movedFrom && (
+      {showsInside && (
         <div style={{ fontSize: 11, color: s.sub, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           <Icon name="tray-arrow-down" size={10} /> in {inside}
         </div>
@@ -302,7 +310,7 @@ const ICON_AT_LINE: CSSProperties = { flex: "none", marginTop: 2 }
  * measured as the title wraps (its width changes with the window's). `minutesTall`: the box's height in minutes. */
 function useLines(minutesTall: number, rows: number, tall: boolean) {
   const title = useRef<HTMLSpanElement>(null)
-  const px = Math.max(minutesTall * PX - 2, 10) // as box() draws it
+  const px = drawnTall(minutesTall)
   const most = titleLines(px, rows)
   const [used, setUsed] = useState(1)
   useLayoutEffect(() => {
@@ -427,7 +435,7 @@ function TimeField({ time }: { time: Timing }) {
         padding: "0 5px",
         border: "none",
         borderRadius: 4,
-        outline: `1.5px solid ${typed ? "var(--color-accent)" : "var(--fr-due)"}`,
+        outline: `1.5px solid ${typed ? "var(--color-accent)" : "var(--fr-now)"}`,
         background: "var(--color-surface)",
         color: "var(--color-text)",
         font: "inherit",

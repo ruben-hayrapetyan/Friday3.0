@@ -1,18 +1,22 @@
 // Friday's own updater on the page: the server looks and downloads
 // (commands/updates.py); the page asks you, shows what's new, and tells the Mac app to swap the new version in
-// (Mac/Sources/Updater.swift), right away or when you quit, as Settings → Updates says.
+// (Mac/Sources/Updater.swift), right away or when you quit, as Settings → Updates says. Friday for Linux has no app
+// around the page: the server puts it in itself once it's downloaded, a page open or not (core/linux_app.py; the page
+// asks too, harmlessly: `update_install`), and the page loads afresh once the new version answers.
 
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef } from "react"
 import { command, errorWords, query, type Schemas } from "@/api/client"
 import { type Toast, useToast } from "@/components/Toasts"
 import { inMacApp } from "@/dialogs/Setup"
+import { useStatus } from "@/hooks/queries"
+import { computerWords, useOnLinux } from "@/host"
 import { monthDay } from "@/lib/format"
 
 export type UpdateStatus = Schemas["UpdateStatusOut"]
 export type UpdateVersion = Schemas["UpdateVersionOut"]
 export type TestUser = Schemas["TestUserOut"]
-type Act = "update_check" | "update_later" | "update_start" | "update_stop" | "whats_new_seen" | "update_test_join" | "update_test_invite" | "update_test_leave"
+type Act = "update_check" | "update_later" | "update_start" | "update_stop" | "update_install" | "whats_new_seen" | "update_test_join" | "update_test_invite" | "update_test_leave"
 
 const KEY = ["updates"] as const
 const BUSY = new Set(["checking", "downloading"])
@@ -81,7 +85,7 @@ function optimistic(status: UpdateStatus, name: Act, input: Record<string, unkno
 /** "You're a test user, as Ana", "Checking your code…" ("Joining…" with an invite), or that the site doesn't know it. */
 export function testUserLine(user: TestUser, state: UpdateStatus["state"]): string {
   if (user.known) return user.name ? `You're a test user, as ${user.name}` : "You're a test user"
-  if (user.known === false) return user.device ? "Friday's site no longer knows this Mac" : "Friday's site doesn't know this code"
+  if (user.known === false) return user.device ? computerWords("Friday's site no longer knows this Mac") : "Friday's site doesn't know this code"
   if (user.device) return state === "checking" ? "Joining…" : "Checked the next time Friday looks"
   return state === "checking" ? "Checking your code…" : "Your code is checked the next time Friday looks"
 }
@@ -127,16 +131,18 @@ export const newest = (status: UpdateStatus | undefined): UpdateVersion | undefi
  * server from before, which sends no `shown`. */
 export const shownOf = (version: UpdateVersion | undefined): string => version?.shown || version?.version || ""
 
-/** "Friday is up to date", "Friday 0.3.0 is out", or what's going on. */
+/** "Friday is up to date", "Friday 0.3.0 is out", why the newest isn't for this computer, or what's going on. */
 export function headline(status: UpdateStatus): string {
   if (!status.checks) return "This Friday doesn't look for updates"
   if (status.state === "checking") return "Looking for a new version…"
+  if (status.trying) return `Trying Friday ${shownOf(newest(status))}`.trim()
   if (status.state === "downloading") return `Downloading Friday ${shownOf(newest(status))}`.trim()
   if (status.state === "ready") return `Friday ${shownOf(newest(status))} is ready to go in`
   const next = newest(status)
   if (next) return `Friday ${shownOf(next)} is out`
   // up to date only once it has looked, and could (24 Dec, the audit: said with no Wi-Fi, over why it couldn't)
   if (status.state === "failed") return "Couldn't look for a new version"
+  if (status.held) return status.held // one is out that isn't for this computer (25 Dec): not up to date
   return status.last_checked ? "Friday is up to date" : "Friday hasn't looked for a new version yet"
 }
 
@@ -160,8 +166,10 @@ export function lookedAgo(at: string | null | undefined, now: Date): string {
   return `Looked on ${monthDay(day, { long: true })}`
 }
 
-/** A download's progress and its seconds counting up, as every wait in Friday shows them (preferences, 3 Nov). */
-export function progressLine(progress: number, seconds: number): string {
+/** A download's progress and its seconds counting up, as every wait in Friday shows them (preferences, 3 Nov); then
+ * that it's tried before it goes in (25 Dec: "there shouldn't be a version that doesn't start"). */
+export function progressLine(progress: number, seconds: number, trying = false): string {
+  if (trying) return `Making sure it starts here, on a copy of your data · ${Math.floor(seconds)} s`
   return `${Math.round(progress * 100)}% · ${Math.floor(seconds)} s`
 }
 
@@ -175,15 +183,31 @@ type Bridge = { webkit?: { messageHandlers?: { friday?: { postMessage: (m: unkno
 
 /** In the Mac app, a ready update is handed over once: it restarts into it now, or swaps it in when you quit. Not ready
  * any more, it's dropped: you stopped being a test user and it was the test users', or a newer one is out (23 Dec, the
- * audit: a test version still went in, after "You keep the version you have"). */
-export function useSwapWhenReady(status: UpdateStatus | undefined): void {
+ * audit: a test version still went in, after "You keep the version you have"). In Friday for Linux, the server is told
+ * once to put it in (`install`), as Settings → Updates says, and drops one by itself. */
+export function useSwapWhenReady(status: UpdateStatus | undefined, install?: () => void): void {
   const told = useRef<string | null>(null)
+  const linux = useOnLinux()
   useEffect(() => {
-    if (!status || !inMacApp()) return
+    if (!status || !(inMacApp() || (linux && install))) return
     const message = macMessage(status)
     const said = message && `${message.update} ${message.app}`
     if (told.current === said) return
     told.current = said
+    if (linux && install) return message ? install() : undefined
     ;(window as unknown as Bridge).webkit?.messageHandlers?.friday?.postMessage(message ?? { update: "none" })
-  }, [status])
+  }, [status, linux, install])
+}
+
+/** Friday for Linux: once a new version answers in place of the one this page came from, the page loads afresh, so
+ * it is that version's page too (the Mac app opens a new window itself). `reload` is the browser's, but for a test. */
+export function useNewPageForNewServer(reload: () => void = () => window.location.reload()): void {
+  const linux = useOnLinux()
+  const build = useStatus().data?.server_build
+  const first = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!linux || !build) return
+    if (first.current === undefined) first.current = build
+    else if (first.current !== build) reload()
+  }, [linux, build, reload])
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { inOrder } from "./order"
+import { inOrder, showsViolated } from "./order"
 
 // 23 Nov: "organize rules based on either importance or alphabetically"; your choice: strongest first, A–Z within
 // each strength. Rules switched off come last: they don't count while off.
@@ -24,4 +24,15 @@ describe("the Rules page's order", () => {
       "Keep Fri, Sat 8pm–11:59pm lighter",
     ])
   })
+})
+
+// 24 Dec, the user's answer: a rule of yours at Always gives way to a deadline too, so its days are said like any
+// other's; they were hidden, as Always was said never to bend
+it("says a rule's violated days, one of yours at Always too, never a deadline's", () => {
+  const rule = { enabled: true, strength: "Always", source: "you", violated: ["2026-10-19"] }
+  expect(showsViolated(rule)).toBe(true)
+  expect(showsViolated({ ...rule, strength: "Prefer", source: "default" })).toBe(true)
+  expect(showsViolated({ ...rule, source: "default" })).toBe(false) // late work is said where it's late
+  expect(showsViolated({ ...rule, enabled: false })).toBe(false)
+  expect(showsViolated({ ...rule, violated: [] })).toBe(false)
 })

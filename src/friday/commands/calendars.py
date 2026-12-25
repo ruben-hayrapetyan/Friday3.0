@@ -13,8 +13,9 @@ from friday.api.views import GoogleCalendarOut
 from friday.commands import copies
 from friday.commands.mail import leave_unread
 from friday.commands.registry import Ctx, command, query
+from friday.core import linux_app
 from friday.core.calendars import nearest_pigment
-from friday.core.db import one, rows
+from friday.core.db import joined, one, rows
 from friday.core.items import FieldError
 from friday.core.time import format_local, format_utc, parse_utc, to_local
 from friday.planner.store import event_links, kv_get
@@ -62,17 +63,15 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
     listed = {c["id"]: c for c in kv_get(ctx.conn, "mac_calendars" if inp.mac else "google_calendars", [], ctx.user_id)}
     gone = source_of(ctx, inp.id, kind) if inp.id not in listed else None
     if inp.id not in listed and not (gone and inp.on is False and (inp.kind, inp.trusted, inp.editable) == (None,) * 3):
-        where = (
-            "on the Mac (as the Mac app last saw them)" if inp.mac else "in your Google account (as of the last sync)"
-        )
-        raise FieldError("id", f"no such calendar {where}")
+        mac = "on this computer" if linux_app.is_linux_app() else "on the Mac (as the Mac app last saw them)"
+        raise FieldError("id", f"no such calendar {mac if inp.mac else 'in your Google account (as of the last sync)'}")
     if gone is not None:  # read once, gone since (12 Dec: "Gmail can't be read: No longer on your Mac"): it can stop
         config = leave_show(ctx, gone, json.loads(gone["config"]))
         config = put_away(ctx, gone["id"], config) if gone["enabled"] else config
         config["went_away"] = ctx.actor == "job"  # by itself: read again once it's back (fetching.returned_calendars)
         ctx.db.update("sources", {"id": gone["id"]}, {"enabled": 0, "config": json.dumps(config)})
         forget_unanswered(ctx, gone["id"])
-        where = "on your Mac" if inp.mac else "in your Google account"
+        where = linux_app.computer_words("on your Mac") if inp.mac else "in your Google account"
         return Changed(message=f"Stopped reading {gone['name']}: it's no longer {where}")
     if inp.kind not in (None, "auto") and inp.kind not in ctx.settings["presets"]:
         raise FieldError("kind", f"no kind called {inp.kind}")
@@ -90,7 +89,7 @@ def calendar_set(ctx: Ctx, inp: CalendarSetInput) -> Changed:
         changes["trusted"] = int(inp.trusted)
     if inp.editable is not None:
         if inp.editable and not listed[inp.id].get("writable", False):
-            owner = "The Mac" if inp.mac else "Google"
+            owner = linux_app.computer_words("The Mac") if inp.mac else "Google"
             raise FieldError("editable", f"{owner} doesn't let you change this calendar's events")
         config = json.loads(changes.get("config") or source["config"])
         changes["config"] = json.dumps(config | {"editable": inp.editable})
@@ -145,25 +144,27 @@ def source_of(ctx: Ctx, calendar_id: str, kind: str = "gcal") -> dict[str, Any] 
 def let_go(ctx: Ctx, account: str, remaining: list[str]) -> None:
     """After an account is removed: a calendar only it had leaves the list and stops being read, what it suggested
     that you haven't answered withdrawn (as when you switch one off; what you accepted stays), and is read again if
-    the account comes back. One another account has too is read through that one. Its mail stops the same way."""
-    kept = []
-    for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id):
-        others = [a for a in c.get("accounts", []) if a != account and a in remaining]
-        if c.get("account", LEGACY) != account:
-            kept.append(c)
-        elif others:
-            kept.append(c | {"account": others[0], "accounts": others})
-        elif (source := source_of(ctx, c["id"])) is not None and source["enabled"]:
-            config = json.loads(source["config"]) | {"account_removed": True}
-            ctx.db.update("sources", {"id": source["id"]}, {"enabled": 0, "config": json.dumps(config)})
-            forget_unanswered(ctx, source["id"])
-    ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "google_calendars"}, {"value": json.dumps(kept)})
-    for source in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gmail'", [ctx.user_id]):
-        config = json.loads(source["config"])
-        if config.get("account", LEGACY) == account and source["enabled"]:
-            changes = {"enabled": 0, "config": json.dumps(config | {"account_removed": True})}
-            ctx.db.update("sources", {"id": source["id"]}, changes)
-            leave_unread(ctx, source["id"])
+    the account comes back. One another account has too is read through that one. Its mail stops the same way. All of it
+    at once: a calendar a sync brought in between the list read here and written back was lost (25 Dec)."""
+    with joined(ctx.conn):
+        kept = []
+        for c in kv_get(ctx.conn, "google_calendars", [], ctx.user_id):
+            others = [a for a in c.get("accounts", []) if a != account and a in remaining]
+            if c.get("account", LEGACY) != account:
+                kept.append(c)
+            elif others:
+                kept.append(c | {"account": others[0], "accounts": others})
+            elif (source := source_of(ctx, c["id"])) is not None and source["enabled"]:
+                config = json.loads(source["config"]) | {"account_removed": True}
+                ctx.db.update("sources", {"id": source["id"]}, {"enabled": 0, "config": json.dumps(config)})
+                forget_unanswered(ctx, source["id"])
+        ctx.db.upsert("kv", {"user_id": ctx.user_id, "key": "google_calendars"}, {"value": json.dumps(kept)})
+        for source in rows(ctx.conn, "SELECT * FROM sources WHERE user_id = ? AND kind = 'gmail'", [ctx.user_id]):
+            config = json.loads(source["config"])
+            if config.get("account", LEGACY) == account and source["enabled"]:
+                changes = {"enabled": 0, "config": json.dumps(config | {"account_removed": True})}
+                ctx.db.update("sources", {"id": source["id"]}, changes)
+                leave_unread(ctx, source["id"])
 
 
 def reread_calendars(ctx: Ctx) -> None:

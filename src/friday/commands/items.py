@@ -23,7 +23,7 @@ from friday.api.commands import (
     ItemResult,
     OccurrenceChange,
 )
-from friday.commands.estimates import LENGTHS, as_guessed, fitted_chunk, friday_guess, item_guess, read_as
+from friday.commands.estimates import LENGTHS, as_guessed, decided, fitted_chunk, friday_guess, item_guess, read_as
 from friday.commands.eventwrites import queue_event_write
 from friday.commands.fields import (
     all_day_is_free,
@@ -45,6 +45,7 @@ from friday.commands.registry import Ctx, command
 from friday.commands.series import (
     TIME_KEYS,
     added_repeat,
+    as_made,
     calendar_of,
     create_series,
     load_series,
@@ -76,6 +77,7 @@ from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
 from friday.estimate.durations import bias_ratio, history
+from friday.planner.prep import is_exam
 from friday.planner.progress import actual_minutes, minutes_by_item, progress_rows
 from friday.planner.store import area_names, kv_get
 
@@ -420,22 +422,9 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
         return edit_from(ctx, item, inp.from_date, given)
     values = to_item_values(ctx, given)
     values |= of_yours(values, given)
-    base = of_kind(ctx, item, values["preset"], values) if values.get("preset") not in (None, item.preset) else item
-    changed = dataclasses.replace(base, **with_its_most(vars(base), values))
-    if "preset" in values and changed.when == "fixed" and "event_kind" not in values:
-        # an event made a Class or an Exam keeps a class's or an exam's time around it (audit, 8 Nov)
-        kind = ctx.settings["presets"].get(changed.preset or "")
-        changed = dataclasses.replace(changed, event_kind=(kind.event_kind if kind else None) or "other")
-    if "due_utc" in values and values["due_utc"] is None:
-        if changed.firmness == "hard" and "firmness" not in values:  # "No due date": no deadline either (audit)
-            changed = dataclasses.replace(changed, firmness="none")
-    elif "due_utc" in values:
-        changed = due_is_a_deadline(changed, values)
-    changed = friday_decides(ctx, item, changed, given)
+    changed = edited(ctx, item, values, given)
     if changed.series_id is not None:
         changed.detached = True  # regeneration leaves an edited occurrence alone
-    if "min_chunk_min" not in given and amount_units(changed) != amount_units(base):
-        changed.min_chunk_units = fitted_chunk(ctx, base, changed)
     validate(changed)
     if changed.parent_id != item.parent_id:
         check_parent(ctx, item.id, changed.parent_id)
@@ -468,6 +457,27 @@ def edit(ctx: Ctx, inp: EditInput) -> ItemResult:
     return ItemResult(item=item_out(ctx, changed, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
 
 
+def edited(ctx: Ctx, item: Item, values: dict[str, Any], given: dict[str, Any]) -> Item:
+    """An item with what you gave it, and what that changes with it: its kind's settings, its deadline, a length that's
+    Friday's to decide, its smallest piece. One time of a repeat and those after it alike (24 Dec, the user's answer:
+    "From this one on" gave the later ones the new kind's name and the old one's ways)."""
+    base = of_kind(ctx, item, values["preset"], values) if values.get("preset") not in (None, item.preset) else item
+    changed = dataclasses.replace(base, **with_its_most(vars(base), values))
+    if "preset" in values and changed.when == "fixed" and "event_kind" not in values:
+        # an event made a Class or an Exam keeps a class's or an exam's time around it (audit, 8 Nov)
+        kind = ctx.settings["presets"].get(changed.preset or "")
+        changed = dataclasses.replace(changed, event_kind=(kind.event_kind if kind else None) or "other")
+    if "due_utc" in values and values["due_utc"] is None:
+        if changed.firmness == "hard" and "firmness" not in values:  # "No due date": no deadline either (audit)
+            changed = dataclasses.replace(changed, firmness="none")
+    elif "due_utc" in values:
+        changed = due_is_a_deadline(changed, values)
+    changed = friday_decides(ctx, item, changed, given)
+    if "min_chunk_min" not in given and amount_units(changed) != amount_units(base):
+        changed.min_chunk_units = fitted_chunk(ctx, base, changed)
+    return changed
+
+
 def work_due_at(ctx: Ctx, event: Item) -> list[Item]:
     """What prepares for an event (an exam's prep, a reading made before a class), open: moved with the event (6 Dec,
     the user: an exam's date couldn't be changed). Prep due at the event moves to its new time; prep due earlier stays,
@@ -481,7 +491,7 @@ def steps_of(ctx: Ctx, item: Item) -> list[Item]:
     """What takes a project's or an exam's new tag along with it: its steps, an exam's prep (15 Nov, your choice on a
     client's notes: a project's or exam's tag changed, its steps that had the old tag or none take the new one; one
     tagged otherwise keeps its own). Done ones too, not deleted ones."""
-    from friday.commands.exams import is_exam, prep_of  # exams imports horizon, which imports this module
+    from friday.commands.exams import prep_of  # exams imports horizon, which imports this module
 
     kids = [item_from_row(r) for r in rows(
         ctx.conn, "SELECT * FROM items WHERE user_id = ? AND parent_id = ? AND status IN ('todo', 'done') ORDER BY id",
@@ -535,11 +545,7 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
         series = retimed(ctx, series, item, times)
         if None in times.values():  # a due taken off: this one ends with its window too, as the later ones do
             times |= {k: timing_on(ctx, series, item.occurrence_date).get(k) for k, v in times.items() if v is None}
-    decided = friday_decides(ctx, item, dataclasses.replace(item, **values), given)
-    if "duration_min" in given or any(getattr(decided, k) != getattr(item, k) for k in LENGTHS):
-        values |= {k: getattr(decided, k) for k in LENGTHS}  # those made later as these (22 Dec)
-    template = json.loads(series["template"])
-    series["template"] = json.dumps(template | with_its_most(template, values))
+    series["template"] = json.dumps(template_edited(ctx, series, item, values | times, given))
     kept = ("template", "dtstart_local", "release_offset_min", "due_offset_min")
     ctx.db.update("series", {"id": item.series_id}, {k: series[k] for k in kept} | {"updated_utc": ctx.now_text})
     for row in rows(
@@ -550,10 +556,10 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     ):
         before = require_item(ctx, row["id"])
         moved = timing_on(ctx, series, row["occurrence_date"]) if row["id"] != item.id else times
-        its = with_its_most(vars(before), values) | {k: v for k, v in moved.items() if k in times}
-        after = dataclasses.replace(before, **its)
-        if "min_chunk_min" not in given and amount_units(after) != amount_units(before):
-            after.min_chunk_units = fitted_chunk(ctx, before, after)
+        its_times = {k: v for k, v in moved.items() if k in times}
+        after = edited(ctx, before, values | its_times, given)
+        if after.detached and same_as_made(ctx, series, after):
+            after.detached = False  # changed alone first, and now as its repeat makes it: one of its own again (24 Dec)
         validate(after)
         update_item(ctx, before, after)
         # On its calendar too: each time is its own event there (series.materialize_series).
@@ -561,6 +567,31 @@ def edit_from(ctx: Ctx, item: Item, from_date: str, given: dict[str, Any]) -> It
     return ItemResult(
         item=item_out(ctx, require_item(ctx, item.id), minutes_by_item(ctx.conn, ctx.user_id).get(item.id, 0))
     )
+
+
+def template_edited(
+    ctx: Ctx, series: dict[str, Any], item: Item, values: dict[str, Any], given: dict[str, Any]
+) -> dict[str, Any]:
+    """What a repeat's times are made from, once the change made to `item` goes on: changed as one of its times is,
+    from what they're made from, not from `item`, which has the change already when it was made there first."""
+    was = as_made(series, item)
+    now = edited(ctx, was, values, given)
+    changes = without_times({k: v for k, v in vars(now).items() if v != getattr(was, k)})
+    if not values.get("preset") and "min_chunk_min" not in given:
+        changes.pop("min_chunk_units", None)  # each time's smallest piece is cut to its length as it's made
+    if "duration_min" in given:
+        changes |= {k: getattr(now, k) for k in LENGTHS}  # those made later as these (22 Dec)
+    template: dict[str, Any] = json.loads(series["template"])
+    return template | changes
+
+
+def same_as_made(ctx: Ctx, series: dict[str, Any], item: Item) -> bool:
+    """Whether a time you changed alone is again as its repeat makes it; Friday's own guess beside a length of yours
+    may differ."""
+    times = timing_on(ctx, series, item.occurrence_date or "")
+    made = decided(ctx, dataclasses.replace(as_made(series, item), **times))
+    beside = ("detached", "friday_estimate_units", "estimate_detail")
+    return all(v == getattr(made, k) for k, v in vars(item).items() if k not in beside)
 
 
 def set_status(ctx: Ctx, item_id: int, status: str, completed: str | None = None) -> Item:
@@ -609,7 +640,7 @@ def drop(ctx: Ctx, inp: ItemRef) -> ItemResult:
 
 def exam_prep(ctx: Ctx, item_id: int) -> list[Item]:
     """An exam's open prep, as its popup lists it; none for anything else."""
-    from friday.commands.exams import is_exam, prep_of  # exams imports horizon, which imports this module
+    from friday.commands.exams import prep_of  # exams imports horizon, which imports this module
 
     row = one(ctx.conn, "SELECT * FROM items WHERE id = ? AND user_id = ?", [item_id, ctx.user_id])
     item = item_from_row(row) if row else None

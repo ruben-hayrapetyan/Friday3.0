@@ -116,6 +116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum Friday {
+    static func main() {
+        if Tryout.asked { exit(Tryout.run()) }  // an update, tried before it goes in: no window (Tryout.swift)
+        FridayShell.main()
+    }
+}
+
 struct FridayShell: App {
     static let windowID = "friday"
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var app
@@ -164,13 +171,14 @@ struct FridayMenus: Commands {
             Button("Reload") { Page.shared.reload() }.keyboardShortcut("r")
         }
         CommandMenu("Go") {
-            Button("Plan") { ask(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .option])
-            Button("To-do") { ask(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Projects & Exams") { ask(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .option])
+            // ⌃⌘1–6: ⌥⌘1–9 show or hide a hidden calendar (24 Dec, the user's answer: ⌥⌘1–6 were both, whichever page was up)
+            Button("Plan") { ask(.go("/")) }.keyboardShortcut("1", modifiers: [.command, .control])
+            Button("To-do") { ask(.go("/todo")) }.keyboardShortcut("2", modifiers: [.command, .control])
+            Button("Projects & Exams") { ask(.go("/projects")) }.keyboardShortcut("3", modifiers: [.command, .control])
             // No Review (29 Oct): how your day went is in the Inbox
-            Button("Inbox") { ask(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .option])
-            Button("Insights") { ask(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .option])
-            Button("Rules") { ask(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .option])
+            Button("Inbox") { ask(.go("/inbox")) }.keyboardShortcut("4", modifiers: [.command, .control])
+            Button("Insights") { ask(.go("/insights")) }.keyboardShortcut("5", modifiers: [.command, .control])
+            Button("Rules") { ask(.go("/rules")) }.keyboardShortcut("6", modifiers: [.command, .control])
             Button("Friday Settings") { ask(.go("/settings")) }.keyboardShortcut(",", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .help) {
@@ -197,7 +205,8 @@ struct MacSettings: View {
     @AppStorage("macCalendars") private var macCalendars = CalendarBridge.sends(stored: nil)
     @AppStorage("fridaydPath") private var fridaydPath = ""
     @State private var opensAtLogin = LoginItem.isEnabled
-    @State private var whyNot: String?  // what kept Open at login as it was
+    @State private var switchedOff = LoginItem.isSwitchedOff
+    @State private var whyNot: String?  // what kept it as it was
 
     var body: some View {
         Form {
@@ -216,8 +225,16 @@ struct MacSettings: View {
             Text("Choose which ones Friday reads in Settings → Calendars. Takes effect the next time Friday opens.")
                 .font(.caption).foregroundStyle(.secondary)
             if !TestUser.isTest {
-                Toggle("Open at login", isOn: Binding(get: { opensAtLogin }, set: { whyNot = LoginItem.set($0); opensAtLogin = LoginItem.isEnabled }))
-                if let whyNot { Text(whyNot).font(.caption).foregroundStyle(.secondary) }
+                Toggle("Open Friday when you log in", isOn: Binding(get: { opensAtLogin }, set: { whyNot = LoginItem.set($0); look() }))
+                if switchedOff {
+                    HStack {
+                        Text(LoginItem.switchedOff).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items…", action: LoginItem.openSystemSettings)
+                    }
+                } else if let whyNot {
+                    Text(whyNot).font(.caption).foregroundStyle(.secondary)
+                }
             }
             HStack {
                 TextField("fridayd", text: $fridaydPath, prompt: Text(Server.shared.executable?.path ?? "~/.local/bin/fridayd"))
@@ -236,10 +253,11 @@ struct MacSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
     }
 
-    /// Open at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit: back
-    /// from there, it still said macOS had it off).
+    /// Opening at login as macOS has it now: its note sends you to System Settings to switch it on (24 Dec, the audit:
+    /// back from there, it still said macOS had it off).
     private func look() {
         opensAtLogin = LoginItem.isEnabled
+        switchedOff = LoginItem.isSwitchedOff
         if opensAtLogin { whyNot = nil }
     }
 }

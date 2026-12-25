@@ -118,7 +118,7 @@ export function Dock() {
           {sideBySide ? (
             <SideBySide timers={timers} next={next} menu={menu} menuFor={menuFor} onMenu={toggleFor} onFold={fold} />
           ) : !nowRow({ onBreak, timing: !!timer, inEvent: !!cur?.fixed }) ? null : cur && timing && timer ? (
-            <Timing key={sittingOf(timer)} cur={cur} timer={timer} next={next} thenSame={!!now.then_same} dot={color(cur.area, cur.preset)} menu={menu} onMenu={toggle} onFold={fold} />
+            <Timing key={sittingOf(timer)} cur={cur} timer={timer} next={next} nextAt={now.next?.start ?? null} thenSame={!!now.then_same} dot={color(cur.area, cur.preset)} menu={menu} onMenu={toggle} onFold={fold} />
           ) : cur?.fixed ? (
             <InEvent cur={cur} next={next} dot={color(cur.area, cur.preset)} onFold={fold} />
           ) : cur ? (
@@ -369,7 +369,7 @@ const titleStyle = { fontSize: 22, lineHeight: 1.05, whiteSpace: "nowrap", overf
 /** The timer running on what you're doing: the seconds, the plan's room for it, then what's next. Its buttons say which
  * timer, as every one here does: the one started last may be another by now (23 Dec, the audit: switched on the phone
  * a moment before, Done stopped what had just begun and marked that done). */
-function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; thenSame: boolean }) {
+function Timing({ cur, timer, next, nextAt, thenSame, dot, menu, onMenu, onFold }: State & { timer: Schemas["TimerOut"]; nextAt: string | null; thenSame: boolean }) {
   const { tight } = useShell().layout
   const started = timer.started ?? null
   const seconds = useElapsed(timer)
@@ -378,10 +378,12 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
   // What's also planned next is this work (21 Nov, a user's notes: "0:09 left · then Preliminary Thesis 20:00" over
   // "48m left"): how long it has left in all, as the estimate below says, not this block; "then" is the next other.
+  // Otherwise when this block ends, as an event's line says it, if that's before the next begins: "left" is only ever the
+  // work's (25 Dec: "0:36 left · then Dinner" over "about 1h left").
   const item = useItem(thenSame ? cur.item_id : null).data?.item
   const task = useItem(cur.item_id).data?.item // the line: how much of it is done, the timer's minutes in
-  const all = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
-  const left = all ?? toMin(cur.end) - nowMin
+  const allLeft = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
+  const past = (allLeft ?? toMin(cur.end) - nowMin) <= 0
   const [forgot, setForgot] = useState(false)
   const [began, setBegan] = useState(false) // "Wrong start time?": when you really started (8 Dec)
   const fixStart = () => (setForgot(false), setBegan(true))
@@ -403,7 +405,7 @@ function Timing({ cur, timer, next, thenSame, dot, menu, onMenu, onFold }: State
               )}
             </span>
             <span style={dim}>
-              · {left > 0 ? `${span(left)} left` : "past its time"} · then {next}
+              {past ? "· past its time " : allLeft != null ? `· ${span(allLeft)} left ` : !nextAt || cur.end < nextAt ? `· until ${clock(cur.end)} ` : ""}· then {next}
             </span>
           </div>
           <div className="fr-h" title={cur.title} style={titleStyle}>

@@ -14,6 +14,7 @@ import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
 import { useShell } from "@/shell/ShellContext"
 import { SectionHead } from "./SettingsPage"
+import { computerWords, useOnLinux } from "@/host"
 
 /** A QR code the server drew (segno's SVG, never anything typed in), `size` pixels square: the SVG has no size of its
  * own, only a viewBox, so all of it scales into the box (14 Dec: with segno's own 222px, a 180px box cut two of its
@@ -47,6 +48,7 @@ export function iphoneWords(link: Schemas["IPhoneLink"], today: string): string 
 }
 
 export function Phone() {
+  const linux = useOnLinux()
   const { today } = useShell()
   const status = useQuery({ queryKey: ["phone_status"], queryFn: () => query("phone_status"), refetchInterval: 10_000 }).data
   const set = useCommand("phone_set", { label: (o) => o.result.message ?? "Saved" })
@@ -79,17 +81,20 @@ export function Phone() {
   const offer = status.iphone?.synced ? null : status.iphone_app // until a phone has linked
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <SectionHead title="Phone" note="Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac." />
+      <SectionHead title="Phone" note={computerWords("Use Friday in your phone’s browser over Tailscale. Your data stays on this Mac.", linux)} />
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch on={status.on} onToggle={() => (setCode(null), setOver(null), set({ on: !status.on }))} label="Use Friday on my phone" />
         <span style={{ fontWeight: 500 }}>Use Friday on my phone</span>
       </div>
       <span className="fr-kicker" style={{ color: status.on && !where ? "var(--fr-warn)" : undefined }}>
-        {!status.on
-          ? "Off: Friday answers on this Mac alone."
-          : where
-            ? `On at ${where}. Your Mac must be awake for your phone to reach it.`
-            : "This Mac isn't on Tailscale. Open Tailscale and sign in; Friday is reachable within seconds."}
+        {computerWords(
+          !status.on
+            ? "Off: Friday answers on this Mac alone."
+            : where
+              ? `On at ${where}. Your Mac must be awake for your phone to reach it.`
+              : "This Mac isn't on Tailscale. Open Tailscale and sign in; Friday is reachable within seconds.",
+          linux,
+        )}
       </span>
       {status.on && where && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>

@@ -17,6 +17,7 @@ import { type MailAccount, MailboxLine } from "./MailIntegration"
 import { SCRIPT_LINK, scriptKey, scriptToken, tasksScript } from "./tasksScript"
 import { inMacApp } from "./MacAccounts"
 import { useOnce } from "./Held"
+import { computerWords, keyWords, useOnLinux } from "@/host"
 
 export type Connected = Schemas["Connected"]
 type Arrival = Connected["arrival"]
@@ -155,6 +156,7 @@ export function TokenIntegration({ entry }: { entry: Entry }) {
 }
 
 function ConnectForm({ entry }: { entry: Entry }) {
+  const linux = useOnLinux()
   const [token, setToken] = useState("")
   const [fields, setFields] = useState<Record<string, string>>({})
   const connect = useCommand("integration_connect", { label: (o) => o.result.message })
@@ -224,7 +226,7 @@ function ConnectForm({ entry }: { entry: Entry }) {
         </button>
       </div>
       {token_.note && <span className="fr-kicker">{token_.note}</span>}
-      <span className="fr-kicker">Your token stays on this Mac. Friday checks it with {entry.name} first.</span>
+      <span className="fr-kicker">{computerWords(`Your token stays on this Mac. Friday checks it with ${entry.name} first.`, linux)}</span>
     </div>
   )
 }
@@ -232,6 +234,7 @@ function ConnectForm({ entry }: { entry: Entry }) {
 /** One connected by signing in on the service's own page (Microsoft, TickTick, Slack; C109): its steps and Sign in,
  * which opens the page in your browser; the page sends you back to Friday, and this box turns connected. */
 export function SignInConnect({ entry, waiting, onWaiting }: { entry: Entry; waiting: boolean; onWaiting: (w: boolean) => void }) {
+  const linux = useOnLinux()
   const ready = useQuery({ queryKey: ["integration_token_page", entry.id], queryFn: () => query("integration_token_page", { kind: entry.id }) })
   const start = useCommand("integration_sign_in", { label: () => `${entry.name}'s page opened in your browser` })
   const [url, setUrl] = useState<string | null>(null)
@@ -266,7 +269,7 @@ export function SignInConnect({ entry, waiting, onWaiting }: { entry: Entry; wai
         </span>
       )}
       {sign.note && <span className="fr-kicker">{sign.note}</span>}
-      <span className="fr-kicker">Your sign-in stays on this Mac.</span>
+      <span className="fr-kicker">{computerWords("Your sign-in stays on this Mac.", linux)}</span>
     </div>
   )
 }
@@ -275,6 +278,7 @@ export function SignInConnect({ entry, waiting, onWaiting }: { entry: Entry; wai
  * steps to deploy it, Google's "hasn't verified this app" warning said before you meet it with what to press, and the
  * Web app link to paste. */
 function ScriptConnect({ entry }: { entry: Entry }) {
+  const linux = useOnLinux()
   const s = entry.script!
   const [key] = useState(() => scriptKey())
   const script = useMemo(() => tasksScript(key), [key])
@@ -306,7 +310,7 @@ function ScriptConnect({ entry }: { entry: Entry }) {
       <ol style={{ margin: 0, paddingLeft: 20, listStyle: "decimal", display: "flex", flexDirection: "column", gap: 5, fontSize: 13 }}>
         {s.steps.map((step) => (
           <li key={step} style={{ textWrap: "pretty" }}>
-            {step}
+            {keyWords(step, linux)}
           </li>
         ))}
       </ol>
@@ -373,7 +377,7 @@ function ScriptConnect({ entry }: { entry: Entry }) {
         </span>
       )}
       {s.note && <span className="fr-kicker" style={{ textWrap: "pretty" }}>{s.note}</span>}
-      <span className="fr-kicker">The link and key stay on this Mac. Friday checks them with your script first.</span>
+      <span className="fr-kicker">{computerWords("The link and key stay on this Mac. Friday checks them with your script first.", linux)}</span>
     </div>
   )
 }

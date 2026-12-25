@@ -8,6 +8,7 @@
 // "i don't like the fact that you have to click into each box"). One with no due date asks first, in the box: Enter or
 // Yes adds it as it is (an assignment can have none), or type when it's due ("today") and Enter adds it with that.
 
+import { keyWords } from "@/host"
 import { type KeyboardEvent, useRef, useState } from "react"
 import type { CommandInput } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
@@ -16,6 +17,7 @@ import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
 import { dur, startWhen, when } from "@/lib/format"
+import { NoAi, useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { ADD_BOX } from "./focusAdd"
@@ -67,6 +69,8 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const sending = useRef(false)
   const reading = useParsed(text)
   const ai = useAsk(text)
+  const { none } = useAi()
+  const [unasked, setUnasked] = useState<string | null>(null) // the line asked about with no AI chosen: where to choose one
   // What the AI read, when you asked it, stands in for the grammar's reading until the line changes.
   const parsed = readFields(ai.fields ?? reading?.fields ?? {})
   const unread = !!reading && !reading.spans.length && text.trim().split(/\s+/).length > 2 && !ai.fields
@@ -288,9 +292,12 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
                 </button>
               </>
             ) : (
-              <button className="fr-link" onClick={ai.ask}>
-                <Icon name="sparkle" /> Ask AI to read this
-              </button>
+              <>
+                <button className="fr-link" onClick={() => (none ? setUnasked(text) : ai.ask())}>
+                  <Icon name="sparkle" /> Ask AI to read this
+                </button>
+                {unasked === text && <NoAi>No AI is chosen.</NoAi>}
+              </>
             ))
           )}
           {ai.error && <span style={{ color: "var(--fr-due)" }}>{ai.error}</span>}
@@ -309,7 +316,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
           {field}
           {text && (
             <span className="fr-mono" style={{ fontSize: 11, color: "var(--color-neutral-500)", paddingLeft: 8 }}>
-              ↵ add · ⇧↵ from any field
+              {keyWords("↵ add · ⇧↵ from any field")}
             </span>
           )}
         </div>

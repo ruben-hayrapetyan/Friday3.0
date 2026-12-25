@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import JavaScriptCore
 import ServiceManagement
 
 // The app around the page (23 Dec, the audit): which data it opens, its server started, stopped and moved, links that
@@ -448,7 +449,7 @@ func windowTests() {
         onMain { CalendarBridge().again() }  // calendars not allowed, or not sent: nothing to say (and nothing asked)
     }
 
-    test("Open at login is looked at again as you come back from System Settings (24 Dec)") {
+    test("opening at login is looked at again as you come back from System Settings (24 Dec)") {
         let shell = (try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? ""
         let settings = shell.components(separatedBy: "struct MacSettings").last ?? ""
         check(settings.contains(".onAppear(perform: look)") && settings.contains("NSApplication.didBecomeActiveNotification)) { _ in look() }"),
@@ -465,15 +466,67 @@ func windowTests() {
         check(menus.contains(#""Ask the AI…""#) && !menus.contains("Claude…"), "the AI you chose, whichever")
     }
 
-    test("Open at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
+    test("the window's look comes along when Friday's port moves (24 Dec, the user's answer)") {
+        let defaults = UserDefaults(suiteName: "friday-tests-window")!
+        defaults.removePersistentDomain(forName: "friday-tests-window")
+        // a page's storage at one address, and what the app's script leaves in it
+        let after = { (script: String?, before: [String: String]) -> [String: String] in
+            guard let script, let js = JSContext() else { return before }
+            js.setObject(before, forKeyedSubscript: "localStorage" as NSString)
+            js.evaluateScript("""
+            Object.defineProperty(localStorage, "setItem", { value: function (k, v) { this[k] = String(v) } });
+            Object.defineProperty(localStorage, "removeItem", { value: function (k) { delete this[k] } });
+            """)
+            js.evaluateScript(script)
+            return js.objectForKeyedSubscript("localStorage")?.toDictionary() as? [String: String] ?? [:]
+        }
+        let look = #"{"glow":"Today","dockStyle":"Minimal","said":"it's \"so\" </script>"}"#
+        check(WindowKeeps.script(port: 8765, defaults: defaults) == nil, "nothing kept yet")
+        check(!WindowKeeps.heard(["update": "none"], port: 8765, defaults: defaults), "something else the page says")
+        check(WindowKeeps.heard(["window": ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31",
+                                            "friday.googleTasksKey": "secret", "friday-ui": 7] as [String: Any]], port: 8765, defaults: defaults), "told")
+        check(WindowKeeps.script(port: 8765, defaults: defaults) == nil, "the same port: the page has them, never put back over what you change")
+        let moved = WindowKeeps.script(port: 8766, defaults: defaults)
+        check(moved?.contains("secret") == false && defaults.dictionary(forKey: WindowKeeps.defaultsKey)?.description.contains("secret") == false, "only its look is copied")
+        check(after(moved, [:]) == ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31"], "a new port: all of it")
+        let old = after(moved, ["friday-look-v8": "{}", "friday-split-day": "0.5", "friday-setup": "half", "friday-clock": "24h"])
+        check(old == ["friday-look-v8": look, "friday-drawer-width": "512", "friday-split-break": "0.31", "friday-setup": "half", "friday-clock": "24h"],
+              "a port opened long ago: the newest look, and what else that page keeps left alone: \(old)")
+        check(WindowKeeps.heard(["window": ["friday-drawer-width": "400"]], port: 8766, defaults: defaults), "and it goes on from there")
+        check(after(WindowKeeps.script(port: 8765, defaults: defaults), ["friday-drawer-width": "512", "friday-look-v8": look]) == ["friday-drawer-width": "400"], "back at the first port: as you left it at the second")
+        WindowKeeps.forget(defaults)
+        check(WindowKeeps.script(port: 8770, defaults: defaults) == nil, "a new test user starts afresh")
+        let page = (try? String(contentsOfFile: "Sources/WebView.swift", encoding: .utf8)) ?? "", ear = (try? String(contentsOfFile: "Sources/Updater.swift", encoding: .utf8)) ?? ""
+        check(page.contains("WindowKeeps.script(port: Server.port)") && page.contains(".atDocumentStart"), "put back before the page starts")
+        check(ear.contains("controller.removeAllUserScripts()") && ear.contains("message.frameInfo.securityOrigin.port"), "once, and by the port the page was at")
+        let web = (try? String(contentsOfFile: "../web/src/lib/windowKeeps.ts", encoding: .utf8)) ?? ""
+        check(web.contains("^friday-(look-v8|drawer-width|drawer-view|ui|split-.+)$"), "the page keeps them under the names known here")
+    }
+
+    test("opening at login says why it stayed as it was (23 Dec: the switch snapped back with no word)") {
         let denied = NSError(domain: "SMAppServiceErrorDomain", code: 1, userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
         check(LoginItem.why(wanted: true, status: .enabled, error: nil) == nil, "on: nothing to say")
         check(LoginItem.why(wanted: false, status: .notRegistered, error: nil) == nil, "off")
         let off = LoginItem.why(wanted: true, status: .requiresApproval, error: denied) ?? ""
-        check(off.contains("System Settings → General → Login Items"), "switched off there: where: \(off)")
+        check(off == "macOS has Friday switched off. Switch it on under Login Items.", "switched off there: where: \(off)")
         let refused = LoginItem.why(wanted: true, status: .notFound, error: denied) ?? ""
         check(refused.contains("Operation not permitted"), "anything else, in macOS's words: \(refused)")
         check(LoginItem.why(wanted: false, status: .enabled, error: denied)?.isEmpty == false, "and when it won't go off")
+    }
+
+    test("switched off by macOS, a button opens Login Items (24 Dec, the user's answer: the note only said where it was)") {
+        let settings = ((try? String(contentsOfFile: "Sources/Shell.swift", encoding: .utf8)) ?? "").components(separatedBy: "struct MacSettings").last ?? ""
+        let note = settings.components(separatedBy: "if switchedOff {").dropFirst().first?.components(separatedBy: "} else if let whyNot").first ?? ""
+        check(note.contains(#"Button("Open Login Items…", action: LoginItem.openSystemSettings)"#), "beside the note, only then: \(note)")
+        check(note.contains("LoginItem.switchedOff"), "the same words as after a press")
+        let login = (try? String(contentsOfFile: "Sources/LoginItem.swift", encoding: .utf8)) ?? ""
+        check(login.contains("SMAppService.openSystemSettingsLoginItems()"), "System Settings, at that page")
+        // also when Settings opens, and back from there: switched off while Friday was closed, it said nothing till a press
+        let look = settings.components(separatedBy: "private func look()").last?.components(separatedBy: "\n    }").first ?? ""
+        check(look.contains("switchedOff = LoginItem.isSwitchedOff"), look)
+        check(settings.contains(#"Toggle("Open Friday when you log in""#), "in the words drawn")
+        let test = settings.components(separatedBy: "if !TestUser.isTest {").last?.components(separatedBy: "HStack {\n                TextField").first ?? ""
+        check(test.contains("Open Login Items…"), "never in Friday Test, which leaves opening at login to your Friday")
     }
 }
 
@@ -557,7 +610,7 @@ func saveTests() {
             gone.waitUntilExit()
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen)
+            process.arguments = Updater.swapArguments(pid: gone.processIdentifier, app: app, staged: staged, reopen: reopen, updates: root.appendingPathComponent("updates"))
             process.environment = ["PATH": "\(bin.path):/usr/bin:/bin"]
             process.standardError = FileHandle.nullDevice
             try? process.run()

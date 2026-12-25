@@ -10,6 +10,7 @@ import type { Block } from "@/api/client"
 import { useOffline } from "@/api/offline"
 import { Dropdown, MenuRow } from "@/components/fr/Dropdown"
 import { Icon, Seg, Switch } from "@/components/fr/controls"
+import { DOT, Replanning } from "@/components/fr/Replanning"
 import { useKeymap, useKeys } from "@/hooks/useKeys"
 import { nowMin, useDate } from "@/hooks/useClock"
 import { useCalendar, usePaces, useSettings, useStatus } from "@/hooks/queries"
@@ -26,6 +27,7 @@ import { shiftMonth, shownView, switchView } from "@/shell/host"
 import { useShell, type View } from "@/shell/ShellContext"
 import { DayAside } from "./DayAside"
 import { Grid } from "./Grid"
+import { useBlankDays } from "./Loading"
 import { pending } from "./pending"
 import { PickBar } from "./PickBar"
 import { picks, usePicks } from "./picks"
@@ -35,8 +37,9 @@ import { WhatIfBar } from "@/whatif/WhatIfPanel"
 import { BreaksButton } from "@/breaks/BreaksButton"
 import { LightenDialog } from "@/dialogs/Dialogs"
 import { overSentence } from "@/lib/load"
+import { keyWords, useOnLinux } from "@/host"
 import { slippingLine, slippingSaid } from "@/lib/slipping"
-import { BreakLane } from "@/breaks/BreakLane"
+import { BreakLane, useLane } from "@/breaks/BreakLane"
 
 export type { View }
 
@@ -90,7 +93,7 @@ export function PlanPage() {
   return (
     <>
       <Header view={view} first={shown} onView={setView} onStep={step} onToday={() => setFirst(null)} />
-      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} aside={layout.dayAside} />}
+      {view === "month" ? <MonthView at={place} first={shown} onPlace={setPlace} onDay={(d) => setPlace({ view: 1, first: d })} /> : <Days first={shown} view={view} drawer={(drawer || !!event || (whatIfOn && whatIfPanel)) && !drawerOver ? drawerWidth : 0} main={layout.main} aside={layout.dayAside} />}
     </>
   )
 }
@@ -124,43 +127,45 @@ function useNudge(): (by: number) => void {
   }
 }
 
-function Days({ first, view, drawer, aside }: { first: string; view: 1 | 3 | 7; drawer: number; aside: boolean }) {
+function Days({ first, view, drawer, main, aside }: { first: string; view: 1 | 3 | 7; drawer: number; main: number; aside: boolean }) {
   const days = useCalendar(addDays(first, -1), view + 1)
   const planned = useShownPlan(`${first}T00:00`, `${addDays(first, view + 1)}T12:00`)
   const calendar = days.data
   const plan = planned.data
-  const [laneAt, setLaneAt] = useState(340) // the break day's lane's width, as its slider leaves it
+  const line = useLane(main) // between a break day's hours and its list
   const w = useWhatIf()
   const trying = w.on
-  if (!calendar || !plan) {
+  const blank = useBlankDays()
+  const loading = !calendar || !plan
+  if (loading && (days.isError || planned.isError)) {
     return (
       <div className="fr-panel">
-        {(days.isError || planned.isError) && (
-          <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
-            <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
-            <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
-              Try again
-            </button>
-          </div>
-        )}
+        <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 10, padding: 24 }}>
+          <span style={{ color: "var(--color-neutral-300)" }}>Couldn’t read these days.</span>
+          <button className="btn btn-secondary" onClick={() => (days.refetch(), planned.refetch())}>
+            Try again
+          </button>
+        </div>
       </div>
     )
   }
   // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
-  const away = view === 1 ? calendar.days.find((d) => d.date === first)?.vacation : undefined
+  const away = view === 1 ? calendar?.days.find((d) => d.date === first)?.vacation : undefined
   const lane = !!away && away.mode !== "off" && !drawer && !trying
-  const margin = drawer ? drawer + 24 : lane ? laneAt + 24 : view === 1 && aside ? 364 : 12
+  const margin = drawer ? drawer + 24 : lane ? line.width + 24 : view === 1 && aside ? 364 : 12
   return (
     <>
-      <Grid dates={dayRange(first, view)} calendar={calendar} plan={plan} marginRight={margin} />
-      <PickBar plan={plan} />
-      {lane ? <BreakLane date={first} onWidth={setLaneAt} /> : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
+      {/* the same calendar while its days are on their way, so nothing jumps when they come (24 Dec, the user's answer) */}
+      <Grid dates={dayRange(first, view)} calendar={loading ? blank.calendar : calendar} plan={loading ? blank.plan : plan} marginRight={margin} loading={loading} />
+      {!loading && <PickBar plan={plan} />}
+      {lane ? <BreakLane date={first} on={away} line={line} /> : loading ? null : view === 1 && !drawer && aside && !trying && <DayAside date={first} calendar={calendar} plan={plan} />}
     </>
   )
 }
 
 function Header(props: { view: View; first: string; onView: (v: View) => void; onStep: (by: number) => void; onToday: () => void }) {
+  const linux = useOnLinux()
   const { view, first, onView, onStep, onToday } = props
   const { setDialog, drawer, setDrawer, layout } = useShell()
   const keys = useKeymap()
@@ -206,7 +211,7 @@ function Header(props: { view: View; first: string; onView: (v: View) => void; o
         {!below && <WhatIfBar tight={layout.tight || layout.main < WHAT_IF_FULL} />}
         <ShowMenu />
         <PlanMenu views={folded ? { options: views, value: view, onPick: onView, onToday } : undefined} breaks={layout.main < BREAKS_BUTTON_MIN} search={layout.main < SEARCH_BUTTON_MIN} today={!layout.tight && layout.main < BREAKS_WORD_MIN ? onToday : undefined} />
-        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette)})`} onClick={() => setDialog("search")} />}
+        {layout.main >= SEARCH_BUTTON_MIN && <IconButton tour="search" icon="magnifying-glass" label={`Search (${said(keys.palette, linux)})`} onClick={() => setDialog("search")} />}
         {layout.main >= BREAKS_BUTTON_MIN && <BreaksButton square={layout.main < BREAKS_WORD_MIN} />}
         <button
           className="btn btn-icon btn-secondary"
@@ -285,7 +290,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
             </div>
           )}
           <MenuRow icon="flask" label="What if" note="Try changes and see what they cost, kept only if you say" onClick={() => (close(), whatIf.start())} />
-          <MenuRow icon="sparkle" label={`Ask ${ai.name}`} note="Say what you want changed" onClick={() => (close(), askClaude())} />
+          <MenuRow icon="sparkle" label={`Ask ${ai.name}`} note={ai.none ? "Choose an AI first, in Settings" : "Say what you want changed"} onClick={() => (close(), askClaude())} />
           <MenuRow icon="shuffle" label="Other ways" note="Two more ways to plan the same work" onClick={() => (close(), setDialog("ways"))} />
           <MenuRow icon="hand-palm" label="Shove" note="Take back a stretch of time" onClick={() => (close(), setPop(pop === "shove" ? null : "shove"))} />
           <MenuRow icon="gauge" label="Pace" note={paces ? `${paceLabel(paces)} · or take a break` : "Push harder, ease off, or take a break"} onClick={() => (close(), setPop(pop === "pace" ? null : "pace"))} />
@@ -300,6 +305,7 @@ function PlanMenu(props: { views?: { options: typeof VIEWS; value: View; onPick:
 /** personal's title-row toggles, in one menu: the calendars you gave a button and what the filter
  * matches (office hours) stay off the calendar until switched on here. They change what's drawn, not what's planned. */
 function ShowMenu() {
+  const linux = useOnLinux()
   const settings = useSettings().data as Record<string, unknown> | undefined
   const { look, light, setLook } = useLook()
   const toolbar = (settings?.calendar_look as { toolbar?: string[] } | undefined)?.toolbar ?? []
@@ -321,7 +327,7 @@ function ShowMenu() {
   useEffect(() => {
     // ⌥⌘1–9 show or hide the first nine calendars with buttons, in order, as in personal; the rest only here.
     const press = (e: KeyboardEvent) => {
-      if (!(e.altKey && (e.metaKey || e.ctrlKey))) return
+      if (!e.altKey || e.metaKey === e.ctrlKey) return // ⌘, or Ctrl elsewhere, not both: ⌃⌘1–6 are the Mac app's pages
       const name = toolbar[Number(e.code.replace("Digit", "")) - 1]
       if (!name) return
       e.preventDefault()
@@ -356,7 +362,7 @@ function ShowMenu() {
               {/* a long name ends in "…" on its line, whole on hover (27 Nov, a user's notes: "anonymous.dragon.888@gmail.com"
                   ran out of the menu over its shortcut) */}
               <span title={name} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
-              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>⌥⌘{i + 1}</span>}
+              {i < 9 && <span className="fr-kicker" style={{ flex: "none" }}>{keyWords(`⌥⌘${i + 1}`, linux)}</span>}
             </label>
           ))}
         </>
@@ -442,6 +448,9 @@ function Attention({ first, days }: { first: string; days: number }) {
       {lighten && createPortal(<LightenDialog start={lighten.date} days={1} label={FULL_DAY[weekday(lighten.date)]} planned={lighten.planned} usual={lighten.usual} late={late.length} onClose={() => setLighten(undefined)} />, document.body)}
     </>
   )
+  // an icon and a count where its words have no room: on a phone, and in a window too narrow for the Breaks button's word
+  // (25 Dec: at 720 they were squeezed to nothing, the count under "Replanning…", and the date was "Th…")
+  const small = layout.tight || layout.main < BREAKS_WORD_MIN
   if (!lead) return withDialog(solving ? <Replanning tight={layout.tight} /> : null)
   const color = lead.tone === "now" ? "var(--fr-due)" : lead.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-300)"
   const bg = lead.tone === "now" ? "color-mix(in srgb, var(--fr-now) 14%, transparent)" : lead.tone === "mark" ? "color-mix(in srgb, var(--fr-mark) 16%, transparent)" : "color-mix(in srgb, var(--color-text) 6%, transparent)"
@@ -449,25 +458,25 @@ function Attention({ first, days }: { first: string; days: number }) {
     // In a phone's width it's an icon and a count: it keeps them whole, and the title gives way (16 Nov: squeezed to 6px,
     // the pill sat under Show). Wider, its words give way to "Replanning…" beside it: .fr-pill doesn't shrink, and the
     // word was drawn over Day and 3 days (20 Nov, the user's screenshot, What if on)
-    <span ref={box} style={{ position: "relative", minWidth: 0, flex: layout.tight ? "none" : "0 1 auto", display: "flex", alignItems: "center", gap: 6 }}>
-      <button className="fr-pill" data-tour="attention" onClick={() => setOpen(!open)} aria-expanded={open} title={notes.map((n) => n.text).join("\n")} style={{ position: "relative", background: bg, color, cursor: "pointer", flex: "0 100 auto", minWidth: 0, maxWidth: "100%", ...(layout.tight ? { padding: "4px 6px" } : {}) }}>
+    <span ref={box} style={{ position: "relative", minWidth: 0, flex: small ? "none" : "0 1 auto", display: "flex", alignItems: "center", gap: 6 }}>
+      <button className="fr-pill" data-tour="attention" onClick={() => setOpen(!open)} aria-expanded={open} title={notes.map((n) => n.text).join("\n")} style={{ position: "relative", background: bg, color, cursor: "pointer", flex: "0 100 auto", minWidth: 0, maxWidth: "100%", ...(small ? { padding: "4px 6px" } : {}) }}>
         <Icon name={lead.icon} size={13} />
-        {!layout.tight && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.text}</span>}
-        {notes.length > 1 && <span className="tnum" style={{ color: "var(--color-neutral-400)", flex: "none" }}>{layout.tight ? notes.length : `+${notes.length - 1}`}</span>}
+        {!small && <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead.text}</span>}
+        {notes.length > 1 && <span className="tnum" style={{ color: "var(--color-neutral-400)", flex: "none" }}>{small ? notes.length : `+${notes.length - 1}`}</span>}
         {/* a phone's row has no room for one more thing: the dot sits on the note's corner */}
-        {solving && layout.tight && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
+        {solving && small && <span aria-hidden style={{ ...DOT, position: "absolute", top: -2, right: -2 }} />}
       </button>
-      {solving && (layout.tight ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
+      {solving && (small ? <span role="status" className="sr-only">Replanning…</span> : <Replanning tight={false} />)}
       {open && (
         <div className="fr-float fr-scroll-column" style={{ position: "absolute", top: "calc(100% + 6px)", left: shift, zIndex: 20, width: "min(380px, calc(100vw - 24px))", maxHeight: "60vh", overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 2 }}>
           {notes.map((n, i) => (
             <div key={i} style={{ display: "grid", gridTemplateColumns: "18px minmax(0,1fr) auto", gap: 10, alignItems: "start", padding: "8px 8px" }}>
-              <Icon name={n.icon} size={15} style={{ color: n.tone === "now" ? "var(--fr-due)" : n.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
+              <Icon name={n.icon} size={15} style={{ color: n.tone === "now" ? "var(--fr-now)" : n.tone === "mark" ? "var(--fr-warn)" : "var(--color-neutral-400)", marginTop: 2 }} />
               <span style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
                 <span style={{ textWrap: "pretty" }}>{n.text}</span>
                 {n.list?.map((l) => (
                   // Each thing that will be late: what, when it's due, roughly how late; a click opens it.
-                  <button key={l.key} className="fr-plain fr-hover-text" onClick={() => (setOpen(false), l.onOpen())} style={{ display: "flex", flexDirection: "column", gap: 1, textAlign: "left", paddingLeft: 8, boxShadow: "inset 2px 0 0 var(--fr-due)" }}>
+                  <button key={l.key} className="fr-plain fr-hover-text" onClick={() => (setOpen(false), l.onOpen())} style={{ display: "flex", flexDirection: "column", gap: 1, textAlign: "left", paddingLeft: 8, boxShadow: "inset 2px 0 0 var(--fr-now)" }}>
                     <span style={{ fontWeight: 500, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.title}</span>
                     <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-400)" }}>
                       {l.sub}
@@ -490,19 +499,6 @@ function Attention({ first, days }: { first: string; days: number }) {
 
 /** Friday working out a new plan: the dot, and the word when there's room (3 Nov: "add the full replanning to the
  * blue dot if there is space for it"); a narrow window keeps just the dot. */
-function Replanning({ tight }: { tight: boolean }) {
-  // in a full row (What if on, a lateness note) the word gives way, down to the dot, after the note's words have: it
-  // was drawn over Day and 3 days (20 Nov, the user's screenshot)
-  return (
-    <span role="status" title="Replanning…" style={{ flex: "0 1 auto", minWidth: 7, overflow: "hidden", display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--color-accent-200)", whiteSpace: "nowrap" }}>
-      <span aria-hidden style={DOT} />
-      {tight ? <span className="sr-only">Replanning…</span> : <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>Replanning…</span>}
-    </span>
-  )
-}
-
-const DOT = { width: 7, height: 7, flex: "none", borderRadius: "50%", background: "var(--color-accent)", animation: "fr-pulse 1.2s ease-in-out infinite" } as const
-
 const FULL_DAY: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" }
 
 function paceLabel(p: { now_label: string; period_end: string | null }): string {

@@ -29,6 +29,7 @@ import { inARow, type Pick, pickOfBlock, pickOfEvent, picks, shifted, usePicks }
 import { givesTimeToWork, holderOf, layers, sideBySide } from "./layers"
 import { WholeDays } from "./WholeDays"
 import { BreakRow } from "@/breaks/BreakRow"
+import { drew, Reading, SoonInHours } from "./Loading"
 import { useDrawn } from "./drawn"
 import { useTried } from "./tried"
 import { laneBox, LEAST_MIN, type Running, runningSpans, timerLanes } from "./timerLanes"
@@ -41,6 +42,7 @@ interface Props {
   calendar: Schemas["CalendarOut"]
   plan: Schemas["PlanOut"]
   marginRight: number // room for the day view's aside or the to-do drawer
+  loading?: boolean // its days are on their way: shapes where things will be (Loading.tsx)
 }
 
 /** The block an open card is about, in a new plan: itself, or, moved by a replan, the same to-do's nearest to where it
@@ -60,7 +62,7 @@ export function followed(was: Block, blocks: Block[], dates: string[], now: numb
   return its.filter((b) => toMin(b.end) > now).sort((a, b) => far(a) - far(b))[0] ?? itself ?? null
 }
 
-export function Grid({ dates, calendar, plan, marginRight }: Props) {
+export function Grid({ dates, calendar, plan, marginRight, loading = false }: Props) {
   const { drag, begin } = useDragging()
   const { today, selected, select, drawer, event, setEvent, way } = useShell()
   // A way previewed stays for as long as its banner says so (23 Dec, the audit: a replan meanwhile cleared it and the
@@ -128,6 +130,9 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
   const running = runningSpans(timerLanes(timer && nowData?.current_source === "timer" ? { key: "main", title: nowData.current?.title ?? "", seconds: elapsed } : null, status?.alongside ?? [], drift), now)
   // From the wake time to core sleep, stretched for anything earlier or later on these days.
   const axis: Axis = allDay24 ? { startMin: 0, endMin: 1440 } : fitAxis({ startMin: calendar.axis_start_min, endMin: calendar.axis_end_min }, [...fixed, ...plan.blocks, ...sessions, ...mealBlocks, ...running, ...nowSpan(now, dated, dates)], dates)
+  useEffect(() => {
+    if (!loading && !allDay24) drew({ startMin: axis.startMin, endMin: axis.endMin })
+  }, [loading, allDay24, axis.startMin, axis.endMin])
   const panel = useRef<HTMLDivElement>(null)
   useGlide(panel, plan, dates.join())
   // All 24 hours open at the wake time, as a paper calendar opens at the morning.
@@ -149,7 +154,8 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
     <div
       ref={panel}
       className="fr-panel"
-      data-tour="calendar"
+      data-tour={loading ? undefined : "calendar"}
+      aria-busy={loading}
       // What if: the week framed in the accent while it shows changes not made, as Docs frames a suggestion.
       style={{ overflowY: "auto", position: "relative", marginRight, ...(trying ? { boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--color-accent) 55%, transparent)" } : {}) }}
     >
@@ -162,7 +168,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
         <BreakRow days={calendar.days} dates={dates} />
         {lanes && <DueRow dues={calendar.dues} dates={dates} cols={cols} />}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: cols, padding: `10px 0 ${dockRoom(150)}` }}>
+      <div style={{ display: "grid", gridTemplateColumns: cols, padding: `10px 0 ${dockRoom(150)}`, pointerEvents: loading ? "none" : undefined }}>
         <div style={{ position: "relative", height }}>
           {hourMarks(axis).map((m) => (
             <div key={m.top} className="tnum" style={{ position: "absolute", right: 10, top: m.top * PX, transform: "translateY(-50%)", fontSize: 11, color: "var(--color-neutral-500)" }}>
@@ -170,7 +176,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
             </div>
           ))}
         </div>
-        {dates.map((date) => {
+        {dates.map((date, column) => {
           // An event you're going to, under the work; one you're skipping (or that work takes), over it, at the side,
           // where it can still be clicked to go after all (30 Oct)
           const fixedBox = (p: Placed<Item & { start: string; end: string }>, aside = false, over: Over[] = []) => {
@@ -216,7 +222,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
           return (
             <div
               key={date}
-              data-top-min={toMin(date) + axis.startMin}
+              data-top-min={loading ? undefined : toMin(date) + axis.startMin} // nothing is dropped or made on hours not read yet
               onPointerDown={(e) => {
                 if (e.target !== e.currentTarget) return
                 begin(e, { ...selectionFrom(minuteAt(e)), itemId: null, blockKey: null, title: "" })
@@ -237,11 +243,12 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                 boxShadow: "inset 1px 0 0 color-mix(in srgb, var(--color-text) 5%, transparent)",
               }}
             >
+              {loading && <SoonInHours column={column} />}
               {/* a break's nights aren't planned, unless it keeps your sleep schedule */}
               {(!onBreak.has(date) || onBreak.get(date)?.keep_sleep) && <Nights date={date} days={days} axis={axis} />}
               {layout(notGoing, date, axis).map((p) => fixedBox(p))}
               {placed.events.map((p) => fixedBox(p, false, coverings))}
-              {event && !event.allDay && layout([event], date, axis).map((p) => <DraftBox key="draft" p={p} title={event.title} />)}
+              {event && !event.allDay && !loading && layout([event], date, axis).map((p) => <DraftBox key="draft" p={p} title={event.title} />)}
               {work.map((p) =>
                 p.item.key.startsWith("M") ? (
                   // A meal you ate: a done Lunch where you had it, opening Insights → Meals to change it.
@@ -265,7 +272,7 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
                   selected={p.item.key === selected?.key || pickedKeys.has(p.item.key)}
                   done={p.item.state === "done" || (toMin(p.item.end) <= now && !open.has(p.item.item_id))}
                   look={p.item.key.startsWith("S") ? "sitting" : p.item.state === "missed" ? "missed" : undefined}
-                  movedFrom={tried ? tried.moved.get(p.item.item_id) : moved.get(p.item.key)}
+                  movedFrom={(tried?.moved ?? moved).get(p.item.key)}
                   inside={heldIn(p.item)}
                   tried={lookOf(p.item.item_id)}
                   today={today}
@@ -300,21 +307,25 @@ export function Grid({ dates, calendar, plan, marginRight }: Props) {
           )
         })}
       </div>
+      {loading && <Reading key={dates[0]} what={dates.length === 1 ? "day" : dates.length === 7 ? "week" : "days"} />}
     </div>
   )
 }
 
+const TWO_LINES = 42 // px: two lines of 12px type and the box's padding
+
 /** What you're timing, from when you started to now: drawn from the timer itself, so it shows even when the plan
  * has no quarter hour for it (a few minutes before class). */
 function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; top: number; seconds: number; shown: number; lane: number; lanes: number }) {
-  const minutes = shown // the minutes of it in this column
+  const height = Math.max(LEAST_MIN, shown) * PX // the minutes of it in this column
+  const under = lanes > 1 && height >= TWO_LINES // in part of the column its time left no room for a title beside it
   return (
     <div
       style={{
         position: "absolute",
         ...laneBox(lane, lanes),
         top,
-        height: Math.max(LEAST_MIN, minutes) * PX,
+        height,
         zIndex: 1,
         pointerEvents: "none",
         borderRadius: 6,
@@ -329,9 +340,9 @@ function TimerBox({ title, top, seconds, shown, lane, lanes }: { title: string; 
       }}
     >
       {/* a long title ends in an ellipsis, so its time always shows (23 Dec, the audit: a narrow column cut both) */}
-      <span data-timer-lane={lane} style={{ display: "flex" }}>
+      <span data-timer-lane={lane} style={{ display: "flex", flexDirection: under ? "column" : "row" }}>
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>● {title}</span>
-        <span className="tnum" style={{ flex: "none", whiteSpace: "pre" }}>{` · ${hms(seconds)}`}</span>
+        <span className="tnum" style={{ flex: "none", whiteSpace: "pre" }}>{under ? hms(seconds) : ` · ${hms(seconds)}`}</span>
       </span>
     </div>
   )

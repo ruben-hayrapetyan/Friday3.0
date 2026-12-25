@@ -11,7 +11,9 @@ export function Icon({ name, size, fill, style }: { name: string; size?: number;
 export interface Option<T> {
   value: T
   label: ReactNode
+  name?: string // what it's called in full, where its label is shortened (To-do's lists on a phone)
   hint?: ReactNode // under its label, in the open list only (a calendar's account)
+  note?: ReactNode // under that, what picking it would do that you'd want to know first (24 Dec: what stays behind)
 }
 
 /** A segmented control: one of a few options. */
@@ -27,9 +29,9 @@ export function Seg<T extends string | number>(props: {
   return (
     <div className={`fr-seg ${size ?? ""} ${onBg ? "on-bg" : ""}`} role="group" aria-label={label}>
       {options.map((o) => {
-        const option = typeof o === "object" ? o : { value: o, label: String(o) }
+        const option: Option<T> = typeof o === "object" ? o : { value: o, label: String(o) }
         return (
-          <button key={String(option.value)} aria-pressed={option.value === value} onClick={() => onPick(option.value)}>
+          <button key={String(option.value)} aria-label={option.name} aria-pressed={option.value === value} onClick={() => onPick(option.value)}>
             {option.label}
           </button>
         )
@@ -69,10 +71,11 @@ export function Menu<T extends string>(props: { options: readonly Option<T>[]; v
                 button.current?.focus()
               }}
             >
-              {o.hint ? (
+              {o.hint || o.note ? (
                 <span className="fr-menu-option">
                   <span>{o.label}</span>
-                  <span className="fr-menu-hint">{o.hint}</span>
+                  {o.hint && <span className="fr-menu-hint">{o.hint}</span>}
+                  {o.note && <span className="fr-menu-hint">{o.note}</span>}
                 </span>
               ) : (
                 <span>{o.label}</span>

@@ -11,16 +11,18 @@ const settle = async (check, what, ms = 30_000) => {
 }
 const local = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
 
-/** A block of work coming up that's on the page, opened in its card. */
+/** A block of work coming up that's on the page, opened in its card; the page has its blocks a moment after it opens. */
 const openBlock = async ({ q, evaluate, has }, wanted = () => true) => {
-  for (const b of (await q("plan")).blocks) {
-    if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < new Date(Date.now() + 3_600_000) || !(await wanted(b))) continue
-    if (!(await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`))) continue
-    await evaluate(`document.querySelector('[data-block-key="${b.key}"]').click()`)
-    await has(b.title, ".fr-block-card")
-    return b
-  }
-  throw new Error("no block of work coming up on the page")
+  let found
+  await settle(async () => {
+    for (const b of (await q("plan")).blocks) {
+      if (b.pinned || b.fixed || b.background || MEALS.test(b.title) || new Date(b.start) < Date.now() + 3_600_000) continue
+      if ((await evaluate(`!!document.querySelector('[data-block-key="${b.key}"]')`)) && (await wanted(b))) return (found = b)
+    }
+  }, "a block of work coming up on the page")
+  await evaluate(`document.querySelector('[data-block-key="${found.key}"]').click()`)
+  await has(found.title, ".fr-block-card")
+  return found
 }
 
 export default [
@@ -38,7 +40,7 @@ export default [
   {
     name: "Try elsewhere offers the cheapest other place; Move there moves it, and History says it was pinned",
     async run(t) {
-      const { open, click, has, q, c, planned, expect } = t
+      const { open, click, has, until, q, c, planned, day, expect } = t
       await planned()
       await open("/")
       const b = await openBlock(t, async (x) => !!(await q("why_not", { key: x.key })).to_start)
@@ -53,7 +55,10 @@ export default [
       await open("/")
       const moved = (await q("plan")).blocks.find((x) => x.item_id === b.item_id && x.pinned === "preferred")
       expect(moved, "the moved block isn't in the plan")
-      await t.evaluate(`document.querySelector('[data-block-key="${moved.key}"]')?.click()`)
+      // Tuesday always here (run.mjs), so Sunday is five days on: a place after it is in the next week's page
+      if (moved.start.slice(0, 10) > day(5)) await click("Next")
+      await until(`!!document.querySelector('[data-block-key="${moved.key}"]')`, 30_000, `${b.title} at its new place on the page`)
+      await t.evaluate(`document.querySelector('[data-block-key="${moved.key}"]').click()`)
       await has(b.title, ".fr-block-card")
       await click("History")
       await has("Pinned · You", ".fr-block-card")

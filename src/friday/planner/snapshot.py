@@ -200,7 +200,12 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         items=items,
         dependencies=tuple(
             (r["item_id"], r["depends_on_id"], r["fraction"], r["lag_min"])
-            for r in rows(conn, "SELECT * FROM dependencies WHERE user_id = ?", [user_id])
+            for r in rows(  # but what an event that's over, or gone, waited for
+                conn,
+                "SELECT * FROM dependencies WHERE user_id = ? AND item_id NOT IN (SELECT id FROM items WHERE "
+                "user_id = ? AND when_kind = 'fixed' AND (status != 'todo' OR end_utc <= ?))",
+                [user_id, user_id, format_utc(now_utc)],
+            )
         ),
         pins=tuple(
             PinRow(r["id"], r["item_id"], parse_utc(r["start_utc"]), parse_utc(r["end_utc"]), r["kind"])
@@ -442,6 +447,9 @@ EVENTS_GOING = "events_going"  # kv: the events marked free in their calendar th
 # kv: titles of events you go to, never offered to skip (What gives; rating.event_going). Kept in events_going too
 # before 24 Nov, where ids and titles mixed and sorting them crashed: each reads its own kind from there as well.
 EVENTS_YOU_GO_TO = "events_you_go_to"
+# kv: the whole-day events you skip that kept their day from work, by id: going again, they keep it again (24 Dec, the
+# user's answer; rating.event_choice). One that never kept its day has nothing to skip.
+EVENTS_SKIPPED = "events_skipped"
 
 
 def going_ids(conn: sqlite3.Connection, user_id: int = 1) -> set[int]:

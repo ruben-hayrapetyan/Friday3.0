@@ -1,0 +1,52 @@
+#!/bin/bash
+# The app menu's Friday as the .deb and .rpm install it (Linux/packages.sh), for each person on the computer: their first
+# time, and after a newer package, it puts Friday in their own folder from the package (setup.sh, as the install line
+# does); then it opens it. From then on Friday updates itself there, and their own app-menu entry opens it directly.
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+ROOT="${FRIDAY_APP_ROOT:-$HOME/.local/share/friday-app}"
+newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+tell() {
+  echo "$1" >&2
+  command -v notify-send >/dev/null && notify-send -a Friday -i "$HERE/friday.png" Friday "$1" 2>/dev/null
+}
+
+whole() {  # all of a Friday in their folder: one cut short is put in again
+  [ -x "$ROOT/friday-open" ] && [ -s "$ROOT/current/VERSION" ] && [ -x "$ROOT/current/run.sh" ] \
+    && [ -x "$ROOT/current/friday/python/bin/python3.12" ]
+}
+# One at a time: a second click while the first is still getting Friday ready waits for it, then opens it (22 Dec: the
+# two together left half a Friday for good)
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+mkdir -p "$CACHE" && exec 9>"$CACHE/friday-setup.lock" && flock 9
+# newer than theirs, and than the package put in before: a lower number here since is everyone's version, for someone who
+# left the test users (friday-open asks the same). Not one that didn't start here and was put back (start.sh)
+wanted() {
+  newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION" 2>/dev/null)" \
+    && newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)" \
+    && [ "$(readlink "$ROOT/failed" || cat "$ROOT/failed" 2>/dev/null)" != "$(cat "$HERE/VERSION")" ]
+}
+if ! whole || wanted; then
+  # taking the package off takes the Friday it put in, not one from the terminal (removing)
+  OURS=false
+  if [ ! -e "$ROOT/uninstall.sh" ] || [ -e "$ROOT/from-package" ]; then OURS=true; fi
+  tell "Getting Friday ready for you. This takes about half a minute, once."
+  WORK="$(mktemp -d "$CACHE/friday-setup.XXXXXX")" || exit 1
+  trap 'rm -r "$WORK"' EXIT
+  # setup.sh says why it couldn't on its last line
+  if ! tar -xzf "$HERE/friday.tar.gz" -C "$WORK" || ! "$WORK"/friday-*/setup.sh --no-open >"$WORK/said.txt" 2>&1; then
+    tell "$(tail -1 "$WORK/said.txt" 2>/dev/null || echo "Friday couldn't be unpacked: is the disk full?")"
+    whole || exit 1  # else the one they had opens
+  else
+    cat "$HERE/VERSION" > "$ROOT/package-version"
+  fi
+  if $OURS && [ -d "$ROOT" ]; then : > "$ROOT/from-package"; fi
+  rm -r "$WORK"
+  trap - EXIT
+elif newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/package-version" 2>/dev/null)" \
+  && ! newer "$(cat "$HERE/VERSION")" "$(cat "$ROOT/current/VERSION")"; then
+  cat "$HERE/VERSION" > "$ROOT/package-version"  # not needed, and seen all the same (friday-open says why)
+fi
+exec 9>&-
+export FRIDAY_FROM_PACKAGE=1
+exec "$ROOT/friday-open" "$@"

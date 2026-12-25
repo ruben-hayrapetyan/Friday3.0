@@ -3,35 +3,31 @@
 // wants the calendar vs the todo list and the position of that slider shouldn't affect other lisders' positions wether
 // it is activly being shown or not)"). Where the day's own panel (plan/DayAside.tsx) goes on other days: always open,
 // narrowed by its slider, never closed; the slider's place is its own (lib/split.ts), apart from the to-do drawer's.
-import { useEffect, useRef, useState } from "react"
+import { useRef } from "react"
+import type { Schemas } from "@/api/client"
 import { dockRoom } from "@/now/dockRoom"
 import { laneWidth, type SplitSpec, useSplit } from "@/lib/split"
-import { BreakDayList, useBreakDay } from "./BreakDay"
+import { BreakDayList } from "./BreakDay"
 import { dayWords } from "./words"
 
 export const LANE: SplitSpec = { key: "break-day", fallback: 0.42, min: 240, maxShare: 0.6 }
 const STEP = 0.03 // a key press moves the line 3% of the width
 
-/** The lane, at the calendar's right, `onWidth` told its width so the hours leave it room. */
-export function BreakLane({ date, onWidth }: { date: string; onWidth: (px: number) => void }) {
-  const { share, set, reset } = useSplit(LANE)
+/** The line between the hours and the list, on a page `main` wide: where it is, and moving it. The page works it out,
+ * for the hours to leave the list its room from the first moment: measured once drawn, the list had 340 px of a phone's
+ * 390 kept for it till the day's plan came (25 Dec). */
+export function useLane(main: number) {
+  const total = main - 24
+  const split = useSplit(LANE)
+  return { ...split, total, width: laneWidth(LANE, split.share, total) }
+}
+
+/** The lane, at the calendar's right; `on` is the break as the calendar has it. */
+export function BreakLane({ date, on, line: { share, set, reset, total, width } }: { date: string; on: Schemas["VacationDay"]; line: ReturnType<typeof useLane> }) {
   const box = useRef<HTMLElement>(null)
-  const [total, setTotal] = useState(0)
-  const v = useBreakDay(date).data?.vacation
-  useEffect(() => {
-    const parent = box.current?.parentElement
-    if (!parent) return
-    const measure = () => setTotal(parent.clientWidth - 24)
-    measure()
-    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure)
-    watch?.observe(parent)
-    return () => watch?.disconnect()
-  }, [])
-  const width = total > 0 ? laneWidth(LANE, share, total) : 340 // before it's measured: the day panel's width
-  useEffect(() => onWidth(width), [width, onWidth])
   const drag = (e: React.PointerEvent) => {
     const parent = box.current?.parentElement
-    if (!parent || total <= 0) return
+    if (!parent) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const right = parent.getBoundingClientRect().right - 12
     const move = (ev: PointerEvent) => set((right - ev.clientX) / total)
@@ -49,7 +45,7 @@ export function BreakLane({ date, onWidth }: { date: string; onWidth: (px: numbe
     <section
       ref={box}
       role="region"
-      aria-label={`${v?.name ?? "A break"}, ${dayWords(date)}: the day's list`}
+      aria-label={`${on.name}, ${dayWords(date)}: the day's list`}
       className="fr-scroll-column"
       style={{ position: "absolute", right: 12, top: 60, bottom: 0, width, zIndex: 5, display: "flex", flexDirection: "column", gap: 12, padding: `14px 16px ${dockRoom(120)}`, overflowY: "auto", background: "var(--color-surface)", borderRadius: "var(--radius-lg) var(--radius-lg) 0 0" }}
     >
@@ -68,7 +64,7 @@ export function BreakLane({ date, onWidth }: { date: string; onWidth: (px: numbe
         onDoubleClick={reset}
         style={{ position: "absolute", left: -10, top: 0, bottom: 0, width: 12, cursor: "col-resize", touchAction: "none" }}
       />
-      <BreakDayList date={date} />
+      <BreakDayList date={date} on={on} />
     </section>
   )
 }

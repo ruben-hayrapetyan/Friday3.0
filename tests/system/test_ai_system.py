@@ -117,8 +117,12 @@ def system(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Friday, O
     ollama.stop()
 
 
-def test_1_a_new_user_starts_with_claude_and_no_ai_ready(system: tuple[Friday, Ollama]) -> None:
+def test_1_a_new_user_starts_with_none_and_claude_says_what_it_needs(system: tuple[Friday, Ollama]) -> None:
     friday, _ = system
+    state = friday.q("inbox")["llm"]
+    assert (state["provider"], state["ready"]) == ("none", False)  # nothing asked until one is chosen (24 Dec)
+    assert state["why"] == "No AI is chosen: choose one in Settings → Integrations → AI"
+    friday.c("settings_set", key="llm", value={"provider": "claude"})
     state = friday.q("inbox")["llm"]
     assert (state["provider"], state["ready"]) == ("claude", False)  # no claude command, no key: said, not hidden
     assert "Anthropic API key" in state["why"]

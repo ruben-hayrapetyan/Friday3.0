@@ -188,3 +188,34 @@ def test_every_other_week_starts_with_the_coming_one(tmp_path: Path, now: str, t
     assert [r[:9] for r in released][:3] == first
     if "due" in text:
         assert [d[:9] for d in came_due][:3] == first
+
+
+# 24 Dec, the user's answers, saved as read (the readings are in tests/core/test_quickadd_hours_and_work.py).
+
+
+def test_a_party_from_ten_to_one_is_over_after_midnight(app: App) -> None:
+    item = app.do("add", text="party fri 10pm-1")["item"]
+    assert (item["title"], item["start"], item["end"]) == ("party", "2026-12-25T22:00", "2026-12-26T01:00")
+
+
+def test_a_lab_every_thursday_is_on_the_calendar_from_one_to_four(app: App) -> None:
+    app.do("add", text="Lab every Thursday 1-4")
+    made = app.table("items")
+    assert {(i["title"], i["preset"], i["when_kind"]) for i in made} == {("Lab", "Class", "fixed")}
+    assert [(local(i["start_utc"]), local(i["end_utc"])) for i in made][:2] == [
+        ("Thu 12-24 13:00", "Thu 12-24 16:00"),
+        ("Thu 12-31 13:00", "Thu 12-31 16:00"),
+    ]
+
+
+def test_ten_hours_of_an_essay_are_work_due_then(app: App) -> None:
+    item = app.do("add", text="essay 10h Mon 3pm")["item"]
+    assert (item["title"], item["preset"], item["due"], item["start"]) == (
+        "essay",
+        "Assignment",
+        "2026-12-28T15:00",
+        None,
+    )
+    assert app.table("items")[0]["duration_units"] == 40
+    exam = app.do("add", text="exam 3h mon 9am")["item"]
+    assert (exam["start"], exam["end"]) == ("2026-12-28T09:00", "2026-12-28T12:00")

@@ -8,7 +8,7 @@ import pytest
 
 from friday.commands.fetching import sync
 from friday.core.items import FieldError
-from tests.commands.helpers import App, new_app
+from tests.commands.helpers import App, new_app, with_claude
 from tests.ingest.fakes import FEED, FakeClient
 
 NOTHING = {"is_syllabus": False, "items": []}
@@ -16,7 +16,7 @@ NOTHING = {"is_syllabus": False, "items": []}
 
 @pytest.fixture
 def app(tmp_path: Path) -> App:
-    return new_app(tmp_path)
+    return with_claude(new_app(tmp_path))
 
 
 @pytest.fixture

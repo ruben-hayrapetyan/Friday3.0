@@ -742,6 +742,20 @@ const newestPlan = (client: QueryClient, id: number) =>
     .filter((q) => (q.state.data as Plan | undefined)?.fixed?.some((f) => f.id === id))
     .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0] as Query<Plan> | undefined
 
+/** A whole-day event's answer, and the way back (24 Dec, the user's answer: one you skipped said nothing of it). */
+function WholeDayChoice({ skipping, onPick }: { skipping: boolean; onPick: (choice: Choice) => void }) {
+  return (
+    <div role="group" aria-label="Whether you're going" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <span role="status" style={{ flex: 1 }}>
+        {skipping ? "You're skipping it." : "You're going."}
+      </span>
+      <button className="btn btn-secondary" onClick={() => onPick(skipping ? "going" : "skip")}>
+        {skipping ? "I'm going" : "Skip it"}
+      </button>
+    </div>
+  )
+}
+
 /** What you'll do in an event's time, as two big choices (11 Nov: "make the UI for choosing an event or whether to
  * work through it nicer"): go, and work keeps off it; or work through it, its time Friday's for any work (it stays on
  * your calendar). Working through it, a to-do can have the time first, if you like: none is needed. An optional event
@@ -775,6 +789,7 @@ function EventChoice({ event, read }: { event: Item; read: number }) {
     // optional event (gym) is kept, or Friday's to give again, by the same change, so one undo takes it all back.
     chosen.say(choice, save())
   }
+  if (wholeDay(event) && !optional && !event.holds) return <WholeDayChoice skipping={now === "skip"} onPick={pick} />
   const line = { display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 12, color: "var(--color-neutral-300)" } as const
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

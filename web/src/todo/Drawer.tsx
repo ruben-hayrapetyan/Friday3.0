@@ -22,6 +22,7 @@ import { nextBlocks, nextOccurrences, withoutStepProjects } from "@/lib/todo"
 import { StepsHeading, useProjectOf } from "@/projects/StepOf"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
+import { keep } from "@/lib/windowKeeps"
 import { Dropdown } from "@/components/fr/Dropdown"
 import { BulkBar, menuOpen, pickWith } from "./Bulk"
 import { ADD_BOX } from "./focusAdd"
@@ -77,7 +78,7 @@ export function Drawer() {
   const { today, setDrawer } = useShell()
   const navigate = useNavigate()
   const [by, setByState] = useState<View>(() => (VIEWS as readonly string[]).includes(localStorage.getItem(VIEW_KEY) ?? "") ? (localStorage.getItem(VIEW_KEY) as View) : "Due")
-  const setBy = (v: View) => (setByState(v), localStorage.setItem(VIEW_KEY, v))
+  const setBy = (v: View) => (setByState(v), keep(VIEW_KEY, v))
   const [sort, setSort] = useState<SortBy>("Next up")
   const read = useItems()
   const items = withoutStepProjects(read.data ?? []) // a project made of steps isn't a to-do (proposal (h))
@@ -150,7 +151,7 @@ export function Drawer() {
         {groups.map((g) => (
           <div key={g.name} style={{ display: "flex", flexDirection: "column", ...(g.red ? { borderLeft: "2px solid var(--fr-now)", paddingLeft: 4 } : {}) }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 4px" }}>
-              <span style={{ fontSize: 12, color: g.red ? "var(--fr-now)" : "var(--color-neutral-400)", fontWeight: g.red ? 600 : undefined }}>{g.name}</span>
+              <span style={{ fontSize: 12, color: g.red ? "var(--fr-due)" : "var(--color-neutral-400)", fontWeight: g.red ? 600 : undefined }}>{g.name}</span>
               <span className="tnum" style={{ fontSize: 11, color: "var(--color-neutral-500)" }}>
                 {g.items.length}
               </span>
