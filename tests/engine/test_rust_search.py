@@ -259,7 +259,8 @@ def what_friday_says() -> list:
 def test_friday_plans_the_same_with_no_numba_at_all() -> None:
     """The whole of it, in a Python of its own where numba can't be loaded and no thread or other program started, as in
     a browser: the big searches by Rust, the small helpers beside them in plain Python."""
-    env = os.environ | {"FRIDAY_SEARCH_LIB": str(rust_search.library())}
+    built = str(rust_search.library())  # named both ways: it can't build one, and this file asks for one as it's read
+    env = os.environ | {"FRIDAY_SEARCH_LIB": built, "FRIDAY_SEARCH_BUILT": built}
     said = subprocess.run([sys.executable, "-W", "error::RuntimeWarning", "-c", WITHOUT_NUMBA], capture_output=True,
                           text=True, cwd=ROOT, env=env, check=False)  # fmt: skip
     assert said.returncode == 0, said.stderr[-2000:]
