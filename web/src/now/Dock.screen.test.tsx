@@ -114,6 +114,11 @@ describe("timing something", () => {
     // Dinner 7:30pm" over "about 1h left")
     expect((await inDock().findByText(/· then Lab report/)).textContent).toMatch(new RegExp(`^· until ${clock(end)} · then Lab report`))
     expect(inDock().getAllByText(/ left\b/).length).toBe(1) // the work's, by its estimate
+    // ending when the next begins, or by a reckoning after it (timing what isn't planned now), the next one's time says it
+    for (const later of [0, 46]) {
+      await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, 30 + later) }, next: was.next && { ...was.next, start: at(local, 30) } }))
+      expect((await inDock().findByText(/· then Lab report/)).textContent).toMatch(/^· then Lab report/)
+    }
     await sayNow(client, (was, local) => ({ then_same: false, current: was.current && { ...was.current, end: at(local, -5) } }))
     expect(await inDock().findByText(/· past its time · then Lab report/)).toBeTruthy()
     await friday.c("stop", { id: a.item_id })
