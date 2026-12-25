@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Help · Friday</title>
-<meta name="description" content="Getting Friday onto your Mac and getting started.">
+<meta name="description" content="Getting Friday onto your Mac and your iPhone, and getting started.">
 <link rel="canonical" href="https://friday-scheduler.com/help.html">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="48x48" href="/images/icon-48.png">
@@ -80,11 +80,27 @@
 <h2 id="ai">Connecting an AI</h2>
 <p>In Settings → Integrations → AI, choose the AI you use: Claude, OpenAI or Gemini (through their own command on
   your Mac, such as <code>claude</code>, or an API key), Grok, Muse, another service that speaks OpenAI's API, or a
-  model running on your Mac. Friday asks none, not even Claude Code on your Mac, until you choose one, and you can go back
-  to None any time. Google's <code>agy</code> command isn't given your mail, because other programs on your Mac could see
+  model running on your Mac. Friday asks none, not even Claude Code on your computer, until you choose one, and you can go back
+  to None any time. Google's <code>agy</code> command isn't given your mail, because other programs on your computer could see
   its text: for mail, ask Gemini through an API key, or choose another AI. Asking in words and
   reading your mail, syllabi and Slack messages need an AI, and on its own it sorts your events by their names; planning
   and everything else work without one. <a href="/privacy.html#ai">What your AI gets, and when</a>.</p>
+
+<h2 id="iphone">Friday on your iPhone</h2>
+<ol>
+  <li>Have Friday on your Mac (above), with your Mac signed into iCloud.</li>
+  <li>On your iPhone (iOS 26 or later), signed into the same Apple Account, get Friday for iPhone from the App
+    Store.</li>
+  <li>Open it. It finds Friday on your Mac through your iCloud, and your plan shows in a minute or two. On your Mac,
+    Settings → Phone then says "Linked through iCloud" and when it last synced.</li>
+</ol>
+<p><a class="badge" href="https://apps.apple.com/app/id6846520990"><img src="/images/app-store-badge.svg" alt="Download on the App Store" width="132" height="44"></a></p>
+<p>Your Mac does the planning, so it needs to be on, with Friday open, for your phone to get a new plan. Until then
+  your phone shows the last one and says when your Mac planned it, and what you do on your phone reaches your Mac the
+  next time both are online.</p>
+<p>If your phone says it can't reach iCloud, check that both are signed into iCloud with the same Apple Account
+  (Settings on your iPhone, System Settings on your Mac). No Mac yet? The app shows a sample week to try, kept on your
+  phone.</p>
 
 <h2 id="data">Where your data is</h2>
 <p>Everything Friday knows is in <code>~/Library/Application Support/Friday</code> on your Mac, with a backup made
@@ -109,7 +125,7 @@
 </div></main>
 
 <footer class="site"><div class="wrap">
-  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">Friday · free, its code open to read</span>
+  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18"><span>Friday · free, <a class="code" href="https://github.com/ruben-hayrapetyan/Friday3.0">its code open to read on GitHub</a></span></span>
   <a href="/features.html">Features</a>
   <a href="/help.html">Help</a>
   <a href="/whats-new.html">What's new</a>
@@ -117,6 +133,7 @@
   <a href="/contact.html">Contact</a>
   <a href="/terms.html">Terms</a>
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
+  <p class="credit">Apple, the Apple logo, iPhone, Mac, iCloud and macOS are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple Inc., registered in the U.S. and other countries.</p>
 </div></footer>
 <script src="/download.js"></script>
 <script src="/site.js"></script>

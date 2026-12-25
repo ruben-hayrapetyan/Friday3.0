@@ -1,5 +1,5 @@
 title: Friday
-description: Friday is a free Mac app that plans your work into the gaps in your week, around class, work, meals and sleep, and plans again when something changes. Your plans live on your Mac.
+description: Friday is a free Mac app that plans your work into the gaps in your week, around class, work, meals and sleep, and plans again when something changes. Your plans live on your Mac, and Friday for iPhone shows them on your phone.
 wrap: no
 ---
 <!doctype html>
@@ -9,7 +9,7 @@ wrap: no
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Friday</title>
-<meta name="description" content="Friday is a free Mac app that plans your work into the gaps in your week, around class, work, meals and sleep, and plans again when something changes. Your plans live on your Mac.">
+<meta name="description" content="Friday is a free Mac app that plans your work into the gaps in your week, around class, work, meals and sleep, and plans again when something changes. Your plans live on your Mac, and Friday for iPhone shows them on your phone.">
 <!-- Google shows a site's icon only at a multiple of 48 pixels square (H181) -->
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="48x48" href="/images/icon-48.png">
@@ -64,7 +64,10 @@ wrap: no
       <a class="button" href="{{dmg}}" download data-download>Download for Mac</a>
       <a class="button ghost" href="#how">See how it plans</a>
     </div>
-    <p class="specs">Free · Version {{version}} · Apple silicon, macOS 14 or later · <a href="/terms.html">Terms</a></p>
+    <p class="specs" data-not-linux>Free · Version {{version}} · Apple silicon, macOS 14 or later · <a href="#iphone">iPhone too</a> · <a href="/terms.html">Terms</a></p>
+{{#linux}}
+    <p class="specs" data-for-linux hidden>Free · Version {{version}} · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>
+{{/linux}}
     <p class="other" data-download-other hidden></p>
 
     <div class="stage" id="how">
@@ -164,7 +167,7 @@ wrap: no
     <div class="section-head reveal">
       <p class="eyebrow">Everything around the plan</p>
       <h2>It plans, so you can just do.</h2>
-      <p>Friday handles the when. It asks you only what it can't work out, and never with a notification.</p>
+      <p>Friday handles the when. It asks you only what it can't work out, and only once.</p>
     </div>
     <div class="tiles">
       <div class="tile reveal">
@@ -177,7 +180,7 @@ wrap: no
       </div>
       <div class="tile reveal">
         <h3>Asks only what it can't know</h3>
-        <p>No notifications. What only you can decide waits in the Inbox, with a count.</p>
+        <p>What only you can decide waits in the Inbox, with a count. It tells you once, or not at all if you'd rather.</p>
         <div class="ui">
           <div class="ask"><span>Did you finish <b>SPAN Lab Report</b>?</span><span class="btns"><span>Done</span><span>Not yet</span></span></div>
           <div class="ask"><span>Keep <b>"readings in the morning"</b> as a rule?</span><span class="btns"><span>Keep</span><span>No</span></span></div>
@@ -219,6 +222,29 @@ wrap: no
     </div>
   </div></section>
 
+  <section class="band" id="iphone"><div class="wrap iphone-row">
+    <div class="reveal">
+      <p class="eyebrow">Friday for iPhone</p>
+      <div class="section-head"><h2>Your plan, on your phone.</h2></div>
+      <p>Your Mac does the planning. Your iPhone shows what it planned: your day, your to-dos and the Inbox's
+        questions. What you do there goes back to your Mac: tick something off, start a timer, answer a question, or
+        add a to-do the moment you think of it. Your timer stays on the Lock Screen while it runs, and widgets show
+        what's on now and next.</p>
+      <p>It links through your own iCloud, so there's nothing to set up: sign in to the same Apple Account on both,
+        and open it.</p>
+      <a class="badge" href="{{iphone_app}}"><img src="/images/app-store-badge.svg" alt="Download on the App Store" width="132" height="44"></a>
+      <p class="iphone-specs">Free · iOS 26 or later · works with Friday on your Mac</p>
+    </div>
+    <div class="phones reveal">
+      <img src="/images/iphone-day.jpg" width="600" height="1304" loading="lazy"
+           alt="Friday for iPhone showing a Thursday: a chemistry lab, an advising appointment, a research paper, dinner and the gym, with a timer running on math homework">
+      <img src="/images/iphone-todo.jpg" width="600" height="1304" loading="lazy"
+           alt="Friday for iPhone's To-do: assignments, each with how long it takes and when it's due">
+      <img src="/images/iphone-now.jpg" width="600" height="1304" loading="lazy"
+           alt="A timer on math homework in Friday for iPhone: 45 minutes of 1 hour 30 done and 45 left, with Pause and Done">
+    </div>
+  </div></section>
+
   <section class="band"><div class="wrap town-row">
     <img class="town reveal" src="/images/town.jpg" width="1456" height="837" loading="lazy"
          alt="A pixel-art town on an autumn morning: a character waves from the sidewalk beside a card that says 'Let's walk through your week.'">
@@ -241,19 +267,26 @@ wrap: no
     </div>
     <div class="facts reveal">
       <div><b>No account</b><p>Nothing to sign up for. Download it and open it.</p></div>
-      <div><b>No Friday server</b><p>Your tasks, plans and calendars are kept in a folder on your Mac, not with us.</p></div>
-      <div><b>Free</b><p>Free to download and use, and its code is open to read, so anyone can see what it does.</p></div>
+      <div><b>No Friday server</b><p>Your tasks, plans and calendars are kept in a folder on your Mac, not with us. Friday for iPhone reads them through your own iCloud.</p></div>
+      <div><b>Free</b><p>Free to download and use, and <a href="{{code}}">its code is open to read</a>, so anyone can see what it does.</p></div>
     </div>
   </div></section>
 
   <section class="band"><div class="wrap">
     <div class="section-head reveal"><h2>Questions</h2></div>
     <div class="faq reveal">
-      <details><summary>Is Friday really free?</summary><p>Yes. There's no trial and no subscription, and a version you download keeps working for free. Later versions may cost, and you'll always see a price first. Friday's code is open to read and change for anything noncommercial (<a href="/terms.html">Terms</a>).</p></details>
-      <details><summary>Does it need an AI?</summary><p>No. Planning, replanning and the rest of Friday work without one. An AI adds asking for changes in your own words, and reading your mail, syllabi and Slack messages for deadlines, and on its own it sorts your events by their names. Friday asks none, not even Claude Code on your Mac, until you choose one. <a href="/privacy.html#ai">What it gets, and when</a>.</p></details>
-      <details><summary>Does it work with Google Calendar?</summary><p>Yes. Add your Google account to your Mac (System Settings → Internet Accounts) and its calendars come into Friday. Gmail works too, with an app password and an AI to read it: Settings → Integrations walks you through it.</p></details>
-      <details><summary>Is there a Windows, Linux or mobile version?</summary><p>Not yet. Windows and Linux versions are planned; Friday is a Mac app for now, for Macs with Apple silicon.</p></details>
-      <details><summary>Where is my data?</summary><p>In <code>~/Library/Application Support/Friday</code> on your Mac, with a backup every day. <a href="/privacy.html">Privacy</a>.</p></details>
+      <details><summary>Is Friday really free?</summary><p>Yes. There's no trial and no subscription, and a version you download keeps working for free. Later versions may cost, and you'll always see a price first. Friday's code is <a href="{{code}}">open to read</a> and change for anything noncommercial (<a href="/terms.html">Terms</a>).</p></details>
+      <details><summary>Does it need an AI?</summary><p>No. Planning, replanning and the rest of Friday work without one. An AI adds asking for changes in your own words, and reading your mail, syllabi and Slack messages for deadlines, and on its own it sorts your events by their names. Friday asks none, not even Claude Code on your computer, until you choose one. <a href="/privacy.html#ai">What it gets, and when</a>.</p></details>
+      <details><summary>Does it work with Google Calendar?</summary><p>Yes. Add your Google account to your Mac (System Settings → Internet Accounts) and its calendars come into Friday.{{#linux}} On Linux it's Settings → Online Accounts, on a desktop that has it, such as Ubuntu's or Fedora's; anywhere else, Google's private link to a calendar brings it in.{{/linux}} Gmail works too, with an app password and an AI to read it: Settings → Integrations walks you through it.</p></details>
+      <details><summary>Is there an iPhone app?</summary><p>Yes. <a href="{{iphone_app}}">Friday for iPhone</a> is free on the App Store, for iOS 26 or later. It shows the plan Friday made on your Mac and sends what you do on your phone back to it, through your own iCloud, so it works with Friday on a Mac signed into the same Apple Account. Without a Mac, it shows a sample week to try (<a href="/help.html#iphone">Help</a>).</p></details>
+{{^linux}}
+      <details><summary>Is there a Windows, Linux or Android version?</summary><p>Not yet. Windows and Linux versions are planned; for now Friday runs on Macs with Apple silicon, with Friday for iPhone beside it.</p></details>
+{{/linux}}
+{{#linux}}
+      <details><summary>Is there a Linux version?</summary><p>Yes, for 64-bit Intel and AMD computers: <a href="{{deb}}" download>.deb</a>, <a href="{{rpm}}" download>.rpm</a>, or <a href="/help.html#linux">a line for the terminal</a>. It has a window of its own and does everything the Mac app does but what's Apple's: Friday for iPhone, Reminders and Things.</p></details>
+      <details><summary>Is there a Windows or Android version?</summary><p>Not yet. A Windows version is planned; for now Friday runs on Macs with Apple silicon and on Linux.</p></details>
+{{/linux}}
+      <details><summary>Where is my data?</summary><p>In <code>~/Library/Application Support/Friday</code> on your Mac{{#linux}} (on Linux, <code>~/.local/share/friday</code>){{/linux}}, with a backup every night. <a href="/privacy.html">Privacy</a>.</p></details>
       <details><summary>Something else?</summary><p><a href="/contact.html">Contact us</a>: a problem, a question or an idea goes straight to the person who makes Friday.</p></details>
     </div>
   </div></section>
@@ -261,14 +294,28 @@ wrap: no
   <section class="get-it" id="get"><div class="wrap">
     <img src="/images/icon.png" alt="" width="88" height="88">
     <h2>Give your week a plan.</h2>
+    <div data-not-linux>
     <a class="button" href="{{dmg}}" download data-download>Download for Mac</a>
     <p class="specs">Free · {{version}} · {{size}} · Apple silicon, macOS 14 or later · <a href="/terms.html">Terms</a></p>
     <p class="other" data-download-other hidden></p>
+    <p class="also">On your iPhone too: <a href="{{iphone_app}}">Friday for iPhone</a> on the App Store.</p>
+{{#linux}}
+    <p class="also">On Linux too: <a href="{{deb}}" download>.deb</a>, <a href="{{rpm}}" download>.rpm</a> or <a href="/help.html#linux">a line for the terminal</a>.</p>
+{{/linux}}
+    </div>
+{{#linux}}
+    <div class="linux-ways" id="linux" data-for-linux hidden>
+      <div class="way"><h3>Ubuntu, Debian, Mint</h3><a class="button" href="{{deb}}" download>Download .deb</a><p>Double-click it to install, then open Friday from your apps. Ubuntu says it's potentially unsafe, as it does of every app from a website.</p></div>
+      <div class="way"><h3>Fedora, openSUSE</h3><a class="button" href="{{rpm}}" download>Download .rpm</a><p>Double-click it to install, then open Friday from your apps.</p></div>
+      <div class="way"><h3>Any other</h3><code>curl -fsSL https://friday-scheduler.com/linux.sh | bash</code><button class="button small ghost" type="button" data-copy="curl -fsSL https://friday-scheduler.com/linux.sh | bash">Copy</button><p>Paste it in a terminal. It installs Friday just for you.</p></div>
+      <p class="specs">Free · {{version}} · {{linux_size}} · 64-bit Intel or AMD · <a href="/terms.html">Terms</a></p>
+    </div>
+{{/linux}}
   </div></section>
 </main>
 
 <footer class="site"><div class="wrap">
-  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">Friday · free, its code open to read</span>
+  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18"><span>Friday · free, <a class="code" href="{{code}}">its code open to read on GitHub</a></span></span>
   <a href="/features.html">Features</a>
   <a href="/help.html">Help</a>
   <a href="/whats-new.html">What's new</a>
@@ -276,6 +323,7 @@ wrap: no
   <a href="/contact.html">Contact</a>
   <a href="/terms.html">Terms</a>
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
+  <p class="credit">{{apple_credit}}</p>
 </div></footer>
 <script src="/week.js"></script>
 <script src="/download.js"></script>

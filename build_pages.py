@@ -3,7 +3,9 @@ in the site's header and footer, except one marked `wrap: no` (the home page, a 
 
 The current version (releases/released.json, written by the hub's Release and Roll back) fills
 {{version}}, {{dmg}} and {{size}} in every page, and {{versions}} becomes What's new: every offered version's
-notes, newest first (H142). Run after editing a page; the hub runs it at every Release."""
+notes, newest first (H142). When it has a Linux download (22 Dec), {{deb}}, {{rpm}} and {{linux_size}} are its own, and
+what's between {{#linux}} and {{/linux}} stays; when it hasn't, what's between {{^linux}} and {{/linux}} does. Run after
+editing a page; the hub runs it at every Release."""
 
 import html
 import json
@@ -46,6 +48,21 @@ NAV = [
     ("contact.html", "Contact"),
 ]
 
+
+# Friday for iPhone's page on the App Store, filled in for {{iphone_app}}: the Mac app's Settings → Phone links to the
+# same page (src/friday/commands/phones.py iphone_app_url; tests/test_site_iphone.py keeps the two the same).
+IPHONE_APP = "https://apps.apple.com/app/id6846520990"
+# Friday's code, where the site says it's open to read (16 Dec, the user: "is there an approporiate place to add the
+# github on the website"): filled in for {{code}}
+CODE = "https://github.com/ruben-hayrapetyan/Friday3.0"
+# the footer's line, its words the link (pages/index.html, a whole page of its own, has the same)
+TAGLINE = f'<span>Friday · free, <a class="code" href="{CODE}">its code open to read on GitHub</a></span>'
+# Apple's credit line, once on the site wherever its legal notices are (the App Store badge's terms: credit Apple and
+# the Apple logo, and each Apple trademark the pages name)
+APPLE_CREDIT = (
+    "Apple, the Apple logo, iPhone, Mac, iCloud and macOS are trademarks of Apple Inc., registered in the U.S. and "
+    "other countries. App Store is a service mark of Apple Inc., registered in the U.S. and other countries."
+)
 
 FOOT = [*NAV, ("terms.html", "Terms")]  # the terms in the footer only: the header stays lean (H176)
 TERMS = (
@@ -93,9 +110,10 @@ def page(name: str, title: str, description: str, body: str, robots: str | None 
 </div></main>
 
 <footer class="site"><div class="wrap">
-  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">Friday · free, its code open to read</span>
+  <span class="spacer"><img src="/images/icon.png" alt="" width="18" height="18">{TAGLINE}</span>
   {foot}
   <a href="mailto:friday_support@friday-scheduler.com">friday_support@friday-scheduler.com</a>
+  <p class="credit">{APPLE_CREDIT}</p>
 </div></footer>
 <script src="/download.js"></script>
 <script src="/site.js"></script>
@@ -175,18 +193,32 @@ def terms_html(markdown: str) -> str:
     return "\n".join(out)
 
 
+WHERE_LINUX = re.compile(r"[ ]*\{\{([#^])linux\}\}\n?(.*?)[ ]*\{\{/linux\}\}\n?", re.DOTALL)
+ONLY_LINUX_KNOWS = re.compile(r'(<script src="/download\.js")(></script>)')
+
+
 def fill(body: str, record: dict, root: Path = HERE) -> str:
     live = next(v for v in record["versions"] if v["version"] == record["current"])
+    linux = live.get("linux")
+    body = WHERE_LINUX.sub(lambda m: m[2] if (m[1] == "#") == bool(linux) else "", body)
+    if linux:
+        name = f"/get/Friday-{seen(live['version'])}-linux-x86_64"
+        body = (body.replace("{{deb}}", f"{name}.deb").replace("{{rpm}}", f"{name}.rpm")
+                .replace("{{linux_size}}", notes_.megabytes(linux["bytes"])))  # fmt: skip
     if "{{terms}}" in body:
         body = body.replace("{{terms}}", terms_html((root / TERMS).read_text()))
     return (body.replace("{{versions}}", versions(record))
             .replace("{{version}}", seen(live["version"]))
             .replace("{{dmg}}", f"/get/Friday-{seen(live['version'])}.dmg")
-            .replace("{{size}}", notes_.megabytes(live["bytes"])))  # fmt: skip
+            .replace("{{size}}", notes_.megabytes(live["bytes"]))
+            .replace("{{iphone_app}}", IPHONE_APP)
+            .replace("{{code}}", CODE)
+            .replace("{{apple_credit}}", APPLE_CREDIT))  # fmt: skip
 
 
 def build(root: Path = HERE) -> list[str]:
     record = json.loads((root / "releases" / "released.json").read_text())
+    linux = next(v for v in record["versions"] if v["version"] == record["current"]).get("linux")
     written: list[str] = []
     listed: list[str] = []
     for source in sorted((root / "pages").glob("*.html")):
@@ -195,6 +227,8 @@ def build(root: Path = HERE) -> list[str]:
         body = fill(body, record, root)
         text = (body if meta.get("wrap") == "no" else
                 page(source.name, meta["title"], meta["description"], body, meta.get("robots")))  # fmt: skip
+        if linux:  # download.js then offers a visitor on Linux Friday for Linux
+            text = ONLY_LINUX_KNOWS.sub(r"\1 data-linux\2", text)
         (root / "site" / source.name).write_text(text)
         written.append(source.name)
         if "noindex" not in meta.get("robots", ""):
