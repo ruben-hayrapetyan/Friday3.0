@@ -286,6 +286,20 @@ describe("the add line", () => {
     expect((await waitForSent("add")).body).toEqual({ text: "titration prelab due tomorrow", area: "CHEM 2090" })
   })
 
+  // 25 Dec: null isn't said, so the tag the line names came back on what was added
+  it("sends No tag, picked, as none, whatever the line names", async () => {
+    const { user } = await todo()
+    await user.type(screen.getByLabelText("Add an assignment…"), "CHEM 2090 prelab due tomorrow")
+    await waitFor(() => expect(chip("What it belongs to").textContent).toBe("CHEM 2090"))
+    await user.click(chip("What it belongs to"))
+    await user.click(within(panel("What it belongs to")).getByRole("button", { name: "No tag" }))
+    expect(chip("What it belongs to").textContent).toBe("No tag")
+    await user.click(screen.getByLabelText("Add an assignment…"))
+    await user.keyboard("{Enter}")
+    expect((await waitForSent("add")).body).toEqual({ text: "CHEM 2090 prelab due tomorrow", preset: "Assignment", area: "" })
+    expect(await row("CHEM 2090 prelab")).toBeTruthy()
+  })
+
   it("adds on the Long term list without asking for a due, kept there", async () => {
     const { user } = await todo("/todo?list=Long%20term")
     const line = await screen.findByLabelText("Add anything else…")

@@ -773,7 +773,8 @@ class WeekNoteInput(Model):
 class ParseInput(Model):
     text: str
     # What the add box has beside the line, for the length Friday would give it (`guess`): the kind and tag you picked,
-    # over the line's; its section's tag, under it; and "Friday decides" picked, over a length in the line.
+    # over the line's (a tag of "" is No tag, picked); its section's tag, under it; and "Friday decides" picked, over a
+    # length in the line.
     preset: str | None = None
     area: str | None = None
     section_area: str | None = None

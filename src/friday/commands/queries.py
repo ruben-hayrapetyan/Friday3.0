@@ -37,7 +37,7 @@ from friday.commands.decisions import decisions
 from friday.commands.estimates import item_guess
 from friday.commands.fields import event_facts, item_out, length_by, require_item, waiting_on
 from friday.commands.horizon import saved_plan, step_notes
-from friday.commands.items import PARSED_UNITS, guess_before_adding
+from friday.commands.items import PARSED_UNITS, guess_before_adding, tag_said
 from friday.commands.moving import stays_behind
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.registry import Ctx, query
@@ -46,7 +46,7 @@ from friday.commands.timer import timer_out as timing
 from friday.commands.vacations import paused_events
 from friday.core.calendars import calendar_counts, is_filtered
 from friday.core.db import rows
-from friday.core.guess import course_of, guess_preset
+from friday.core.guess import guess_preset
 from friday.core.pace import dials_on, pace_label
 from friday.core.presets import in_use
 from friday.core.quickadd import parse
@@ -748,9 +748,8 @@ def parse_line(ctx: Ctx, inp: ParseInput) -> ParseOutput:
             preset := guess_preset(title, in_use(ctx.settings["presets"], ctx.settings["school"]))
         ):
             fields["preset"] = preset
-        tags = area_names(ctx.conn, ctx.user_id).values()
-        if not fields.get("area") and (course := course_of(title, ctx.today.year, tags)):
-            fields["area"] = course
+        if not fields.get("area") and (tag := tag_said(ctx, title)):
+            fields["area"] = tag
     guess = guess_as_typed(ctx, inp, fields)
     return ParseOutput(
         fields=fields,
@@ -771,7 +770,7 @@ def guess_as_typed(ctx: Ctx, box: ParseInput, line: dict[str, Any]) -> Guess | N
             "title": line["title"],
             "due": line.get("due_local"),
             "preset": box.preset or line.get("preset"),
-            "area": box.area or line.get("area") or box.section_area,
+            "area": box.area if box.area is not None else line.get("area") or box.section_area,  # "" is No tag
         },
     )
 

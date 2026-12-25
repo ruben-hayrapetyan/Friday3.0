@@ -78,3 +78,27 @@ def test_two_hundred_timed_dont_slow_typing(app: App) -> None:
     each = (time.perf_counter() - began) / 20
     print(f"first {first * 1000:.0f} ms, then {each * 1000:.0f} ms each")
     assert first < 1.0 and each < 0.06
+
+
+def test_a_tag_said_by_its_name_shows_in_the_box_and_is_what_the_to_do_gets(app: App) -> None:
+    """25 Dec, the user's yes: "CHEM" is enough for CHEM 2090 when no other tag starts with it."""
+    text = "CHEM problems 1-8 due fri"
+    assert app.do("parse", text=text)["fields"]["area"] == "CHEM 2090"
+    assert app.do("add", text=text)["item"]["area"] == "CHEM 2090"
+    app.do("area_add", name="CHEM 3570")
+    assert "area" not in app.do("parse", text=text)["fields"]
+    assert app.do("add", text=text)["item"]["area"] is None
+
+
+@pytest.mark.parametrize(
+    "text", ["CHEM problems 1-8 due fri", "CHEM 2090 A5 due fri", "problems 1-8 #chem2090 due fri"]
+)
+def test_no_tag_picked_in_the_box_is_no_tag(app: App, text: str) -> None:
+    """25 Dec: the tag the title names came back on what was added with No tag picked. "" says it's picked."""
+    for n in range(4):
+        finish(app, f"Problems {n + 1}", 200, area="CHEM 2090")
+    guess, made = said(app, text, area=""), app.do("add", text=text, area="")["item"]
+    assert made["area"] is None
+    assert guess is not None and guess["minutes"] == made["duration_min"]
+    assert app.do("add", text="dentist sat 3pm", area="")["item"]["area"] is None
+    assert app.do("add", text=text)["item"]["area"] == "CHEM 2090"  # nothing picked: read as ever

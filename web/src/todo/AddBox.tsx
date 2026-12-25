@@ -69,7 +69,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const sending = useRef(false)
   const reading = useParsed(text, {
     ...(manual.preset || fill.preset ? { preset: ("preset" in manual ? manual.preset : null) ?? fill.preset } : {}),
-    ...(manual.area ? { area: manual.area } : {}),
+    ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked
     ...(fill.area ? { section_area: fill.area } : {}),
     ...("duration_min" in manual && !manual.duration_min ? { friday_decides: true } : {}), // over a length in the line
   })
@@ -116,7 +116,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
       ...(fill.preset ? { preset: fill.preset } : {}),
       ...(fill.area && said.area == null ? { area: fill.area } : {}),
       ...("preset" in manual ? { preset: manual.preset } : {}),
-      ...("area" in manual ? { area: manual.area } : {}),
+      ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked, whatever the line names (null isn't said)
       ...("due" in manual ? { due: manual.due } : {}),
       ...("duration_min" in manual ? { duration_min: manual.duration_min } : {}),
       ...(manual.repeat ? { every: manual.repeat.every, per_window: manual.repeat.perWindow } : {}),
