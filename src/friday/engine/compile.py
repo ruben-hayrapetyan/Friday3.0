@@ -88,12 +88,17 @@ class Model(NamedTuple):
     m_rule: np.ndarray  # [M]
 
 
+def counts(whole: np.ndarray) -> np.ndarray:
+    """Whole numbers as numpy counts and indexes by: 64 bits here, 32 in a browser, where it refuses any wider."""
+    return whole.astype(np.intp)
+
+
 def csr(n: int, entries: list[tuple[int, int, int]]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(row, column, coefficient) entries → compressed rows (ptr, columns, coefficients), keeping entry order."""
     table = np.array(entries, dtype=np.int64).reshape(-1, 3)
     order = np.argsort(table[:, 0], kind="stable")
     ptr = np.zeros(n + 1, dtype=np.int64)
-    np.cumsum(np.bincount(table[:, 0], minlength=n), out=ptr[1:])
+    np.cumsum(np.bincount(counts(table[:, 0]), minlength=n), out=ptr[1:])
     return ptr, table[order, 1].copy(), table[order, 2].copy()
 
 

@@ -12,7 +12,7 @@ be as little late as can be).
 
 import numpy as np
 
-from friday.engine.compile import Compiled, Model
+from friday.engine.compile import Compiled, Model, counts
 from friday.engine.kernel import kernel
 from friday.engine.late_anyway import soonest_done
 
@@ -33,7 +33,7 @@ def least_lateness(c: Compiled) -> int:
         return 0
     # In thousandths of a point and rounded down, so what a slot's two quarter hours or a task's units share is still a
     # floor and loses nothing that matters.
-    cells = np.repeat(np.arange(M.S), M.units[: M.S])
+    cells = np.repeat(np.arange(M.S), counts(M.units[: M.S]))
     need = M.need[late].astype(np.int64)
     each = 1000 * lateness[late] // M.units[: M.S] + 1000 * at_once[late] // need[:, None]
     price = np.where(M.allowed[late, : M.S], each, FAR)[:, cells].astype(np.int64)
@@ -64,7 +64,7 @@ def late_charges(M: Model) -> tuple[np.ndarray, np.ndarray]:
     """What `late_tasks` charges an item once for any time in a late slot, by slot, and for each unit left out. Read
     from the measures as they are, and only from those that say nothing else."""
     at_once, per_unit = np.zeros((M.I, M.S), dtype=np.int64), np.zeros(M.I, dtype=np.int64)
-    said = np.bincount(np.concatenate([M.x_m, M.st_m, M.ov_m, M.any_m]).astype(np.int64), minlength=M.M)
+    said = np.bincount(counts(np.concatenate([M.x_m, M.st_m, M.ov_m, M.any_m])), minlength=M.M)
 
     def alone(m: int, coefficient: int) -> int:
         counts = M.m_stage[m] == 0 and not M.m_besides_late[m] and M.m_const[m] == 0
@@ -72,7 +72,7 @@ def late_charges(M: Model) -> tuple[np.ndarray, np.ndarray]:
 
     for i in range(M.I):
         per_unit[i] = sum(alone(M.ov_m[e], M.ov_c[e]) for e in range(M.ov_ptr[i], M.ov_ptr[i + 1]))
-    rows = np.repeat(np.arange(len(M.ag_ptr) - 1), np.diff(M.ag_ptr))  # each (item, slot) in each group it's in
+    rows = np.repeat(np.arange(len(M.ag_ptr) - 1), counts(np.diff(M.ag_ptr)))  # each (item, slot) in each group it's in
     for g in range(M.G):
         charge = sum(alone(M.any_m[f], M.any_c[f]) for f in range(M.any_ptr[g], M.any_ptr[g + 1]))
         items, slots = np.divmod(rows[M.ag_g == g], M.S + 1) if charge else ([], [])
