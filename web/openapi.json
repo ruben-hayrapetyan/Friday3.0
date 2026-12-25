@@ -35714,6 +35714,11 @@
       "title": "Also",
       "default": []
      },
+     "have": {
+      "type": "boolean",
+      "title": "Have",
+      "default": false
+     },
      "starts_over": {
       "type": "boolean",
       "title": "Starts Over",

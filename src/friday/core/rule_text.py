@@ -280,6 +280,16 @@ def listed_with_or(m: re.Match[str]) -> str:
     return m[1] + " or ".join([*m[2].split(", "), m[3]]) if "," in m[0] else m[0]
 
 
+# "Evenings off", "take friday evening off": that part of those days kept free (25 Dec, the user's yes; it was read only
+# beside whole days, "evenings and weekends off"). The whole sentence: "an evening off a week" is some evening,
+# "evenings off homework" some work, and one evening with no day is one evening.
+PART_OFF = (
+    r"^ ?(?:(?:always|please|i(?:'d| would)?(?: really)? (?:like|love|want|need)(?: to)?) )*"
+    r"(?:(?:take|have|get|keep) )?(?:(?:my|the|all) )?"
+    rf"(?P<each>(?:every|each) )?(?:(?P<days>{DAY_WORDS}) )?"
+    r"(?P<part>(?:morning|afternoon|evening|night)(?(days)s?|(?(each)|s)))"
+    rf" (?:are )?off(?: (?:from )?work)?(?: on (?P<on>{DAY_WORDS}))?(?: ?,? no exceptions)? ?$"
+)
 # Ways of saying it the readers don't read, put in the ways they do (27 Oct: each went to Claude): typos and shorthand,
 # 10.30pm and 2230, half past ten, a range as 5-7pm, days as mon-fri or sat/sun, "no later than", "onwards",
 # "sundays off", "weekdays only", finishing so many hours or weeks before, a part of a day free.
@@ -691,6 +701,9 @@ UNREAD_QUALIFIER = (
     r"|\bwhen i (?:have|'ve got|got)\b(?! (?:breakfast|brunch|lunch|dinner|supper|meals?|a lot|lots|too much|so much"
     r"|deadlines|work|stuff|things due|a deadline)\b)(?![a-z0-9 ]+ (?:the )?(?:next|following) (?:day|morning))"
     r"|\b(?:that|this|next) week\b"
+    # "no evenings off", "never take sundays off": it kept them free, the other way round (25 Dec)
+    rf"|\b(?:no|never|not|don't|do not|without) (?:(?:take|have|get|need|want|any|my|the) )*"
+    rf"(?:{DAY_WORDS}(?: {DAY_PART})?|{DAY_PART}) off\b(?! ?limits)"
     r"|\b(?:tmrw|tmr|tomorrow|tonight|today|this weekend|this (?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b|\bnothing but\b"
     r"|\bthe week before (?:the |my )?[a-z]+"
     r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]* \d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}/\d{1,2}\b"
@@ -2719,6 +2732,7 @@ def hours_between(start: str, end: str) -> float:
 # Other ways to say what the readers read (27 Oct, from the sentences that went to Claude though one rule says them):
 # each puts a phrasing into one a reader takes, so the readers stay as they are. (`spoken` applies them after PLAIN.)
 WIDER = (
+    (PART_OFF, lambda m: f" keep {m['days'] or m['on'] or ''} {m['part']} free "),
     (r"\b(?:school ?nights|weeknights|week nights)\b", "sun, mon, tue, wed and thu"),
     (r"\bduring the week\b", "on weekdays"),
     (r"\bfor (after|before)\b", r"\1"),  # "never plan anything for after 1 am"

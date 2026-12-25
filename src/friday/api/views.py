@@ -788,6 +788,7 @@ class RuleReadOut(Model):
     holds: dict[str, str] = {}
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
     also: list["RuleReadOut"] = []  # the sentence's other rules, when it says more than one (`read_all`)
+    have: bool = False  # whether one of your rules says the same already: with others beside it, only they are added
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
     # whose kept history starts over, and that rule's sentence.
     starts_over: bool = False

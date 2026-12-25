@@ -11421,6 +11421,11 @@ export interface components {
              */
             also?: components["schemas"]["RuleReadOut"][];
             /**
+             * Have
+             * @default false
+             */
+            have?: boolean;
+            /**
              * Starts Over
              * @default false
              */
