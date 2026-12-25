@@ -63,6 +63,33 @@ describe("a question to the Friday in the page", () => {
     expect(new Uint8Array(await (await saved).arrayBuffer())).toEqual(kept)
   })
 
+  it("opens the page again for a newer version, once every change made here is answered", async () => {
+    const friday = madeUp()
+    const again = vi.fn()
+    const { ask } = linkTo(friday.port, again)
+    void ask("/api/q/plan") // a reading: the newer page reads for itself
+    const added = ask("/api/c/add", { method: "POST", body: '{"text":"essay"}' })
+    friday.says({ newer: true })
+    expect(again, "the essay isn't kept yet").not.toHaveBeenCalled()
+    friday.says({ id: 2, status: 200, body: "{}" })
+    expect((await added).ok).toBe(true)
+    expect(again).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens it at once when nothing's waiting, or only a reading that's sent as a change is, given up", async () => {
+    const [friday, again, stop] = [madeUp(), vi.fn(), new AbortController()]
+    const { ask } = linkTo(friday.port, again)
+    const fit = ask("/api/q/fit", { method: "POST", body: "{}", signal: stop.signal })
+    friday.says({ newer: true })
+    expect(again).toHaveBeenCalledTimes(1)
+    stop.abort()
+    await expect(fit).rejects.toMatchObject({ name: "AbortError" })
+    const other = [madeUp(), vi.fn()] as const
+    linkTo(...([other[0].port, other[1]] as const))
+    other[0].says({ newer: true })
+    expect(other[1]).toHaveBeenCalledTimes(1)
+  })
+
   it("fails as a server that can't be reached when Friday couldn't be started, then and after", async () => {
     const friday = madeUp()
     const { ask } = linkTo(friday.port)

@@ -17,6 +17,7 @@ const KINDS = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null
 
 let missing = "" // a file the server hasn't got just now
+let later = 0 // how much later than it was the version the server has was made
 const asked = [] // what the page asked its server for that isn't a file it has
 const files = createServer((request, answer) => {
   const { pathname } = new URL(request.url, "http://here")
@@ -26,8 +27,15 @@ const files = createServer((request, answer) => {
     if (pathname !== "/favicon.ico") asked.push(pathname)
     return answer.writeHead(404).end()
   }
-  answer.writeHead(200, { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" }).end(readFileSync(file))
+  const bytes = readFileSync(file)
+  const kind = { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" }
+  answer.writeHead(200, kind).end(/\/worker-[^/]*\.js$/.test(file) ? made(bytes.toString(), later) : bytes)
 })
+/** The worker as a version made that much later. */
+function made(code, later) {
+  if (code.match(/built:\s*(\d{13}|[\d.]+e\d+)\b/g)?.length !== 1) throw new Error("the worker doesn't say when it was made")
+  return code.replace(/(built:\s*)([\d.e]+)/, (_, is, when) => is + (Number(when) + later))
+}
 
 const SIZE = { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false }
 
@@ -226,6 +234,21 @@ await step("a second tab shows the same week, and each sees the other's changes"
   await first.shows("lab report")
   await second.add("call home due sunday ~15m")
   await first.shows("call home")
+})
+await step("a newer version opened in another tab takes over, and the older tabs open again", async () => {
+  later = 60_000
+  for (const tab of [first, second]) await evaluate(tab.page, "window.before = true")
+  const third = await person(await chrome.newTab())
+  await third.page("Network.enable")
+  await third.page("Network.setBypassServiceWorker", { bypass: true }) // straight from the server, as a newer version is
+  await third.open("/todo")
+  for (const tab of [first, second]) await tab.until("!window.before", "the older page to open again")
+  for (const tab of [third, first, second]) for (const words of ["essay", "call home"]) await tab.shows(words)
+  await third.add("water the plants due sunday ~10m")
+  for (const tab of [third, first, second]) await tab.shows("water the plants")
+  await third.end()
+  later = 0
+  for (const tab of [first, second]) await tab.open("/todo"), await tab.shows("water the plants")
 })
 await step("the second tab goes on when the first closes", async () => {
   await first.end()

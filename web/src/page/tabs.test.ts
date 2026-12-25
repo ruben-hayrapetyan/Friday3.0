@@ -12,7 +12,7 @@ function browser() {
   const open = new Set<Between>()
   const turns: (() => void)[] = []
   let taken = false
-  function tab(friday: (asked: ToFriday) => string = () => "[]", starts: Promise<void> = Promise.resolve()) {
+  function tab(friday: (asked: ToFriday) => string = () => "[]", starts: Promise<void> = Promise.resolve(), built = 1) {
     const heard: FromFriday[] = []
     let tell: (told: Told) => void = () => undefined
     let going = false
@@ -28,6 +28,7 @@ function browser() {
         else go()
       })
     const ask = oneForAll({
+      built,
       page: (said) => heard.push(said),
       others: channel,
       turn,
@@ -102,6 +103,46 @@ describe("several tabs of Friday", () => {
     expect(third.heard).toContainEqual({ id: 5, status: 200, body: '"the second\'s"' })
     expect(taking).toHaveBeenCalledTimes(2)
     expect(second.heard.filter((said) => "ready" in said), "opened again, so what it missed is read again").toHaveLength(2)
+  })
+
+  it("gives way to a newer version's tab: every older one is told, and none of them answers it", async () => {
+    // an older Friday would answer a newer page in shapes it doesn't know, and must not open a week the newer one changed
+    const tab = browser()
+    const older = vi.fn(() => '"the older\'s"')
+    const [first, second] = [tab(older), tab(older)]
+    await settled()
+    const third = tab(() => '"the newer\'s"', undefined, 2)
+    third.ask(asks(3))
+    await settled()
+    for (const t of [first, second]) expect(t.heard).toEqual([{ ready: true }, { newer: true }])
+    expect(third.heard, "waits for its turn").toEqual([])
+    first.close() // what their pages do: they open again, as the newer version
+    await settled()
+    expect(third.heard, "the next older one, its turn come before its page has gone").toEqual([])
+    second.close()
+    await settled()
+    expect(third.heard).toEqual([{ ready: true }, { id: 3, status: 200, body: '"the newer\'s"' }])
+    expect(older).not.toHaveBeenCalled()
+  })
+
+  it("is told of a newer version while its own Friday is still starting", async () => {
+    const tab = browser()
+    const first = tab(undefined, new Promise(() => undefined))
+    tab(undefined, undefined, 2)
+    await settled()
+    expect(first.heard).toEqual([{ newer: true }])
+  })
+
+  it("leaves a newer version's tabs alone, and is answered by them", async () => {
+    // opened with no internet, from files kept here before: opening it again would only bring the same ones
+    const tab = browser()
+    const newer = tab(() => '"the newer\'s"', undefined, 2)
+    await settled()
+    const older = tab()
+    older.ask(asks(4))
+    await settled()
+    expect(newer.heard).toEqual([{ ready: true }])
+    expect(older.heard).toEqual([{ ready: true }, { id: 4, status: 200, body: '"the newer\'s"' }])
   })
 
   it("says so in every tab when Friday can't start, and in one opened after", async () => {

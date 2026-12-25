@@ -9,6 +9,7 @@ export function fridayInPage(): Plugin {
   const python = path.resolve(__dirname, "pyodide");
   return {
     name: "friday-in-page",
+    config: () => ({ define: { __BUILT__: Date.now() } }), // tells an older version's tab from a newer's (src/page/tabs.ts)
     buildStart() {
       if (!existsSync(python)) this.error("The browser's Python isn't here yet: bash web/get-pyodide.sh");
     },

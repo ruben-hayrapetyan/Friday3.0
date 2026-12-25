@@ -14,12 +14,15 @@ type Python = {
 }
 type Page = { minute: () => void; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
 
+declare const __BUILT__: number // when this version was made (in-page.ts)
+
 const LIBRARIES = ["numpy", "pydantic", "python-dateutil", "tzdata"]
 const NOT_LOADED = "Friday didn't load all the way. Check your internet, then try again."
 const NO_ROOM = "This window can't keep anything, so Friday can't keep your week here. A private window does that: open Friday in an ordinary one."
 
 self.onmessage = ({ data }: MessageEvent<ToFriday>) => ask(data)
 const ask = oneForAll({
+  built: __BUILT__,
   page: (said) => self.postMessage(said),
   others: new BroadcastChannel("friday") as Between,
   turn: () => new Promise((mine) => void navigator.locks.request("friday", () => (mine(), new Promise(() => undefined)))),
