@@ -52,6 +52,21 @@ const lateNow = async (base) => {
     },
   }
 }
+/** The same while Friday works out a new plan: the note with "Replanning…" beside it, at every width (25 Dec: at 720 the
+ * note was squeezed to its icon, its count under the word). */
+const lateReplanning = async (base) => {
+  const { status } = await lateNow(base)
+  return { status: { ...status, plan_generation: status.generation - 1 } }
+}
+/** The Inbox's question about late work: a short name and a long one, each with its due (25 Dec: at 720 "gym" was under
+ * "due Wed, Dec 23, end of day"). */
+const lateAsked = async (base) => {
+  const { status } = await lateNow(base)
+  const due = new Date(Date.now() - 9 * 86400000).toISOString().slice(0, 10) // said in full: "due Wed, Dec 23, end of day"
+  const item = (id, title, hours) => ({ item_id: id, title, due: `${due}T04:00`, hours, planned: true, waiting: [], waits_for: null })
+  const asked = { key: "late", kind: "late", title: "2 things will be late", detail: "Friday can make room (skip an event, a later night, something softer later), or leave it late.", hours: 26, items: [item(1, "gym", 24), item(2, "Psychology research methods final paper draft", 2)], options: [], evidence: [] }
+  return { status: { ...status, decisions: [asked] } }
+}
 // Nights kept (23 Dec, the audit): the sample never tracks sleep, so each night's four times, drawn over one another
 // at a phone's width, were never looked at.
 const nightsKept = async (base) => {
@@ -126,6 +141,8 @@ const STATES = [
   { name: "what if tried, replanning", path: "/", answer: replanningNow, click: ["Plan…", "What if", "Show the changes?", "dinner with Sam", "Try"] },
   { name: "plan week, replanning", path: "/", answer: replanningNow, keys: ["w"] },
   { name: "plan week, late work", path: "/", answer: lateNow, keys: ["w"] },
+  { name: "plan week, late work, replanning", path: "/", answer: lateReplanning, keys: ["w"], also: [720, 1000] },
+  { name: "inbox, late work asked about", path: "/inbox", answer: lateAsked, waits: "2 things will be late", click: ["2 things will be late"], also: [720, 1000] },
   { name: "what if, late work", path: "/", answer: lateNow, click: ["Plan…", "What if"] },
   // 24 Dec: what you type read as a to-do or a rule, a shove that asks first, a whole day you skip, and each view while
   // its days load
