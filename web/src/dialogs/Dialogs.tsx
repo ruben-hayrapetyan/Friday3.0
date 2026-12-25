@@ -8,11 +8,13 @@ import { Box, H, Icon, Seg } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { runTogether, type Together, undoTogether, useCommand } from "@/hooks/useCommand"
 import { useHorizon, usePaces, useSettings, useStatus } from "@/hooks/queries"
+import { useClock } from "@/hooks/useClock"
 import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
-import { clockSpan, dur, lateBy, weekday, when } from "@/lib/format"
+import { clockSpan, dur, greeting, lateBy, weekday, when } from "@/lib/format"
 import { hoursSaid, overSentence } from "@/lib/load"
 import { slippingLine, slippingSaid } from "@/lib/slipping"
+import { fromMin } from "@/lib/time"
 import { nextBlocks } from "@/lib/todo"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
@@ -157,7 +159,7 @@ export function BriefDialog({ onClose }: { onClose: () => void }) {
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
           <span style={{ fontSize: 13, color: "var(--color-neutral-400)" }}>{dayName(today)}</span>
           <H size={40} style={{ lineHeight: 0.95 }}>
-            Good morning
+            {greeting(fromMin(useClock()))}
           </H>
           <span style={{ fontSize: 15, color: "var(--color-neutral-200)", textWrap: "pretty", maxWidth: 560 }}>{brief ? brief.summary : answer.isFetching ? "Working out your day…" : ""}</span>
         </div>
