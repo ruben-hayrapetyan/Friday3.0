@@ -28,7 +28,8 @@ class Wire:
 
     def __init__(self, to: TestClient) -> None:
         self.to, self.cut, self.closed, self.asked = to, False, False, 0
-        self.longest = 1  # seconds a letter is waited for: this postbox ends only once nobody waits any more
+        self.longest = 1  # seconds a letter is waited for: the test ends only once nobody waits any more
+        self.under_way: list[str] = []
 
     def request(self, method: str, url: str, **how: Any) -> httpx.Response:
         self.asked += 1
@@ -37,7 +38,11 @@ class Wire:
         if self.cut:
             raise httpx.ConnectError("no internet")
         how.pop("timeout")
-        return self.to.request(method, url.replace("wait=25", f"wait={self.longest}"), **how)
+        self.under_way.append(url)
+        try:
+            return self.to.request(method, url.replace("wait=25", f"wait={self.longest}"), **how)
+        finally:
+            self.under_way.pop()
 
     def close(self) -> None:
         self.closed = True
@@ -65,7 +70,9 @@ def around(tmp_path: Path) -> Iterator[Around]:
 
 
 @pytest.fixture
-def wire(around: Around, monkeypatch: pytest.MonkeyPatch) -> Wire:
+def wire(around: Around, monkeypatch: pytest.MonkeyPatch) -> Iterator[Wire]:
+    """Until nobody asks any more: a real postbox's server ends what's asked before it closes, this one doesn't (25 Dec:
+    a run of the tests waited for good for a letter's answer that nobody read)."""
     wire = Wire(around.client)
 
     def way_to(_: str) -> Wire:
@@ -74,7 +81,8 @@ def wire(around: Around, monkeypatch: pytest.MonkeyPatch) -> Wire:
 
     monkeypatch.setattr(in_step, "way_to", way_to)
     monkeypatch.setenv(where.PAGE_AT, PAGE)
-    return wire
+    yield wire
+    until(lambda: not wire.under_way, 30)
 
 
 @pytest.fixture
