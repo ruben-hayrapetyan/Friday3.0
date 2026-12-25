@@ -78,6 +78,7 @@ const WAITS: Record<string, string> = {
   terms_accept: "the app opens once the terms are kept",
   backup_restore: "your data is put back whole: it says Going back… until it is",
   rule_add: "Friday reads your words",
+  plate_save: "Friday makes to-dos and events of your lines; the sheet says what each will be, and closes once they're kept",
   repeat: "Friday works out its times",
   template_apply: "makes a project and opens it: needs its id",
   ongoing_add: "makes an ongoing project and opens it: needs its id",

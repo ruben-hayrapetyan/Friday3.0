@@ -214,10 +214,12 @@ await step("on a phone: tabs, a finger turns the day or scrolls it, held it carr
   await wait(300)
   const top = `Number.parseFloat(document.querySelector('[data-block-key^="T"]').style.top)`
   const before = await evaluate(first.page, top)
-  await first.finger(await first.middle('[data-block-key^="T"]'), 0, 90, 600)
+  // earlier when it's planned last thing at night (run in the evening, it is): later there's no room for it
+  const late = await evaluate(first.page, `(() => { const b = document.querySelector('[data-block-key^="T"]'); return b.offsetTop + b.offsetHeight + 90 > b.offsetParent.offsetHeight })()`)
+  await first.finger(await first.middle('[data-block-key^="T"]'), 0, late ? -90 : 90, 600)
   await first.shows("Pinned") // Friday has it: not only where the finger left it
   await wait(500)
-  await first.until(`${top} > ${before} + 40`, "a block held, then drawn down, to be later")
+  await first.until(`Math.abs(${top} - ${before}) > 40`, `a block held, then drawn ${late ? "up, to be earlier" : "down, to be later"}`)
   await picture(first, "phone")
   await first.click("Add")
   await first.until(`!!document.activeElement?.closest(".ph-sheet")`, "the box to type in")
