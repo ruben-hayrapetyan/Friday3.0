@@ -33,9 +33,9 @@ def rust() -> Rust:
     return Rust(library())
 
 
-def in_place_of_numba(patch: pytest.MonkeyPatch) -> list[str]:
+def in_place_of_numba(patch: pytest.MonkeyPatch, by: Rust | None = None) -> list[str]:
     """Every search and every whole count of a plan by Rust, wherever the engine asks for one; returns which."""
     where = [(module, name) for module in ENGINE for name in IN_RUST if hasattr(module, name)]
     for module, name in where:
-        patch.setattr(module, name, getattr(rust(), name))
+        patch.setattr(module, name, getattr(by or rust(), name))
     return [f"{module.__name__}.{name}" for module, name in where]
