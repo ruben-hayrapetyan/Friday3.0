@@ -65,10 +65,11 @@ describe("Friday for Linux's page", () => {
   it("says this computer where the Mac's page says this Mac", async () => {
     await openFriday("/settings/phone")
     expect(await screen.findByText(/Your data stays on this computer\./)).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/this Mac|your Mac/i)
+    const macs = (of: Element) => of.textContent?.match(/.{0,80}(this Mac|your Mac).{0,40}/i)?.[0] ?? null
+    expect(macs(document.body)).toBeNull()
     const { dialog } = await openIntegration("AI, Ready", "AI")
     await within(dialog).findAllByText(/Claude/)
-    expect(dialog.textContent?.match(/.{0,80}(this Mac|your Mac).{0,40}/i)?.[0] ?? null).toBeNull()
+    expect(macs(dialog)).toBeNull()
   })
 
   it("names the search key on the plan as Linux has it", async () => {

@@ -122,7 +122,7 @@ def offers_iphone_app(*, mac: bool, test_user: bool, linked: bool, for_everyone:
 
 
 def on_a_mac() -> bool:
-    return sys.platform == "darwin"
+    return sys.platform == "darwin" and not linux_app.is_linux_app()  # Linux's page is checked on a Mac too
 
 
 def iphone_app_of(ctx: Ctx, linked: bool) -> IPhoneApp | None:
