@@ -13,14 +13,17 @@ from collections.abc import Callable
 from typing import Any
 
 from friday.commands.registry import bump_generation
-from friday.devices.changes import Said, Step
+from friday.core.db import joined, rows
+from friday.devices.changes import TABLES, Said, Step
 from friday.planner.service import plan_as_sent, take_plan
 from friday.planner.store import current_plan, generation, kv_get, kv_set
 from friday.server.events import Hub
 from friday.server.worker import Supervisor
 
 KEY = "in_step_with"  # kv: how far this device has told and heard
+DEVICES = "devices"  # kv: {number: name}, the same on all of them
 VERSION = 1
+MINE = "\x01"  # after the name of a tag that was here before this device joined
 WAIT_S = 45.0  # a full plan takes up to half a minute on a phone
 NOTHING: dict[str, Any] = {"sent": 0, "generation": 0, "plan": None, "made": [0, 0]}
 
@@ -48,6 +51,77 @@ class Link:
 
     def keep(self, conn: sqlite3.Connection, **now: Any) -> None:
         kv_set(conn, KEY, self.state(conn) | now, self.user_id)
+
+    # ---- beginning and joining ----
+
+    def begin(self, conn: sqlite3.Connection, name: str) -> None:
+        """The first of your devices: from now on what it changes is noted, and all it has is there to tell."""
+        with joined(conn):
+            step = Step(conn, self.user_id)
+            step.watch()
+            self.call(conn, step.device, name)
+            step.say(self.clock_ms())
+
+    def join(self, conn: sqlite3.Connection, sent: list[bytes], name: str, bring: bool) -> None:
+        """This device among those that sent all this: their week and their settings, with what's on this one already
+        when you `bring` it."""
+        with joined(conn):
+            step, messages = Step(conn, self.user_id), [unpacked(one) for one in sent]
+            conn.execute("PRAGMA defer_foreign_keys = ON")
+            for table in TABLES:
+                if not bring or TABLES[table].by_entry:
+                    step.clear(table)
+            conn.execute(f"UPDATE areas SET name = name || '{MINE}'")  # two tags can't have one name, if only until
+            # `made_one` has made them one
+            for message in messages:
+                step.hear([Said(*one) for one in message["said"]], self.clock_ms())
+            self.made_one(conn, step)
+            bump_generation(conn, self.user_id)
+            self.keep(conn, **NOTHING | {"generation": generation(conn, self.user_id)})
+            for message in messages:  # before this device has said anything itself: their plan is for their week
+                if message.get("plan"):
+                    self.plan_heard(conn, step, message["plan"])
+            step.watch()
+            self.call(conn, step.device, name)
+            step.say(self.clock_ms())
+        if self.supervisor is not None and self.state(conn)["plan"] is None:
+            self.supervisor.request(0, reason="devices")
+        for event in ("items.changed", "status.changed"):
+            self.hub.publish(event)
+
+    def made_one(self, conn: sqlite3.Connection, step: Step) -> None:
+        """What's on this device already that the others have too: a tag of one name, and a repeat of one name and
+        rule (Lunch every day, which each Friday sets up), are theirs."""
+        theirs = {(tbl, json.loads(key)[0]) for tbl, key in conn.execute("SELECT DISTINCT tbl, key FROM in_step WHERE "
+                  "tbl IN ('areas', 'series')")}  # fmt: skip
+        of = lambda tbl: rows(conn, f"SELECT * FROM {tbl} WHERE user_id = ?", [self.user_id])  # noqa: E731
+        tags = {r["name"].strip().lower(): r["id"] for r in of("areas") if ("areas", r["id"]) in theirs}
+        for r in of("areas"):
+            if ("areas", r["id"]) in theirs:
+                continue
+            name = r["name"].removesuffix(MINE)
+            if (there := tags.get(name.strip().lower())) is None:
+                conn.execute("UPDATE areas SET name = ? WHERE id = ?", [name, r["id"]])
+            else:
+                conn.execute("UPDATE items SET area_id = ? WHERE area_id = ?", [there, r["id"]])
+                conn.execute("UPDATE series SET template = json_set(template, '$.area_id', ?) "
+                             "WHERE json_extract(template, '$.area_id') = ?", [there, r["id"]])  # fmt: skip
+                conn.execute("DELETE FROM areas WHERE id = ?", [r["id"]])
+        called = lambda r: (str(json.loads(r["template"]).get("title")).strip().lower(), r["rrule"])  # noqa: E731
+        repeats = {called(r) for r in of("series") if ("series", r["id"]) in theirs}
+        for r in of("series"):
+            if ("series", r["id"]) not in theirs and called(r) in repeats:
+                conn.execute("DELETE FROM items WHERE series_id = ?", [r["id"]])
+                conn.execute("DELETE FROM series WHERE id = ?", [r["id"]])
+
+    def call(self, conn: sqlite3.Connection, number: int, name: str) -> None:
+        kv_set(conn, DEVICES, self.names(conn) | {str(number): name}, self.user_id)
+
+    def names(self, conn: sqlite3.Connection) -> dict[str, str]:
+        """Your devices by number, as each is called on all of them."""
+        return kv_get(conn, DEVICES, {}, self.user_id) or {}
+
+    # ---- telling and hearing ----
 
     def noted(self, conn: sqlite3.Connection) -> None:
         """What you just changed, as of now: said later, it would look like you changed it then."""

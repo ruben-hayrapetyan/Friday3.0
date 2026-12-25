@@ -49,12 +49,12 @@ class Table:
 # plans tried), each device finds.
 CHOSEN = frozenset({
     "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "chroma_colors", "conflicts_answered",
-    "event_categories", "event_holds", "event_holds_loose", "events_going", "events_kept", "events_skipped",
-    "events_through", "events_you_go_to", "friction", "friday_only_events", "imported_todos", "late_accepted",
-    "learned_durations_wanted", "learned_energy_wanted", "locks_kept", "not_duplicates", "ongoing_projects",
-    "order_choices", "order_refused", "pointless_archived", "project_options", "project_order", "project_rest",
-    "rule_readings", "rule_wins", "rules_held", "rules_learned_free", "setup_done", "sleep_skipped", "step_waits",
-    "steps_any_time", "terms_accepted", "tips_closed", "tour_offered", "week_notes",
+    "devices", "event_categories", "event_holds", "event_holds_loose", "events_going", "events_kept",
+    "events_skipped", "events_through", "events_you_go_to", "friction", "friday_only_events", "imported_todos",
+    "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept", "not_duplicates",
+    "ongoing_projects", "order_choices", "order_refused", "pointless_archived", "project_options", "project_order",
+    "project_rest", "rule_readings", "rule_wins", "rules_held", "rules_learned_free", "setup_done", "sleep_skipped",
+    "step_waits", "steps_any_time", "terms_accepted", "tips_closed", "tour_offered", "week_notes",
 })  # fmt: skip
 # Settings of one device: what runs it, and what it's connected to
 OWN = frozenset({
@@ -509,6 +509,13 @@ class Step:
             whole_row = {"user_id": self.user_id} | dict(zip(TABLES[tbl].key, json.loads(key), strict=True)) | now
             self.conn.execute(f"INSERT INTO {tbl} ({', '.join(whole_row)}) VALUES ({', '.join('?' * len(whole_row))})",
                               list(whole_row.values()))  # fmt: skip
+
+    def clear(self, tbl: str) -> None:
+        """This device's own rows of a table gone, before it hears another's."""
+        for r in rows(self.conn, f"SELECT * FROM {tbl} WHERE user_id = ?", [self.user_id]):
+            if TABLES[tbl].keeps(r):
+                clause, params = self.where(tbl, text([r[c] for c in TABLES[tbl].key]))
+                self.conn.execute(f"DELETE FROM {tbl} WHERE {clause}", params)
 
     def twins(self, tbl: str, key: str, was: Row | None) -> set[str]:
         """The rows that are the same thing as this one is, or was: whether they're there hangs on it."""

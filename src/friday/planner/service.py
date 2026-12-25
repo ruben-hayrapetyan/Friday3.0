@@ -12,7 +12,8 @@ from typing import Any
 import numpy as np
 
 from friday.api.types import BlockOut
-from friday.core.db import begin_write, held, transaction
+from friday.core.db import begin_write, held
+from friday.core.db import joined as in_one_transaction
 from friday.core.time import UNIT_MIN, format_local, format_utc, parse_utc, to_local
 from friday.engine.construct import prepare_start
 from friday.engine.evaluate import evaluate
@@ -174,7 +175,7 @@ def plan_as_sent(conn: sqlite3.Connection, plan: dict[str, Any]) -> dict[str, An
 def take_plan(conn: sqlite3.Connection, plan: dict[str, Any], generation: int, user_id: int = 1) -> int:
     """A plan one of your other devices made of this same week, saved as this one's own."""
     report = json.loads(plan["report"]) | {"settings_version": settings_version(conn, user_id)}
-    with transaction(conn):
+    with in_one_transaction(conn):
         conn.execute("UPDATE plans SET status = 'replaced' WHERE user_id = ? AND status IN ('current', 'waiting')",
                      [user_id])  # fmt: skip
         conn.execute("DELETE FROM kv WHERE user_id = ? AND key IN ('next_stability', 'next_cold')", [user_id])

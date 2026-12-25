@@ -63,9 +63,7 @@ def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Device]:
     laptop, phone = Device(tmp_path / "laptop", 7), Device(tmp_path / "phone", 8)
     laptop.makes_its_plan()
     phone.makes_its_plan()
-    laptop.step.watch()
-    phone.conn.execute("DELETE FROM settings")  # as it joins: the first one's stand
-    phone.step.watch()
+    join(laptop, phone)
     settled([laptop, phone])
     Time.now += WAIT_S
     settled([laptop, phone])
@@ -73,6 +71,18 @@ def two(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Device]:
         d.made = 0
         d.told.clear()
     return [laptop, phone]
+
+
+def join(first: Device, *others: Device, bring: bool = True) -> None:
+    """As a device does with its nine words: it's sent all there is, by whoever has said it."""
+    if not first.step.joined():
+        with first.page.services.connection() as conn:
+            first.page.link.begin(conn, "Alex's laptop")
+    said = [first.sends()]
+    assert said[0] is not None
+    for other in others:
+        with other.page.services.connection() as conn:
+            other.page.link.join(conn, said, f"Alex's {other.step.device}", bring)  # type: ignore[arg-type]
 
 
 def share(devices: list[Device]) -> None:
@@ -89,6 +99,69 @@ def settled(devices: list[Device]) -> None:
         for d in devices:
             d.soon()
         share(devices)
+
+
+def fresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> list[Device]:
+    monkeypatch.setattr(worker.time, "monotonic", lambda: Time.now)
+    return [Device(tmp_path / name, 7 + n) for n, name in enumerate(names)]
+
+
+@pytest.mark.parametrize("bring", [True, False])
+def test_a_device_joins_with_what_it_has_or_without(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bring: bool
+) -> None:
+    """"Join and bring them", "Join without them"."""
+    laptop, phone = fresh(tmp_path, monkeypatch, "laptop", "phone")
+    laptop.do("settings_set", key="clock", value="24h")
+    laptop.do("add", text="essay due tue 17:00 ~2h")
+    laptop.makes_its_plan()
+    phone.do("add", text="milk ~15m")
+    phone.do("settings_set", key="school", value=False)
+    phone.makes_its_plan()
+    join(laptop, phone, bring=bring)
+    settled([laptop, phone])
+    assert {i["title"] for i in phone.ask("items")} == {i["title"] for i in laptop.ask("items")} == \
+        ({"essay", "milk"} if bring else {"essay"})  # fmt: skip
+    settings = phone.ask("settings")
+    assert (settings["clock"], settings["school"]) == ("24h", True)  # the first one's, for all
+    assert laptop.shown() == phone.shown()
+    for d in (laptop, phone):
+        assert d.page.link.names(d.conn) == {"7": "Alex's laptop", "8": "Alex's 8"}
+    for d in (laptop, phone):
+        as_it_says(d)
+    assert week(laptop) == week(phone)
+
+
+def test_joining_shows_the_plan_there_is_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    laptop, phone = fresh(tmp_path, monkeypatch, "laptop", "phone")
+    laptop.do("add", text="essay due tue 17:00 ~2h")
+    laptop.makes_its_plan()
+    phone.makes_its_plan()
+    phone.made = 0
+    join(laptop, phone, bring=False)
+    assert phone.shown() == laptop.shown() != []
+
+
+def test_a_repeat_and_a_tag_both_had_are_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    laptop, phone = fresh(tmp_path, monkeypatch, "laptop", "phone")
+    for d in (laptop, phone):
+        name = "School" if d is laptop else "school"
+        d.do("area_add", name=name)
+        d.do("add", title=f"Reading {d.step.device}", duration_min=30, area=name)
+        d.do("series_add", title="Lunch", preset="Routine", every="day", release_offset_min=690, due_offset_min=840,
+             min_min=20, ideal_min=30, max_min=45)  # fmt: skip
+    phone.do("series_add", title="Gym", duration_min=60, every="day")
+    phone.do("area_add", name="Band")
+    join(laptop, phone)
+    settled([laptop, phone])
+    assert week(laptop) == week(phone)
+    for d in (laptop, phone):
+        as_it_says(d)
+        assert sorted(a["name"] for a in d.app.table("areas")) == ["Band", "School"]
+        titles = [json.loads(s["template"])["title"] for s in d.app.table("series")]
+        assert sorted(titles) == ["Gym", "Lunch"]
+        reading = [i["area_id"] for i in d.app.table("items") if i["title"].startswith("Reading")]
+        assert len(reading) == 2 and len(set(reading)) == 1
 
 
 def test_one_plans_and_both_show_it(two: list[Device]) -> None:
