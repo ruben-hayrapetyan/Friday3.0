@@ -34,9 +34,10 @@ def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], 
             # past its own due in full, and a tenth of each hour before that but past the lock that wants it sooner
             # (24 Dec); with no due of its own, the lock's time is its due
             own = its_due(item) or item.due_utc
-            t = grid.horizon_end if s == grid.S else int(grid.end[s])
+            # late whatever the plan (25 Dec): a share of it, and more than a month late counts as a month
+            t = (grid.horizon_end if s == grid.S else int(grid.end[s])) - item.late_past
             hours = max(0, t - own) / 60 + 0.1 * max(0, min(t, own) - item.due_utc) / 60
-            return importance * (hours + (extra if s == grid.S and own <= grid.horizon_end else 0.0))
+            return item.late_share * importance * (hours + (extra if s == grid.S and own <= grid.horizon_end else 0.0))
 
         return lateness
     if kind == "time_preference":
@@ -92,7 +93,8 @@ def price_function(p: Problem, rule: Rule, item: EngineItem) -> Callable[[int], 
             if not rule.p.square_hours or (s == grid.S and due > grid.horizon_end):
                 return 0.0
             end = grid.horizon_end + 2880 if s == grid.S else int(grid.end[s])
-            return importance * max(0.0, (end - due) / 60) ** 2 / rule.p.square_hours
+            hours = max(0.0, (end - item.late_past - due) / 60)
+            return item.late_share * importance * hours**2 / rule.p.square_hours
 
         return squared
     # late_night and after_event read per-night and per-event data the rule prepares; the formula is the rule's.
@@ -151,9 +153,10 @@ def late_task_counts(p: Problem, rule: Rule, items: list[EngineItem], X: dict[st
         if due > grid.horizon_end:
             continue
         late_slots = [s for s in it.allowed if int(grid.end[s]) > due]
+        counts = it.late_share * it.importance * rule.p.hours
         if late_slots:
-            hinges.append(("above", 0, it.importance * rule.p.hours, "count", 1.0, int(any(X[it.key][late_slots]))))
-        hinges.append(("above", 0, 4 * it.importance * rule.p.hours, "units", 1.0, over[it.key]))
+            hinges.append(("above", 0, counts, "count", 1.0, int(any(X[it.key][late_slots]))))
+        hinges.append(("above", 0, 4 * counts, "units", 1.0, over[it.key]))
     return hinge_cost(p, rule, hinges)
 
 
