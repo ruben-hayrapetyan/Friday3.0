@@ -181,7 +181,8 @@ describe("the Inbox", () => {
     const saved = await waitForSent("settings_set")
     expect(saved.body).toMatchObject({ key: "notes" })
     expect((saved.body as { value: string[] }).value).toContain("Advising is on my phone already")
-    expect(await screen.findByText(/Friday will remember that/)).toBeTruthy()
+    // the line in its row; the message at the foot, with its Undo, says it too once the server has answered
+    expect(await screen.findByText(/Friday will remember that\. Edit it on/)).toBeTruthy()
   })
 
   it("answers a suggestion from the keyboard: e edits, r rejects", async () => {

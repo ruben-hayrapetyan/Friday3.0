@@ -66,8 +66,8 @@ async function findBox(key: string) {
   return box(key) as HTMLElement
 }
 
-/** The boxes of what you're timing, each "● its title · how long", its title and its time each their own (23 Dec). */
-const timed = (title: string) => [...document.querySelectorAll("[data-timer-lane]")].filter((l) => l.textContent?.startsWith(`● ${title} · `))
+/** The boxes of what you're timing, each its title and how long, on one line or two (23 and 25 Dec). */
+const timed = (title: string) => [...document.querySelectorAll("[data-timer-lane]")].filter((l) => l.firstElementChild?.textContent === `● ${title}`)
 
 /** The grid, once the week's plan has come. */
 async function gridReady() {
