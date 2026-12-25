@@ -113,11 +113,15 @@ export async function openChrome() {
       pending.set(id, [done, fail])
       socket.send(JSON.stringify({ id, method, params, sessionId }))
     })
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" })
-  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
-  const page = (method, params) => send(method, params, sessionId)
-  await page("Page.enable")
-  await page("Runtime.enable")
+  const newTab = async () => {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
+    const page = (method, params) => send(method, params, sessionId)
+    await page("Page.enable")
+    await page("Runtime.enable")
+    return { page, sessionId, end: () => send("Target.closeTarget", { targetId }) }
+  }
+  const { page, sessionId } = await newTab()
   // The app's service worker would keep fetching what a page left behind, and Chrome lets six requests at a time go
   // to one server: a few pages on, a page load waited a minute behind them. The page talks to the server directly.
   await page("Network.enable")
@@ -149,7 +153,7 @@ export async function openChrome() {
     ended(chrome)
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
   }
-  return { page, close, answer }
+  return { page, close, answer, newTab }
 }
 
 export async function evaluate(page, expression) {
