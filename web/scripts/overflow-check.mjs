@@ -200,6 +200,8 @@ const STATES = [
   // 22 Nov, the user's screenshot: the week, a break and the To-do list open: the band wrapped over five lines
   { name: "plan break week with to-do", path: (base) => onBreak(base), keys: ["w"], click: ["To-do list"] },
   { name: "break day list", path: (base) => onBreak(base), keys: ["d"] }, // beside its hours since 20 Dec (breaks/BreakLane)
+  // 25 Dec: the hours had 26 px of a phone's 390 while the day's plan was on its way
+  { name: "break day, its plan on the way", path: (base) => onBreak(base), answer: () => ({ plan: HELD }), keys: ["d"] },
   { name: "break popup", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1 },
   { name: "break popup pauses", path: (base) => onBreak(base), keys: ["3"], each: ".fr-break-band", most: 1, after: "Every repeating event" },
   { name: "take a break", path: "/", click: ["Plan…", "Pace", "Take a break"] },
