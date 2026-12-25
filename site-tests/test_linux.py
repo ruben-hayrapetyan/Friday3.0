@@ -7,6 +7,7 @@ stand-ins for the download, the computer and setup.sh."""
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -49,11 +50,32 @@ def test_with_a_linux_download_the_home_page_offers_all_three_ways(tmp_path: Pat
     assert "<summary>Is there a Windows or Android version?</summary>" in home
 
 
+def test_everyone_sees_friday_for_linux_whatever_they_visit_from(tmp_path: Path) -> None:
+    """25 Dec, on a Mac: "i don't think the linux version is there". Its downloads were hidden but from Linux, with one
+    small line at the bottom of the page in their place."""
+    home = built(tmp_path, LINUX)["index.html"]
+    section = re.search(r'<div class="for-linux" id="linux"([^>]*)>(.*?)</div>\n  </div></section>', home, re.S)
+    assert section and "hidden" not in section[1] and "data-" not in section[1]
+    assert "<h3>Friday for Linux</h3>" in section[2] and section[2].count('class="way"') == 3
+    assert "hidden" not in section[2]
+    assert re.search(r'<a class="button" href="#linux" data-mac-only>Download for Linux</a>', home), "beside the Mac's"
+    assert "Apple silicon Mac (macOS 14 or later) or 64-bit Linux · " in home
+    assert "On Linux too:" not in home  # said once
+
+
+def test_a_button_put_away_isnt_seen() -> None:
+    """A button's own display wins over `hidden`: on Linux and on a phone the Mac's second button has to go."""
+    assert re.search(r"^\.button\[hidden\][^{]*\{ display: none; \}", (SITE / "style.css").read_text(), re.M)
+
+
 def test_without_one_nothing_says_there_is(tmp_path: Path) -> None:
     pages = built(tmp_path, None)
     for name, text in pages.items():
         assert "linux.sh" not in text and "linux-x86_64" not in text, name
         assert "data-linux" not in text, name
+    home = pages["index.html"]
+    assert "Download for Linux" not in home and "Friday for Linux" not in home and 'href="#linux"' not in home
+    assert "Apple silicon, macOS 14 or later · " in home
     assert "<summary>Is there a Windows, Linux or Android version?</summary><p>Not yet." in pages["index.html"]
 
 
@@ -194,6 +216,20 @@ def test_a_phone_a_windows_computer_and_a_chromebook_get_no_linux_download(
     seen = visit(tmp_path, platform=platform, agent=agent, touch=touch)
     assert all(b["href"] is None for b in seen["buttons"]) and seen["forLinuxHidden"] is True
     assert "Linux versions are coming" not in seen["note"]  # it's here
+
+
+@pytest.mark.parametrize(
+    ("agent", "where"),
+    [
+        ("Mozilla/5.0 (Linux; Android 16; Pixel 10) Chrome/142.0 Mobile Safari/537.36", "on your computer"),
+        ("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)", "on your Mac"),  # Friday for iPhone needs a Mac
+    ],
+)
+def test_a_phone_isnt_told_friday_is_only_for_mac(tmp_path: Path, agent: str, where: str) -> None:
+    """25 Dec: "Friday is a Mac app" stood right above "Friday for Linux"."""
+    seen = visit(tmp_path, platform="phone", agent=agent, touch=5)
+    assert {b["text"] for b in seen["buttons"]} == {"Friday is for Mac and Linux"}
+    assert f"Open this page {where} to download it" in seen["note"]
 
 
 def test_before_there_is_one_a_linux_visitor_is_told_its_coming(tmp_path: Path) -> None:

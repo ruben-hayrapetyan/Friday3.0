@@ -48,9 +48,9 @@
     return;
   }
   if (!mac) {
-    cannot(phone ? "Friday is a Mac app" : linuxIsOut ? "Friday is for Mac and Linux for now" : "Friday is for Mac for now",
+    cannot(phone ? (linuxIsOut ? "Friday is for Mac and Linux" : "Friday is a Mac app") : linuxIsOut ? "Friday is for Mac and Linux for now" : "Friday is for Mac for now",
       iphone ? 'Open this page on your Mac to download it, and get <a href="/#iphone">Friday for iPhone</a> here. '
-        : phone ? "Open this page on your Mac to download it. " : linuxIsOut ? "A Windows version is coming. " : "Windows and Linux versions are coming. ",
+        : phone ? "Open this page on your " + (linuxIsOut ? "computer" : "Mac") + " to download it. " : linuxIsOut ? "A Windows version is coming. " : "Windows and Linux versions are coming. ",
       "Download for Mac anyway", true);
     return;
   }
