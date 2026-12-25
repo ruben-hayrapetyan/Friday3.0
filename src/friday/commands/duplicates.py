@@ -248,12 +248,15 @@ def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> in
 
 def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, write: Write) -> int:
     """Check the suggestions waiting to add something again, as what you have changed: each that's now what you have
-    is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went."""
+    is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went.
+    Of one another device of yours read, what only that one knows is left to it: that it's an event back on its
+    calendar, and which of two waiting goes."""
     kept = restored(conn, user_id)
     found = candidates(conn, settings, user_id, now_utc)
     waiting = rows(
         conn,
-        "SELECT s.id, s.input, s.duplicate_of, s.batch, coalesce(src.kind, json_extract(s.origin, '$.kind')) AS kind "
+        "SELECT s.id, s.input, s.duplicate_of, s.batch, coalesce(src.kind, json_extract(s.origin, '$.kind')) AS kind, "
+        "s.origin IS NOT NULL AS elsewhere, json_extract(s.origin, '$.back') IS NOT NULL AS back "
         f"FROM {ASKED} s LEFT JOIN raw_inputs r "
         "ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? "
         "AND s.status = 'pending' AND s.command = 'add' ORDER BY s.id",
@@ -265,7 +268,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
     seen: list[tuple[int, Candidate]] = []
     gone = 0
     for s in waiting:
-        if s["id"] in kept:
+        if s["id"] in kept or s["back"]:
             continue
         fields = json.loads(s["input"] or "{}")
         repeat = (s["batch"] or "").startswith("repeat:")
@@ -289,7 +292,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
         mine = Candidate(s["id"], str(fields["title"]), event, moment(fields, event, tz), True,
                          read_title(str(fields["title"]), rules))  # fmt: skip
         earlier = duplicate_of(fields, settings, [c for _, c in seen])
-        if earlier is not None and not earlier.update:
+        if earlier is not None and not earlier.update and not s["elsewhere"]:
             write(s["id"], {"status": "superseded"})
             twins[str(s["id"])] = earlier.item_id  # a suggestion's id here: the one still waiting
             gone += 1
