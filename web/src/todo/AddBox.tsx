@@ -8,7 +8,7 @@
 // "i don't like the fact that you have to click into each box"). One with no due date asks first, in the box: Enter or
 // Yes adds it as it is (an assignment can have none), or type when it's due ("today") and Enter adds it with that.
 
-import { keyWords } from "@/host"
+import { AI_HERE, keyWords } from "@/host"
 import { type KeyboardEvent, useRef, useState } from "react"
 import type { CommandInput } from "@/api/client"
 import { useAreas, useSettings } from "@/hooks/queries"
@@ -280,7 +280,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
         </div>
       )}
       {unknown && <div style={{ paddingLeft: compact ? 24 : 28, fontSize: 12, color: "var(--color-neutral-300)" }}>{unknown}</div>}
-      {(unread || ai.fields || ai.error) && (
+      {AI_HERE && (unread || ai.fields || ai.error) && (
         <div style={{ paddingLeft: compact ? 24 : 28, display: "flex", gap: 8, alignItems: "center", fontSize: 12 }}>
           {ai.fields ? (
             <span style={{ color: "var(--color-accent-300)" }}>

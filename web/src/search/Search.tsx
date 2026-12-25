@@ -9,6 +9,7 @@ import { openMatches } from "./tasks"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { query } from "@/api/client"
+import { AI_HERE } from "@/host"
 import { Icon } from "@/components/fr/controls"
 import { useAdd } from "@/components/todo/QuickAdd"
 import { useDialogKeys } from "@/dialogs/Dialogs"
@@ -108,7 +109,7 @@ export function Search() {
       ...(breaks.again ? [{ key: "meal-again", label: `Having another ${breaks.again.kind}`, icon: "fork-knife", run: go(breaks.again.run) }] : []),
       // The tasks Friday brought in, a message each in the Inbox, to keep or take off your list (29 Oct)
       { key: "again", label: "Go over everything Friday brought in again", icon: "arrow-counter-clockwise", run: go(() => (goOver({}), navigate("/inbox"))) },
-      { key: "ask", label: `Ask ${ai.name}${text ? `: ${text}` : ""}`, meta: ai.none ? "choose an AI first" : undefined, icon: "sparkle", run: () => askClaude(text) },
+      ...(AI_HERE ? [{ key: "ask", label: `Ask ${ai.name}${text ? `: ${text}` : ""}`, meta: ai.none ? "choose an AI first" : undefined, icon: "sparkle", run: () => askClaude(text) }] : []),
     ].filter((a) => has(a.label))
     return [
       ["To-dos", todos],

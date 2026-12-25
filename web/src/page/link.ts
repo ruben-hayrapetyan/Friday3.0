@@ -1,12 +1,12 @@
 // The app's side of the Friday inside its page: questions go to the worker it runs in (worker.ts) and come back by
 // number, as they'd go to the server, and what it tells is heard as the server's live updates are.
 import { CouldNotStart, type Stream, type Wire } from "../api/wire"
-import type { FromFriday, ToFriday } from "./messages"
+import type { Body, FromFriday, ToFriday } from "./messages"
 
 /** The worker, as much of one as is used. */
 export type Port = { postMessage: (message: ToFriday) => void; onmessage: ((e: MessageEvent<FromFriday>) => void) | null }
 
-const JSON_SAID = { "content-type": "application/json" }
+const typed = (body: Body) => ({ "content-type": typeof body === "string" ? "application/json" : "application/octet-stream" })
 
 export function linkTo(port: Port): Wire {
   const waiting = new Map<number, { answered: (r: Response) => void; failed: (e: unknown) => void }>()
@@ -17,7 +17,7 @@ export function linkTo(port: Port): Wire {
 
   port.onmessage = ({ data: said }) => {
     if ("id" in said) {
-      waiting.get(said.id)?.answered(new Response(said.body, { status: said.status, headers: JSON_SAID }))
+      waiting.get(said.id)?.answered(new Response(said.body, { status: said.status, headers: typed(said.body) }))
       waiting.delete(said.id)
     } else if ("event" in said) {
       for (const s of streams) s.dispatchEvent(new MessageEvent(said.event, { data: said.data }))
@@ -32,16 +32,18 @@ export function linkTo(port: Port): Wire {
   }
 
   return {
-    ask: (url, init = {}) =>
-      new Promise((answered, failed) => {
+    ask: async (url, init = {}) => {
+      const body = init.body instanceof Blob ? new Uint8Array(await init.body.arrayBuffer()) : ((init.body as string | null | undefined) ?? null)
+      return new Promise((answered, failed) => {
         const { signal } = init
         const given = () => new DOMException("No longer wanted", "AbortError")
         if (failure || signal?.aborted) return failed(failure ?? given())
         const id = ++asked
         waiting.set(id, { answered, failed })
         signal?.addEventListener("abort", () => (waiting.delete(id), failed(given())), { once: true })
-        port.postMessage({ id, method: init.method ?? "GET", url, headers: Object.fromEntries(new Headers(init.headers)), body: (init.body as string | null | undefined) ?? null })
-      }),
+        port.postMessage({ id, method: init.method ?? "GET", url, headers: Object.fromEntries(new Headers(init.headers)), body })
+      })
+    },
     events: () => {
       const stream = new Live(() => streams.delete(stream))
       streams.add(stream)

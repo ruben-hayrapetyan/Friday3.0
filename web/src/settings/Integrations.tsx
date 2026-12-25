@@ -6,7 +6,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router"
-import { query, type Schemas } from "@/api/client"
+import { errorWords, query, saveBackup, type Schemas } from "@/api/client"
+import { IN_PAGE } from "@/api/wire"
+import { useToast } from "@/components/Toasts"
 import { H, Icon, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings, useStatus } from "@/hooks/queries"
@@ -38,20 +40,51 @@ export function Integrations() {
     <>
       <SectionHead title="Integrations" note="Bring in your calendars, to-dos, deadlines and mail. Open a box to connect it." />
       <Gallery />
-      <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 12, padding: "14px 18px", borderRadius: "var(--radius-lg)", boxShadow: "none" }}>
-        <BackupRow icon="download-simple" title="Back up" note="Your tasks, tags, rules and history in one file.">
-          <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>
-            Download
-          </a>
-        </BackupRow>
-        <Restore />
-      </div>
+      <Backups />
       <p className="fr-kicker" style={{ paddingTop: 18 }}>
         Tokens for assistants and scripts are under <a href="#/settings/tokens">Tokens</a>.
       </p>
     </>
   )
 }
+
+const Backups = () => (
+  <div className="fr-well" style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 12, padding: "14px 18px", borderRadius: "var(--radius-lg)", boxShadow: "none" }}>
+    <BackupRow icon="download-simple" title="Back up" note="Your tasks, tags, rules and history in one file.">
+      {IN_PAGE ? (
+        <SaveBackup />
+      ) : (
+        <a className="btn btn-secondary" href="/api/backup" download style={{ fontSize: 12, color: "var(--color-text)" }}>
+          Download
+        </a>
+      )}
+    </BackupRow>
+    <Restore />
+  </div>
+)
+
+/** Download, where the page makes the file itself. */
+function SaveBackup() {
+  const toast = useToast()
+  const save = () => saveBackup().catch((error) => toast({ message: errorWords(error), tone: "error" }))
+  return (
+    <button className="btn btn-secondary" onClick={() => void save()} style={{ fontSize: 12 }}>
+      Download
+    </button>
+  )
+}
+
+/** In its place where Friday runs in the page (change 1): it can't read other sites, so there's nothing to connect, and
+ * the week is only in this browser. */
+export const BackUp = () => (
+  <>
+    <SectionHead title="Back up" note="Your week is kept in this browser and nowhere else. Clearing the browser's data removes it, so keep a file of it too." />
+    <Backups />
+    <p className="fr-kicker" style={{ paddingTop: 18, textWrap: "pretty" }}>
+      Calendars, mail and to-do apps are connected in Friday for Mac and Linux: a web page can&rsquo;t read other sites. Bring your week there with this file.
+    </p>
+  </>
+)
 
 /** The gallery (C96, your layout): a search box; what you've connected on top; then each category; a box opens its
  * panel over the gallery, with what it does and, once connected, its settings. */

@@ -1,7 +1,9 @@
 // The pages Search goes to: its words, where it is, its icon. Every settings page is here (23 Dec, the audit: Breaks,
 // Inbox notifications, Tokens, Updates and Advanced weren't; a test holds this list against Settings' own).
+import { IN_PAGE } from "@/api/wire"
+import { isHere } from "@/host"
 
-export const PAGES: [string, string, string][] = [
+const ALL: [string, string, string][] = [
   ["Plan", "/", "calendar-dots"],
   ["To-do", "/todo", "check-square"],
   ["Projects & exams", "/projects", "tree-structure"],
@@ -17,10 +19,11 @@ export const PAGES: [string, string, string][] = [
   ["Repeating", "/settings/repeating", "repeat"],
   ["Breaks", "/settings/breaks", "calendar-x"],
   ["Inbox notifications", "/settings/notifications", "bell"],
-  ["Integrations", "/settings/integrations", "plugs"],
+  IN_PAGE ? ["Back up", "/settings/integrations", "download-simple"] : ["Integrations", "/settings/integrations", "plugs"],
   ["Phone: Friday on your phone", "/settings/phone", "device-mobile"],
   ["Tokens", "/settings/tokens", "key"],
   ["Shortcuts", "/settings/shortcuts", "keyboard"],
   ["Updates", "/settings/updates", "arrow-circle-up"],
   ["Advanced", "/settings/advanced", "brackets-curly"],
 ]
+export const PAGES = ALL.filter(([, to]) => isHere(to.replace("/settings/", "")))

@@ -1,5 +1,6 @@
 // What changes the plan, each with what it does: the Plan menu's rows, and on a phone the More tab's (phone/MorePage.tsx).
 import { useLocation, useNavigate } from "react-router"
+import { AI_HERE } from "@/host"
 import { usePaces } from "@/hooks/queries"
 import { weekday } from "@/lib/format"
 import { useAi } from "@/settings/AiConnect"
@@ -19,7 +20,7 @@ export function usePlanThings(): Thing[] {
   const popped = (which: NonNullable<Pop>) => there(() => setPop(pop === which ? null : which))
   return [
     { icon: "flask", label: "What if", note: "Try changes and see what they cost, kept only if you say", run: there(() => whatIf.start()) },
-    { icon: "sparkle", label: `Ask ${ai.name}`, note: ai.none ? "Choose an AI first, in Settings" : "Say what you want changed", run: there(() => askClaude()) },
+    ...(AI_HERE ? [{ icon: "sparkle", label: `Ask ${ai.name}`, note: ai.none ? "Choose an AI first, in Settings" : "Say what you want changed", run: there(() => askClaude()) }] : []),
     { icon: "shuffle", label: "Other ways", note: "Two more ways to plan the same work", run: there(() => setDialog("ways")) },
     { icon: "hand-palm", label: "Shove", note: "Take back a stretch of time", run: popped("shove") },
     { icon: "gauge", label: "Pace", note: paces ? `${paceLabel(paces)} · or take a break` : "Push harder, ease off, or take a break", run: popped("pace") },

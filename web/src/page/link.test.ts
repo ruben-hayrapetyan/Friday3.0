@@ -1,6 +1,6 @@
 // The web app and the Friday inside its page (change 1): a question goes over as it would to the server, and what comes
 // back reads as the server's answer. The other side here is made up; the real one is asked in a real Chrome
-// (e2e/page.e2e.mjs).
+// (e2e/in-page.mjs).
 import { describe, expect, it, vi } from "vitest"
 import { CouldNotStart } from "../api/wire"
 import { linkTo, type Port } from "./link"
@@ -47,6 +47,20 @@ describe("a question to the Friday in the page", () => {
     friday.says({ id: 1, status: 200, body: "{}" }) // nobody waits for it: nothing happens
     await expect(ask("/api/q/plan", { signal: stop.signal })).rejects.toMatchObject({ name: "AbortError" })
     expect(friday.sent).toHaveLength(1)
+  })
+
+  it("carries a file each way as it is: a backup you chose, and one to keep", async () => {
+    const friday = madeUp()
+    const { ask } = linkTo(friday.port)
+    const [chosen, kept] = [new Uint8Array([83, 0, 255, 10]), new Uint8Array([0, 200, 13, 10])]
+    const brought = ask("/api/backup", { method: "POST", body: new Blob([chosen]) })
+    await vi.waitFor(() => expect(friday.sent).toHaveLength(1))
+    expect(friday.sent[0].body).toEqual(chosen)
+    friday.says({ id: 1, status: 200, body: '{"file":"chosen.db"}' })
+    expect(await (await brought).json()).toEqual({ file: "chosen.db" })
+    const saved = ask("/api/backup")
+    friday.says({ id: 2, status: 200, body: kept })
+    expect(new Uint8Array(await (await saved).arrayBuffer())).toEqual(kept)
   })
 
   it("fails as a server that can't be reached when Friday couldn't be started, then and after", async () => {

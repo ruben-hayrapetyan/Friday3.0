@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router"
 import { command, type Schemas } from "@/api/client"
+import { IN_PAGE } from "@/api/wire"
 import type { Gesture, Guide } from "@/dialogs/walk/Guide"
 import { STRIP } from "@/dialogs/walk/strip"
 import { useShell } from "./ShellContext"
@@ -103,11 +104,18 @@ export const STOPS: Stop[] = [
   },
 ]
 
-/** A phone's tour: the same pages, pointed at in its tabs (phone/Tabs.tsx), and what it has a sidebar's ? for. */
-export function stopsOn(phone: boolean): Stop[] {
-  if (!phone) return STOPS
+// What a stop says in a page of its own (change 1), which connects to nothing and sends nothing (host.ts isHere).
+const IN_A_PAGE: Record<string, Partial<Stop>> = {
+  inbox: { body: "Friday's questions for you, and what it isn't sure of. Answer them here, and the plan follows.", tip: "What needs you waits here, with a count." },
+  settings: { body: "How Friday looks, your hours, and your setup answers, one at a time.", tip: "Your week is kept in this browser and nowhere else. Settings → Back up saves it as a file." },
+}
+
+/** The tour as it is here. On a phone the same pages are pointed at in its tabs (phone/Tabs.tsx), with no sidebar's ?. */
+export function stopsOn(phone: boolean, inPage = IN_PAGE): Stop[] {
+  const stops = inPage ? STOPS.map((stop) => ({ ...stop, ...IN_A_PAGE[stop.id] })) : STOPS
+  if (!phone) return stops
   const tab: Record<string, string> = { "nav-plan": "tab-Calendar", "nav-todo": "tab-To-do", "nav-inbox": "tab-Inbox" }
-  return STOPS.map((stop) => ({
+  return stops.map((stop) => ({
     ...stop,
     body: stop.body.replace("Click a block", "Tap a block"),
     target: tab[stop.target] ?? "tab-More",

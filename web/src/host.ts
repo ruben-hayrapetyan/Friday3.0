@@ -5,6 +5,7 @@
 
 import { useEffect } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { IN_PAGE } from "@/api/wire"
 import { useStatus } from "@/hooks/queries"
 
 /** The app around this page, told things by it: Friday's Mac app (Mac/Sources/Updater.swift) or Friday for Linux's own
@@ -35,10 +36,23 @@ export const leftOut = (id: string, onLinux: boolean, calendars: boolean): boole
 
 let linux = false
 
+/** A Friday inside this page (change 1), with no computer of its own to work with: what it can't do isn't offered. A
+ * page may read only its own site, so nothing is connected and no AI asked; closed, it runs nothing and tells nothing. */
+const NOT_IN_A_PAGE = new Set(["notifications", "phone", "tokens", "updates", "ai", "bring"])
+/** Whether that section of Settings, or question of Setup's, is here. */
+export const isHere = (id: string): boolean => !(IN_PAGE && NOT_IN_A_PAGE.has(id))
+
+/** Whether an AI can be asked anything from here, once one is chosen. */
+export const AI_HERE = !IN_PAGE
+
+/** A keyboard with ⌘. */
+const APPLE = typeof navigator !== "undefined" && /^(Mac|iP)/.test(navigator.platform)
+
 /** This page is Friday for Linux's: in its own window at once; in a browser, once the server has said so (before that
- * the Mac's, as before there was Linux). */
+ * the Mac's, as before there was Linux). One inside a page says it of any device without ⌘, for its keys. */
 export function useOnLinux(): boolean {
-  const said = useStatus().data?.host === "linux" || (typeof window !== "undefined" && "fridayHere" in window)
+  const server = useStatus().data?.host === "linux" || (typeof window !== "undefined" && "fridayHere" in window)
+  const said = IN_PAGE ? !APPLE : server
   useEffect(() => {
     linux = said
   }, [said])
@@ -53,17 +67,18 @@ export function setOnLinux(value: boolean): void {
   linux = value
 }
 
-/** "this Mac" on a Mac; "this computer" on Linux. */
-export const thisComputer = (onLinux: boolean): string => (onLinux ? "this computer" : "this Mac")
+/** "this Mac" on a Mac; "this computer" on Linux; "this device" in a page, which may be a phone's. */
+export const thisComputer = (onLinux: boolean): string => (IN_PAGE ? "this device" : onLinux ? "this computer" : "this Mac")
 
 /** Words about the Mac as Friday for Linux says them: "this Mac" and "the Mac" are "this computer", "your Mac" "your
  * computer". */
 export function computerWords(text: string, onLinux: boolean = linux): string {
-  if (!onLinux) return text
+  if (!onLinux && !IN_PAGE) return text
+  const here = IN_PAGE ? "device" : "computer"
   return text
     .replace(/\byour Mac's Calendar\b/g, "your Google Calendar") // Deputy's way round a link that needs a login
-    .replace(/\b([Tt]his|[Yy]our) Mac\b/g, (_, which: string) => `${which} computer`)
-    .replace(/\b([Tt])he Mac\b(?! app)/g, (_, t: string) => `${t}his computer`)
+    .replace(/\b([Tt]his|[Yy]our) Mac\b/g, (_, which: string) => `${which} ${here}`)
+    .replace(/\b([Tt])he Mac\b(?! app)/g, (_, t: string) => `${t}his ${here}`)
 }
 
 /** A shortcut as this keyboard has it: ⌘ is Ctrl on Linux, ⌥ Alt, ↩ Enter ("⌥⌘1" → "Ctrl+Alt+1", "⌘-click" →

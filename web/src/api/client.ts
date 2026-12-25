@@ -166,6 +166,16 @@ export async function query<N extends QueryName>(name: N, params?: QueryParams<N
   return inTurn(laneOf(name), async () => read(await ask(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
 }
 
+/** Friday's whole week as a file, named for its day, where no server hands it to the browser (page/, change 1). */
+export async function saveBackup(): Promise<void> {
+  const got = await ask("/api/backup")
+  if (!got.ok) return read(got) // refused, in Friday's words
+  const at = URL.createObjectURL(await got.blob())
+  const link = Object.assign(document.createElement("a"), { href: at, download: `friday-${new Date().toLocaleDateString("sv")}.db` /* 2026-12-25 */ })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(at), 60_000) // once the browser has it
+}
+
 /** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
 export async function sendBackup(file: Blob): Promise<{ file: string }> {
   return read(await ask("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))

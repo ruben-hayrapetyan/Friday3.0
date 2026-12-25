@@ -8,13 +8,15 @@ import { useShell } from "@/shell/ShellContext"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
 import { H, Icon, useMenuClose } from "@/components/fr/controls"
+import { IN_PAGE } from "@/api/wire"
+import { isHere } from "@/host"
 import { useStatus } from "@/hooks/queries"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { AdvancedSection } from "./Advanced"
 import { Appearance } from "./Appearance"
 import { CalendarsSection } from "./CalendarsSection"
 import { Tokens } from "./Assistants"
-import { Integrations } from "./Integrations"
+import { BackUp, Integrations } from "./Integrations"
 import { Phone } from "./Phone"
 import { Repeating } from "./Repeating"
 import { Schedule } from "./Schedule"
@@ -33,16 +35,16 @@ const SECTIONS = [
   { id: "repeating", label: "Repeating", icon: "repeat", page: Repeating },
   { id: "breaks", label: "Breaks", icon: BREAK_ICON, page: BreaksSection },
   { id: "notifications", label: "Inbox notifications", icon: "bell", page: InboxNotifications },
-  { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
+  IN_PAGE ? { id: "integrations", label: "Back up", icon: "download-simple", page: BackUp } : { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
   { id: "phone", label: "Phone", icon: "device-mobile", page: Phone },
   { id: "tokens", label: "Tokens", icon: "key", page: Tokens },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard", page: Shortcuts },
   { id: "updates", label: "Updates", icon: "arrow-circle-up", page: UpdatesSection },
   { id: "advanced", label: "Advanced", icon: "brackets-curly", page: AdvancedSection },
-]
+].filter((s) => isHere(s.id))
 
 const LAST = "friday.settings.section"
-const FIRST = "integrations" // the first visit is to connect calendars and mail
+const FIRST = IN_PAGE ? "appearance" : "integrations" // the first visit is to connect calendars and mail
 
 function remembered(): string {
   try {
@@ -175,7 +177,7 @@ export function Field({ name, note, children }: { name: string; note?: string; c
 
 // Setup's questions, each one to change on its own (8 Nov: redoing the whole setup to change one answer "is a lot of
 // effort").
-const ANSWERS: [string, string][] = [
+const ANSWERS = [
   ["school", "In school or not"],
   ["wake", "When you get up"],
   ["bed", "When you go to bed"],
@@ -188,7 +190,7 @@ const ANSWERS: [string, string][] = [
   ["brief", "The morning brief"],
   ["ai", "The AI Friday reads with"],
   ["bring", "Calendars, links and syllabi"],
-]
+].filter(([step]) => isHere(step)) as [string, string][]
 
 /** Setup's questions again: all of them, or one, changed alone and saved. */
 function SetupAnswers({ onAll }: { onAll: () => void }) {
@@ -201,7 +203,7 @@ function SetupAnswers({ onAll }: { onAll: () => void }) {
   useMenuPlace(open && layout.tight, box, menu, Infinity) // a phone's title row clips what hangs from it (23 Dec, the audit)
   return (
     <span ref={box} onKeyDown={escape} style={{ position: "relative" }}>
-      <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Your day, load, free time and calendars">
+      <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title={IN_PAGE ? "Your day, load and free time" : "Your day, load, free time and calendars"}>
         <Icon name="sliders-horizontal" size={15} />
         <span className="fr-head-note">Change a Setup answer</span>
         <Icon name="caret-down" size={12} />

@@ -7,6 +7,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { errorWords, query, type Schemas, sendBackup } from "@/api/client"
+import { IN_PAGE } from "@/api/wire"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { useCommand } from "@/hooks/useCommand"
@@ -118,7 +119,7 @@ export function Restore() {
     return asking(
       `Go back to ${step.name}?`,
       <>
-        <span style={{ textWrap: "pretty" }}>{step.said} Friday first keeps a backup of how things are now, so you can come back. Your calendars aren&rsquo;t touched.</span>
+        <span style={{ textWrap: "pretty" }}>{step.said} {IN_PAGE ? "Until you close Friday, you can come back to how things are now." : "Friday first keeps a backup of how things are now, so you can come back. Your calendars aren’t touched."}</span>
         <span style={{ display: "flex", flexWrap: "wrap", gap: 6, paddingTop: 6 }}>
           <button className="btn btn-primary" onClick={() => once(() => goBack(step.file))} disabled={busy} style={{ fontSize: 12 }}>
             {busy ? (
@@ -145,7 +146,7 @@ export function Restore() {
             {b.before && <span className="fr-kicker">before you went back</span>}
           </button>
         ))}
-        {data?.backups.length === 0 && <span className="fr-kicker">Friday makes its first one tonight.</span>}
+        {data?.backups.length === 0 && !IN_PAGE && <span className="fr-kicker">Friday makes its first one tonight.</span>}
         {said}
         <span style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, paddingTop: 6 }}>
           <button className="btn btn-ghost" onClick={() => file.current?.click()} disabled={busy} style={{ fontSize: 12 }}>
@@ -194,7 +195,7 @@ export function Restore() {
       </div>
     )
   return (
-    <BackupRow icon="clock-counter-clockwise" title="Restore" note="Friday keeps one from each night. A file you downloaded works too.">
+    <BackupRow icon="clock-counter-clockwise" title="Restore" note={IN_PAGE ? "From a file you downloaded, here or in Friday for Mac or Linux." : "Friday keeps one from each night. A file you downloaded works too."}>
       <button ref={opener} className="btn btn-secondary" onClick={() => go("which")} style={{ fontSize: 12 }}>
         Restore…
       </button>

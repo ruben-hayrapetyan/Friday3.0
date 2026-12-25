@@ -21,6 +21,9 @@ export type Tab = {
   start: (tell: (told: Told) => void) => Promise<(asked: ToFriday) => Answer>
 }
 
+/** What was thrown, in words: the browser's Python throws plain objects too. */
+export const wordsOf = (e: unknown): string => (e as Error)?.message || JSON.stringify(e)
+
 /** This tab's part; gives back where its page's questions go. */
 export function oneForAll({ page, others, turn, start }: Tab): (asked: ToFriday) => void {
   const me = crypto.randomUUID()
@@ -60,7 +63,7 @@ export function oneForAll({ page, others, turn, start }: Tab): (asked: ToFriday)
       friday = await start(tell)
       begun = { ready: true }
     } catch (e) {
-      begun = { failed: (e as Error)?.message || JSON.stringify(e) } // the browser's Python throws plain objects too
+      begun = { failed: wordsOf(e) }
     }
     tell(begun)
     const left = [...waiting.values()]

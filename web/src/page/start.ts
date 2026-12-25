@@ -3,7 +3,29 @@ import type { Wire } from "../api/wire"
 import { KEPT } from "./files"
 import { linkTo, type Port } from "./link"
 
+const ADDS = /^\/api\/c\/(add|plate_save|backup_restore)\b/
+
+/** Asks the browser not to clear your week when it runs low on room, once there's something in it. Firefox puts that to
+ * you, so there it's asked the once; the others decide by how much you use Friday, so it's worth asking again. */
+function askToKeep(first: boolean): void {
+  if (first || "userAgentData" in navigator) void navigator.storage.persist?.()
+}
+
 export function inPage(): Wire {
+  const wire = begun()
+  let asked = false
+  void kept().then((there) => there && ((asked = true), askToKeep(false)))
+  return {
+    ...wire,
+    ask: async (url, init) => {
+      const said = await wire.ask(url, init)
+      if (!asked && said.ok && ADDS.test(url)) (asked = true), askToKeep(true)
+      return said
+    },
+  }
+}
+
+function begun(): Wire {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" })
   const wire = linkTo(worker as Port)
   worker.onerror = (e) => (worker as Port).onmessage?.({ data: { failed: e.message || "Friday couldn't be loaded" } } as MessageEvent)

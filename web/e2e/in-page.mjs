@@ -6,8 +6,9 @@
 //   node web/e2e/in-page.mjs [--shots DIR]
 //
 // Exit 0: all held; 1: something didn't. Build web/dist-page first.
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { CLICK, REPO, evaluate, load, openChrome, wait } from "../scripts/browser.mjs"
 
@@ -169,6 +170,51 @@ await step("on a phone: tabs, a finger turns the day or scrolls it, held it carr
   await first.shows("Rules and notes")
   await first.page("Emulation.setTouchEmulationEnabled", { enabled: false })
   await first.page("Emulation.setDeviceMetricsOverride", SIZE)
+})
+await step("says nothing of a Mac, and offers only what a page can do", async () => {
+  const pages = ["/", "/todo", "/projects", "/inbox", "/insights", "/insights?tab=sleep", "/insights?tab=meals", "/rules"]
+  const sections = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "shortcuts", "advanced"]
+  await first.open("/settings/appearance")
+  await first.shows("Appearance")
+  const listed = await evaluate(first.page, `[...document.querySelectorAll('[data-tour="settings-nav"] a')].map((a) => a.getAttribute("href").split("/").pop())`)
+  if (listed.join() !== sections.join()) throw new Error(`Settings has ${listed.join(", ")}`)
+  const NOT_HERE = /\bMac\b|this computer|Ask AI|an AI|[Ii]ntegrations|[Tt]okens?\b|notifications|your phone/g
+  const wrong = []
+  for (const at of [...pages, ...sections.map((s) => `/settings/${s}`)]) {
+    await evaluate(first.page, `location.hash = "#${at}"`)
+    await wait(350)
+    const words = (await evaluate(first.page, "document.body.innerText")).replaceAll("Friday for Mac and Linux", "").replaceAll("Friday for Mac or Linux", "").replace("Search everything, as on a Mac", "")
+    for (const line of words.split("\n")) if (line.match(NOT_HERE)) wrong.push(`${at} says: ${line}`)
+  }
+  if (wrong.length) throw new Error(wrong.join("\n    "))
+})
+await step("your week is saved as a file, and comes back from it", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "friday-saved-"))
+  try {
+    await first.page("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder })
+    await first.open("/settings/integrations")
+    await first.click("Download")
+    let saved
+    for (let end = Date.now() + 10_000; !saved && Date.now() < end; await wait(100)) saved = readdirSync(folder).find((f) => /^friday-\d{4}-\d\d-\d\d\.db$/.test(f))
+    if (!saved || !readFileSync(path.join(folder, saved)).subarray(0, 15).equals(Buffer.from("SQLite format 3"))) throw new Error(`no backup saved: ${readdirSync(folder)}`)
+    await first.open("/todo")
+    await first.add("a mistake due sunday ~1h")
+    await first.shows("a mistake")
+    await first.open("/settings/integrations")
+    await first.click("Restore")
+    await first.until(`!!document.querySelector('input[aria-label="A backup you downloaded"]')`, "a file to choose")
+    const { root } = await first.page("DOM.getDocument")
+    const { nodeId } = await first.page("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[aria-label="A backup you downloaded"]' })
+    await first.page("DOM.setFileInputFiles", { nodeId, files: [path.join(folder, saved)] })
+    await first.shows("since then goes: 1 to-do added")
+    await first.click("Restore it")
+    await first.shows("Friday is as it was")
+    await first.open("/todo")
+    await first.shows("essay")
+    if (await evaluate(first.page, `document.body.innerText.includes("a mistake")`)) throw new Error("what was done since is still there")
+  } finally {
+    rmSync(folder, { recursive: true })
+  }
 })
 await step("a second tab shows the same week, and each sees the other's changes", async () => {
   second = await person(await chrome.newTab())

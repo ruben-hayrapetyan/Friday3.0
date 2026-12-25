@@ -18,6 +18,7 @@ import { CalendarChoice, saying } from "./calendarChoice"
 import { useAi } from "./AiConnect"
 import { Calendars, useCalendars, useMacCalendars } from "./Calendars"
 import { accountName, useGoogleAccess } from "./GoogleConnect"
+import { IN_PAGE } from "@/api/wire"
 import { computerWords, keyWords, leftOut, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
@@ -117,15 +118,19 @@ export function CalendarsSection() {
   const setBusy = (change: Partial<Busy>) => save({ key: "busy", value: { ...busy, ...change } })
   const setLook = (change: Partial<CalendarLook>) => save({ key: "calendar_look", value: { ...look, ...change } })
   const filter = (settings.categories as CategorySettings).filter
+  const around = <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
+  const categories = <Categories value={settings.categories as CategorySettings} onSave={(value) => save({ key: "categories", value })} />
+  const head = <SectionHead title="Calendars" note="What Friday plans around, and how your events look." />
+  if (IN_PAGE) return [head, around, categories].map((part, i) => <Fragment key={i}>{part}</Fragment>) // no calendars but Friday's own (host.ts)
   return (
     <>
-      <SectionHead title="Calendars" note="What Friday plans around, and how your events look." />
+      {head}
       <Field name="What counts as busy" note="Switch these on to plan around them too. They stay on your calendar either way.">
         <Toggle on={busy.count_reminders} onToggle={() => setBusy({ count_reminders: !busy.count_reminders })} label="Reminders that something is due" hint="“Problem Set 8 due”, “Essay deadline”" />
         <Toggle on={busy.count_free} onToggle={() => setBusy({ count_free: !busy.count_free })} label="Events marked free" hint="Free in their calendar, like a reminder or a hold" />
         <Toggle on={busy.count_filtered} onToggle={() => setBusy({ count_filtered: !busy.count_filtered })} label={filter ? `${filter.label}` : "Events the filter hides"} hint={filter ? "What the categories’ filter hides" : "Set a filter under Categories"} />
       </Field>
-      <AroundEvents kinds={settings.event_kinds as Record<string, Gap>} onSave={(value) => save({ key: "event_kinds", value })} />
+      {around}
       <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
         {reading.length === 0 ? (
           <span className="fr-kicker">{linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
@@ -205,7 +210,7 @@ export function CalendarsSection() {
           </button>
         )}
       </Field>
-      <Categories value={settings.categories as CategorySettings} onSave={(value) => save({ key: "categories", value })} />
+      {categories}
     </>
   )
 }

@@ -1,18 +1,18 @@
 // Friday, running in the page's worker (change 1): the browser's Python, Friday's own code and your week, with no
 // server and nothing sent anywhere. One tab at a time runs it, for all of them (tabs.ts).
 import { keepFiles, KEPT, type FileSystem, type Handle } from "./files"
-import type { ToFriday } from "./messages"
-import { oneForAll, type Answer, type Between, type Tab } from "./tabs"
+import type { Body, ToFriday } from "./messages"
+import { oneForAll, wordsOf, type Answer, type Between, type Tab } from "./tabs"
 
 /** The browser's Python (web/get-pyodide.sh), as much of it as is used. */
 type Python = {
-  FS: FileSystem & { symlink: (to: string, at: string) => void; unlink: (at: string) => void; analyzePath: (at: string, itself: boolean) => { exists: boolean } }
+  FS: FileSystem & { symlink: (to: string, at: string) => void; unlink: (at: string) => void; readFile: (at: string) => Uint8Array<ArrayBuffer>; writeFile: (at: string, bytes: Uint8Array) => void; analyzePath: (at: string, itself: boolean) => { exists: boolean } }
   loadPackage: (names: string[], how: { messageCallback: () => void }) => Promise<unknown>
   unpackArchive: (bytes: ArrayBuffer, kind: "zip", how: { extractDir: string }) => void
   runPython: (code: string) => unknown
   toPy: (of: object) => unknown
 }
-type Page = { minute: () => void; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
+type Page = { minute: () => void; to_save: () => string; chosen: () => string; answer: (method: string, url: string, body: string | undefined, headers: unknown) => { toJs: () => [number, string]; destroy: () => void } }
 
 const LIBRARIES = ["numpy", "pydantic", "python-dateutil", "tzdata"]
 const NOT_LOADED = "Friday didn't load all the way. Check your internet, then try again."
@@ -40,12 +40,32 @@ async function start(tell: Parameters<Tab["start"]>[0]): Promise<(asked: ToFrida
   setTimeout(minute) // what's due by now, once the page has its first answers
   setInterval(minute, 60_000)
   return ({ id, method, url, headers, body }) => {
-    const said = friday.answer(method, url, body ?? undefined, python.toPy(headers))
+    if (url === "/api/backup") {
+      try {
+        return { id, status: 200, body: backup(python, friday, body) }
+      } catch (e) {
+        // no room for a second copy of a large week, say: Friday itself goes on
+        return { id, status: 500, body: JSON.stringify({ message: `This browser couldn't copy your week (${wordsOf(e)}).` }) }
+      }
+    }
+    const said = friday.answer(method, url, (body as string | null) ?? undefined, python.toPy(headers))
     const [status, text] = said.toJs()
     said.destroy()
     settle() // on the disk before it's said to be done
     return { id, status, body: text }
   }
+}
+
+/** A copy of the week, to save as a file; or a file you chose, brought to where Friday looks for it. */
+function backup({ FS }: Python, friday: Page, chosen: Body | null): Body {
+  const at = chosen ? friday.chosen() : friday.to_save()
+  if (chosen) {
+    FS.writeFile(at, chosen as Uint8Array)
+    return JSON.stringify({ file: at.slice(at.lastIndexOf("/") + 1) })
+  }
+  const copy = FS.readFile(at)
+  FS.unlink(at)
+  return copy
 }
 
 /** The device's time zone, where Friday looks for a computer's (core/time.device_zone): a link, which may point nowhere. */

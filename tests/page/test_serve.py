@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from friday.commands.all import REGISTRY
+from friday.commands.backups import CHOSEN, NOT_ONE
 from friday.page.serve import Page
 from friday.server.app import create_app, has_required, query_by_get
 from tests.commands.helpers import App, new_app
@@ -119,3 +120,35 @@ def test_the_page_is_told_what_changed(both: Both, told: list) -> None:
     assert told == []
     both.page.answer("POST", "/api/c/add", '{"text": "essay ~2h"}', {})
     assert ("items.changed", {"command": "add"}) in told
+
+
+def test_your_week_moves_as_a_file_from_a_page_to_a_server_and_back(both: Both) -> None:
+    """A backup saved from the one is gone back to in the other: how a week begun in a page comes to the Mac app."""
+
+    def titles(q: str) -> set[str]:
+        return {i["title"] for i in json.loads(q)}
+
+    items = "/api/q/items"
+    both.page.answer("POST", "/api/c/add", '{"text": "essay due tue 17:00 ~2h"}', {})
+    saved = Path(both.page.to_save())
+    assert both.server.post("/api/backup", content=saved.read_bytes()).json() == {"file": CHOSEN}
+    assert both.server.post("/api/c/backup_restore", json={"file": CHOSEN}).status_code == 200
+    assert "essay" in titles(both.server.get(items).text)
+
+    both.server.post("/api/c/add", json={"text": "lab report due wed 17:00 ~1h"})
+    back = Path(both.page.chosen())
+    back.write_bytes(both.server.get("/api/backup").content)
+    look = both.page.answer("GET", f"/api/q/backup_look?file={back.name}", None, {})
+    assert look[0] == 200, look
+    status, _ = both.page.answer("POST", "/api/c/backup_restore", json.dumps({"file": back.name}), {})
+    assert status == 200 and {"essay", "lab report"} <= titles(both.page.answer("GET", items, None, {})[1])
+
+
+def test_a_file_that_isnt_a_backup_changes_nothing_in_a_page(both: Both) -> None:
+    both.page.answer("POST", "/api/c/add", '{"text": "essay due tue 17:00 ~2h"}', {})
+    was = both.page.answer("GET", "/api/q/items", None, {})
+    chosen = Path(both.page.chosen())
+    chosen.write_bytes(b"a photo of a cat")
+    status, said = both.page.answer("POST", "/api/c/backup_restore", json.dumps({"file": chosen.name}), {})
+    assert (status, json.loads(said)["message"]) == (422, f"file: {NOT_ONE}")
+    assert both.page.answer("GET", "/api/q/items", None, {}) == was

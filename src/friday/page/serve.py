@@ -7,6 +7,7 @@ tests/page/test_serve.py asks both the same and holds them equal.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError, create_model
 
 from friday.api.types import CommandResult
 from friday.commands.all import REGISTRY
+from friday.commands.backups import CHOSEN, backup
 from friday.commands.registry import Spec
 from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
@@ -60,6 +62,18 @@ class Page:
         with self.services.connection() as conn:
             backups = self.services.db_path.parent / "backups"
             run_due(conn, self.services.clock(), self.services.hub, None, backups, without=PLANNING)
+
+    def to_save(self) -> str:
+        """A copy of the whole week, for the browser to save as a file (Settings → Back up): where it is. (Not `copy`:
+        what the browser's Python hands over has one of its own.)"""
+        with self.services.connection() as conn:
+            return str(backup(conn, self.services.db_path.parent / "copy", 1, date.today()))
+
+    def chosen(self) -> str:
+        """Where a backup you chose is put, for `backup_look` and `backup_restore`, which check it."""
+        target = self.services.db_path.parent / "backups" / CHOSEN
+        target.parent.mkdir(exist_ok=True)
+        return str(target)
 
     def answer(self, method: str, url: str, body: str | None, headers: Mapping[str, str]) -> tuple[int, str]:
         """The status and the JSON for what the web app asked."""

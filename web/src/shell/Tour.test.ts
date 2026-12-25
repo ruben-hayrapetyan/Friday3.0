@@ -32,6 +32,15 @@ describe("the tour", () => {
     expect(stopsOn(false)).toBe(STOPS)
   })
 
+  it("in a page of its own speaks of nothing that isn't there, and says where the week is kept", () => {
+    // change 1: no mail, calendars, apps or notifications in a page, which can only read its own site
+    for (const phone of [true, false]) {
+      const said = stopsOn(phone, true).map((s) => `${s.body} ${s.tip ?? ""}`).join(" ")
+      expect(said).not.toMatch(/mail|calendars|other apps|Integrations|notifications/)
+      expect(said).toMatch(/kept in this browser and nowhere else.*Back up/)
+    }
+  })
+
   it("points at things the help labels too", () => {
     for (const s of STOPS) expect(HELP[s.target] ?? s.target).toBeTruthy()
   })
