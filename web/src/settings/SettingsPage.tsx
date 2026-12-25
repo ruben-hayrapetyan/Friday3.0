@@ -9,7 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
 import { H, Icon, useMenuClose } from "@/components/fr/controls"
 import { IN_PAGE } from "@/api/wire"
-import { isHere } from "@/host"
+import { isHere, useCanHaveOthers } from "@/host"
 import { useStatus } from "@/hooks/queries"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { AdvancedSection } from "./Advanced"
@@ -48,10 +48,11 @@ const SECTIONS = [
 const LAST = "friday.settings.section"
 const FIRST = IN_PAGE ? "appearance" : "integrations" // the first visit is to connect calendars and mail
 
-function remembered(): string {
+/** The section you were last on, `instead` of one that isn't here. */
+function remembered(instead?: string): string {
   try {
     const last = localStorage.getItem(LAST)
-    return SECTIONS.some((s) => s.id === last) ? (last as string) : FIRST
+    return last !== instead && SECTIONS.some((s) => s.id === last) ? (last as string) : FIRST
   } catch {
     return FIRST // storage blocked
   }
@@ -67,7 +68,8 @@ export function SettingsPage() {
   const tight = layout.tight // a narrow window: the sections in a row above, scrolled sideways
   const navigate = useNavigate()
   const owned = useStatus().data?.config_keys ?? []
-  const known = SECTIONS.find((s) => s.id === section)
+  const others = useCanHaveOthers()
+  const known = SECTIONS.find((s) => s.id === section && (s.id !== "devices" || others !== false))
   // About you is on the Rules page now (12 Nov: "the about you in the settings should be merged with rules")
   useEffect(() => {
     if (section === "about") navigate("/rules", { replace: true })
@@ -84,7 +86,7 @@ export function SettingsPage() {
   useEffect(() => {
     nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: "center", block: "nearest" })
   }, [section, tight])
-  if (!known) return <Navigate to={`/settings/${remembered()}`} replace />
+  if (!known) return <Navigate to={`/settings/${remembered(section)}`} replace />
   const Page = known.page
   return (
     <>
@@ -109,7 +111,7 @@ export function SettingsPage() {
               : { padding: "14px 10px", display: "flex", flexDirection: "column", gap: 1, overflowY: "auto", minHeight: 0, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 8%, transparent)" }
           }
         >
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => s.id !== "devices" || others).map((s) => (
             <NavLink
               key={s.id}
               to={`/settings/${s.id}`}

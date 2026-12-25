@@ -9,7 +9,7 @@ import { openMatches } from "./tasks"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router"
 import { query } from "@/api/client"
-import { AI_HERE } from "@/host"
+import { AI_HERE, useCanHaveOthers } from "@/host"
 import { Icon } from "@/components/fr/controls"
 import { useAdd } from "@/components/todo/QuickAdd"
 import { useDialogKeys } from "@/dialogs/Dialogs"
@@ -44,6 +44,7 @@ function startSaid(e: { start?: string | null; end?: string | null }, today: str
 export function Search() {
   const { today, setDialog, setPop, setPlace, place, setEvent, setAgendaDay, askClaude, setTour, layout } = useShell()
   const ai = useAi()
+  const others = useCanHaveOthers()
   const navigate = useNavigate()
   const { color } = useLook()
   const [q, setQ] = useState("")
@@ -95,7 +96,7 @@ export function Search() {
       .filter((p) => has(p.item.title))
       .slice(0, 4)
       .map((p) => ({ key: `p${p.item.id}`, label: p.item.title, swatch: color(p.item.area, p.item.preset), meta: "project", run: go(() => navigate(`/projects?id=${p.item.id}`)) }))
-    const pages: Hit[] = PAGES.filter(([label]) => has(label)).map(([label, to, icon]) => ({ key: to, label, icon, run: go(() => navigate(to)) }))
+    const pages: Hit[] = PAGES.filter(([label, to]) => has(label) && (to !== "/settings/devices" || others)).map(([label, to, icon]) => ({ key: to, label, icon, run: go(() => navigate(to)) }))
     const actions: Hit[] = [
       { key: "shove", label: "Shove: take time back", icon: "hand-palm", run: go(() => setPop("shove")) },
       { key: "pace", label: "Change pace", icon: "gauge", run: go(() => setPop("pace")) },
@@ -118,7 +119,7 @@ export function Search() {
       ["Go to", pages],
       ["Actions", actions],
     ].filter(([, hits]) => (hits as Hit[]).length) as [string, Hit[]][]
-  }, [q, text, items, events, projects, next, today, color, place.view, breaks, ai.name, ai.none])
+  }, [q, text, items, events, projects, next, today, color, place.view, breaks, ai.name, ai.none, others])
   const flat = groups.flatMap(([, hits]) => hits)
   // Only "Ask …" matching (it names whatever you typed) is nothing matching: Enter adds the to-do, and ↓ reaches Ask
   // (12 Nov: Enter always opened Ask, and "Nothing matches" never showed). -1: nothing picked yet.

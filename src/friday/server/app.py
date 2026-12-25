@@ -52,16 +52,19 @@ from friday.commands.updates import run_for
 from friday.core import linux_app, problems
 from friday.core.db import connect
 from friday.core.items import FieldError
+from friday.devices.where import page_at
 from friday.integrations import sync as integrations
 from friday.planner.store import generation, load_settings
 from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
 from friday.server.gate import Gate
+from friday.server.in_step import InStep
 from friday.server.jobs import JobLoop
 from friday.server.phone import Tailnet, another_accounts, pairing_page, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
+from friday.server.post import ASKED
 from friday.server.worker import Supervisor, set_problem
 
 
@@ -79,6 +82,7 @@ class Services:
         self.supervisor: Supervisor | None = None
         self.jobs: JobLoop | None = None
         self.sender: integrations.Sender | None = None
+        self.in_step: InStep | None = None  # with your other devices
         self.placer = Placer(db_path, self.hub, clock, plugin_dir)
         self.placer.beside = self.gate.beside
         self.placing = False  # the placer's thread is running: a change answers before its quick placement
@@ -108,6 +112,9 @@ class Services:
             self.jobs.start()
             self.sender = integrations.Sender(self.db_path, self.clock, beside)  # done goes back at once (C97)
             self.sender.start()
+        if at := page_at():
+            self.in_step = InStep(self.db_path, self.hub, self.supervisor, at, self.gate.beside)
+            self.in_step.start()
 
     @contextmanager
     def going(self, spec: Spec) -> Iterator[None]:
@@ -129,7 +136,8 @@ class Services:
         """The placer, the job loop and the solver stop side by side: one after another, each waiting on its own
         process, made quitting the Mac app take a second (28 Oct)."""
         self.hub.close()
-        parts = [part for part in (self.placer if self.placing else None, self.jobs, self.supervisor, self.sender)
+        parts = [part for part in (self.placer if self.placing else None, self.jobs, self.supervisor, self.sender,
+                                   self.in_step)
                  if part]  # fmt: skip
         stopping = [threading.Thread(target=part.stop, name=f"stop-{type(part).__name__}") for part in parts]
         for thread in stopping:
@@ -187,16 +195,36 @@ def create_app(
             path = backup(conn, folder, 1, today)
         return FileResponse(path, filename=path.name, background=BackgroundTask(shutil.rmtree, folder))
 
+    def yours(request: Request) -> bool:
+        """Whether it's you that asks, and no assistant, script or phone."""
+        with services.connection() as conn:
+            return actor_of(request, conn, services.clock()) != PHONE and bearer(request) is None
+
+    def in_step() -> InStep:
+        if services.in_step is None:  # Friday's page isn't online: there's nothing to join through
+            raise HTTPException(404)
+        return services.in_step
+
+    @app.get("/api/devices", include_in_schema=False)
+    def devices() -> dict[str, Any]:
+        return in_step().devices()
+
+    @app.post("/api/devices/{name}", include_in_schema=False)
+    def asked_of_devices(name: str, request: Request, given: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        """What Settings → Devices asks for. One that joins gets your whole week, so only you add one."""
+        if name not in ASKED or services.in_step is None:
+            raise HTTPException(404)
+        if not yours(request):
+            said = "Only you can add a device: do it in Friday's Settings on your Mac"
+            raise FieldError("device", linux_app.computer_words(said))
+        return services.in_step.asked(name, given)
+
     @app.post("/api/backup", include_in_schema=False)
     async def chosen_backup(request: Request) -> dict[str, str]:
         """A backup you downloaded, kept beside the others for `backup_look` and `backup_restore` (which check it), and
         gone again by the next night. Only you bring one: no assistant, script or phone."""
 
-        def yours() -> bool:
-            with services.connection() as conn:
-                return actor_of(request, conn, services.clock()) not in (PHONE,) and bearer(request) is None
-
-        if not await anyio.to_thread.run_sync(yours):
+        if not await anyio.to_thread.run_sync(lambda: yours(request)):
             said = linux_app.computer_words("Only you can go back to a backup: do it in Friday's Settings on your Mac")
             raise FieldError("file", said)
         target = db_path.parent / "backups" / CHOSEN

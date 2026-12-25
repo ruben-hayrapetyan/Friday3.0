@@ -13092,6 +13092,11 @@ export interface components {
             server_orphan?: boolean;
             /** Host */
             host?: ("linux" | "page") | null;
+            /**
+             * Devices
+             * @default false
+             */
+            devices?: boolean;
             /** Desktop Calendars */
             desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**

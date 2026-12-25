@@ -21,7 +21,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 from friday.commands.registry import bump_generation
-from friday.core import among
+from friday.core import among, numbers
 from friday.core.among import DEVICES
 from friday.core.db import joined, rows
 from friday.core.items import FieldError
@@ -125,6 +125,7 @@ class Link:
         """Nine words for another device, and what's left at the postbox for whoever has them. The first time, this
         device is the first of them: from now on what it changes is noted, and all it has is there to tell."""
         with joined(conn):
+            numbers.begin(conn)
             if (secret := among.get(conn, among.SECRET)) is None:
                 among.put(conn, among.SECRET, secret := secrets.token_hex(32))
                 step = Step(conn, self.user_id)
@@ -168,6 +169,7 @@ class Link:
         if any(message["v"] > VERSION for message in messages):
             raise FieldError("words", "Your other device has a newer Friday. Update this one, then try again")
         with joined(conn):
+            numbers.begin(conn)
             step, told = Step(conn, self.user_id), Told()
             step.forget()  # it may have asked for words of its own, which nobody typed
             among.put(conn, among.SECRET, invited["secret"])
@@ -235,7 +237,7 @@ class Link:
 
     def devices(self, conn: sqlite3.Connection) -> dict[str, Any]:
         """For Settings → Devices: whether this one is in step with any, and what the others are called."""
-        names, mine = self.names(conn), str(Step(conn, self.user_id).device)
+        names, mine = self.names(conn), str(numbers.device(conn))
         others = [names[number] for number in sorted(names, key=int) if number != mine]
         return {"joined": self.keys(conn) is not None, "here": names.get(mine), "others": others}
 
@@ -247,7 +249,10 @@ class Link:
 
     def to_send(self, conn: sqlite3.Connection) -> Letter | None:
         """What the others haven't heard; None when that's nothing. Written again until it has `arrived`."""
-        step, state = Step(conn, self.user_id), self.state(conn)
+        with joined(conn):  # what's said while it's written down is in the next one
+            return self.letter(conn, Step(conn, self.user_id), self.state(conn))
+
+    def letter(self, conn: sqlite3.Connection, step: Step, state: dict[str, Any]) -> Letter | None:
         step.say(self.clock_ms())
         said, upto = step.mine_since(state["sent"])
         if whole := state["letters"] >= MANY:

@@ -4,6 +4,7 @@ and web/src/page/post.test.ts hold both to the same letter."""
 
 import secrets
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 
 import httpx
 
@@ -15,14 +16,16 @@ SEALED = b"\x01"  # how: AES-GCM with 256 bits, a nonce of 12 bytes before what'
 class Carrier:
     """Does what the steps ask for, on a computer's own Friday."""
 
-    def __init__(self, at: httpx.Client) -> None:
-        self.at = at
+    def __init__(self, at: httpx.Client,
+                 one_at_a_time: Callable[[], AbstractContextManager[None]] = nullcontext) -> None:  # fmt: skip
+        self.at, self.one_at_a_time = at, one_at_a_time
 
     def run[T](self, steps: Steps[T]) -> T:
         reply = None
         while True:
             try:
-                asked = steps.send(reply)
+                with self.one_at_a_time():
+                    asked = steps.send(reply)
             except StopIteration as done:
                 return done.value
             reply = self.fetch(asked) if isinstance(asked, Fetch) else CRYPT[type(asked)](*asked)

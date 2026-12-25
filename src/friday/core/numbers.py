@@ -6,6 +6,7 @@ What each device makes by itself, and would make the same, has one number wherev
 made ahead by your phone and your laptop, is one Gym."""
 
 import json
+import secrets
 import sqlite3
 import zlib
 from collections.abc import Mapping, Sequence
@@ -17,7 +18,7 @@ from friday.core import among
 from friday.core.db import one
 
 EACH = 1_000_000_000
-MOST_DEVICES = 4_000_000  # of all there could be: a new one picks any (page/start.py)
+MOST_DEVICES = 4_000_000  # of all there could be: a new one picks any
 ALIKE = 2**52  # and up to 2**53, the last whole number a page's JavaScript holds
 FIRST_DAY = date(2000, 1, 1).toordinal()
 
@@ -40,8 +41,12 @@ def device(conn: sqlite3.Connection) -> int | None:
     return among.get(conn, among.NUMBER)
 
 
-def begin(conn: sqlite3.Connection, number: int) -> None:
-    """Rows from now on are numbered as this device's."""
+def begin(conn: sqlite3.Connection, number: int | None = None) -> None:
+    """Rows from now on are numbered as this device's: `number`, or any, where it has none yet."""
+    if number is None:
+        if device(conn) is not None:
+            return
+        number = 1 + secrets.randbelow(MOST_DEVICES)
     if not 0 < number <= MOST_DEVICES:
         raise ValueError(f"{number} isn't a device's number")
     if device(conn) not in (None, number):

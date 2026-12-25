@@ -66,10 +66,7 @@ class Devices:
     def answer(self, url: str, given: dict[str, Any]) -> Steps[tuple[int, str]]:
         name = urlsplit(url).path.removeprefix("/api/devices").strip("/")
         if name:
-            said = yield from getattr(self.post, DOES[name])(**given)
+            said = yield from self.post.asked(name, given)
         else:
             said = self.post.devices()
         return 200, json.dumps(said)
-
-
-DOES = {"invite": "invite", "look": "look", "join": "join"}

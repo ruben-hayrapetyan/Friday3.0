@@ -18,6 +18,7 @@ from friday.server.link import INVITED_S, OVER, Keys, Link, Newer, keys_said, ni
 WAIT_S = 25  # how long to wait for a letter at a time
 LONGEST_S = 60  # between two tries, with no internet
 UPDATED_S = 3600  # until this Friday may have been updated
+ASKED = {"invite": ("name", "at"), "look": ("words",), "join": ("name", "bring")}
 UNREACHED = "Friday can't reach your other devices just now. Check your internet, then try again"
 
 
@@ -110,6 +111,11 @@ class Post:
         return found["born"], letters
 
     # ---- what you ask for in Settings → Devices ----
+
+    def asked(self, name: str, given: dict[str, Any]) -> Steps[dict[str, Any]]:
+        if missing := next((field for field in ASKED[name] if field not in given), None):
+            raise FieldError(missing, "is missing")
+        return getattr(self, name)(**{field: given[field] for field in ASKED[name]})
 
     def devices(self) -> dict[str, Any]:
         with self.connection() as conn:

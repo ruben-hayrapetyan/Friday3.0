@@ -179,6 +179,7 @@ class StatusOut(Model):
     # Friday for Linux (FRIDAY_APP_HOST=linux, H251): Friday's server in the browser, no Mac app around it,
     # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
     host: Literal["linux", "page"] | None = None
+    devices: bool = False  # whether your other devices can be in step with this one (Settings → Devices)
     # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
     # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
     desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None

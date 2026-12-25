@@ -41154,6 +41154,11 @@
       ],
       "title": "Host"
      },
+     "devices": {
+      "type": "boolean",
+      "title": "Devices",
+      "default": false
+     },
      "desktop_calendars": {
       "anyOf": [
        {

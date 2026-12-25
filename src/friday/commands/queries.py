@@ -56,6 +56,7 @@ from friday.core.rows import item_from_row
 from friday.core.settings import minutes_of, to_json
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, format_utc, local_midnight, parse_utc, planning_date, to_local, to_utc
+from friday.devices.where import page_at
 from friday.engine import executor
 from friday.engine.explain import Block
 from friday.engine.rules.prices import has_words
@@ -920,6 +921,7 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
         host="page" if in_page() else "linux" if linux_app.is_linux_app() else None,
+        devices=in_page() or page_at() is not None,
         desktop_calendars=linux_app.desktop_calendars if linux_app.is_linux_app() else None,
         data_dir=data_folder(ctx.conn),
         suggestions=waiting_count(ctx),

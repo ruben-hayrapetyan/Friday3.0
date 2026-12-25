@@ -11,14 +11,14 @@ import { besideNames, SettingsPage } from "./SettingsPage"
 const WIDE = window.innerWidth
 const resize = (px: number) => ((window.innerWidth = px), window.dispatchEvent(new Event("resize")))
 afterEach(() => (cleanup(), vi.restoreAllMocks(), resize(WIDE)))
-const page = () =>
+const page = (status = {}, first = "tokens") =>
   onePage(
     "2026-11-12",
     <Routes>
       <Route path="/settings/:section" element={<SettingsPage />} />
-      <Route path="*" element={<Navigate to="/settings/tokens" />} />
+      <Route path="*" element={<Navigate to={`/settings/${first}`} />} />
     </Routes>,
-    { tokens: [], status: { config_keys: [] }, settings: {}, areas: [] },
+    { tokens: [], status: { config_keys: [], ...status }, settings: {}, areas: [] },
   )
 
 describe("a setting's controls", () => {
@@ -42,6 +42,23 @@ describe("a setting's controls", () => {
     resize(1440)
     page()
     expect((await screen.findByText("Make a token", { selector: "span" })).closest("[data-stacked]")).toBeNull()
+  })
+})
+
+// 25 Dec: a computer's own Friday can be in step with your other devices once Friday's page is online for them to open
+describe("Devices", () => {
+  const listed = () => [...document.querySelectorAll('[data-tour="settings-nav"] a')].map((a) => a.textContent)
+  it("is there once your devices have somewhere to join", async () => {
+    page({ devices: true })
+    await screen.findByText("Make a token", { selector: "span" })
+    await vi.waitFor(() => expect(listed()).toContain("Devices"))
+  })
+
+  it("isn't before that, by its address either", async () => {
+    page({ devices: false }, "devices")
+    await vi.waitFor(() => expect(listed().length).toBeGreaterThan(10))
+    await vi.waitFor(() => expect(document.querySelector('[aria-current="page"]')?.textContent).toBe("Integrations"))
+    expect(listed()).not.toContain("Devices")
   })
 })
 

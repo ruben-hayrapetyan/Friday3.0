@@ -2,7 +2,6 @@
 
 import json
 import os
-import secrets
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -40,8 +39,7 @@ def numbered(week: Path) -> None:
     from friday.core.db import connect
 
     with closing(connect(week)) as conn:
-        if numbers.device(conn) is None:
-            numbers.begin(conn, 1 + secrets.randbelow(numbers.MOST_DEVICES))
+        numbers.begin(conn)
 
 
 def start(
