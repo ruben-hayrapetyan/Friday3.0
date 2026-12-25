@@ -6,7 +6,9 @@
 #
 # Each machine has four cores, and the Python tests are split over them (`-n 4`): one after another, the system tests
 # were at 54% when their 45 minutes ran out (1 Dec). The web tests start Friday's server themselves, with `uv run
-# fridayd`, so their job sets up Python too (1 Dec: "Error: spawn uv ENOENT"). tests/test_checks_workflow.py holds both.
+# fridayd`, so their job sets up Python too (1 Dec: "Error: spawn uv ENOENT"). They run in four parts, each on a machine
+# of its own: in one they were stopped at 40 minutes with a third of the screens to go (25 Dec). uv is the version used
+# here, as its Python and SQLite come with it (25 Dec). tests/test_checks_workflow.py holds all of it.
 name: checks
 on:
   pull_request:
@@ -28,6 +30,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.1"
       - run: uv sync --frozen
       - run: uv run ruff check
       - run: uv run ruff format --check
@@ -41,11 +45,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.1"
       - run: uv sync --frozen
       - run: uv run pytest tests/system -n 4
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 40  # 14 min on four of debian's cores with four workers (6 Dec); two here, on slower cores
+    timeout-minutes: 40  # for a part of them
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +69,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.1"
       - run: uv sync --frozen  # the screen tests run over a real `fridayd demo`
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web typecheck
-      - run: pnpm --dir web test
+      - run: pnpm --dir web test --shard=${{ matrix.part }}/4
