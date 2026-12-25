@@ -139,7 +139,7 @@ def test_only_a_to_dos_length_comes_from_it(app: App, monkeypatch: pytest.Monkey
 def test_a_feeds_instructions_are_kept_nowhere(
     app: App, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="friday")  # its own level: a server started by an earlier test set it
     text = feed(event("Problem set 5", f"DESCRIPTION:{TEXT}", f"X-ALT-DESC;FMTTYPE=text/html:<p>{MARK}</p>"),
                 event("Review session", f"DESCRIPTION:{TEXT}", uid="event-7", ends=AN_HOUR_ON))  # fmt: skip
     ai = FakeClient({"events": []})

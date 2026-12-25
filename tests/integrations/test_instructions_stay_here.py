@@ -70,7 +70,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 
 def test_the_search_finds_what_is_kept(world: World, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """The tests below say something only if it does."""
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="friday")  # its own level: a server started by an earlier test set it
     world.app.do("add", title="Homework", notes=SECRET)
     logging.getLogger("friday.sync").debug("read %s", SECRET)
     found = places(world.app, tmp_path, caplog, [{"system": SECRET}])
@@ -81,7 +81,7 @@ def test_the_search_finds_what_is_kept(world: World, tmp_path: Path, caplog: pyt
 def test_canvass_instructions_are_counted_and_kept_nowhere(
     world: World, ai: FakeClient, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="friday")  # its own level: a server started by an earlier test set it
     app = world.app
     app.do("add", title="Meet Sam", start="2026-10-21T15:00", end="2026-10-21T16:00")
     for n, kind in enumerate(("assignment", "quiz", "discussion_topic")):
@@ -114,7 +114,7 @@ def test_an_error_while_theyre_read_doesnt_say_them(
     def broken(html: str, title: str, quiz: bool) -> dict[str, float]:
         raise ValueError(f"can't count {html}")
 
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="friday")  # its own level: a server started by an earlier test set it
     monkeypatch.setattr(sizes, "work_in", broken)
     world.fake.add("Homework 1", "2026-10-22", instructions=SECRET)
     world.connect()
@@ -132,7 +132,7 @@ def test_an_answer_that_isnt_canvass_isnt_said_either(
 ) -> None:
     import httpx
 
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="friday")  # its own level: a server started by an earlier test set it
     failing(world, lambda request: httpx.Response(200, content=SECRET.encode()), monkeypatch)
     world.fake.add("Homework 1", "2026-10-22", instructions=SECRET)
     world.connect()
