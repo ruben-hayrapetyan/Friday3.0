@@ -137,8 +137,8 @@ pages = []
 
 [[feature]]
 id = "inbox"
-name = "The Inbox: suggestions from mail, documents and sources; accept, reject, Ask"
-commands = ["ask_ai", "batch_accept", "document_add", "document_retry", "documents", "inbox", "source_add", "source_edit", "source_remove", "suggestion_accept", "suggestion_reject", "suggestion_restore", "sync_now"]
+name = "The Inbox: suggestions from mail, documents and sources; accept, reject, Ask; what two devices said apart"
+commands = ["apart", "apart_say", "ask_ai", "batch_accept", "document_add", "document_retry", "documents", "inbox", "source_add", "source_edit", "source_remove", "suggestion_accept", "suggestion_reject", "suggestion_restore", "sync_now"]
 pages = ["/inbox"]
 
 [[feature]]
@@ -294,7 +294,7 @@ pages = ["/projects"]
 [[feature]]
 id = "rating"
 name = "Events: category, going, keep, hold a task, its calendar (moved as Calendar moves it)"
-commands = ["category_merge", "event_calendar", "event_category", "event_choice", "event_going", "event_hold", "event_keep"]
+commands = ["calendar_targets", "calendars_elsewhere", "category_merge", "event_calendar", "event_category", "event_choice", "event_going", "event_hold", "event_keep"]
 pages = ["/"]
 
 [[feature]]

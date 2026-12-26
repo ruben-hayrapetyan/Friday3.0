@@ -215,8 +215,8 @@ def create_app(
         if name not in ASKED or services.in_step is None:
             raise HTTPException(404)
         if not yours(request):
-            said = "Only you can add a device: do it in Friday's Settings on your Mac"
-            raise FieldError("device", linux_app.computer_words(said))
+            said = linux_app.computer_words("Only you can add a device: do it in Friday's Settings on your Mac")
+            raise FieldError("device", said)
         return services.in_step.asked(name, given)
 
     @app.post("/api/backup", include_in_schema=False)
