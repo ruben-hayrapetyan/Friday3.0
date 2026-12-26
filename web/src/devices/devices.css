@@ -3,6 +3,16 @@
 .dv b { font-weight: 600; }
 .dv-col { display: flex; flex-direction: column; gap: 10px; }
 .dv-line { display: flex; flex-wrap: wrap; gap: 10px; }
-.dv-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; }
+.dv-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 12px; gap: 10px; align-items: center; width: 100%; padding: 10px 0; text-align: left; }
+button.dv-row { cursor: pointer; }
+.dv-name { overflow-wrap: anywhere; }
+.dv-card { display: grid; gap: 18px; }
+.dv-pair { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px 16px; align-items: center; }
+.dv-gone { color: var(--fr-due); }
+.dv-ends { justify-content: space-between; }
+.dv-end { justify-content: flex-end; }
+.dv-wrong { color: var(--fr-warn); }
+.dv-removed { display: grid; min-height: 100dvh; padding: 24px; place-items: center; }
+.dv-removed .dv-col { gap: 18px; max-width: 440px; }
 .dv-code { gap: 22px; align-items: center; }
 .dv-nine { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 20px; margin: 0; padding: 0; list-style: none; font: 15px var(--fr-mono); }

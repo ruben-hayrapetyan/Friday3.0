@@ -21,7 +21,7 @@ export function weekday(date: string): string {
 }
 
 /** "Thursday". */
-function weekdayLong(date: string): string {
+export function weekdayLong(date: string): string {
   return WEEKDAY_LONG[new Date(toMin(date) * 60000).getUTCDay()]
 }
 

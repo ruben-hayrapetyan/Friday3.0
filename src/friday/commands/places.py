@@ -56,6 +56,20 @@ def sender(conn: sqlite3.Connection, user_id: int, item_id: int, calendar: str |
     return other.device if other is not None and calendar not in here else mine
 
 
+def taken_over(conn: sqlite3.Connection, gone: Collection[int], user_id: int = 1) -> None:
+    """Changes to your calendars that wait for a device that's `gone` from yours: this one sends those for a calendar it
+    has itself, as another does that has it, and the rest are for one that nobody sees any more."""
+    mine, there = numbers.device(conn), places(conn, user_id)
+    here = {c["id"] for key in LISTS.values() for c in kv_get(conn, key, [], user_id) or []}
+    others = by_id(conn, user_id)
+    waits = "SELECT * FROM event_writes WHERE user_id = ? AND done_utc IS NULL"
+    for w in [w for w in rows(conn, waits, [user_id]) if w["device"] in gone]:
+        if w["calendar_id"] in here or link_here(conn, user_id, w["item_id"]) is not None:
+            conn.execute("UPDATE event_writes SET device = ? WHERE id = ?", [mine, w["id"]])
+        elif w["calendar_id"] not in others and ((at := there.get(w["item_id"])) is None or at.calendar is None):
+            conn.execute("DELETE FROM event_writes WHERE id = ?", [w["id"]])
+
+
 def own_to_send(conn: sqlite3.Connection, device: int) -> None:
     """What waited here before this Friday was one of several is its own to send still."""
     conn.execute("UPDATE event_writes SET device = ? WHERE device IS NULL", [device])

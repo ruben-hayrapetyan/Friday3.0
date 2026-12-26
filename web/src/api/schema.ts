@@ -13153,6 +13153,8 @@ export interface components {
              * @default false
              */
             devices?: boolean;
+            /** Removed */
+            removed?: string | null;
             /** Desktop Calendars */
             desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**

@@ -69,8 +69,8 @@ def new_event_ids(conn: sqlite3.Connection, job: dict[str, Any], user_id: int) -
         # two Fridays on one Google account that don't know of each other number alike: the second one's event was taken
         # for the first one's, and never made (26 Dec). As it was before, last: one being made as Friday updated.
         its_own = [f"{own}:{its_own[0]}", *its_own]
-    if (secret := among.get(conn, among.SECRET)) is not None:
-        its_own = [f"{secret}:{job['item_id']}:{n}" for n in range(TIMES_MADE)] + its_own
+    if (group := among.get(conn, among.GROUP)) is not None:  # not their secret: that changes when one of them goes
+        its_own = [f"{group}:{job['item_id']}:{n}" for n in range(TIMES_MADE)] + its_own
     return ["fr" + hashlib.sha256(seed.encode()).hexdigest()[:30] for seed in its_own]
 
 

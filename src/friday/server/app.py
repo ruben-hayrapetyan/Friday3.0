@@ -24,6 +24,7 @@ import time
 from collections.abc import AsyncIterable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date
+from functools import partial
 from pathlib import Path
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
@@ -113,23 +114,26 @@ class Services:
             self.sender = integrations.Sender(self.db_path, self.clock, beside)  # done goes back at once (C97)
             self.sender.start()
         if at := page_at():
-            self.in_step = InStep(self.db_path, self.hub, self.supervisor, at, self.gate.beside)
+            from friday.server.erasing import erase
+
+            self.in_step = InStep(self.db_path, self.hub, self.supervisor, at, self.gate.beside, partial(erase, self))
             self.in_step.start()
 
     @contextmanager
     def going(self, spec: Spec) -> Iterator[None]:
         """While a command runs: beside the others, or alone (going back to a backup), after which nothing worked out
         from the database as it was is kept, and every window reads its page again."""
-        if not spec.alone:
-            with self.gate.beside():
-                yield
-            return
+        with self.alone(spec.name) if spec.alone else self.gate.beside():
+            yield
+
+    @contextmanager
+    def alone(self, name: str) -> Iterator[None]:
         with self.gate.alone():
             yield
             self.placer.start_over()
             if self.supervisor is not None:
-                self.supervisor.start_over(spec.name)
-        self.hub.publish("items.changed", {"command": spec.name})
+                self.supervisor.start_over(name)
+        self.hub.publish("items.changed", {"command": name})
         self.hub.publish("status.changed")
 
     def stop(self) -> None:
@@ -211,11 +215,14 @@ def create_app(
 
     @app.post("/api/devices/{name}", include_in_schema=False)
     def asked_of_devices(name: str, request: Request, given: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
-        """What Settings → Devices asks for. One that joins gets your whole week, so only you add one."""
+        """What Settings → Devices asks for. One that joins gets your whole week, and one you remove loses it, so only
+        you do that."""
         if name not in ASKED or services.in_step is None:
             raise HTTPException(404)
         if not yours(request):
-            said = linux_app.computer_words("Only you can add a device: do it in Friday's Settings on your Mac")
+            said = linux_app.computer_words(
+                "Only you can add or remove a device: do it in Friday's Settings on your Mac"
+            )
             raise FieldError("device", said)
         return services.in_step.asked(name, given)
 

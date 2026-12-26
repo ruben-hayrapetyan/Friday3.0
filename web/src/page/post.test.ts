@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { type Devices, type Going, inStep, open, run, seal } from "./post"
+import { between, type Devices, type Going, inStep, open, pair, run, seal } from "./post"
 
 const bytes = (words: string) => new TextEncoder().encode(words)
 const words = (of: Uint8Array | undefined) => new TextDecoder().decode(of)
@@ -33,6 +33,23 @@ describe("sealing", () => {
   })
 })
 
+const hex = (of: Uint8Array) => Buffer.from(of).toString("hex")
+
+describe("a key two devices have between them", () => {
+  it("is worked out alike by both, and by nobody else", async () => {
+    const [laptop, phone, thief] = await Promise.all([pair(), pair(), pair()])
+    const ours = hex(await between(hex(laptop[0]), hex(phone[1])))
+    expect(hex(await between(hex(phone[0]), hex(laptop[1])))).toBe(ours)
+    expect(ours).toHaveLength(64)
+    expect(hex(await between(hex(thief[0]), hex(phone[1])))).not.toBe(ours)
+  })
+
+  it("is the same with a computer's Friday (tests/devices/test_carrier.py)", async () => {
+    const PAIRS = JSON.parse(readFileSync(join(__dirname, "../../../tests/devices/pairs.json"), "utf8")) as Record<"python" | "browser", { private: string; public: string }> & { between: string }
+    expect(hex(await between(PAIRS.browser.private, PAIRS.python.public))).toBe(PAIRS.between)
+  })
+})
+
 /** Steps as Python has them: each what it asks, and the last what came of it. Keeps what it was answered. */
 function steps(...asks: unknown[][]): Going & { told: unknown[]; let_go: number } {
   const going = {
@@ -59,6 +76,15 @@ describe("steps", () => {
     expect([at, how.method, how.headers]).toEqual(["/post/letters?upto=3", "POST", { authorization: "abc" }]) // the address is in no URL
     expect(going.told).toEqual([undefined, { python: [404, bytes("came")] }])
     expect(going.let_go).toBe(2) // nothing of Python's is held on to
+  })
+
+  it("makes a pair, and works out a key", async () => {
+    const [mine, theirs] = await Promise.all([pair(), pair()])
+    const going = steps(["pair"], ["between", hex(mine[0]), hex(theirs[1])], ["done", null])
+    await run(going, python)
+    const [, made, key] = going.told as { python: Uint8Array | Uint8Array[] }[]
+    expect((made.python as Uint8Array[]).map((half) => half.length)).toEqual([138, 65])
+    expect(hex(key.python as Uint8Array)).toBe(hex(await between(hex(theirs[0]), hex(mine[1]))))
   })
 
   it("says so when nothing came", async () => {
@@ -140,6 +166,17 @@ describe("in step", () => {
     expect(devices.hear).toHaveBeenCalledTimes(2)
     await later(200)
     expect(devices.hear).toHaveBeenCalledTimes(3)
+  })
+
+  it("listens at once after you've asked for something, though it wasn't going to for a minute", async () => {
+    joined = true
+    vi.spyOn(devices, "hear").mockImplementation(() => steps(["done", 60])) // as one that left the others
+    const mine = inStep(devices, python, after)
+    await later(30_000)
+    expect(devices.hear).toHaveBeenCalledTimes(1)
+    await mine.ask("POST", "/api/devices/join", "{}")
+    await later(0)
+    expect(devices.hear).toHaveBeenCalledTimes(2)
   })
 
   it("tries again as soon as there's internet", async () => {

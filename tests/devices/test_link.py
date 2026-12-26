@@ -23,7 +23,7 @@ from friday.planner.store import kv_get
 from friday.server import link, worker
 from friday.server.carrier import Carrier, seal
 from friday.server.link import OVER, WAIT_S, packed
-from friday.server.post import LONGEST_S, UNREACHED, UPDATED_S, Fetch, Open, Post, Seal
+from friday.server.post import LONGEST_S, UNREACHED, UPDATED_S, Between, Fetch, Open, Pair, Post, Seal
 from tests.devices.devices import as_it_says, week
 from tests.page.test_planner import Here
 
@@ -813,15 +813,16 @@ def by_hand(device: Device, name: str, given: dict[str, Any]) -> Any:
     going = device.page.devices.asked("POST", f"/api/devices/{name}".rstrip("/"), json.dumps(given))
     kind, *what = going.next()
     while kind != "done":
-        came = yield {"fetch": Fetch, "seal": Seal, "open": Open}[kind](*what)
-        came = [came[0], memoryview(came[1])] if isinstance(came, tuple) else came and memoryview(came)
+        came = yield {"fetch": Fetch, "seal": Seal, "open": Open, "pair": Pair, "between": Between}[kind](*what)
+        had = [c if isinstance(c, int) else memoryview(c) for c in came] if isinstance(came, tuple) else None
+        came = had or (came and memoryview(came))
         kind, *what = going.next(came)
     return what[0]
 
 
 def test_settings_adds_a_device_and_says_what_goes_wrong(around: Around) -> None:
     laptop, phone = around.device(), around.device()
-    alone = {"joined": False, "here": None, "others": [], "reached": True}
+    alone = {"joined": False, "id": None, "here": None, "others": [], "reached": None}
     assert asked(laptop) == (200, alone) == asked(phone)
     status, said = asked(laptop, "invite", name="Windows computer", at="https://friday.example/")
     assert status == 200 and len(said["words"]) == 9 and said["minutes"] == 15 and said["svg"].startswith("<svg")
@@ -833,10 +834,12 @@ def test_settings_adds_a_device_and_says_what_goes_wrong(around: Around) -> None
         200,
         {"name": "Windows computer", "todos": 1, "events": 0},
     )
-    both = {"joined": True, "here": "iPhone", "others": ["Windows computer"], "reached": True}
-    assert asked(phone, "join", name="iPhone", bring=True) == (200, both)
+    status, said = asked(phone, "join", name="iPhone", bring=True)
+    other = {"id": "7", "name": "Windows computer", "ago_s": None, "in_step": False}
+    assert (status, said) == (200, {"joined": True, "id": "8", "here": "iPhone", "others": [other], "reached": None})
     laptop.post.hear(0)
-    assert asked(laptop) == (200, both | {"here": "Windows computer", "others": ["iPhone"]})
+    status, said = asked(laptop)
+    assert (status, said["here"], [o["name"] for o in said["others"]]) == (200, "Windows computer", ["iPhone"])
     assert [i["title"] for i in laptop.ask("items")] == ["milk"]
     laptop.post.at = NoInternet()
     status, said = asked(laptop, "invite", name="Windows computer", at="https://friday.example/")

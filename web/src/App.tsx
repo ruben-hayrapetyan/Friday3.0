@@ -5,6 +5,7 @@ import { CouldNotStart, IN_PAGE, READS } from "@/api/wire"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Notice } from "@/components/Notice"
 import { Toasts } from "@/components/Toasts"
+import { Removed } from "@/devices/Removed"
 import { useClockSetting, useDayStart, useToday } from "@/hooks/following"
 import { readStatus } from "@/hooks/queries"
 import { useOnLinux } from "@/host"
@@ -62,6 +63,7 @@ function Root() {
   }
   // on Linux opening Friday sets it up (Linux/friday-open): a page from before that has to say so (23 Dec, the audit)
   if (status.data && !status.data.ready) return <Notice>{onLinux ? "Friday isn't set up yet: open it from your app menu." : "Friday is getting ready…"}</Notice>
+  if (status.data?.removed) return <Removed by={status.data.removed} />
   // Friday's terms come first, for everyone (C71): nothing else shows until they're accepted.
   if (terms.isPending) return <Notice>{IN_PAGE ? "Starting Friday…" : null}</Notice>
   if (terms.data?.needed) return <TermsGate terms={terms.data} />

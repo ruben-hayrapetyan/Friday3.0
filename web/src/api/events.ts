@@ -4,6 +4,7 @@
 
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
+import { forgetAll } from "@/lib/forgetAll"
 import type { Block } from "./client"
 import { events, IN_THE_APP, type Stream } from "./wire"
 
@@ -139,6 +140,7 @@ export function useServerEvents(): void {
         dropped = false
         streamLive = true
       }
+      mine.addEventListener("erased", () => void forgetAll().then(() => location.reload()))
       for (const event of Object.keys(REFRESH)) {
         mine.addEventListener(event, (e) => {
           if (event === "plan.changed") setGhosts(client, [])

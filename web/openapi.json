@@ -41268,6 +41268,17 @@
       "title": "Devices",
       "default": false
      },
+     "removed": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Removed"
+     },
      "desktop_calendars": {
       "anyOf": [
        {

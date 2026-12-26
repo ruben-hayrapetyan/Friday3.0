@@ -62,12 +62,12 @@ class Table:
 # plans tried), each device finds.
 CHOSEN = frozenset({
     "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "brought_in", "calendars_of",
-    "chroma_colors", "conflicts_answered", "devices", "event_categories", "event_holds", "event_holds_loose",
-    "events_going", "events_kept", "events_skipped", "events_through", "events_you_go_to", "friction",
-    "friday_only_events", "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted",
-    "locks_kept", "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "plan_calendars",
-    "pointless_archived", "project_options", "project_order", "project_rest", "rule_readings", "rule_wins",
-    "rules_held", "rules_learned_free", "series_calendars", "setup_done", "sleep_skipped", "step_waits",
+    "chroma_colors", "conflicts_answered", "device_keys", "devices", "event_categories", "event_holds",
+    "event_holds_loose", "events_going", "events_kept", "events_skipped", "events_through", "events_you_go_to",
+    "friction", "friday_only_events", "imported_todos", "late_accepted", "learned_durations_wanted",
+    "learned_energy_wanted", "locks_kept", "not_duplicates", "ongoing_projects", "order_choices", "order_refused",
+    "plan_calendars", "pointless_archived", "project_options", "project_order", "project_rest", "rule_readings",
+    "rule_wins", "rules_held", "rules_learned_free", "series_calendars", "setup_done", "sleep_skipped", "step_waits",
     "steps_any_time", "suggestions_restored", "terms_accepted", "tips_closed", "to_review", "tour_offered",
     "week_notes", "went_back",
 })  # fmt: skip
@@ -655,13 +655,19 @@ class Step:
         """Whether this Friday is one of several: until then nothing it does is noted."""
         return one(self.conn, "SELECT 1 FROM sqlite_master WHERE type = 'trigger'") is not None
 
-    def forget(self) -> None:
-        """As before it was one of several: nothing noted, nothing said. Its rows are as they were."""
+    def unwatch(self) -> None:
+        """Nothing is noted from now on, nor asked about: what was said stays, to know by what's new since."""
         with joined(self.conn):
             for name in TRIGGERS:
                 self.conn.execute(f"DROP TRIGGER IF EXISTS {name}")
-            self.conn.execute("DELETE FROM in_step")
             self.conn.execute("DELETE FROM touched")
+            self.conn.execute("UPDATE in_step SET apart = 0 WHERE apart")
+
+    def forget(self) -> None:
+        """As before it was one of several: nothing noted, nothing said. Its rows are as they were."""
+        with joined(self.conn):
+            self.unwatch()
+            self.conn.execute("DELETE FROM in_step")
             tables = ", ".join("?" * len(numbers.NUMBERED))
             self.conn.execute(f"DELETE FROM numbered WHERE tbl NOT IN ({tables})", [*numbers.NUMBERED])
 

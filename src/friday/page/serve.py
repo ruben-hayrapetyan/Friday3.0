@@ -28,6 +28,7 @@ from friday.page.planner import Other, PagesSupervisor
 from friday.planner.store import generation
 from friday.server import app as server
 from friday.server.app import PREVIEW, Answer, Preview, Services, camel, has_required, query_by_get
+from friday.server.erasing import erase
 from friday.server.events import Hub
 from friday.server.jobs import PLANNING, run_due
 from friday.server.link import Link
@@ -145,7 +146,7 @@ class Page:
     @cached_property
     def devices(self) -> Devices:
         link = Link(self.services.hub, self.planner)
-        return Devices(Post(link, self.services.connection), self.services)
+        return Devices(Post(link, self.services.connection, partial(erase, self.services)), self.services)
 
     def note_changes(self) -> None:
         with self.services.connection() as conn:

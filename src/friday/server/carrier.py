@@ -5,10 +5,11 @@ and web/src/page/post.test.ts hold both to the same letter."""
 import secrets
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from typing import Any
 
 import httpx
 
-from friday.server.post import Fetch, Open, Seal, Steps
+from friday.server.post import Between, Fetch, Open, Pair, Seal, Steps
 
 SEALED = b"\x01"  # how: AES-GCM with 256 bits, a nonce of 12 bytes before what's sealed
 
@@ -58,4 +59,22 @@ def opened(key: str, sealed: bytes) -> bytes | None:
         return None
 
 
-CRYPT: dict[type, Callable[[str, bytes], bytes | None]] = {Seal: seal, Open: opened}
+def pair() -> tuple[bytes, bytes]:
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+
+    mine = ec.generate_private_key(ec.SECP256R1())
+    return (mine.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption()),
+            mine.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint))  # fmt: skip
+
+
+def between(mine: str, theirs: str) -> bytes:
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.serialization import load_der_private_key
+
+    half = load_der_private_key(bytes.fromhex(mine), None)
+    assert isinstance(half, ec.EllipticCurvePrivateKey)
+    return half.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(half.curve, bytes.fromhex(theirs)))
+
+
+CRYPT: dict[type, Callable[..., Any]] = {Seal: seal, Open: opened, Pair: pair, Between: between}

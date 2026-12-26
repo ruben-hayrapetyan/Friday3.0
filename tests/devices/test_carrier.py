@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from friday.server.carrier import opened, seal
+from friday.server.carrier import between, opened, pair, seal
 
 # the same letter for the browser's sealing (web/src/page/post.test.ts), sealed once and kept
 KEPT = json.loads((Path(__file__).parent / "sealed.json").read_text())
@@ -35,3 +35,21 @@ def test_one_changed_on_the_way_isnt(change: str) -> None:
     else:
         sealed[{"first": 1, "middle": 20, "last": -1}[change]] ^= 1
     assert opened(key, bytes(sealed)) is None
+
+
+# a pair's private half and another's public one, and what they make, for the browser's too (web/src/page/post.test.ts)
+PAIRS = json.loads((Path(__file__).parent / "pairs.json").read_text())
+
+
+def test_two_devices_work_out_one_key_that_nobody_else_can() -> None:
+    laptop, phone, thief = pair(), pair(), pair()
+    ours = between(laptop[0].hex(), phone[1].hex())
+    assert ours == between(phone[0].hex(), laptop[1].hex()) and len(ours) == 32
+    assert ours not in (between(thief[0].hex(), phone[1].hex()), between(thief[0].hex(), laptop[1].hex()))
+    assert len({half for of in (laptop, phone, thief) for half in of}) == 6
+    assert between(laptop[0].hex(), laptop[1].hex())  # the device that says so opens its own too
+
+
+def test_a_browsers_device_and_this_one_work_out_the_same() -> None:
+    made = between(PAIRS["python"]["private"], PAIRS["browser"]["public"])
+    assert made.hex() == PAIRS["between"]

@@ -7,22 +7,29 @@ import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setWire } from "@/api/wire"
 import { deviceOf, iconOf } from "@/devices/thisDevice"
+import { followServer } from "@/hooks/useClock"
 import { Devices } from "./Devices"
 
 const NINE = "river lamp orange stone paper sail maple quiet drum"
 let asked: [string, unknown][] = []
 let answers: Record<string, () => { status?: number; json: unknown }> = {}
-let others: string[] = []
-let reached = true
+type Other = { id: string; name: string; ago_s: number | null; in_step: boolean }
+const named = (name: string, said: Partial<Other> = {}): Other => ({ id: name, name, ago_s: 5, in_step: true, ...said })
+let others: Other[] = []
+let here: string | null = null
+let reached: boolean | null = true
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
-  ;[asked, others, reached] = [[], [], true]
+  ;[asked, others, reached, here] = [[], [], true, null]
   answers = {
-    "": () => ({ json: { joined: others.length > 0, here: null, others, reached } }),
+    "": () => ({ json: now() }),
     "/invite": () => ({ json: { words: NINE.split(" "), svg: '<svg viewBox="0 0 1 1"></svg>', minutes: 15 } }),
     "/look": () => ({ json: { name: "Windows computer", todos: 4, events: 0 } }),
-    "/join": () => ({ json: { joined: true, here: "Mac", others: (others = ["Windows computer"]), reached } }),
+    "/join": () => ((others = [named("Windows computer")]), { json: now() }),
+    "/rename": () => ({ json: now() }),
+    "/remove": () => ((others = others.filter((o) => o.id !== (asked.at(-1)?.[1] as { device: string }).device)), { json: now() }),
+    "/leave": () => ((others = []), { json: now() }),
   }
   setWire({
     ask: async (url, init) => {
@@ -35,6 +42,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => (cleanup(), vi.useRealTimers()))
+const now = () => ({ joined: others.length > 0, here, others, reached })
 
 const open = async (state?: object) => {
   render(
@@ -59,7 +67,7 @@ describe("adding a device", () => {
     expect(screen.getAllByRole("listitem").map((li) => li.textContent).join(" ")).toBe(NINE)
     screen.getByRole("img", { name: "A code to scan" })
     says("Scan it, or type the words on the other device. Good once, for 15 minutes.")
-    others = ["iPhone"]
+    others = [named("iPhone")]
     await later(2_500)
     says("iPhone joined.")
     expect(screen.queryByRole("list", { name: "Nine words" })).toBeNull() // they're used up
@@ -80,7 +88,7 @@ describe("adding a device", () => {
     await open()
     await press("Add a device")
     says("Friday can't reach your other devices just now")
-    ;[others, reached] = [["iPhone"], false]
+    ;[others, reached] = [[named("iPhone")], false]
     await later(11_000)
     says("Waiting for the internet")
   })
@@ -164,6 +172,135 @@ describe("joining", () => {
     expect(box().value).toBe(NINE)
     await later(1_000)
     says("This joins Windows computer.")
+  })
+})
+
+describe("your devices, by name", () => {
+  const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) }).textContent
+  it("says when each was last heard from, so you can tell the lost phone from the one in your hand", async () => {
+    vi.setSystemTime(new Date("2026-12-24T17:10:00Z"))
+    followServer("2026-12-24T12:10")
+    const day = 86_400
+    others = [
+      named("Mac"),
+      named("Tablet", { ago_s: 130 }),
+      named("iPhone", { ago_s: 40, in_step: false }), // it hasn't read something said a while ago
+      named("Old iPhone", { ago_s: 2 * day - 3 * 3600, in_step: false }),
+      named("Work computer", { ago_s: 21 * day }),
+      named("New phone", { ago_s: null, in_step: false }),
+    ]
+    await open()
+    expect(["Mac", "Tablet", "iPhone", "Old iPhone", "Work computer", "New phone"].map(row)).toEqual([
+      "MacIn step, just now",
+      "TabletIn step, 2 minutes ago",
+      "iPhoneLast heard from just now",
+      "Old iPhoneLast heard from Tuesday, 3:10pm",
+      "Work computerLast heard from December 3",
+      "New phoneNot heard from yet",
+    ])
+  })
+
+  it("says nothing of them until Friday has asked, just after it opens", async () => {
+    ;[others, reached] = [[named("iPhone", { ago_s: null, in_step: false })], null]
+    await open()
+    expect(row("iPhone")).toBe("iPhone")
+    await press("iPhone")
+    expect(screen.queryByText("Last heard")).toBeNull()
+  })
+
+  it("renames one", async () => {
+    others = [named("iPhone")]
+    await open()
+    await press("iPhone In step, just now")
+    const box = screen.getByLabelText<HTMLInputElement>("Name")
+    expect(box.value).toBe("iPhone")
+    fireEvent.change(box, { target: { value: "Old iPhone" } })
+    others = [named("Old iPhone", { id: "iPhone" })]
+    await press("Done")
+    expect(asked.at(-1)).toEqual(["/rename", { device: "iPhone", name: "Old iPhone" }])
+    expect(screen.queryByRole("dialog")).toBeNull()
+    screen.getByRole("button", { name: /^Old iPhone/ })
+  })
+
+  it("asks nothing when the name is as it was, or empty", async () => {
+    others = [named("iPhone")]
+    await open()
+    for (const name of ["iPhone", "  "]) {
+      await press("iPhone In step, just now")
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } })
+      await press("Done")
+    }
+    expect(asked).toEqual([])
+  })
+
+  it("says plainly that removing one erases all Friday has on it, and does it only once you've read that", async () => {
+    others = [named("iPhone"), named("Old iPhone", { ago_s: 90_000, in_step: false })]
+    await open()
+    await press(row("Old iPhone")!.replace("iPhoneLast", "iPhone Last"))
+    await press("Remove this device…")
+    expect(asked).toEqual([])
+    const dialog = screen.getByRole("dialog", { name: "Remove Old iPhone?" })
+    expect(dialog.textContent).toContain("Everything Friday has on it is erased: your week, its backups and the accounts it's signed in to.")
+    expect(dialog.textContent).toContain("If it's off now, that happens as soon as it's online again.")
+    expect(dialog.textContent).toContain("Your other devices keep everything.")
+    expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Cancel", "Remove and erase it"])
+    await press("Remove and erase it")
+    expect(asked).toEqual([["/remove", { device: "Old iPhone" }]])
+    expect(screen.queryByRole("dialog")).toBeNull()
+    says("Old iPhone was removed. What Friday has on it is erased as soon as it's online.")
+    expect(screen.queryByRole("button", { name: /^Old iPhone/ })).toBeNull()
+    screen.getByRole("button", { name: /^iPhone/ })
+  })
+
+  it("goes back from there with nothing done", async () => {
+    others = [named("iPhone")]
+    await open()
+    await press("iPhone In step, just now")
+    await press("Remove this device…")
+    await press("Cancel")
+    screen.getByLabelText("Name")
+    expect(asked).toEqual([])
+  })
+
+  it("says so when the others can't be told, and removes nothing", async () => {
+    answers["/remove"] = () => ({ status: 422, json: { field: "device", message: "device: Friday can't reach your other devices just now" } })
+    others = [named("iPhone")]
+    await open()
+    await press("iPhone In step, just now")
+    await press("Remove this device…")
+    await press("Remove and erase it")
+    expect(screen.getByRole("dialog").textContent).toContain("Friday can't reach your other devices just now")
+    screen.getByRole("button", { name: /^iPhone/, hidden: true })
+  })
+
+  it("leaves from the device itself, and says what that keeps", async () => {
+    ;[others, here] = [[named("iPhone")], "Computer"]
+    await open()
+    await press("This computer")
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Computer")
+    says("Leaving keeps this week here. What you change after that stays on this computer, and what your other devices change doesn't reach it.")
+    await press("Leave the others")
+    expect(asked).toEqual([["/leave", {}]])
+    says("This computer is on its own now, with the week it had.")
+    expect(screen.queryByRole("button", { name: /^iPhone/ })).toBeNull()
+    screen.getByLabelText("Already use Friday on another device?") // it can join again any time
+  })
+
+  it("renames this one too, by its own number", async () => {
+    ;[others, here] = [[named("iPhone")], "Computer"]
+    answers[""] = () => ({ json: { ...now(), id: "7" } })
+    await open()
+    await press("This computer")
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Study laptop" } })
+    fireEvent.submit(screen.getByLabelText<HTMLInputElement>("Name").form!) // Enter
+    await later(50)
+    expect(asked).toEqual([["/rename", { device: "7", name: "Study laptop" }]])
+  })
+
+  it("has nothing to leave with no others", async () => {
+    await open()
+    says("This computer")
+    expect(screen.queryByRole("button", { name: "This computer" })).toBeNull()
   })
 })
 

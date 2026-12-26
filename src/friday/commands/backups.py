@@ -52,7 +52,7 @@ def make(conn: sqlite3.Connection, target: Path) -> Path:
         with closing(sqlite3.connect(part)) as copy:
             conn.backup(copy)
             copy.execute("PRAGMA secure_delete = ON")
-            copy.execute("DELETE FROM among WHERE name = ?", [among.SECRET])  # who has the file can't read on from it
+            among.drop(copy, among.SECRET, among.PAIR)  # who has the file can't read on from it
             copy.commit()
         part.replace(target)
     finally:

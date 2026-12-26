@@ -2,14 +2,14 @@
 // Your devices in step, in real Chromes (change 1): a laptop, a phone and a tablet, each a browser of its own with a week
 // of its own, and the page and the postbox served from this computer. What must hold: a device joins with nine words or by a code,
 // all show the same week and the same plan, what's changed without internet is on all of them after, and the postbox
-// can't read any of it.
+// can't read any of it. Then one is renamed, one leaves, and one is removed, with nothing of Friday's left on it.
 //
 //   node web/e2e/in-step.mjs [--shots DIR]
 //
 // Exit 0: all held; 1: something didn't. Build web/dist-page first.
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { evaluate, openChrome } from "../scripts/browser.mjs"
+import { evaluate, openChrome, wait } from "../scripts/browser.mjs"
 import { invite, onePlan } from "./devices.mjs"
 import { SIZE, finish, person, picture, serveFiles, step, tenInTheMorning } from "./page.mjs"
 
@@ -32,7 +32,7 @@ async function begin(tab, at = "/") {
 }
 const laptop = await device("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0 Safari/537.36")
 const phone = await device("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari/604.1", PHONE)
-let nine = ""
+let nine = "", tablet
 await step("a laptop with a week of its own", async () => {
   await begin(laptop)
   await laptop.shows("What's on your plate?")
@@ -96,7 +96,7 @@ await step("changed on both with no internet, both have all of it once there is"
   await onePlan([laptop, phone], ["History essay", "lab report", "call the bank", "water the plants"], 120_000)
 })
 await step("a tablet with to-dos of its own joins by the code, and brings them", async () => {
-  const tablet = await device("Mozilla/5.0 (Linux; Android 16; SM-X200) AppleWebKit/537.36 Chrome/146.0 Safari/537.36")
+  tablet = await device("Mozilla/5.0 (Linux; Android 16; SM-X200) AppleWebKit/537.36 Chrome/146.0 Safari/537.36")
   await begin(tablet)
   await tablet.shows("What's on your plate?")
   await tablet.click("Skip")
@@ -120,6 +120,81 @@ await step("a reload, and it's in step still", async () => {
   await laptop.add("return the books due sunday ~10m")
   await phone.open("/todo")
   await phone.shows("return the books", 20_000)
+})
+/** One of the devices' cards, open on `tab`. */
+async function card(tab, name) {
+  await tab.open("/settings/devices")
+  await tab.click(name)
+  await tab.shows("Name")
+}
+await step("each says when the others were last heard from, and one is renamed on all of them", async () => {
+  await card(laptop, "iPhone")
+  await laptop.shows("Last heard")
+  await picture(laptop, "devices-card")
+  await laptop.until(`(() => { const box = document.querySelector('[role="dialog"] input'); box?.focus(); box?.select(); return !!box })()`, "the box for its name")
+  await laptop.page("Input.insertText", { text: "Old iPhone" })
+  await laptop.click("Done")
+  await laptop.shows("Old iPhone")
+  await tablet.open("/settings/devices")
+  await tablet.shows("Old iPhone", 40_000)
+  await laptop.shows("In step, just now", 70_000)
+  await picture(laptop, "devices-list")
+})
+await step("the tablet leaves, and each side goes on with its week", async () => {
+  await card(tablet, "This tablet")
+  await picture(tablet, "devices-leaving")
+  await tablet.click("Leave the others")
+  await tablet.shows("This tablet is on its own now, with the week it had.", 20_000)
+  await laptop.open("/todo")
+  await laptop.add("water the garden due sunday ~10m")
+  await phone.open("/todo")
+  await phone.shows("water the garden", 30_000)
+  await tablet.open("/todo")
+  await tablet.shows("return the books")
+  await wait(5_000)
+  if (await evaluate(tablet.page, `document.body.innerText.includes("water the garden")`)) throw new Error("it hears of what's changed still")
+  await laptop.open("/settings/devices")
+  await laptop.shows("Old iPhone")
+  if (await evaluate(laptop.page, `document.body.innerText.includes("Android tablet")`)) throw new Error("the tablet is listed still")
+})
+/** All that this browser has on its disk for Friday's page, as text. */
+const onDisk = (tab) => evaluate(tab.page, `(async () => {
+  const all = [], text = async (file) => new TextDecoder("latin1").decode(await file.arrayBuffer())
+  const into = async (folder) => { for await (const one of folder.values()) one.kind === "file" ? all.push(await text(await one.getFile())) : await into(one) }
+  await into(await navigator.storage.getDirectory())
+  for (const name of await caches.keys()) if (name === "friday-data") for (const asked of await (await caches.open(name)).keys()) all.push(asked.url + await (await caches.match(asked)).text())
+  return [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), ...all].join("\\n")
+})()`)
+await step("the phone is removed, and nothing of Friday's is left on it", async () => {
+  if (!(await onDisk(phone)).includes("History essay")) throw new Error("this check can't see what's on the disk")
+  await phone.open("/todo")
+  await card(laptop, "Old iPhone")
+  await laptop.click("Remove this device")
+  await laptop.shows("Everything Friday has on it is erased")
+  await picture(laptop, "devices-removing")
+  await laptop.click("Remove and erase it")
+  await laptop.shows("Old iPhone was removed.", 20_000)
+  await picture(laptop, "devices-gone")
+  await phone.shows("This phone was removed", 40_000)
+  await phone.page("Emulation.setDeviceMetricsOverride", PHONE)
+  await picture(phone, "devices-removed")
+  const left = await onDisk(phone)
+  for (const said of ["essay", "Statistics", "lab report", "water the", "Windows computer's"]) if (left.includes(said)) throw new Error(`it has "${said}" on it still`)
+  await laptop.open("/todo")
+  await laptop.shows("water the garden")
+})
+await step("and it joins again from there, with nine new words", async () => {
+  await phone.click("Join with nine words")
+  const again = await invite(laptop)
+  await phone.until(`(() => { const box = document.querySelector('input[placeholder^="Type its nine words"]'); box?.focus(); return !!box })()`, "the box for the words")
+  await phone.page("Input.insertText", { text: again })
+  await phone.shows("This joins Windows computer.", 20_000)
+  await phone.click("Join")
+  await onePlan([laptop, phone], ["water the garden"], 60_000)
+  for (const tab of [laptop, phone]) { // the essay, due Friday, may be planned for next week by now
+    await tab.open("/todo")
+    for (const all of ["History essay", "lab report", "water the garden"]) await tab.shows(all)
+  }
 })
 await step("nothing went wrong, by each one's own account", async () => {
   for (const tab of [laptop, phone]) await tab.nothingWrong()

@@ -2,7 +2,7 @@
 // time: asks the postbox, and seals and opens letters with the browser's own encryption. A computer's Friday has
 // server/carrier.py do the same, and either opens what the other sealed.
 type Bytes = Uint8Array<ArrayBuffer>
-type Asked = ["fetch", method: string, path: string, address: string, body: Bytes | undefined, waitS: number] | ["seal", key: string, said: Bytes] | ["open", key: string, sealed: Bytes] | ["done", what: unknown]
+type Asked = ["fetch", method: string, path: string, address: string, body: Bytes | undefined, waitS: number] | ["seal", key: string, said: Bytes] | ["open", key: string, sealed: Bytes] | ["pair"] | ["between", mine: string, theirs: string] | ["done", what: unknown]
 
 /** Steps under way, in Python: given the answer to what they asked last, what they ask next. */
 export type Going = { next: (reply?: unknown) => { toJs: () => Asked; destroy: () => void } }
@@ -29,6 +29,21 @@ export async function open(key: string, sealed: Bytes): Promise<Bytes | undefine
   return crypto.subtle.decrypt(how, await keyOf(key, "decrypt"), sealed.subarray(1 + NONCE)).then((said) => new Uint8Array(said), () => undefined)
 }
 
+const HALVES = { name: "ECDH", namedCurve: "P-256" } // of a key two devices have between them
+const out = async (how: "pkcs8" | "raw", half: CryptoKey): Promise<Bytes> => new Uint8Array(await crypto.subtle.exportKey(how, half))
+
+/** A new key's two halves: the private one, which stays here, and the public one. */
+export async function pair(): Promise<[Bytes, Bytes]> {
+  const made = await crypto.subtle.generateKey(HALVES, true, ["deriveBits"])
+  return [await out("pkcs8", made.privateKey), await out("raw", made.publicKey)]
+}
+
+/** What this device, by its private half, and another, by its own, work out alike from each other's public one. */
+export async function between(mine: string, theirs: string): Promise<Bytes> {
+  const [half, other] = await Promise.all([crypto.subtle.importKey("pkcs8", fromHex(mine), HALVES, false, ["deriveBits"]), crypto.subtle.importKey("raw", fromHex(theirs), HALVES, false, [])])
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: other }, half, 256))
+}
+
 /** The status and what came; 0 when nothing did. */
 async function fetched(method: string, path: string, address: string, body: Bytes | undefined, waitS: number): Promise<[number, Bytes]> {
   try {
@@ -41,6 +56,8 @@ async function fetched(method: string, path: string, address: string, body: Byte
 
 function answered(asked: Exclude<Asked, ["done", unknown]>): Promise<unknown> {
   if (asked[0] === "fetch") return fetched(asked[1], asked[2], asked[3], asked[4], asked[5])
+  if (asked[0] === "pair") return pair()
+  if (asked[0] === "between") return between(asked[1], asked[2])
   return (asked[0] === "seal" ? seal : open)(asked[1], asked[2])
 }
 
@@ -97,6 +114,7 @@ export function inStep(devices: Devices, python: (of: object) => unknown, after:
       const said = (await inTurn(() => run(devices.asked(method, url, body), python))) as [number, string]
       after()
       if (devices.joined()) void listen()
+      wake() // there may be others to listen to now, where there were none
       return said
     },
   }

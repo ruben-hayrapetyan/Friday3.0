@@ -177,8 +177,11 @@ export async function saveBackup(): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(at), 60_000) // once the browser has it
 }
 
-/** Your devices in step (Settings → Devices, change 1): what this one is called on all of them, and the others. */
-export type YourDevices = { joined: boolean; here: string | null; others: string[]; reached: boolean }
+/** One of your others: how long ago it was last heard from (null: not yet), and whether it had read all there was then. */
+export type YourDevice = { id: string; name: string; ago_s: number | null; in_step: boolean }
+/** Your devices in step (Settings → Devices, change 1): what this one is called on all of them, the others, and whether
+ * they can be reached just now (null: it hasn't asked yet). */
+export type YourDevices = { joined: boolean; id: string | null; here: string | null; others: YourDevice[]; reached: boolean | null }
 export type Invitation = { words: string[]; svg: string; minutes: number }
 const ofDevices = async <T>(does = "", given?: object): Promise<T> =>
   read<T>(await ask(`/api/devices${does}`, given && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(given) }))
@@ -187,6 +190,13 @@ export const inviteDevice = (name: string, at: string) => ofDevices<Invitation>(
 /** Whose invitation nine words are, and how many to-dos and events are on this device already. */
 export const lookAtWords = (words: string) => ofDevices<{ name: string; todos: number; events: number }>("/look", { words })
 export const joinDevices = (name: string, bring: boolean) => ofDevices<YourDevices>("/join", { name, bring })
+export const renameDevice = (device: string, name: string) => ofDevices<YourDevices>("/rename", { device, name })
+/** Everything Friday has on that device is erased, once it hears of it. */
+export const removeDevice = (device: string) => ofDevices<YourDevices>("/remove", { device })
+/** This device goes on by itself, with the week it has. */
+export const leaveDevices = () => ofDevices<YourDevices>("/leave", {})
+/** You've read that this device was removed. */
+export const beginAnew = () => ofDevices<YourDevices>("/begin", {})
 
 /** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
 export async function sendBackup(file: Blob): Promise<{ file: string }> {

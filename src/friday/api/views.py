@@ -180,6 +180,7 @@ class StatusOut(Model):
     # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
     host: Literal["linux", "page"] | None = None
     devices: bool = False  # whether your other devices can be in step with this one (Settings → Devices)
+    removed: str | None = None  # you removed this one on the device called that, and all Friday had here was erased
     # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
     # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
     desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None

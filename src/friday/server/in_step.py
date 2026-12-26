@@ -38,14 +38,15 @@ def way_to(at: str) -> httpx.Client:
 
 class InStep:
     def __init__(self, db_path: Any, hub: Hub, supervisor: Supervisor | None, at: str,
-                 beside: Callable[[], AbstractContextManager[None]]) -> None:  # fmt: skip
+                 beside: Callable[[], AbstractContextManager[None]], erase: Callable[[str], None]) -> None:  # fmt: skip
         self.db_path, self.at, self.beside = db_path, at, beside
-        self.post = Post(Link(hub, supervisor), self.connection)
+        self.post = Post(Link(hub, supervisor), self.connection, erase)
         self.way = way_to(at)
         self.carrier = Carrier(self.way, self.one_at_a_time)
         self.lock = threading.Lock()  # what the steps do here
         self.turn = threading.Lock()  # one letter on its way at a time: two would say the same twice
         self.stopping, self.changed = threading.Event(), threading.Event()
+        self.woken = threading.Event()  # there may be others to listen to now, where there were none
         self.threads: list[threading.Thread] = []
         hub.also.append(self.changed.set)
 
@@ -80,6 +81,7 @@ class InStep:
         """At once: a letter that's waited for isn't waited for any longer, and one on its way is sent again."""
         self.stopping.set()
         self.changed.set()
+        self.woken.set()
         self.way.close()
         with self.lock:  # what's being written is written
             pass
@@ -89,7 +91,8 @@ class InStep:
             since = time.monotonic()
             again = self.done(lambda: self.carrier.run(self.post.hear()), LONGEST_S)
             self.changed.set()  # what couldn't be told before
-            self.stopping.wait(max(again, AT_MOST_S - (time.monotonic() - since)))
+            self.woken.wait(max(again, AT_MOST_S - (time.monotonic() - since)))
+            self.woken.clear()
 
     def tell(self) -> None:
         while not self.stopping.is_set():
@@ -122,4 +125,5 @@ class InStep:
             given = given | {"at": self.at}
         said = self.run(self.post.asked(name, given))
         self.start()
+        self.woken.set()
         return said
