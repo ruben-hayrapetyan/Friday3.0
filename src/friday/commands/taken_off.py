@@ -5,12 +5,13 @@ being sent (underway) is made again once that went through."""
 import sqlite3
 from typing import Any
 
-from friday.commands.copies import event_key, leavers, let_go_of
+from friday.commands.copies import leavers, let_go_of
 from friday.commands.places import ANYONES, MAKES_IT, queue
 from friday.commands.registry import Ctx
 from friday.commands.writer import Writer
 from friday.core.db import one, rows
 from friday.core.numbers import in_order
+from friday.planner.elsewhere import event_key
 from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import event_link, event_links, load_item
 

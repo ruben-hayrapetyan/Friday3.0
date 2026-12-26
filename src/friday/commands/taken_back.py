@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from friday.commands.as_now import in_the_backup, went_back
-from friday.commands.copies import come_back, event_key, leavers, left_with
+from friday.commands.copies import come_back, leavers, left_with
 from friday.commands.eventwrites import MAX_TRIES, change_body, queue_event_write
 from friday.commands.moving import move
 from friday.commands.places import ANYONES, LISTS, MAKES_IT, SENT_HERE, queue
@@ -24,7 +24,7 @@ from friday.core.db import one, rows
 from friday.core.numbers import in_order, place_of
 from friday.core.time import format_utc
 from friday.devices.changes import THERE, Said
-from friday.planner.elsewhere import left_since, on_another, taken_off
+from friday.planner.elsewhere import event_key, left_since, on_another, taken_off
 from friday.planner.hidden import marks
 from friday.planner.store import kv_get, link_here, links_here, load_item, load_settings
 
@@ -162,7 +162,8 @@ def moved_off(ctx: Ctx, item_id: int, link: Any) -> bool:
     found = one(ctx.conn, "SELECT received_utc FROM raw_inputs WHERE source_id = ? AND external_id = ?",
                 [link.source_id, link.event_id])  # fmt: skip
     off = taken_off(ctx.conn, ctx.user_id, item_id).get(item_id, {})
-    return left_since(off, link.calendar_id, numbers.device(ctx.conn), found["received_utc"] if found else None)
+    when = found["received_utc"] if found else None
+    return left_since(off, link.calendar_id, numbers.device(ctx.conn), link.event_id, when)
 
 
 def held_back(ctx: Ctx, item_id: int) -> bool:
@@ -226,10 +227,11 @@ def made_after_it_left(ctx: Ctx, item_id: int, link: Any | None) -> bool:
 
 def said_last(ctx: Ctx, item_id: int, link: Any) -> str | None:
     """An event this device and another each put on a calendar, neither having heard of the other's: it's on the one
-    you said last, by its id, where that's theirs and Friday can move it there from here."""
+    you said last, by its id, where that's theirs and Friday can move it there from here. Kept in Friday alone there
+    (""), as it was made anew here: this one's goes (26 Dec)."""
     puts = rows(
         ctx.conn,
-        f"SELECT w.op, w.device, w.done_utc, p.calendar FROM event_writes w LEFT JOIN event_places p "
+        f"SELECT w.op, w.calendar_id, w.device, w.done_utc, p.calendar FROM event_writes w LEFT JOIN event_places p "
         f"ON p.item_id = w.item_id AND p.device = w.device WHERE w.item_id = ? AND (w.op = 'move' OR {MAKES_IT}) "
         f"ORDER BY {in_order('w')}",
         [item_id],
@@ -238,6 +240,8 @@ def said_last(ctx: Ctx, item_id: int, link: Any) -> str | None:
     if not any(w["device"] == mine and w["op"] == "save" and w["done_utc"] for w in puts):
         return None
     last = puts[-1]
+    if last["device"] != mine and last["op"] == "move" and last["calendar_id"] == "" and last["done_utc"]:
+        return ""
     if last["device"] == mine or last["op"] != "save" or not last["done_utc"] or not last["calendar"]:
         return None
     here = {c["id"] for key in LISTS.values() for c in kv_get(ctx.conn, key, [], ctx.user_id) or []}

@@ -314,7 +314,7 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None, description: st
     else:
         if (item := load_item(ctx.conn, job["item_id"], ctx.user_id)) is not None:
             keep_description(ctx.conn, item, {"description": description})
-        land(ctx.conn, job["item_id"], link, to, ctx.now_utc, ctx.user_id)
+        land(ctx.conn, job, link, to, ctx.now_utc, ctx.user_id)
 
 
 def remake(ctx: Ctx, job: dict[str, Any]) -> bool:

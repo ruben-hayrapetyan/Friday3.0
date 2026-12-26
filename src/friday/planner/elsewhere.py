@@ -5,6 +5,7 @@ queues what you change for that device to send (commands/places.py). What waits 
 (`ASKED`). Nothing here on a Friday of its own."""
 
 import json
+import re
 import sqlite3
 from typing import Any, NamedTuple
 
@@ -53,6 +54,18 @@ class Place(NamedTuple):
     ours: bool
 
 
+class Off(NamedTuple):
+    """An event moved off a calendar by another of your devices."""
+
+    at: str
+    took: str | None  # the event it deleted there (`event_key`); None, it's on another calendar as it was
+
+
+def event_key(external_id: str) -> str:
+    """An event's own id, and its occurrence's, without the calendar the Mac's copy of a Google one is under."""
+    return re.sub(r"^[^:@]+:", "", external_id)
+
+
 def listed(conn: sqlite3.Connection, user_id: int) -> list[Listed]:
     """The calendars of your other devices, in their order; one two of them have, once a device."""
     return [Listed(device, *(c[name] for name in Listed._fields[1:]))
@@ -70,32 +83,38 @@ def told_by(conn: sqlite3.Connection, key: str, user_id: int) -> list[tuple[int,
 
 def taken_off(
     conn: sqlite3.Connection, user_id: int, item_id: int | None = None
-) -> dict[int, dict[str, dict[int, str]]]:
+) -> dict[int, dict[str, dict[int, Off]]]:
     """The calendars each event was moved off in Friday, with nothing of it put there since: the devices that did it,
-    and when (26 Dec: the others found it gone from there, took it for cancelled, and it was gone from your week). Two
-    moved at once, neither device knowing of the other's: the one from where the first had put it came after."""
+    when, and which event it was there (26 Dec: the others found it gone from there, took it for cancelled, and it was
+    gone from your week). Two moved at once, neither device knowing of the other's: the one from where the first had
+    put it came after."""
     since = (
         "SELECT 1 FROM event_writes p WHERE p.item_id = w.item_id AND p.op IN ('save', 'move') "
         "AND (p.op = 'save' OR p.device IS w.device OR p.rule IS w.calendar_id)"
     )
     found = rows(
         conn,
-        "SELECT w.item_id, w.rule, w.device, w.done_utc FROM event_writes w WHERE w.user_id = ? "
+        "SELECT w.item_id, w.rule, w.device, w.done_utc, w.took FROM event_writes w WHERE w.user_id = ? "
         "AND (? IS NULL OR w.item_id = ?) AND w.op = 'move' AND w.rule > '' AND w.calendar_id <> w.rule "
         f"AND w.done_utc IS NOT NULL AND NOT EXISTS ({since} AND p.calendar_id = w.rule AND p.done_utc IS NOT NULL "
         f"AND ({in_order('p')}) > ({in_order('w')})) ORDER BY {in_order('w')}",
         [user_id, item_id, item_id],
     )
-    out: dict[int, dict[str, dict[int, str]]] = {}
+    out: dict[int, dict[str, dict[int, Off]]] = {}
     for r in found:
-        out.setdefault(r["item_id"], {}).setdefault(r["rule"], {})[r["device"]] = r["done_utc"]
+        out.setdefault(r["item_id"], {}).setdefault(r["rule"], {})[r["device"]] = Off(r["done_utc"], r["took"])
     return out
 
 
-def left_since(off: dict[str, dict[int, str]], calendar: str | None, device: int | None, found: str | None) -> bool:
-    """Whether another device took the event off a calendar after this one last found it there (`found`): moved back
-    there in Google itself, it's found there again."""
-    return any(by != device and (found or "") <= at for by, at in off.get(calendar or "", {}).items())
+def left_since(off: dict[str, dict[int, Off]], calendar: str | None, device: int | None, event: str | None,
+               found: str | None) -> bool:  # fmt: skip
+    """Whether another device took the `event` off a calendar where this one last `found` it. One it deleted there is
+    gone, whenever this one read it by its own clock (26 Dec), and one made there anew isn't it; one moved on as it was
+    can have been moved back in Google itself, and is found there again."""
+    return any(
+        by != device and (o.took == event_key(event) if o.took and event else (found or "") <= o.at)
+        for by, o in off.get(calendar or "", {}).items()
+    )
 
 
 def places(conn: sqlite3.Connection, user_id: int, item_id: int | None = None) -> dict[int, Place]:
@@ -113,7 +132,7 @@ def places(conn: sqlite3.Connection, user_id: int, item_id: int | None = None) -
     out: dict[int, Place] = {}
     for r in found:
         of = off.get(r["item_id"], {})
-        gone = {c for c in of if left_since(of, c, r["device"], r["found_utc"])}
+        gone = {c for c in of if left_since(of, c, r["device"], r["event_id"], r["found_utc"])}
         on, before = there.get((r["device"], r["calendar"])), out.get(r["item_id"])
         on = None if on is not None and on.id in gone else on
         also = [c for at in json.loads(r["also"]) if (c := there.get((r["device"], at))) is not None and at not in gone]

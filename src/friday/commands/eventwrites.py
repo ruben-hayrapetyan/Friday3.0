@@ -28,7 +28,7 @@ from googleapiclient.errors import HttpError
 from friday.api.commands import Changed
 from friday.api.types import Empty
 from friday.commands.calendars import editable
-from friday.commands.copies import event_key, tie
+from friday.commands.copies import tie
 from friday.commands.lastread import last_read, now_has, read_times, times_in
 from friday.commands.places import ANYONES, queue
 from friday.commands.registry import Ctx, command
@@ -44,7 +44,7 @@ from friday.core.plain import kept, passing, status_of
 from friday.core.recurrence import local_rule
 from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.ingest.ics import beside
-from friday.planner.elsewhere import by_id
+from friday.planner.elsewhere import by_id, event_key
 from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import EventLink, event_link, event_links, kv_get, link_here, load_item, load_settings
 from friday.sync import gcal, google_auth
@@ -509,7 +509,7 @@ def move_there(
     if event is not None:
         keep_description(conn, item, event)
         gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
-    land(conn, item.id or 0, link, to, now_utc, user_id)
+    land(conn, job, link, to, now_utc, user_id)
 
 
 def has_it_there(conn: sqlite3.Connection, google: Any, item_id: int, calendar: str) -> dict[str, Any] | None:
@@ -546,6 +546,7 @@ def move_across(
         made = gcal.save_event(target, to, made["id"], changed)
     if event is not None:
         gcal.delete_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
+    took_off(conn, job, link)
     source = relink(conn, item.id or 0, link, to, "gcal", made["id"], job["user_id"])
     saved(conn, source, made["id"], made, now_utc, item.id or 0, sent_in(changed, item), "start" in changed)
     return True
@@ -578,10 +579,17 @@ LINK = re.compile(r"<a\s[^>]*?href=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", re.IGNOR
 TAGS = re.compile(r"</?(?:p|br|a|b|i|u|ul|ol|li|div|span|html-blob)\b[^>]*>", re.IGNORECASE)
 
 
-def land(conn: sqlite3.Connection, item_id: int, link: Any, to: str, now_utc: int, user_id: int) -> None:
+def took_off(conn: sqlite3.Connection, job: dict[str, Any], link: Any) -> None:
+    """A move says which event it deleted from the calendar it was on, for your other devices (elsewhere.left_since)."""
+    conn.execute("UPDATE event_writes SET took = ? WHERE id = ?", [event_key(link.event_id), job["id"]])
+
+
+def land(conn: sqlite3.Connection, job: dict[str, Any], link: Any, to: str, now_utc: int, user_id: int) -> None:
     """An event gone from the calendar it was moved off: made on the one it's going to (the Mac app makes it there,
     or Google), or kept only in Friday."""
+    item_id = job["item_id"]
     let_go(conn, item_id, link)
+    took_off(conn, job, link)
     if to:
         queue(Writer(conn, user_id), item_id, "save", format_utc(now_utc), to)
         return

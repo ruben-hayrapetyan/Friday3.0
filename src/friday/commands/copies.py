@@ -19,6 +19,7 @@ from typing import Any
 from friday.commands.registry import Ctx
 from friday.core.db import one, rows
 from friday.core.rows import item_from_row
+from friday.planner.elsewhere import event_key
 from friday.planner.hidden import CALENDAR_KINDS, marks
 from friday.planner.prep import same_course
 
@@ -74,11 +75,6 @@ def tie(conn: sqlite3.Connection, item_id: int, raw_id: int, write: Write) -> bo
                         "AND duplicate_of = ?", [raw_id, item_id]):  # fmt: skip
         write(s["id"], {"duplicate_of": None})  # the event itself now, not a copy of what you have
     return True
-
-
-def event_key(external_id: str) -> str:
-    """An event's own id, and its occurrence's, without the calendar the Mac's copy of a Google one is under."""
-    return re.sub(r"^[^:@]+:", "", external_id)
 
 
 def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:

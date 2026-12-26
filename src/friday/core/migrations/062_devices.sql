@@ -79,6 +79,8 @@ CREATE TABLE cards (
 
 -- Which of your devices sends a change to a calendar: the one that has it. NULL: a Friday on its own.
 ALTER TABLE event_writes ADD COLUMN device INTEGER;
+-- The event a move deleted from the calendar it was on, by its id there; NULL: it's that one still, on another
+ALTER TABLE event_writes ADD COLUMN took TEXT;
 
 -- Where one event is, and what's said of it, is asked for one event at a time as another device's changes come in
 CREATE INDEX suggestions_by_item ON suggestions (item_id);

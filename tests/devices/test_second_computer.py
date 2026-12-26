@@ -686,6 +686,42 @@ def test_kept_only_in_friday_as_the_other_moves_it_and_it_finds_it_gone(
     assert titles(mover) == titles(keeper) == ["CS 1110 Lecture"]
 
 
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("apart", [True, False], ids=["each read it", "one read it"])
+@pytest.mark.parametrize("ahead", [-3, 0, 3])
+def test_kept_only_in_friday_as_the_other_changes_it_and_makes_it_again(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, apart: bool, ahead: int
+) -> None:
+    """Changed on the other computer before it heard, and gone from its calendar by then: it was made there again. That
+    one, hearing you'd kept it in Friday, forgot it had just made it, and read it back in as it was there: the week
+    said one name and Google another (26 Dec). Said last, it's in Friday alone and Google's goes; changed last, it's on
+    its calendar: the same everywhere."""
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+    settled(list(both))
+    google.calendars_by_id[WORK].append(event("c1", "Chess club", "2026-10-21T19:00", "2026-10-21T20:00"))
+    keeper, changer = both[on], both[1 - on]
+    for d in both:
+        read_now(d, google)
+        if not apart:
+            settled(list(both))
+    keeper.app.now_utc += ahead
+    chess = of(keeper, "Chess club")["id"]
+    keeper.do("event_calendar", id=chess, calendar="")
+    sent(keeper, google)
+    changer.do("edit", id=chess, title="Chess finals")
+    sent(changer, google)
+    assert [e["summary"] for e in google.calendars_by_id[WORK]] == ["Chess finals"], "it's gone there: made again"
+    settle_there(both, google)
+    (said,) = {(i["title"], i["calendar"]) for d in both if (i := d.app.do("item", id=chess)["item"])}
+    assert [e["summary"] for e in google.calendars_by_id[WORK]] == ([said[0]] if said[1] else [])
+    if ahead > 0:
+        assert said[1] is None, "said last"
+    if ahead < 0:
+        assert said == ("Chess finals", "Work")
+
+
 @pytest.mark.parametrize("read", [["Classes", "Work"], ["Work", "Classes"]], ids=" and ".join)
 @pytest.mark.parametrize("on", [0, 1])
 def test_moved_in_google_before_both_know_theirs_are_one(

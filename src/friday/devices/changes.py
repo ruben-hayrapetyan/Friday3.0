@@ -115,7 +115,7 @@ TABLES: dict[str, Table] = {
     # Your events' calendars, which only the device that has them sees (commands/places.py): where each event is, and
     # the changes to them, with how the sending went, which that device says
     "event_places": Table(key=("item_id", "device")),
-    "event_writes": Table(parts={"went": ("calendar_id", "rule", "tries", "error", "taken_utc", "done_utc")}),
+    "event_writes": Table(parts={"went": ("calendar_id", "rule", "took", "tries", "error", "taken_utc", "done_utc")}),
     # What waits in the Inbox of the device that read it, answered on any (commands/cards.py)
     "cards": Table(parts={"input": ("input",), ANSWER: ("status", "duplicate_of", "item_id", "decided_utc")}),
     # Which calendars a device reads is its own; where the events you make go is one choice

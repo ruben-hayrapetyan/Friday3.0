@@ -10,13 +10,12 @@ from collections.abc import Collection
 from typing import Any
 
 from friday.commands.calendars import editable
-from friday.commands.copies import event_key
 from friday.commands.mail import MAIL_KINDS
 from friday.commands.writer import Writer
 from friday.core import numbers
 from friday.core.db import one, rows
 from friday.core.numbers import in_order
-from friday.planner.elsewhere import CALENDARS_OF, by_id, places
+from friday.planner.elsewhere import CALENDARS_OF, by_id, event_key, places
 from friday.planner.hidden import CALENDAR_KINDS
 from friday.planner.store import kv_get, kv_set, link_here
 
