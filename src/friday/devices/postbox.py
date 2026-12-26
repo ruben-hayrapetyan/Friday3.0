@@ -3,8 +3,11 @@ It isn't part of Friday on your computer; it runs somewhere all of them can reac
 
 It can't read a letter, nor say whose it is. A box's address is a number of 256 bits that only your devices have, made
 from the same secret as the key they seal with (server/link.py), and all that's kept of the address is its digest: who
-takes the server's files can neither open a letter nor ask for more. It knows when a box was last read and how much is
-in it, and forgets one nobody has read for a year.
+takes the server's files can neither open a letter nor ask for more. It knows how much is in a box, and when each of
+its devices last asked, by a number that means nothing to it; and forgets a box nobody has read for a year.
+
+A box can be closed, for good, by its last letter, which takes the place of all the others: your devices go on in
+another then, and one you removed can't follow them (server/post.py, `without`).
 
     python -m friday.devices.postbox --data DIR --port N
 """
@@ -33,6 +36,7 @@ from starlette.routing import Route
 
 DAY, YEAR = 86400, 365 * 86400
 INVITED_S = 15 * 60
+DEVICES = 50  # of one box, when each last asked: a person has a few
 MB, GB = 2**20, 2**30
 LETTER, BOX, INVITATION = 16 * MB, 64 * MB, 4096  # bytes
 NEW_BOXES = 40  # a day from one place: a school's whole network is one
@@ -40,7 +44,11 @@ ROOM = 5 * GB  # left free on the disk whoever sends what: it isn't the postbox'
 WAIT_S = 50.0  # the longest one asks to wait: under what's between here and there gives up at
 TABLES = """
 CREATE TABLE IF NOT EXISTS boxes (
-  box BLOB PRIMARY KEY, born TEXT NOT NULL, last INTEGER NOT NULL, read_at INTEGER NOT NULL);
+  box BLOB PRIMARY KEY, born TEXT NOT NULL, last INTEGER NOT NULL, read_at INTEGER NOT NULL,
+  closed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS seen (
+  box BLOB NOT NULL REFERENCES boxes ON DELETE CASCADE, who TEXT NOT NULL, at INTEGER NOT NULL, read INTEGER NOT NULL,
+  PRIMARY KEY (box, who));
 CREATE TABLE IF NOT EXISTS letters (
   box BLOB NOT NULL REFERENCES boxes ON DELETE CASCADE, n INTEGER NOT NULL, sealed BLOB NOT NULL, PRIMARY KEY (box, n));
 CREATE TABLE IF NOT EXISTS invitations (box BLOB PRIMARY KEY, sealed BLOB NOT NULL, until INTEGER NOT NULL);
@@ -75,13 +83,22 @@ class Postbox:
     # ---- letters ----
 
     async def put(self, asked: Request) -> Response:
-        box, upto = address(asked), number(asked, "upto")
+        """A letter, in place of those up to `upto`; or, with `last`, the box's last one, in place of all of them, from
+        a device that has read as far as that and so all there is. Whoever writes is there, as whoever asks is."""
+        box, upto, closes = address(asked), number(asked, "upto"), "last" in asked.query_params
+        after, who = number(asked, "after"), named(asked)
         sealed = await body(asked, LETTER)
         self.sweep()
         self.room()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
-            there = self.conn.execute("SELECT born, last FROM boxes WHERE box = ?", [box]).fetchone()
+            there = self.conn.execute("SELECT born, last, closed FROM boxes WHERE box = ?", [box]).fetchone()
+            if there is not None and there[2]:
+                raise HTTPException(410, "This box is closed.")
+            if closes:
+                upto = number(asked, "last")
+                if there is None or upto != there[1]:
+                    raise HTTPException(409, "There's more in this box than you've read.")
             if there is None:
                 there = (self.begin(box, place(asked)), 0)
             born, n = there[0], there[1] + 1
@@ -90,7 +107,9 @@ class Postbox:
             if held and held + len(sealed) > BOX:
                 raise HTTPException(507, "This box is full.")
             self.conn.execute("INSERT INTO letters VALUES (?, ?, ?)", [box, n, sealed])
-            self.conn.execute("UPDATE boxes SET last = ?, read_at = ? WHERE box = ?", [n, self.clock(), box])
+            self.conn.execute("UPDATE boxes SET last = ?, read_at = ?, closed = ? WHERE box = ?",
+                              [n, self.clock(), closes, box])  # fmt: skip
+            self.is_there(box, who, n if after == n - 1 else after)  # its own it knows
         except BaseException:
             self.conn.execute("ROLLBACK")
             raise
@@ -104,13 +123,16 @@ class Postbox:
             raise HTTPException(429, "Too many new boxes today.")
         self.begun[place] += 1
         born = secrets.token_hex(8)
-        self.conn.execute("INSERT INTO boxes VALUES (?, ?, 0, ?)", [box, born, self.clock()])
+        self.conn.execute("INSERT INTO boxes (box, born, last, read_at) VALUES (?, ?, 0, ?)",
+                          [box, born, self.clock()])  # fmt: skip
         return born
 
     async def get(self, asked: Request) -> Response:
-        """The letters after the last one read, once there's one or the wait is over."""
-        box, after = address(asked), number(asked, "after")
+        """The letters after the last one read, once there's one or the wait is over; and when each of the box's devices
+        last asked or wrote, how many seconds ago, and how far it had read."""
+        box, after, who = address(asked), number(asked, "after"), named(asked)
         until = time.monotonic() + min(WAIT_S, seconds(asked, "wait"))
+        self.is_there(box, who, after)
         came = asyncio.Event()
         self.waiting.setdefault(box, set()).add(came)
         try:
@@ -126,7 +148,19 @@ class Postbox:
                 del self.waiting[box]
         there = self.conn.execute("UPDATE boxes SET read_at = ? WHERE box = ? RETURNING born",
                                   [self.clock(), box]).fetchall()  # fmt: skip
-        return JSONResponse({"born": there[0][0] if there else None, "letters": found})
+        self.is_there(box, who, after)
+        seen = self.conn.execute("SELECT who, ? - at, read FROM seen WHERE box = ?", [int(self.clock()), box])
+        return JSONResponse({"born": there[0][0] if there else None, "letters": found,
+                             "seen": {one: [max(0, ago), read] for one, ago, read in seen}})  # fmt: skip
+
+    def is_there(self, box: bytes, who: str, read: int) -> None:
+        if not who:
+            return
+        self.conn.execute("INSERT INTO seen SELECT box, ?, ?, ? FROM boxes WHERE box = ? ON CONFLICT (box, who) DO "
+                          "UPDATE SET at = excluded.at, read = excluded.read",
+                          [who, int(self.clock()), read, box])  # fmt: skip
+        self.conn.execute("DELETE FROM seen WHERE box = ? AND who NOT IN (SELECT who FROM seen WHERE box = ? ORDER BY "
+                          "at DESC LIMIT ?)", [box, box, DEVICES])  # fmt: skip
 
     def letters(self, box: bytes, after: int) -> list[tuple[int, str]]:
         found = self.conn.execute("SELECT n, sealed FROM letters WHERE box = ? AND n > ? ORDER BY n", [box, after])
@@ -186,6 +220,14 @@ def number(asked: Request, name: str) -> int:
     if not re.fullmatch(r"\d{1,15}", said, re.ASCII):
         raise HTTPException(400, f"{name}: a number")
     return int(said)
+
+
+def named(asked: Request) -> str:
+    """Which of its box's devices one is, by a number that only they can tell it by (server/link.py); "" unsaid."""
+    said = asked.query_params.get("who", "")
+    if said and not re.fullmatch("[0-9a-f]{16}", said):
+        raise HTTPException(400, "who: 16 letters of a number")
+    return said
 
 
 def seconds(asked: Request, name: str) -> float:

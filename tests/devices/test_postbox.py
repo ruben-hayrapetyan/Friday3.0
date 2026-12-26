@@ -48,6 +48,17 @@ class Box:
     def letters(self, after: int = 0, address: str = MINE) -> list[tuple[int, bytes]]:
         return [(n, base64.b64decode(sealed)) for n, sealed in self.get(after, address=address)["letters"]]
 
+    def close(self, sealed: bytes, last: int, address: str = MINE) -> Any:
+        return self.client.post("/post/letters", content=sealed, params={"last": last},
+                                headers={"authorization": address})  # fmt: skip
+
+    def seen(self, who: str = "", after: int = 0, address: str = MINE) -> dict:
+        """Who was last there when, as one that asks by the name `who` is told."""
+        params = {"after": after} | ({"who": who} if who else {})
+        said = self.client.get("/post/letters", params=params, headers={"authorization": address})
+        assert said.status_code == 200, said.text
+        return said.json()["seen"]
+
     def invite(self, sealed: bytes, address: str = MINE) -> int:
         return self.client.post("/post/invitations", content=sealed, headers={"authorization": address}).status_code
 
@@ -239,3 +250,130 @@ def test_two_at_once_get_places_of_their_own(box: Box) -> None:
     assert sorted(places) == list(range(1, 21))
     with sqlite3.connect(box.folder / "postbox.db") as conn:
         assert conn.execute("SELECT count(*) FROM letters").fetchone()[0] == 20
+
+
+# ---- a box's last letter, and who was last there (27 Dec: a device you removed, or one that left) ----
+
+
+def test_a_box_is_closed_by_its_last_letter(box: Box) -> None:
+    """The last letter is all that's left in it, so whoever has only this address hears nothing more than that; and
+    nobody writes to it again, nor closes it another time."""
+    for said in (b"one", b"two"):
+        box.put(said)
+    assert box.close(b"last", 2).json()["n"] == 3
+    assert box.letters() == [(3, b"last")] == box.letters(after=2)
+    assert box.put(b"four").status_code == box.put(b"all", upto=3).status_code == 410
+    assert box.close(b"another", 3).status_code == 410
+    assert box.letters() == [(3, b"last")]
+    assert box.letters(address=YOURS) == [] and box.put(b"mine", address=YOURS).status_code == 200
+
+
+def test_whoever_waits_gets_the_last_letter_at_once(box: Box) -> None:
+    box.put(b"one")
+    got = list[dict]()
+    waits = threading.Thread(target=lambda: got.append(box.get(1, wait=20)))
+    waits.start()
+    while not box.client.app.state.box.waiting:  # type: ignore[attr-defined]
+        time.sleep(0.01)
+    box.close(b"last", 1)
+    waits.join(5)
+    assert [n for n, _ in got[0]["letters"]] == [2]
+
+
+@pytest.mark.parametrize("last", [0, 1, 3])
+def test_a_box_isnt_closed_by_one_that_hasnt_read_it_all(box: Box, last: int) -> None:
+    """A letter come meanwhile would be gone unread, and may say of one more device."""
+    for said in (b"one", b"two"):
+        box.put(said)
+    assert box.close(b"last", last).status_code == 409
+    assert box.letters() == [(1, b"one"), (2, b"two")] and box.put(b"three").status_code == 200
+
+
+def test_a_box_thats_not_there_isnt_closed(box: Box) -> None:
+    assert box.close(b"last", 0).status_code == 409
+    assert box.get() == {"born": None, "letters": [], "seen": {}}
+
+
+def test_a_closed_box_stays_closed_after_it_starts_again(box: Box) -> None:
+    box.put(b"one")
+    box.close(b"last", 1)
+    box.client.__exit__(None, None, None)
+    box.open()
+    assert box.put(b"two").status_code == 410 and box.letters() == [(2, b"last")]
+
+
+LAPTOP, PHONE = "1" * 16, "2" * 16
+
+
+def test_it_says_who_was_last_there_and_how_far_they_read(box: Box) -> None:
+    """By one clock, its own, and by names that say nothing to it: so you can tell the phone you lost."""
+    box.put(b"one")
+    assert box.seen(PHONE) == {PHONE: [0, 0]}
+    box.clock.now += 3 * DAY
+    assert box.seen(LAPTOP, after=1) == {PHONE: [3 * DAY, 0], LAPTOP: [0, 1]}
+    box.clock.now += 60
+    assert box.seen(PHONE, after=1) == {PHONE: [0, 1], LAPTOP: [60, 1]}
+
+
+def test_one_that_waits_is_there_all_the_while(box: Box) -> None:
+    box.put(b"one")
+    waits = threading.Thread(target=lambda: box.client.get(
+        "/post/letters", params={"after": 1, "wait": 20, "who": PHONE}, headers={"authorization": MINE}))  # fmt: skip
+    waits.start()
+    while not box.client.app.state.box.waiting:  # type: ignore[attr-defined]
+        time.sleep(0.01)
+    assert box.seen(LAPTOP, after=1)[PHONE] == [0, 1]  # as it began to wait
+    box.clock.now += 40
+    box.put(b"two")
+    waits.join(5)
+    assert box.seen(LAPTOP, after=1)[PHONE] == [0, 1]  # and as it stopped
+
+
+def test_one_that_writes_is_there_too(box: Box) -> None:
+    """A phone that joined just now is heard from by that, not half a minute later when it next asks. What it wrote
+    itself it knows, but not what it hasn't read yet."""
+
+    def writes(sealed: bytes, after: int) -> None:
+        params = {"after": after, "who": PHONE}
+        said = box.client.post("/post/letters", content=sealed, params=params, headers={"authorization": MINE})
+        assert said.status_code == 200
+
+    writes(b"one", 0)
+    assert box.seen(LAPTOP)[PHONE] == [0, 1]
+    box.put(b"two")
+    box.clock.now += 60
+    assert box.seen(LAPTOP)[PHONE] == [60, 1]
+    writes(b"three", 1)
+    assert box.seen(LAPTOP)[PHONE] == [0, 1]
+    writes(b"four", 3)
+    assert box.seen(LAPTOP)[PHONE] == [0, 4]
+    said = box.client.post("/post/letters", content=b"x", params={"who": "phone"}, headers={"authorization": MINE})
+    assert said.status_code == 400
+
+
+def test_who_is_there_is_told_to_nobody_else(box: Box) -> None:
+    box.put(b"one")
+    box.put(b"one", address=YOURS)
+    box.seen(PHONE)
+    assert box.seen(address=YOURS) == {} and box.seen() == {PHONE: [0, 0]}  # one that gives no name isn't there
+
+
+def test_nobody_is_kept_of_a_box_thats_not_there(box: Box) -> None:
+    assert box.seen(PHONE) == {}
+    box.put(b"one")
+    assert box.seen() == {}
+
+
+def test_who_is_there_cant_fill_it(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(postbox, "DEVICES", 3)
+    box.put(b"one")
+    for n in range(9):
+        box.clock.now += 1
+        box.seen(f"{n:016x}")
+    assert sorted(box.seen()) == [f"{n:016x}" for n in (6, 7, 8)]
+
+
+@pytest.mark.parametrize("who", ["phone", "1" * 15, "1" * 17, "G" * 16])
+def test_a_name_that_says_something_is_refused(box: Box, who: str) -> None:
+    said = box.client.get("/post/letters", params={"who": who}, headers={"authorization": MINE})
+    assert said.status_code == 400
