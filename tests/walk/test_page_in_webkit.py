@@ -5,10 +5,12 @@ itself. web/e2e/in-page.mjs and in-step.mjs ask more of it, in Chrome. Build web
 
 from __future__ import annotations
 
+import json
 import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,13 @@ EMPTIED = """async () => {
   const kept = await navigator.storage.getDirectory()
   for await (const name of kept.keys()) await kept.removeEntry(name, { recursive: true })
 }"""
+
+
+ASKED = """url => new Promise((said) => {
+  const between = new BroadcastChannel("friday")
+  between.onmessage = ({ data }) => data.to === "the check" && data.said && said([data.said.status, data.said.body])
+  between.postMessage({ from: "the check", asked: { id: 1, method: "GET", url, headers: {}, body: null } })
+})"""
 
 
 @pytest.fixture(scope="module")
@@ -89,6 +98,12 @@ class Phone:
         for title in titles:
             self.shows(title, seconds)
 
+    def asks(self, question: str) -> Any:
+        """What Friday answers, asked as another tab asks it."""
+        status, body = self.page.evaluate(ASKED, f"/api/q/{question}")
+        assert status == 200, f"{question}: {body}"
+        return json.loads(body)
+
     def nothing_went_wrong(self) -> None:
         self.to("/settings/advanced")
         wrong = self.page.get_by_label("What went wrong").locator("button")
@@ -133,6 +148,9 @@ def test_a_week_in_a_page_is_planned_and_kept(phone: Callable[[], Phone]) -> Non
     mine.press("End the tour")
     mine.shows("then History essay")
     mine.until(lambda: mine.page.evaluate("window.plans > 0"), "full plan", 60)
+    today = date.today()  # noqa: DTZ011 (as the browser has it)
+    assert "options" in mine.asks(f"lighten?start={today}&days=1"), "its other worker works this out"
+    assert "options" in mine.asks("triage"), "and this it does itself"
 
     mine.page.reload()
     mine.listed("History essay")
