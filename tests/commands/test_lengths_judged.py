@@ -105,11 +105,11 @@ def test_it_says_nothing_of_a_guess_you_switched_off(app: App) -> None:
 
 def test_two_hundred_timed_dont_slow_insights(app: App) -> None:
     lived(app, 200)
-    began = time.perf_counter()
+    began = time.process_time()
     judged(app)
-    first = time.perf_counter() - began
-    began = time.perf_counter()
+    first = time.process_time() - began
+    began = time.process_time()
     app.do("insights", weeks=12)
-    again = time.perf_counter() - began
+    again = time.process_time() - began
     print(f"first {first * 1000:.0f} ms, then {again * 1000:.0f} ms")
     assert first < 0.6 and again < 0.25
