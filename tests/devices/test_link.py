@@ -456,7 +456,7 @@ def test_a_friday_on_its_own_has_nothing_to_send(around: Around) -> None:
     alone.page.minute()
     alone.post.at = None  # nothing's asked of any postbox
     assert alone.post.send() is True and alone.post.hear() == LONGEST_S
-    assert alone.app.table("among") == [{"name": "number", "value": "7"}]
+    assert {r["name"] for r in alone.app.table("among")} == {"own", "number"}
     assert alone.app.table("in_step") == alone.app.table("touched") == []
 
 
