@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from friday.commands import changed_there, copies, duplicates, feeds, sizes
+from friday.commands import changed_there, copies, duplicates, feeds, sizes, taken_off
 from friday.commands.inbox import record_spend, spend, with_end
 from friday.commands.lastread import (
     input_moment,
@@ -71,8 +71,9 @@ def take(
         [format_utc(now_utc), source["id"]],
     )
     keep_alerts(conn, source["id"], found)
-    made = 0
-    fresh = [(raw_id, f) for f in found if (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]
+    made, deleted = 0, taken_off.on_their_way_out(conn, source["id"], user_id)
+    fresh = [(raw_id, f) for f in found if f.external_id not in deleted
+             and (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]  # fmt: skip
     sorted_by = sort_fresh(conn, source, [f for _, f in fresh], settings, now_utc, user_id, client)
     trusted, name = bool(source["trusted"]), source["name"]
     for raw_id, f in fresh:
@@ -452,9 +453,11 @@ def suggest(
     """Suggestions from one input: a change to what an earlier one made is an edit; a likely duplicate is marked;
     a trusted source's fixed events are accepted at once. `late_ok_min`: how long overdue a new to-do may be and
     still come in (a to-do app's open task is still yours to do; a feed's missed deadline isn't)."""
-    made_before = made_items(conn, raw_id, now_utc)
     tz = settings["time"].timezone
     calendar = copies.is_calendar(conn, raw_id)
+    if calendar:
+        copies.back_on_it(conn, raw_id)
+    made_before = made_items(conn, raw_id, now_utc)
     conn.execute("UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id])
     found: list[duplicates.Candidate] | None = None
     refused: list[duplicates.Candidate] | None = None

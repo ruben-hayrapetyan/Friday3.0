@@ -194,7 +194,10 @@ class Events:
     def delete(self, calendarId: str, eventId: str) -> Call:  # noqa: N803
         def remove() -> None:
             events = self.google.calendars_by_id[calendarId]
-            events[:] = [e for e in events if eventId not in (e["id"], e.get("recurringEventId"))]  # a repeat: all
+            left = [e for e in events if eventId not in (e["id"], e.get("recurringEventId"))]  # a repeat: all of it
+            if len(left) == len(events) and eventId not in self.google.rules:  # as Google says of one it hasn't got
+                raise HttpError(SimpleNamespace(status=410, reason="Gone"), b"Resource has been deleted")
+            events[:] = left
             self.write("delete", {})
 
         return Call(remove)

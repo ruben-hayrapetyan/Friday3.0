@@ -320,10 +320,13 @@ def on_mac(link: Any) -> bool:
     return link is not None and link.kind == "mac"
 
 
-def take_off(conn: sqlite3.Connection, google: Any, job: dict[str, Any], link: Any, now_text: str) -> None:
+def take_off(
+    conn: sqlite3.Connection, google_for: Callable[[str], Any], job: dict[str, Any], link: Any, now_text: str
+) -> None:
     """An event deleted from its calendar, with every later time of its repeat when you said so. Tried before and back
     here since, it isn't: whatever of it did go then is made there again, and only the rest is deleted (24 Dec, the
-    audit). What's brought back just as it goes is made there again too."""
+    audit). What's brought back just as it goes is made there again too. One you moved in Google goes from there."""
+    google = google_for(link.calendar_id)
     if back := back_here(conn, job):
         without(Writer(conn, job["user_id"]), job, now_text)
         for time in back:
@@ -331,7 +334,9 @@ def take_off(conn: sqlite3.Connection, google: Any, job: dict[str, Any], link: A
                 made_again(conn, time, job["user_id"], now_text)
         return
     delete = gcal.delete_from if job["op"] == "delete_from" else gcal.delete_event
-    delete(google, link.calendar_id, link.event_id)
+    if not delete(google, link.calendar_id, link.event_id) and followed(conn, google_for, job, link):
+        link = event_links(conn, job["user_id"])[job["item_id"]]
+        delete(google_for(link.calendar_id), link.calendar_id, link.event_id)
     with joined(conn):  # brought back after this, it finds the delete gone, not going
         went_through(conn, job, now_text)
         finish(conn, job["id"], now_text)
@@ -364,7 +369,7 @@ def send(
         return
     if job["op"] in DELETES:
         if link is not None and link.calendar_id:
-            take_off(conn, google_for(link.calendar_id), job, link, format_utc(now_utc))
+            take_off(conn, google_for, job, link, format_utc(now_utc))
         return
     if item is None or (item.status != "todo" and not (link is None and job["maybe_made"])):
         return  # a change saved before it was ticked done (or skipped): nothing to send, and nothing to delete
@@ -381,6 +386,9 @@ def send(
         except HttpError as error:
             if error.resp.status not in (404, 410):
                 raise
+            if followed(conn, google_for, job, link):
+                send(conn, google_for, job, settings, now_utc, user_id)
+                return
             # gone from the calendar while Friday still has it: made there again, as Friday has it, as a new event
             # (the job says where, so trying it again makes the same one)
             let_go(conn, item.id or 0, link)
@@ -422,6 +430,20 @@ def send(
         changed_meanwhile(conn, sent, tz, user_id, now_utc)
 
 
+def followed(conn: sqlite3.Connection, google_for: Callable[[str], Any], job: dict[str, Any], link: Any) -> bool:
+    """An event gone from its calendar that's on another of those Friday reads: you moved it in Google since they were
+    last read (26 Dec). It's read from there from now on, and what you changed of it here goes there."""
+    listed = {c["id"] for c in kv_get(conn, "google_calendars", [], job["user_id"])}
+    reads = "SELECT json_extract(config, '$.calendar') AS id FROM sources WHERE user_id = ? AND kind = 'gcal' "
+    for calendar in [r["id"] for r in rows(conn, f"{reads} AND enabled = 1 ORDER BY id", [job["user_id"]])]:
+        if calendar == link.calendar_id or calendar not in listed:
+            continue
+        if gcal.read_event(google_for(calendar), calendar, link.event_id) is not None:
+            relink(conn, job["item_id"], link, calendar, "gcal", link.event_id, job["user_id"])
+            return True
+    return False
+
+
 def sent_in(body: dict[str, Any], item: Item) -> dict[str, Any]:
     """Which of its title, place and alert a change sent."""
     return {f: value for f, value in own(item).items() if IN_GOOGLE[f] in body}
@@ -456,6 +478,9 @@ def move_there(
             if error.resp.status not in (403, 404, 410) or not (gone or across):
                 raise
     event = gcal.read_event(google_for(link.calendar_id), link.calendar_id, link.event_id)
+    if event is None and followed(conn, google_for, job, link):
+        send(conn, google_for, job, settings, now_utc, user_id)
+        return
     if to in google and move_across(conn, google_for, job, item, link, event, settings["time"].timezone, now_utc):
         return
     if event is not None:

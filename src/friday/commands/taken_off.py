@@ -5,9 +5,11 @@ being sent (underway) is made again once that went through."""
 import sqlite3
 from typing import Any
 
+from friday.commands.copies import leavers
 from friday.commands.registry import Ctx
 from friday.commands.writer import Writer
 from friday.core.db import one, rows
+from friday.planner.hidden import MAX_TRIES
 from friday.planner.store import event_links, load_item
 
 
@@ -41,6 +43,24 @@ def times_of(
     )
     links = event_links(conn, job["user_id"]) if links is None else links
     return [t | {"link": links[t["id"]]} for t in found if t["id"] in links and links[t["id"]].calendar_id]
+
+
+def on_their_way_out(conn: sqlite3.Connection, source_id: int, user_id: int) -> set[str]:
+    """The events of a calendar, by their ids there, that were deleted here and whose delete hasn't got there yet: what
+    their calendar says of them now is read once it's known whether they go (25 Dec: one deleted with no connection,
+    and moved in Google before the delete went, was read as another event, back in your week). Not one that had left
+    its calendar when you said it goes: there again, it's back."""
+    waiting = rows(
+        conn,
+        "SELECT * FROM event_writes WHERE user_id = ? AND op IN ('delete', 'delete_from') AND done_utc IS NULL "
+        "AND tries < ?",
+        [user_id, MAX_TRIES],
+    )
+    if not waiting:
+        return set()
+    links, left = event_links(conn, user_id), leavers(conn, user_id)
+    return {t["link"].event_id for job in waiting for t in times_of(conn, job, links)
+            if t["status"] != "todo" and t["link"].source_id == source_id and t["id"] not in left}  # fmt: skip
 
 
 def back_here(
@@ -119,6 +139,15 @@ def sent_delete(conn: sqlite3.Connection, item_id: int, user_id: int) -> str | N
     return "gone" if delete["done_utc"] else "going"
 
 
+def left_its_calendar(conn: sqlite3.Connection, item_id: int, link: Any) -> bool:
+    """Whether an event is gone from its calendar, deleted or cancelled there, and you've said what of it here. Opened
+    again it's in Friday alone, and can be put on that calendar (25 Dec: it still said it was on it)."""
+    gone = "SELECT id FROM raw_inputs WHERE source_id = ? AND external_id = ? AND status = 'ignored'"
+    asked = "SELECT 1 FROM suggestions WHERE raw_input_id = ? AND command = 'drop' AND status = 'pending'"
+    raw = one(conn, gone, [link.source_id, link.event_id])
+    return raw is not None and one(conn, asked, [raw["id"]]) is None
+
+
 def put_back(ctx: Ctx, item_id: int) -> bool:
     """An event whose delete reached its calendar, back on that calendar (C68's open list, 9 Nov: undone or opened
     again, it stayed only in Friday). Made there as a new event, as Friday has it: Google may take a change to an
@@ -134,6 +163,8 @@ def put_back(ctx: Ctx, item_id: int) -> bool:
         without(ctx.db, job, ctx.now_text)
     delete = sent_delete(ctx.conn, item_id, ctx.user_id)
     if delete is None:
+        if left_its_calendar(ctx.conn, item_id, link):
+            let_go(ctx.conn, item_id, link)
         return False
     if delete == "gone":
         let_go(ctx.conn, item_id, link)

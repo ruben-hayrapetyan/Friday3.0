@@ -117,13 +117,15 @@ def move_event(service: Any, calendar_id: str, event_id: str, destination: str) 
     return dict(service.events().move(calendarId=calendar_id, eventId=event_id, destination=destination).execute())
 
 
-def delete_event(service: Any, calendar_id: str, event_id: str) -> None:
-    """Delete an event; one already gone is fine."""
+def delete_event(service: Any, calendar_id: str, event_id: str) -> bool:
+    """Delete an event; one already gone is fine. Whether it was there."""
     try:
         service.events().delete(calendarId=calendar_id, eventId=event_id).execute()
     except HttpError as error:
         if error.resp.status not in (404, 410):
             raise
+        return False
+    return True
 
 
 def events(service: Any, calendar_id: str, time_min: str, time_max: str | None = None) -> list[dict[str, Any]]:
@@ -140,29 +142,28 @@ def series(service: Any, calendar_id: str, time_min: str) -> list[dict[str, Any]
                  timeMin=time_min)  # fmt: skip
 
 
-def delete_from(service: Any, calendar_id: str, event_id: str) -> None:
+def delete_from(service: Any, calendar_id: str, event_id: str) -> bool:
     """Delete an event and, when it's one time of a repeat, every later time too: the whole repeat from its first
-    time, else the repeat ended just before this one. One already gone is fine."""
+    time, else the repeat ended just before this one. One already gone is fine. Whether it was there."""
     try:
         event = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
     except HttpError as error:
         if error.resp.status not in (404, 410):
             raise
-        return
+        return False
     if event.get("status") == "cancelled":
-        return
+        return False
     repeat = event.get("recurringEventId")
     if not repeat:
-        delete_event(service, calendar_id, event_id)
-        return
+        return delete_event(service, calendar_id, event_id)
     first = first_instance(service, calendar_id, repeat, "1970-01-01T00:00:00Z")
     if first is None or first["id"] == event_id:
-        delete_event(service, calendar_id, repeat)
-        return
+        return delete_event(service, calendar_id, repeat)
     master = service.events().get(calendarId=calendar_id, eventId=repeat).execute()
     start = event.get("originalStartTime") or event["start"]
     ended = [ended_before(r, start) if r.startswith("RRULE:") else r for r in master.get("recurrence", [])]
     service.events().patch(calendarId=calendar_id, eventId=repeat, body={"recurrence": ended}).execute()
+    return True
 
 
 def end_repeat(service: Any, calendar_id: str, event_id: str, end: str, tz: str) -> bool:
