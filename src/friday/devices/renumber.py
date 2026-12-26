@@ -27,7 +27,7 @@ def of(table: str) -> Shape:
     """A number, or one written as text (a key of an object always is)."""
 
     def moved(value: Any, move: Move) -> Any:
-        if isinstance(value, str) and value.isdigit():
+        if isinstance(value, str) and value.isdecimal():
             return str(move(table, int(value)))
         return move(table, value) if isinstance(value, int) and not isinstance(value, bool) else value
 

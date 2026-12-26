@@ -483,13 +483,15 @@ def test_deleted_on_one_while_the_other_finds_it_gone_and_makes_it_again(
     assert in_the_end(both, google) == ["CS 1110 Lecture"]
 
 
+@pytest.mark.parametrize("read", [["Classes"], ["Classes", "Work"]], ids=" and ".join)
 def test_moved_by_one_as_the_other_deletes_it_its_gone_from_where_it_went(
-    both: tuple[Device, Device], google: FakeGoogle
+    both: tuple[Device, Device], google: FakeGoogle, read: list[str]
 ) -> None:
-    """The delete found nothing where the event had been: it's one of the calendar it was on."""
+    """Where the event had been, the delete finds nothing: it's one of the calendar it was on. A computer that reads
+    where it went too deletes it there itself; for one that doesn't, the other does."""
     first, second = both
-    for d in both:
-        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+    for d, its in zip(both, (["Classes", "Work"], read), strict=True):
+        d.do("settings_set", key="gcal", value={"read": its, "trusted": its})
         read_now(d, google)
         settled(list(both))
     lecture = of(first, "CS 1110 Lecture")["id"]
@@ -497,7 +499,7 @@ def test_moved_by_one_as_the_other_deletes_it_its_gone_from_where_it_went(
     second.do("drop", id=lecture)
     for d in both:
         sent(d, google)
-    assert google.calendars_by_id[WORK] != []
+    assert len(google.calendars_by_id[WORK]) == ("Work" not in read)
     settle_there(both, google)
     assert google.calendars_by_id == {CLASSES: [], WORK: []}
     assert titles(first) == titles(second) == []
@@ -542,20 +544,30 @@ def test_moved_to_another_calendar_on_one_its_moved_not_gone_on_the_other(
     assert event not in titles(mover) + titles(other)
 
 
+@pytest.mark.parametrize("read", [["Classes"], ["Classes", "Work"]], ids=" and ".join)
+@pytest.mark.parametrize("opens", [0, 1])
+@pytest.mark.parametrize("moved_after", [-1, 0, 1])
 def test_opened_again_after_a_delete_that_found_it_moved_its_the_one_there(
-    both: tuple[Device, Device], google: FakeGoogle
+    both: tuple[Device, Device], google: FakeGoogle, moved_after: int, opens: int, read: list[str]
 ) -> None:
+    """Whichever was first, the delete went last, and took it off the calendar it had been moved to (26 Dec: by when
+    each was said, the move seemed to have put it there since, and opened again it was gone from both)."""
     first, second = both
-    for d in both:
-        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+    for d, its in zip(both, (["Classes", "Work"], read), strict=True):
+        d.do("settings_set", key="gcal", value={"read": its, "trusted": its})
         read_now(d, google)
         settled(list(both))
     lecture = of(first, "CS 1110 Lecture")["id"]
+    first.app.now_utc += 1 + moved_after
+    second.app.now_utc += 1
     first.do("event_calendar", id=lecture, calendar=WORK)
     second.do("drop", id=lecture)
     for d in both:
         sent(d, google)
-    second.do("reopen", id=lecture)
+    if opens == 0:
+        settled(list(both))
+    first.app.now_utc = second.app.now_utc = max(d.app.now_utc for d in both) + 1
+    both[opens].do("reopen", id=lecture)
     settle_there(both, google)
     assert sum(len(events) for events in google.calendars_by_id.values()) == 1
     assert titles(first) == titles(second) == ["CS 1110 Lecture"]

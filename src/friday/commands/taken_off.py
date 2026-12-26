@@ -157,10 +157,12 @@ def sent_delete(conn: sqlite3.Connection, item_id: int, user_id: int, link: Any 
 
 def written_since(conn: sqlite3.Connection, item_id: int, delete: dict[str, Any], which: str = "1") -> bool:
     """Whether the event was put on a calendar after that delete, of the changes `which` says. A new name or time for it
-    puts it nowhere, and can be from another device, which didn't know of the delete."""
+    puts it nowhere, and can be from another device, which didn't know of the delete. Nor does the move to where the
+    delete then found it, whichever of them you said first (26 Dec)."""
     since = (
         f"SELECT 1 FROM event_writes w, event_writes gone WHERE w.item_id = ? AND (w.op = 'move' OR {MAKES_IT}) "
-        f"AND gone.id = ? AND ({in_order('w')}) > ({in_order('gone')}) AND {which}"
+        f"AND gone.id = ? AND ({in_order('w')}) > ({in_order('gone')}) AND {which} AND NOT (w.op = 'move' "
+        "AND w.done_utc IS NOT NULL AND gone.done_utc IS NOT NULL AND w.calendar_id IS gone.calendar_id)"
     )
     return one(conn, since, [item_id, delete["id"]]) is not None
 
