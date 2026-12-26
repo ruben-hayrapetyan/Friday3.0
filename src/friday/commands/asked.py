@@ -11,6 +11,7 @@ from friday.commands import copies
 from friday.commands.changed_there import marks_of, said_before
 from friday.commands.duplicates import returning
 from friday.commands.lastread import last_read
+from friday.commands.mail import MAIL_KINDS
 from friday.commands.registry import Ctx
 from friday.commands.sizes import kept
 from friday.core.db import one, rows
@@ -26,11 +27,18 @@ class Origin:
         self.ctx, self.suggestion, self.raw_id = ctx, suggestion, suggestion["raw_input_id"]
         found = one(
             ctx.conn,
-            "SELECT src.kind, r.counted FROM raw_inputs r JOIN sources src ON src.id = r.source_id WHERE r.id = ?",
+            "SELECT src.kind, r.counted, r.external_id FROM raw_inputs r JOIN sources src ON src.id = r.source_id "
+            "WHERE r.id = ?",
             [self.raw_id],
         )
         self.kind: str | None = found["kind"] if found else None
         self.size: dict[str, float] | None = kept(found["counted"]).size if found else None
+        # what it's one of on any device that reads it: a calendar's event, or a to-do app's; not a letter of your mail,
+        # which can say several things
+        self.read: str | None = None
+        if self.kind not in (None, "upload", *MAIL_KINDS) and found is not None and found["external_id"]:
+            of = found["external_id"]
+            self.read = copies.event_key(of) if self.kind in CALENDARS else f"{self.kind}:{of}"
 
     def back(self, fields: Fields) -> dict[str, Any] | None:
         """The event a calendar has again after it left with one (commands/copies.py): it and the prep that went with
@@ -65,7 +73,7 @@ class Origin:
 
     def told(self) -> dict[str, Any]:
         """All of it, for your other devices, as `Told` has it."""
-        said: dict[str, Any] = {"kind": self.kind, "size": self.size}
+        said: dict[str, Any] = {"kind": self.kind, "size": self.size, "read": self.read}
         fields = json.loads(self.suggestion["input"])
         if self.suggestion["command"] == "add":
             return said | {"back": self.back(fields)}
@@ -80,7 +88,7 @@ class Told(Origin):
 
     def __init__(self, said: dict[str, Any]) -> None:
         self.said, self.raw_id = said, None
-        self.kind, self.size = said.get("kind"), said.get("size")
+        self.kind, self.size, self.read = said.get("kind"), said.get("size"), said.get("read")
 
     def back(self, fields: Fields) -> dict[str, Any] | None:
         return self.said.get("back")

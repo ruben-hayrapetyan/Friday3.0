@@ -620,6 +620,7 @@ def test_two_computers_that_read_one_mailbox_ask_once(two: list[Device]) -> None
     desktop.do("suggestion_accept", id=asked(desktop)["PS5"]["id"])
     as_one(two)
     assert len([i for i in laptop.app.table("items") if i["status"] == "todo"]) == 1
+    assert [d.ask("inbox")["suggestions"] for d in two] == [[], []]
 
 
 # ---- whatever you press ----

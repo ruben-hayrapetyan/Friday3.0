@@ -227,6 +227,7 @@ class Step:
 
     def __init__(self, conn: sqlite3.Connection, user_id: int = 1) -> None:
         self.conn, self.user_id = conn, user_id
+        self.known: dict[tuple[str, str], dict[str, list[Said]]] | None = None  # `heads`, while it writes rows
 
     @cached_property
     def device(self) -> int:
@@ -293,6 +294,8 @@ class Step:
     def heads(self, tbl: str, key: str) -> dict[str, list[Said]]:
         """What's said of a row, by part, the latest last. A length you gave is after any Friday guessed: it looks at
         its guesses again at night, on a device that may not have heard of yours yet."""
+        if self.known is not None and (tbl, key) in self.known:
+            return self.known[tbl, key]
         found: dict[str, list[Said]] = defaultdict(list)
         for r in self.conn.execute(
             "SELECT tbl, key, part, at_ms, device, said, seen FROM in_step WHERE tbl = ? AND key = ? "
@@ -300,6 +303,8 @@ class Step:
             found[r["part"]].append(Said(*r[:6], json.loads(r["seen"])))
         if tbl == "items" and len(found.get("length", ())) > 1:
             found["length"].sort(key=guessed, reverse=True)
+        if self.known is not None:
+            self.known[tbl, key] = found
         return found
 
     def stands(self, tbl: str, key: str) -> dict[str, str | None]:
@@ -351,10 +356,8 @@ class Step:
         since, or one repeat's one time."""
         if once is None or None in json.loads(once).values():
             return []
-        found = self.conn.execute("SELECT DISTINCT key FROM in_step WHERE tbl = ? AND part = 'once' AND said = ?",
-                                  [tbl, once])  # fmt: skip
         first = json.loads(key)
-        return [k for (k,) in found.fetchall()
+        return [k for k in sorted(self.saying(tbl, once))
                 if json.loads(k) < first and self.stands(tbl, k)[ONCE] == once and self.there(tbl, k)]  # fmt: skip
 
     # ---- what's said here ----
@@ -463,7 +466,11 @@ class Step:
         """What another device said, joined to what's here. How many rows of this week changed by it."""
         with joined(self.conn):
             self.say(now_ms)  # what's written here and not yet said would be taken for what it writes
-            heard = {(said.tbl, said.key) for said in told if said.tbl in TABLES and self.take(said)}
+            of_a_row = defaultdict[tuple[str, str], list[Said]](list)
+            for said in told:
+                if said.tbl in TABLES:
+                    of_a_row[said.tbl, said.key].append(said)
+            heard = {at for at, parts in of_a_row.items() if self.take(at, parts)}
             changed = self.write(heard)
             self.conn.execute("DELETE FROM touched")
             if any(tbl in ("items", "dependencies") for tbl, _ in heard) and self.unloop():
@@ -487,16 +494,28 @@ class Step:
                 gone = True
         return gone
 
-    def take(self, said: Said) -> bool:
-        heads = self.heads(said.tbl, said.key)[said.part]
-        if any(head.stamp == said.stamp or head.saw(said) for head in heads):
-            return False
-        self.keep("at_ms", said.at_ms)
-        self.put(said, [head for head in heads if said.saw(head)])
-        return True
+    def take(self, at: tuple[str, str], told: Iterable[Said]) -> bool:
+        """What's said of one row. Whether any of it is new here."""
+        heads, new = self.heads(*at), False
+        for said in told:
+            there = heads[said.part]
+            if any(head.stamp == said.stamp or head.saw(said) for head in there):
+                continue
+            self.keep("at_ms", said.at_ms)
+            self.put(said, [head for head in there if said.saw(head)])
+            heads[said.part] = [*(head for head in there if not said.saw(head)), said]
+            new = True
+        return new
 
     def write(self, heard: set[tuple[str, str]]) -> int:
         """The rows as they're now said, and those that come or go with them."""
+        self.known = {}  # nothing's said meanwhile
+        try:
+            return self.write_all(heard)
+        finally:
+            self.known = None
+
+    def write_all(self, heard: set[tuple[str, str]]) -> int:
         self.conn.execute("PRAGMA defer_foreign_keys = ON")
         todo, done = set(heard), dict[tuple[str, str], tuple[Row | None, Row | None]]()
         while todo:
@@ -525,7 +544,9 @@ class Step:
             nothing = was is None or ("value" in was and TABLES["settings"].own(was) == json.loads(was["value"]))
             return now is not None or not nothing
         if "value" in now:
-            return json.loads(was["value"]) != json.loads(now["value"])
+            unsaid = dict.fromkeys(TABLES["settings"].some.get(now["key"], ()))  # as good as said to be nothing
+            old, new = json.loads(was["value"]), json.loads(now["value"])
+            return unsaid | old != unsaid | new if unsaid else old != new
         return any(was[c] != v for c, v in now.items())
 
     def set_free(self, tbl: str, key: str) -> None:
@@ -571,10 +592,12 @@ class Step:
         if ONCE not in TABLES[tbl].parts:
             return set()
         onces = {self.stands(tbl, key).get(ONCE), self.parts(tbl, was)[ONCE] if was else None} - {None}
-        return {
-            k for once in onces if None not in json.loads(str(once)).values() for (k,) in self.conn.execute(
-                "SELECT DISTINCT key FROM in_step WHERE tbl = ? AND part = 'once' AND said = ?", [tbl, once])
-        }  # fmt: skip
+        return {k for once in onces if None not in json.loads(str(once)).values() for k in self.saying(tbl, str(once))}
+
+    def saying(self, tbl: str, once: str) -> set[str]:
+        """The rows said to be that thing. (Asked for DISTINCT ones, SQLite reads the whole table instead.)"""
+        found = "SELECT key FROM in_step WHERE tbl = ? AND part = 'once' AND said = ?"
+        return {key for (key,) in self.conn.execute(found, [tbl, once])}
 
     def that_name(self, come_or_gone: Mapping[str, set[Any]]) -> set[tuple[str, str]]:
         """The rows naming one that came or went: a pin comes with its to-do, and goes with it."""

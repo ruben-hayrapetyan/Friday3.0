@@ -47,8 +47,8 @@ CREATE TABLE event_places (
   user_id INTEGER NOT NULL DEFAULT 1,
   item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
   device INTEGER NOT NULL,
-  calendar TEXT,  -- its id in that device's list (kv `calendars_of`)
-  event_id TEXT,
+  calendar TEXT,  -- its id in that device's list (kv `calendars_of`); NULL once it's gone from it
+  event_id TEXT,  -- the event there, or the one that's gone
   also TEXT NOT NULL DEFAULT '[]',
   has TEXT,
   ours INTEGER NOT NULL DEFAULT 0 CHECK (ours IN (0, 1)),
@@ -76,3 +76,7 @@ CREATE TABLE cards (
 
 -- Which of your devices sends a change to a calendar: the one that has it. NULL: a Friday on its own.
 ALTER TABLE event_writes ADD COLUMN device INTEGER;
+
+-- Where one event is, and what's said of it, is asked for one event at a time as another device's changes come in
+CREATE INDEX suggestions_by_item ON suggestions (item_id);
+CREATE INDEX event_writes_by_item ON event_writes (item_id);

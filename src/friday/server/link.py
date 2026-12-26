@@ -22,20 +22,31 @@ from typing import Any, NamedTuple
 
 from friday.commands.cards import answers_heard, answers_told, tags_heard, tell_cards
 from friday.commands.kinds import without_removed
-from friday.commands.places import own_to_send, tell
+from friday.commands.places import (
+    events_elsewhere,
+    events_read_here,
+    made_there,
+    own_to_send,
+    read_afresh,
+    tell,
+    told_apart,
+)
 from friday.commands.registry import bump_generation
 from friday.commands.settings import loosened_too, plan_wanted
-from friday.commands.taken_back import calendars_told
+from friday.commands.taken_back import calendars_told, found_again, on_its_way, told_too
 from friday.core import among, numbers
 from friday.core.among import DEVICES
-from friday.core.db import joined, rows
+from friday.core.db import joined, one, rows
 from friday.core.items import FieldError
 from friday.core.problems import note
+from friday.core.settings import DEFAULTS, to_json
 from friday.core.time import format_utc
 from friday.devices.changes import TABLES, Said, Step
+from friday.devices.renumber import anew, beside, naming, quick_to_find
+from friday.devices.twins import as_one, one_of_each
 from friday.devices.words import WORDS
 from friday.planner.service import plan_as_sent, take_plan
-from friday.planner.store import area_names, current_plan, generation, kv_get, kv_set
+from friday.planner.store import area_names, current_plan, generation, kv_get, kv_set, load_settings
 from friday.server.events import Hub
 from friday.server.worker import Supervisor
 
@@ -43,6 +54,7 @@ VERSION = 1  # of a letter: one more whenever what's in it changes (devices/chan
 MINE = "\x01"  # after the name of a tag that was here before this device joined
 INVITED_S = 15 * 60  # as long as the postbox keeps an invitation
 WAIT_S = 45.0  # a full plan takes up to half a minute on a phone
+THEIR_OWN = {"zones", "pace_periods"}  # kept as rows, but settings: where you are, and your pace, are as theirs say
 MANY = 200  # letters: then one with all there is takes their place
 NOTHING: dict[str, Any] = {
     "sent": 0,  # up to where of what's said here (in_step.arrived)
@@ -100,6 +112,11 @@ def packed(message: dict[str, Any]) -> bytes:
 
 def unpacked(sent: bytes) -> dict[str, Any]:
     return json.loads(zlib.decompress(sent))
+
+
+def as_ever(tbl: str, key: str) -> Any:
+    """A setting nobody has changed; None for what isn't one."""
+    return to_json(key, DEFAULTS[key]) if tbl == "settings" and key in DEFAULTS else None
 
 
 def now_ms() -> int:
@@ -175,20 +192,32 @@ class Link:
             raise FieldError("words", OVER)
         if any(message["v"] > VERSION for message in messages):
             raise FieldError("words", "Your other device has a newer Friday. Update this one, then try again")
-        with joined(conn):
+        with joined(conn), quick_to_find(conn):
             numbers.begin(conn)
             step, told = Step(conn, self.user_id), Told()
             step.forget()  # it may have asked for words of its own, which nobody typed
             among.put(conn, among.SECRET, invited["secret"])
             conn.execute("PRAGMA defer_foreign_keys = ON")
+            anew(conn)  # both began at 1
+            brought = self.taken_along(conn) if bring else []
             for table in TABLES:
-                if not bring or TABLES[table].by_entry:
+                if not bring or TABLES[table].by_entry or table in THEIR_OWN:
                     step.clear(table)
+            if not bring:
+                read_afresh(conn, self.user_id)
             conn.execute(f"UPDATE areas SET name = name || '{MINE}'")  # two tags can't have one name, if only until
-            # `made_one` has made them one
+            # `one_of_each` has made them one
             for message in messages:
                 step.hear([Said(*one) for one in message["said"]], self.clock_ms())
-            self.made_one(conn, step)
+            for tbl, key, ours in brought:
+                now = step.row(tbl, key)
+                theirs = json.loads(now["value"]) if now else as_ever(tbl, json.loads(key)[0])
+                step.write_row(tbl, key, {"value": json.dumps(beside(theirs, ours))})
+            theirs, ours = events_elsewhere(conn, step.device, self.user_id), events_read_here(conn, self.user_id)
+            stands = on_its_way(conn, ours.keys() - theirs.keys(), self.tz(conn), self.user_id)
+            both = one_of_each(conn, lambda name: name.removesuffix(MINE), theirs, ours, stands, self.user_id)
+            told_apart(conn, self.user_id)
+            conn.execute("UPDATE areas SET name = replace(name, ?, '')", [MINE])
             bump_generation(conn, self.user_id)
             there = {"born": born, "heard": letters[-1][0], "letters": len(letters)}
             self.keep(conn, **NOTHING | {"generation": generation(conn, self.user_id)} | there)
@@ -196,6 +225,7 @@ class Link:
                 if message.get("plan"):
                     self.plan_heard(conn, step, message["plan"], told)
             own_to_send(conn, step.device)
+            told_too(conn, both, self.clock_ms() // 60_000, self.user_id)
             tell(conn, self.user_id)
             tell_cards(conn, self.clock_ms() // 60_000, self.user_id)
             step.watch()
@@ -210,30 +240,17 @@ class Link:
         for event, data in [("items.changed", None), ("status.changed", None), *told]:
             self.hub.publish(event, data)
 
-    def made_one(self, conn: sqlite3.Connection, step: Step) -> None:
-        """What's on this device already that the others have too: a tag of one name, and a repeat of one name and
-        rule (Lunch every day, which each Friday sets up), are theirs."""
-        theirs = {(tbl, json.loads(key)[0]) for tbl, key in conn.execute("SELECT DISTINCT tbl, key FROM in_step WHERE "
-                  "tbl IN ('areas', 'series')")}  # fmt: skip
-        of = lambda tbl: rows(conn, f"SELECT * FROM {tbl} WHERE user_id = ?", [self.user_id])  # noqa: E731
-        tags = {r["name"].strip().lower(): r["id"] for r in of("areas") if ("areas", r["id"]) in theirs}
-        for r in of("areas"):
-            if ("areas", r["id"]) in theirs:
-                continue
-            name = r["name"].removesuffix(MINE)
-            if (there := tags.get(name.strip().lower())) is None:
-                conn.execute("UPDATE areas SET name = ? WHERE id = ?", [name, r["id"]])
-            else:
-                conn.execute("UPDATE items SET area_id = ? WHERE area_id = ?", [there, r["id"]])
-                conn.execute("UPDATE series SET template = json_set(template, '$.area_id', ?) "
-                             "WHERE json_extract(template, '$.area_id') = ?", [there, r["id"]])  # fmt: skip
-                conn.execute("DELETE FROM areas WHERE id = ?", [r["id"]])
-        called = lambda r: (str(json.loads(r["template"]).get("title")).strip().lower(), r["rrule"])  # noqa: E731
-        repeats = {called(r) for r in of("series") if ("series", r["id"]) in theirs}
-        for r in of("series"):
-            if ("series", r["id"]) not in theirs and called(r) in repeats:
-                conn.execute("DELETE FROM items WHERE series_id = ?", [r["id"]])
-                conn.execute("DELETE FROM series WHERE id = ?", [r["id"]])
+    def taken_along(self, conn: sqlite3.Connection) -> list[tuple[str, str, Any]]:
+        """What of this device's settings and notes is about something it brings, and comes with it: a project's own
+        rule, what you hold back from an event. The rest are theirs, once you join."""
+        found = []
+        for tbl in ("settings", "kv"):
+            for r in rows(conn, f"SELECT key, value FROM {tbl} WHERE user_id = ?", [self.user_id]):
+                if TABLES[tbl].keeps(r):
+                    there = lambda of, n: one(conn, f"SELECT 1 FROM {of} WHERE id = ?", [n]) is not None  # noqa: E731
+                    if (ours := naming(tbl, r["key"], json.loads(r["value"]), there)) is not None:
+                        found.append((tbl, json.dumps([r["key"]]), ours))
+        return found
 
     def call(self, conn: sqlite3.Connection, number: int, name: str) -> None:
         """This device by a name no other of yours has."""
@@ -324,6 +341,9 @@ class Link:
                 self.hub.publish(event, data)
         return False
 
+    def tz(self, conn: sqlite3.Connection) -> str:
+        return str(load_settings(conn, self.user_id)["time"].timezone)
+
     def read(self, conn: sqlite3.Connection, n: int) -> None:
         self.keep(conn, heard=n, letters=self.state(conn)["letters"] + 1)
 
@@ -339,9 +359,16 @@ class Link:
         tags = area_names(conn, self.user_id)
         if any(s.tbl == "cards" for s in said):  # what you answered here is said before it's weighed against theirs
             tell_cards(conn, now, self.user_id)
+        places = any(s.tbl == "event_places" for s in said)
+        known = events_elsewhere(conn, step.device, self.user_id) if places else {}
         with calendars_told(conn, said, now, self.user_id):
             changed = step.hear(said, self.clock_ms())
             without_removed(conn, now, self.user_id)
+        if places:
+            if made := made_there(conn, known, self.user_id):
+                as_one(conn, made, found_again(conn, made, self.tz(conn), self.user_id), self.user_id)
+                told_too(conn, {*made.values()}, now, self.user_id)
+            told_apart(conn, self.user_id)
         tags_heard(conn, tags, now, self.user_id)
         answers_heard(conn, step, said, now, self.user_id)
         loosened_too(conn, wanted, self.user_id)

@@ -98,6 +98,45 @@ def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:
     return {r["item_id"]: r["last"] for r in found if r["item_id"] is not None}
 
 
+def let_go_of(conn: sqlite3.Connection, item_id: int, raw_id: int) -> None:
+    """The event isn't read from this input any more, and whether it's gone isn't this one's to say."""
+    conn.execute(
+        "UPDATE suggestions SET status = 'superseded' WHERE item_id = ? AND raw_input_id = ? AND status = 'accepted'",
+        [item_id, raw_id],
+    )
+
+
+def there_already(conn: sqlite3.Connection, raw_id: int, user_id: int) -> dict[str, Any] | None:
+    """The event an input says that another device of yours has from the same calendar, or put there, and this one has
+    from none now: one you have before one you deleted. Not one that left here with its calendar: it's back
+    (`returning`)."""
+    mine = one(conn, "SELECT external_id FROM raw_inputs WHERE id = ?", [raw_id])
+    if not mine or not mine["external_id"]:
+        return None
+    key, left = event_key(mine["external_id"]), leavers(conn, user_id)
+    return one(
+        conn,
+        "SELECT i.* FROM event_places p JOIN items i ON i.id = p.item_id WHERE p.device <> (SELECT CAST(value AS "
+        "INTEGER) FROM among WHERE name = 'number') AND p.calendar IS NOT NULL "
+        "AND (p.event_id = ? OR p.event_id LIKE ? ESCAPE '\\') "
+        f"AND i.id NOT IN (SELECT s.item_id FROM {ON_CALENDARS} WHERE s.status = 'accepted' AND s.item_id IS NOT NULL "
+        f"AND r.status != 'ignored') AND i.id NOT IN ({marks(left)}) "
+        "ORDER BY i.status = 'todo' DESC, i.id LIMIT 1",
+        [key, "%:" + escaped(key), *left],
+    )
+
+
+def back_on_it(conn: sqlite3.Connection, raw_id: int) -> None:
+    """An event you opened again after it had gone from its calendar, there again now: it's read from it as before."""
+    tied = f"SELECT s.item_id FROM {ON_CALENDARS} WHERE s.status = 'accepted' AND s.item_id IS NOT NULL"
+    conn.execute(
+        "UPDATE suggestions SET status = 'accepted' WHERE raw_input_id = ? AND status = 'superseded' "
+        "AND command <> 'drop' AND item_id IN (SELECT id FROM items WHERE status = 'todo') "
+        f"AND item_id NOT IN ({tied})",
+        [raw_id],
+    )
+
+
 def escaped(text: str) -> str:
     """As LIKE takes it for itself: a Google time's id has a `_`."""
     return re.sub(r"([\\%_])", r"\\\1", text)

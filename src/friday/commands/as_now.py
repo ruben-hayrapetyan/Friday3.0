@@ -12,7 +12,7 @@ from friday.commands.lastread import ITS_CALENDARS, now_has
 from friday.core import numbers
 from friday.core.db import one, rows
 from friday.integrations import sync
-from friday.planner.store import kv_get, kv_set, links_here, load_item, load_settings
+from friday.planner.store import kv_get, kv_set, link_here, links_here, load_item, load_settings
 
 Row = dict[str, Any]
 
@@ -91,7 +91,7 @@ class Now:
 
     def tie(self, item_id: int) -> Row | None:
         """What ties an event to its copy on a calendar: the copy's input, and the suggestion that says it's this."""
-        link = links_here(self.conn, self.user_id).get(item_id)
+        link = link_here(self.conn, self.user_id, item_id)
         if link is None:
             return None
         its = "source_id = ? AND external_id = ?"

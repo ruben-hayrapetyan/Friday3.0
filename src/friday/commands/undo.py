@@ -22,7 +22,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError
 from friday.core.time import parse_utc, to_local
 from friday.planner.hidden import CALENDAR_KINDS
-from friday.planner.store import event_links, load_item
+from friday.planner.store import event_link, event_links, load_item
 
 
 @command("undo", affects_plan=True)
@@ -189,7 +189,7 @@ def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str,
             and c["before"]["status"] == "todo" and c["after"]["status"] == "dropped"]  # fmt: skip
     for item_id in gone:
         item = load_item(ctx.conn, item_id, ctx.user_id)
-        here_only = item_id not in event_links(ctx.conn, ctx.user_id)
+        here_only = event_link(ctx.conn, ctx.user_id, item_id) is None
         if item is not None and (item_id in asked or here_only or friday_made(ctx, item_id)):
             queue_event_write(ctx, item, "delete")
     deleted = {w["item_id"] for w in sent if w["op"] in ("delete", "delete_from")}

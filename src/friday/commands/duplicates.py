@@ -248,7 +248,8 @@ def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> in
 
 def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, write: Write) -> int:
     """Check the suggestions waiting to add something again, as what you have changed: each that's now what you have
-    is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went.
+    is set aside, one that moves it says so, and of two waiting for the same thing (or the same change to one of yours)
+    the later goes. How many went.
     Of one another device of yours read, what only that one knows is left to it: that it's an event back on its
     calendar, and which of two waiting goes."""
     kept = restored(conn, user_id)
@@ -299,15 +300,29 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
             continue
         seen.append((s["id"], mine))
     gone += withdraw_settled(conn, user_id, write)
-    edits = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' AND command = 'edit'"
-    for s in rows(conn, edits, [user_id]):
+    changes = (
+        f"SELECT id, command, input, origin IS NOT NULL AS elsewhere FROM {ASKED} WHERE user_id = ? "
+        "AND status = 'pending' AND command IN ('edit', 'drop') ORDER BY id"
+    )
+    asked: dict[tuple[str, int, str], int] = {}  # what's asked of which of yours: the first that asks it
+    for s in rows(conn, changes, [user_id]):
         fields = json.loads(s["input"] or "{}")
         if s["id"] in kept or not fields.get("id"):
             continue
-        if fields.get("title") == (last_read(conn, int(fields["id"])) or {}).get("title"):
-            del fields["title"]  # what it's asked about by, not a new name
-        if not real_changes(conn, int(fields["id"]), fields, settings):
-            write(s["id"], {"status": "superseded", "duplicate_of": int(fields["id"])})  # says what you have
+        item_id, change = int(fields["id"]), None
+        if s["command"] == "edit":
+            if fields.get("title") == (last_read(conn, item_id) or {}).get("title"):
+                del fields["title"]  # what it's asked about by, not a new name
+            change = real_changes(conn, item_id, fields, settings)
+        earlier = asked.setdefault((s["command"], item_id, json.dumps(change, sort_keys=True, default=str)), s["id"])
+        if s["elsewhere"]:
+            continue
+        if s["command"] == "edit" and not change:
+            write(s["id"], {"status": "superseded", "duplicate_of": item_id})  # says what you have
+            gone += 1
+        elif earlier != s["id"]:  # two computers read the calendar it's on
+            write(s["id"], {"status": "superseded"})
+            twins[str(s["id"])] = earlier
             gone += 1
     if twins != (kv_get(conn, "set_aside_twins", {}, user_id) or {}):
         conn.execute(

@@ -52,6 +52,7 @@ class FakeGoogle:
             c: [{"method": "popup", "minutes": r}] if isinstance(r, int) else r for c, r in (reminders or {}).items()
         }
         self.ids = itertools.count(1)
+        self.used: set[tuple[str, str]] = set()  # ids each calendar has given: a deleted event's is never given again
         self.writes: list[str] = []
         self.patches: list[dict[str, Any]] = []  # what each patch sent
         self.instances_fail = 0  # how many lookups of a repeat's times fail first (Google down a moment)
@@ -75,7 +76,12 @@ class FakeGoogle:
         return Call(lambda: {"items": listed})
 
     def get(self, calendarId: str) -> Call:  # noqa: N803
-        return Call(lambda: {"id": calendarId, "defaultReminders": self.reminders.get(calendarId, [])})
+        def found() -> dict[str, Any]:
+            if calendarId not in self.calendars_by_id:
+                raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
+            return {"id": calendarId, "defaultReminders": self.reminders.get(calendarId, [])}
+
+        return Call(found)
 
     def insert(self, body: dict[str, Any]) -> Call:
         def make() -> dict[str, Any]:
@@ -109,6 +115,8 @@ class Events:
 
         def held() -> dict[str, Any]:
             found = next((e for e in self.google.calendars_by_id.get(calendarId, []) if e["id"] == eventId), None)
+            if found is None and (calendarId, eventId) in self.google.used:  # one deleted: Google has it still
+                return {"id": eventId, "status": "cancelled"}
             if found is None and not rule:  # as Google answers for an event it doesn't have
                 raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
             return (found or {}) | {"id": eventId} | ({"recurrence": [f"RRULE:{rule}"]} if rule else {})
@@ -120,11 +128,13 @@ class Events:
 
         def make() -> dict[str, Any]:
             events = self.google.calendars_by_id[calendarId]
-            if any(e["id"] == event["id"] for e in events):  # as Google refuses an id it has
+            if (calendarId, event["id"]) in self.google.used or any(e["id"] == event["id"] for e in events):
+                # as Google refuses an id it has, or had
                 raise HttpError(
                     SimpleNamespace(status=409, reason="Conflict"), b"The requested identifier already exists"
                 )
             events.append(event)
+            self.google.used.add((calendarId, event["id"]))
             return self.write("insert", event)
 
         return Call(make)
@@ -135,6 +145,8 @@ class Events:
             found = next((e for e in events if e["id"] == eventId), None)
             if found is None:
                 raise HttpError(SimpleNamespace(status=404, reason="Not Found"), b"Not Found")
+            if any(e["id"] == eventId for e in self.google.calendars_by_id[destination]):
+                raise HttpError(SimpleNamespace(status=409, reason="Duplicate"), b"The requested identifier exists")
             events.remove(found)
             self.google.calendars_by_id[destination].append(found)
             return self.write("move", found | {"destination": destination})

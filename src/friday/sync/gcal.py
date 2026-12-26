@@ -2,6 +2,7 @@
 one way into a "Friday" calendar that only Friday writes. Turning events into items is `ingest/ics.py`'s job;
 deciding what to publish is `commands/google.py`'s."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -99,16 +100,28 @@ def read_event(service: Any, calendar_id: str, event_id: str) -> dict[str, Any] 
     return None if event.get("status") == "cancelled" else event
 
 
-def insert_once(service: Any, calendar_id: str, event_id: str, body: dict[str, Any]) -> dict[str, Any]:
+def insert_once(
+    service: Any, calendar_id: str, event_ids: Sequence[str], body: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
     """Make an event under an id Friday chose, so trying again after Google made it but before Friday heard (the
-    answer lost, Friday stopped) finds that one rather than making a second: Google refuses an id it has."""
+    answer lost, Friday stopped) finds that one rather than making a second: Google refuses an id it has, or that was
+    a deleted event's, and then it's the next one. And whether it was there."""
     api = service.events()
-    try:
-        return dict(api.insert(calendarId=calendar_id, body=body | {"id": event_id}).execute())
-    except HttpError as error:
-        if error.resp.status != 409:
-            raise
-        return dict(api.get(calendarId=calendar_id, eventId=event_id).execute())
+    for event_id in event_ids:
+        try:
+            return dict(api.insert(calendarId=calendar_id, body=body | {"id": event_id}).execute()), False
+        except HttpError as error:
+            if error.resp.status != 409:
+                raise
+            refused = error
+        if (found := read_event(service, calendar_id, event_id)) is not None:
+            return found, True
+    raise refused
+
+
+def read_one(service: Any, calendar_id: str, event_ids: Sequence[str]) -> dict[str, Any] | None:
+    """The event under the first of these ids that isn't a deleted one's; None when there's none."""
+    return next((e for i in event_ids if (e := read_event(service, calendar_id, i)) is not None), None)
 
 
 def move_event(service: Any, calendar_id: str, event_id: str, destination: str) -> dict[str, Any]:

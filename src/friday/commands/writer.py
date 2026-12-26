@@ -101,6 +101,7 @@ class Writer:
         self.conn = conn
         self.user_id = user_id
         self.changes: list[dict[str, Any]] = []
+        self.read: int | None = None  # the number of what's made next, a to-do or a repeat (core/numbers.as_read)
 
     def fetch(self, table: str, key: Key) -> Row | None:
         clause, params = where(key)
@@ -108,7 +109,10 @@ class Writer:
 
     def insert(self, table: str, values: Row) -> int:
         values = {"user_id": self.user_id} | values
-        if (number := number_for(self.conn, table, values)) is not None:
+        read = None
+        if table in ("items", "series"):
+            read, self.read = self.read, None
+        if (number := number_for(self.conn, table, values, read)) is not None:
             values = values | {"id": number}
         columns = ", ".join(values)
         cursor = self.conn.execute(

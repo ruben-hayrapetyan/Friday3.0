@@ -85,9 +85,25 @@ class TestReading:
 class TestChanging:
     def test_making_an_event_passes_on_any_refusal_but_its_id_being_taken(self) -> None:
         with pytest.raises(HttpError):
-            gcal.insert_once(Google(insert=refused(403)), "c", "friday1", {"summary": "Gym"})
-        google = Google(insert=refused(409), get={"id": "friday1", "summary": "Gym"})
-        assert gcal.insert_once(google, "c", "friday1", {"summary": "Gym"}) == {"id": "friday1", "summary": "Gym"}
+            gcal.insert_once(Google(insert=refused(403)), "c", ["friday1"], {"summary": "Gym"})
+        gym = {"id": "friday1", "summary": "Gym"}
+        assert gcal.insert_once(Google(insert=refused(409), get=gym), "c", ["friday1"], {"summary": "Gym"}) == (
+            gym,
+            True,
+        )
+
+    def test_an_id_that_was_a_deleted_events_is_passed_over(self) -> None:
+        """Google keeps a deleted event's id for good: with nothing else to try, that's the refusal it is."""
+        google = FakeGoogle({"c": []})
+        ids = ["friday1", "friday2"]
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"})[0]["id"] == "friday1"
+        gcal.delete_event(google, "c", "friday1")
+        assert gcal.read_one(google, "c", ids) is None
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"}) == ({"id": "friday2", "summary": "Gym"}, False)
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"}) == ({"id": "friday2", "summary": "Gym"}, True)
+        gcal.delete_event(google, "c", "friday2")
+        with pytest.raises(HttpError):
+            gcal.insert_once(google, "c", ids, {"summary": "Gym"})
 
     @pytest.mark.parametrize("status", [404, 410])
     def test_deleting_an_event_already_gone_is_fine(self, status: int) -> None:

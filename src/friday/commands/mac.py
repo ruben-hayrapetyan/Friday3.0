@@ -53,7 +53,7 @@ from friday.commands.eventwrites import (
 from friday.commands.lastread import FIELDS, input_times, last_read
 from friday.commands.places import SENT_HERE
 from friday.commands.registry import Ctx, command, query
-from friday.commands.taken_off import back_here, let_go, went_through, without
+from friday.commands.taken_off import back_here, let_go, took, went_through, without
 from friday.commands.underway import finish, take, wait
 from friday.commands.unsent import DELETES
 from friday.core.calendars import nearest_pigment
@@ -61,7 +61,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
 from friday.core.numbers import in_order
 from friday.core.time import format_local, format_utc, local_midnight, parse_utc, to_local, to_utc
-from friday.planner.store import kv_get, links_here, load_item
+from friday.planner.store import kv_get, link_here, links_here, load_item
 from friday.sync import gcal
 
 OFF_TYPES = ("subscription", "birthday")
@@ -269,8 +269,9 @@ def mac_written(ctx: Ctx, inp: MacWrittenInput) -> Changed:
         return Changed(message="Kept, to try again")
     # what it made of it first, then done: a failure between leaves the change to be asked for again, not done with
     # the event's raw input still under its old id (which the next reading would take for gone)
-    tied = job["item_id"] in links_here(ctx.conn, ctx.user_id)
+    tied = link_here(ctx.conn, ctx.user_id, job["item_id"]) is not None
     if job["op"] in DELETES:
+        took(ctx.conn, job, link_here(ctx.conn, ctx.user_id, job["item_id"]))
         went_through(ctx.conn, job, ctx.now_text)
     elif job["op"] == "move" and tied:
         moved(ctx, job, inp.event, inp.notes)
@@ -296,7 +297,7 @@ def moved(ctx: Ctx, job: dict[str, Any], event: MacEvent | None, description: st
     """A move the Mac app made (commands/moving.py): on another of the Mac's calendars, the event's record moves with
     it (its id there) and takes it as it now is; deleted from the Mac's to go to Google's or only Friday, it lands
     there (`eventwrites.land`) with its `description`, which Friday doesn't otherwise read from the Mac."""
-    link = links_here(ctx.conn, ctx.user_id).get(job["item_id"])
+    link = link_here(ctx.conn, ctx.user_id, job["item_id"])
     if link is None:
         return
     to = job["calendar_id"] or ""
@@ -320,7 +321,7 @@ def remake(ctx: Ctx, job: dict[str, Any]) -> bool:
     """A change to an event whose copy on the Mac's calendar is gone (31 Oct: one Saturday of a Salsa made here had
     gone from Google, and moving it failed five times, then sat in the status line): the event lets go of the copy,
     and the change becomes a new event on that calendar, made as Friday has it. Whether it did."""
-    link = links_here(ctx.conn, ctx.user_id).get(job["item_id"])
+    link = link_here(ctx.conn, ctx.user_id, job["item_id"])
     item = load_item(ctx.conn, job["item_id"], ctx.user_id)
     if link is None or link.kind != "mac" or link.calendar_id not in mac_calendar_ids(ctx.conn, ctx.user_id):
         return False
@@ -365,7 +366,7 @@ def settle(ctx: Ctx, job: dict[str, Any], event: MacEvent) -> None:
     """The event as the Mac app left it is what Friday last read of it (`eventwrites.saved`): the raw input takes its
     (maybe new) id and what was saved, and the last reading the Mac posted takes the event, in case the sync job reads
     that before the next one."""
-    link = links_here(ctx.conn, ctx.user_id).get(job["item_id"])
+    link = link_here(ctx.conn, ctx.user_id, job["item_id"])
     if link is None or link.kind != "mac":
         return
     shaped = google_shape(event)

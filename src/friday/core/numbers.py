@@ -58,12 +58,22 @@ def alike(table: str, same: Sequence[Any]) -> int | None:
     """The one number of a thing every device makes the same. A repeat's times go by day within it, as they do when
     they're numbered one after the other."""
     if table != "items":
-        return ALIKE + int.from_bytes(blake2b(json.dumps([table, *same]).encode(), digest_size=8).digest()) % ALIKE
+        return ALIKE + hashed([table, *same])
     series, day, nth = same
     days = date.fromisoformat(day).toordinal() - FIRST_DAY
     if not (0 <= days < 2**16 and 0 <= nth < 2**6):
         return None
     return ALIKE + ((zlib.crc32(str(series).encode()) % 2**30) << 22) + (days << 6) + nth
+
+
+def as_read(conn: sqlite3.Connection, what: str) -> int | None:
+    """The one number of what two of your devices each read for themselves (a class, from the Google calendar both
+    have), by its id where it's from; None in a Friday on its own."""
+    return ALIKE + hashed(["read", what]) if device(conn) is not None else None
+
+
+def hashed(what: Sequence[Any]) -> int:
+    return int.from_bytes(blake2b(json.dumps(what).encode(), digest_size=8).digest()) % ALIKE
 
 
 def in_order(of: str = "event_writes") -> str:
@@ -77,27 +87,43 @@ def place_of(write: Mapping[str, Any]) -> tuple[str, int, int]:
     return write["queued_utc"], write["id"] % EACH if write["id"] < ALIKE else 0, write["id"]
 
 
-def number_for(conn: sqlite3.Connection, table: str, values: Mapping[str, Any]) -> int | None:
-    """The number of a row about to be made; None leaves it to SQLite, as in a Friday on its own."""
+def number_for(conn: sqlite3.Connection, table: str, values: Mapping[str, Any], read: int | None = None) -> int | None:
+    """The number of a row about to be made; None leaves it to SQLite, as in a Friday on its own. `read`: the one it has
+    on any device that reads it (`as_read`)."""
     if table not in NUMBERED or values.get("id") is not None or (mine := device(conn)) is None:
         return None
+    if read is not None and not one(conn, f"SELECT 1 FROM {table} WHERE id = ?", [read]):
+        return read
     same = [values.get(column) for column in SAME.get(table, ())]
-    # a new event for a calendar is one, whichever device made that time of its repeat ahead
-    if table == "event_writes" and values["op"] == "save" and values["calendar_id"] and values["item_id"] >= ALIKE:
+    # a new event for a calendar is one, whichever device made that time of its repeat ahead; the first said of it, so
+    # nothing it's to come after (`in_order`)
+    makes_it = table == "event_writes" and values["op"] == "save" and values["calendar_id"]
+    if makes_it and values["item_id"] >= ALIKE and not written(conn, values["item_id"]):
         same = [values["item_id"], values["calendar_id"]]
     if same and None not in same:
         found = alike(table, same)
         if found is not None and not one(conn, f"SELECT 1 FROM {table} WHERE id = ?", [found]):
             return found
     low = mine * EACH
-    kept = one(conn, "SELECT last FROM numbered WHERE tbl = ?", [table])
-    there = one(conn, f"SELECT max(id) AS last FROM {table} WHERE id BETWEEN ? AND ?", [low, low + EACH - 1])
-    last = max(low, kept["last"] if kept else 0, (there["last"] if there else None) or 0)
+    last = last_given(conn, table, low)
     if table == "event_writes":  # after every one known here, so which came later shows (`in_order`)
         known = one(conn, "SELECT max(id % ?) AS n FROM event_writes WHERE id < ?", [EACH, ALIKE])
         last = max(last, low + ((known["n"] if known else None) or 0))
-    conn.execute(
-        "INSERT INTO numbered (tbl, last) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET last = excluded.last",
-        [table, last + 1],
-    )
+    keep_last(conn, table, last + 1)
     return last + 1
+
+
+def written(conn: sqlite3.Connection, item_id: int) -> bool:
+    return one(conn, "SELECT 1 FROM event_writes WHERE item_id = ?", [item_id]) is not None
+
+
+def last_given(conn: sqlite3.Connection, table: str, low: int) -> int:
+    """The last number given a row of this table by the device whose numbers begin at `low`; `low` where none was."""
+    kept = one(conn, "SELECT last FROM numbered WHERE tbl = ?", [table])
+    there = one(conn, f"SELECT max(id) AS last FROM {table} WHERE id BETWEEN ? AND ?", [low, low + EACH - 1])
+    return max(low, kept["last"] if kept else 0, (there["last"] if there else None) or 0)
+
+
+def keep_last(conn: sqlite3.Connection, table: str, last: int) -> None:
+    conn.execute("INSERT INTO numbered (tbl, last) VALUES (?, ?) ON CONFLICT (tbl) DO UPDATE SET last = excluded.last",
+                 [table, last])  # fmt: skip

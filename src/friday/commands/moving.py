@@ -29,7 +29,7 @@ from friday.core.items import FieldError, Item
 from friday.core.numbers import in_order
 from friday.planner import elsewhere
 from friday.planner.hidden import calendar_named
-from friday.planner.store import event_links, kv_get
+from friday.planner.store import event_link, kv_get
 
 ONLY_FRIDAY = "Only Friday"
 SUFFIXED = re.compile(r"(.*?)\s*\(([^()]*)\)(\s*\d*)")  # "Family (Google) 2": its name, whose it is, its number
@@ -194,7 +194,7 @@ def move(ctx: Ctx, item: Item, calendar: str) -> bool:
     on the calendar it was going to). Where it was is kept as the write's `rule`, so an undo knows where to put it back
     once it's gone ("", only Friday)."""
     assert item.id is not None
-    link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    link = event_link(ctx.conn, ctx.user_id, item.id or 0)
     waiting = rows(ctx.conn, WAITING, [ctx.user_id, item.id])
     on_the_way = [w for w in waiting if w["tries"] < MAX_TRIES and (w["op"] == "move" or link is None)]
     now = on_the_way[-1]["calendar_id"] if on_the_way else link.calendar_id if link is not None else ""

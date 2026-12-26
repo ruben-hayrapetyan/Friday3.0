@@ -76,11 +76,23 @@ def places(conn: sqlite3.Connection, user_id: int, item_id: int | None = None) -
         on, before = there.get((r["device"], r["calendar"])), out.get(r["item_id"])
         also = [c for at in json.loads(r["also"]) if (c := there.get((r["device"], at))) is not None]
         if before is not None and before.calendar is not None:
-            out[r["item_id"]] = before._replace(also=[*before.also, *([on] if on else []), *also])
+            known = {before.calendar.id, *(c.id for c in before.also)}  # two computers can have the one calendar
+            more = [c for c in ([on] if on else []) + also if c.id not in known]
+            out[r["item_id"]] = before._replace(also=[*before.also, *more])
         elif on is not None or also or before is not None:
             more = before.also if before is not None else []
             out[r["item_id"]] = Place(on, r["event_id"], [*more, *also], r["has"], bool(r["ours"]))
     return out
+
+
+def on_another(conn: sqlite3.Connection, user_id: int, item_id: int) -> bool:
+    """Whether another of your devices has the event on a calendar this one doesn't read. What's on one it reads it
+    knows itself, and better than from a device that may have been asleep since."""
+    if (at := places(conn, user_id, item_id).get(item_id)) is None:
+        return False
+    read = {r["id"] for r in rows(conn, "SELECT json_extract(config, '$.calendar') AS id FROM sources "
+                                        "WHERE user_id = ? AND enabled = 1", [user_id])}  # fmt: skip
+    return any(c.id not in read for c in (at.calendar, *at.also) if c is not None)
 
 
 def by_id(conn: sqlite3.Connection, user_id: int) -> dict[str, Listed]:

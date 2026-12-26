@@ -45,6 +45,7 @@ from friday.core.dates import day_words, moment_words
 from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text, looks_like_html
 from friday.core.items import FieldError, Item
+from friday.core.numbers import as_read
 from friday.core.recurrence import describe
 from friday.core.textnorm import course_tag
 from friday.core.time import clock_time, format_utc
@@ -428,6 +429,8 @@ def apply(
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
     fields |= {k: began[k] for k in ("start", "end", "due", "every") if "first" in fields and began.get(k)}
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
+    if origin.read:
+        ctx.db.read = as_read(ctx.conn, origin.read + (":prep" if fields.get("preset") == "Exam prep" else ""))
     made = add(ctx, given, zone=fields.get("zone"), instructions=origin.size)
     if made.item and repeating:
         attach_to_series(ctx, made.item.id, suggestion["batch"], no_tag=no_tag)

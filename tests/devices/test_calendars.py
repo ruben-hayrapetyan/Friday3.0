@@ -10,13 +10,15 @@ from typing import Any
 
 import pytest
 
+from friday.commands.copies import leavers
 from friday.commands.eventwrites import write_events
 from friday.commands.fetching import sync
 from friday.core.among import DEVICES
+from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.planner.hidden import hidden_of
 from friday.planner.snapshot import snapshot_items
-from friday.planner.store import kv_get, load_settings
+from friday.planner.store import kv_get, kv_set, load_settings
 from friday.sim.fakes import Events, FakeGoogle, event
 from tests.devices.devices import as_it_says, week
 from tests.devices.test_link import Around, Device, around, join, settled, share, two  # noqa: F401 (fixtures)
@@ -748,6 +750,62 @@ def test_going_back_on_the_phone_keeps_what_the_laptop_says_of_its_calendars(
     assert sorted(b.there(WORK)) == [("CS 1110 Lecture", "2026-10-20T10:00"), ("Chess night", "2026-10-21T19:00")]
 
 
+# ---- deleted, and back, before the other has heard ----
+
+
+@pytest.mark.parametrize("title", ["CS 1110 Lecture", "Chess club"])  # one read from its calendar, one put there
+@pytest.mark.parametrize("gone", [False, True])  # whether the laptop's delete went before it heard
+def test_deleted_on_both_and_taken_back_on_the_phone(both: Callable[..., Both], title: str, gone: bool) -> None:
+    b = both()
+    b.laptop.do("add", title="Chess club", when="fixed", start="2026-10-21T19:00", end="2026-10-21T21:00",
+                calendar=CLASSES)  # fmt: skip
+    b.writes()
+    b.laptop.do("drop", id=b.id(title))
+    if gone:
+        write_events(b.laptop.conn, b.laptop.app.now_utc, google=b.google)
+    log = b.phone.do("drop", id=b.id(title))["command_id"]
+    b.phone.do("undo", command_id=log)
+    b.writes()
+    b.writes()
+    assert sorted(t for t, _ in b.there()) == ["CS 1110 Lecture", "Chess club"]
+    b.reads()
+    b.as_one()
+
+
+def test_opened_again_though_the_phone_had_changed_it_before_it_heard_it_was_deleted(both: Callable[..., Both]) -> None:
+    """The phone's changes came after the delete by their numbers, and put it nowhere."""
+    b = both()
+    for room in ("Room 1", "Room 2"):
+        b.phone.do("edit", id=b.id("CS 1110 Lecture"), location=room)
+    b.laptop.do("drop", id=b.id("CS 1110 Lecture"))
+    write_events(b.laptop.conn, b.laptop.app.now_utc, google=b.google)
+    b.writes()
+    assert b.there() == []
+    b.laptop.do("reopen", id=b.id("CS 1110 Lecture"))
+    b.writes()
+    b.writes()
+    assert b.there() == [("CS 1110 Lecture", "2026-10-20T10:00")]
+    b.phone.do("edit", id=b.id("CS 1110 Lecture"), title="Lecture")  # and it's that one a change goes to
+    b.writes()
+    assert b.there() == [("Lecture", "2026-10-20T10:00")]
+    b.as_one()
+
+
+def test_opened_again_and_deleted_after_all_on_the_phone(both: Callable[..., Both]) -> None:
+    b = both()
+    b.phone.do("drop", id=b.id("CS 1110 Lecture"))
+    b.writes()
+    log = b.phone.do("reopen", id=b.id("CS 1110 Lecture"))["command_id"]
+    b.writes()
+    assert b.there() == [("CS 1110 Lecture", "2026-10-20T10:00")]
+    b.phone.do("undo", command_id=log)
+    b.writes()
+    b.writes()
+    assert b.there() == []
+    b.reads()
+    b.as_one()
+
+
 # ---- a kind it reads into ----
 
 
@@ -853,18 +911,28 @@ def test_what_waited_when_it_joined_is_still_its_own_to_send(around: Around) -> 
 # ---- whatever you press, and whenever it's heard ----
 
 
-class Pressed:
-    """Random presses on both devices, letters that go when they go, and a laptop that sends when it's awake."""
+def read_now(device: Device, google: FakeGoogle) -> None:
+    """Its calendars, read whether or not the half hour is up."""
+    kv_set(device.conn, "sync_now", "now")
+    sync(device.conn, device.app.now_utc, google=google)
 
-    def __init__(self, b: Both, seed: int) -> None:
+
+class Pressed:
+    """Random presses on both devices, letters that go when they go, and a laptop that sends when it's awake; and what
+    you change in Google itself, when you do `there_too`."""
+
+    def __init__(self, b: Both, seed: int, there_too: bool = False) -> None:
         self.b, self.rng, self.made, self.log = b, random.Random(seed), 0, list[str]()
+        self.there_too = there_too
         self.commands: dict[int, list[int]] = {id(b.laptop): [], id(b.phone): []}
 
     def press(self) -> None:
         d = self.rng.choice([self.b.laptop, self.b.phone, self.b.phone])
         what = self.rng.choice(["add", "add", "edit", "edit", "edit", "drop", "move", "undo", "undo", "reopen"])
         open_ones = [i for i in d.app.table("items") if i["when_kind"] == "fixed" and i["status"] == "todo"]
-        gone = [i for i in d.app.table("items") if i["when_kind"] == "fixed" and i["status"] == "dropped"]
+        cancelled = leavers(d.conn, 1)  # gone from the calendar itself: opened again, it's Friday's alone
+        gone = [i for i in d.app.table("items")
+                if i["when_kind"] == "fixed" and i["status"] == "dropped" and i["id"] not in cancelled]  # fmt: skip
         event = self.rng.choice(open_ones) if open_ones else None
         day, hour = self.rng.randint(20, 30), self.rng.randint(8, 20)
         times = {"start": f"2026-10-{day}T{hour:02}:00", "end": f"2026-10-{day}T{hour + 1:02}:00"}
@@ -894,7 +962,34 @@ class Pressed:
         if (done := d.app.results[-1].command_id) is not None:
             self.commands[id(d)].append(done)
 
+    def in_google(self) -> None:
+        """You rename, move or delete one of its events there, or put a new one there."""
+        cid, to = self.rng.sample([WORK, CLASSES], 2)
+        events = self.b.google.calendars_by_id[cid]
+        what = self.rng.choice(["add", "rename", "time", "place", "move", "delete"])
+        day, hour = self.rng.randint(20, 30), self.rng.randint(8, 20)
+        start, end = (f"2026-10-{day}T{h:02}:00" for h in (hour, hour + 1))
+        if what == "add":
+            self.made += 1
+            events.append(event(f"g{self.made}", f"Google {self.made}", start, end))
+        elif events:
+            one = self.rng.choice(events)
+            what += f" {one['summary']}"
+            if what.startswith("rename"):
+                one["summary"] += "?"
+            elif what.startswith("time"):
+                one |= {k: v for k, v in event("", "", start, end).items() if k in ("start", "end")}
+            elif what.startswith("place"):
+                one["location"] = f"Hall {hour}"
+            else:
+                events.remove(one)
+                if what.startswith("move"):
+                    self.b.google.calendars_by_id[to].append(one)
+        self.log.append(f"google {cid} {what}")
+
     def meanwhile(self) -> None:
+        if self.there_too and self.rng.random() < 0.15:
+            self.in_google()
         d = self.rng.choice([self.b.laptop, self.b.phone])
         what = self.rng.choice(["says", "says", "hears", "hears", "sends", "sends", "reads", "time"])
         self.log.append(f"  {'laptop' if d is self.b.laptop or what in ('sends', 'reads') else 'phone'} {what}")
@@ -905,9 +1000,19 @@ class Pressed:
         elif what == "sends":
             write_events(self.b.laptop.conn, self.b.laptop.app.now_utc, google=self.b.google)
         elif what == "reads":
-            sync(self.b.laptop.conn, self.b.laptop.app.now_utc, google=self.b.google)
+            read_now(self.b.laptop, self.b.google)
         else:
             d.app.now_utc += self.rng.randint(1, 4)
+
+
+def turned_down(devices: tuple[Device, ...]) -> set[str]:
+    """What a calendar has that's the same as something you deleted, on every device: nobody takes that in again."""
+    said = (
+        "SELECT r.external_id FROM raw_inputs r JOIN suggestions s ON s.raw_input_id = r.id GROUP BY r.external_id "
+        "HAVING max(s.status IN ('rejected', 'superseded')) "
+        "AND NOT max(s.status = 'accepted' AND r.status <> 'ignored')"
+    )
+    return set.intersection(*({r["external_id"] for r in rows(d.conn, said)} for d in devices))
 
 
 def as_listed(events: list[dict[str, Any]]) -> list[tuple[str, str, str | None]]:
@@ -915,11 +1020,12 @@ def as_listed(events: list[dict[str, Any]]) -> list[tuple[str, str, str | None]]
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("FRIDAY_MANY_DEVICES", "12"))))
+@pytest.mark.parametrize("there_too", [False], ids=["in Friday"])
 def test_google_has_what_friday_has_whatever_you_press_and_whenever_its_heard(
-    both: Callable[..., Both], seed: int
+    both: Callable[..., Both], seed: int, there_too: bool
 ) -> None:
     b = both(read=("Classes", "Work"), new_events_to=WORK)
-    pressed = Pressed(b, seed)
+    pressed = Pressed(b, seed, there_too)
     for _ in range(40):
         pressed.press()
         for _ in range(pressed.rng.randint(0, 3)):
@@ -928,7 +1034,8 @@ def test_google_has_what_friday_has_whatever_you_press_and_whenever_its_heard(
     for _ in range(4):
         b.writes()
         b.reads()
-    on = {name: sorted(as_listed(b.google.calendars_by_id[cid]), key=str)
+    no = turned_down((b.laptop,)) if there_too else set()  # deleted in Friday as you moved it there, say
+    on = {name: sorted(as_listed([e for e in b.google.calendars_by_id[cid] if e["id"] not in no]), key=str)
           for name, cid in (("Classes", CLASSES), ("Work", WORK))}  # fmt: skip
     for d in (b.laptop, b.phone):
         here: dict[str, list[Any]] = {"Classes": [], "Work": []}

@@ -11,6 +11,7 @@ from http.client import HTTPException
 from typing import Any
 
 from friday.commands.lastread import input_times
+from friday.core import among
 from friday.core.db import one, rows
 from friday.core.items import Item
 from friday.core.plain import status_of
@@ -56,10 +57,17 @@ def being_made(conn: sqlite3.Connection, user_id: int) -> set[int]:
     return {r["item_id"] for r in found}
 
 
-def new_event_id(job: dict[str, Any], user_id: int) -> str:
-    """The id a job's new event has in Google, the same each time the job is tried: Google's letters (0-9, a-v)."""
-    seed = f"{user_id}:{job['id']}:{job['item_id']}:{job['queued_utc']}"
-    return "fr" + hashlib.sha256(seed.encode()).hexdigest()[:30]
+TIMES_MADE = 8  # how often one event is made anew on a calendar before its job's own id is taken
+
+
+def new_event_ids(conn: sqlite3.Connection, job: dict[str, Any], user_id: int) -> list[str]:
+    """The ids a job's new event can have in Google, the same each time the job is tried: Google's letters (0-9, a-v).
+    It has the first that isn't a deleted event's. With other devices it's the event's own, so two computers that each
+    put it on your calendar, neither having heard from the other yet, make one (25 Dec, change 1)."""
+    its_own = [f"{user_id}:{job['id']}:{job['item_id']}:{job['queued_utc']}"]
+    if (secret := among.get(conn, among.SECRET)) is not None:
+        its_own = [f"{secret}:{job['item_id']}:{n}" for n in range(TIMES_MADE)] + its_own
+    return ["fr" + hashlib.sha256(seed.encode()).hexdigest()[:30] for seed in its_own]
 
 
 def ids_on_the_way(conn: sqlite3.Connection, user_id: int) -> set[str]:
@@ -71,7 +79,7 @@ def ids_on_the_way(conn: sqlite3.Connection, user_id: int) -> set[str]:
         "AND taken_utc IS NOT NULL",
         [user_id],
     )
-    return {new_event_id(job, user_id) for job in found}
+    return {its_id for job in found for its_id in new_event_ids(conn, job, user_id)}
 
 
 def as_made(item: Item, event: dict[str, Any], tz: str) -> Item:

@@ -90,7 +90,7 @@ from friday.core.time import (
 )
 from friday.planner.elsewhere import places
 from friday.planner.hidden import hidden_series
-from friday.planner.store import area_names, event_links, kv_get, load_item
+from friday.planner.store import area_names, event_link, event_links, kv_get, load_item
 
 TIME_KEYS = ("start_utc", "end_utc", "release_utc", "due_utc")
 
@@ -245,7 +245,7 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     item = require_item(ctx, inp.id)
     if item.series_id is not None:
         raise FieldError("id", f"{item.title} repeats already; change how in its drawer")
-    link = event_links(ctx.conn, ctx.user_id).get(item.id or 0)
+    link = event_link(ctx.conn, ctx.user_id, item.id or 0)
     made_here = link is not None and friday_made(ctx, item.id or 0)
     if link is not None and not made_here:
         if link.kind not in ("gcal", "mac") or not link.event_id or not writes_to(ctx.conn, ctx.user_id, link):
@@ -307,7 +307,7 @@ def friday_made(ctx: Ctx, item_id: int) -> bool:
     when it doesn't read that calendar): a save of it went to make it there."""
     if (at := places(ctx.conn, ctx.user_id, item_id).get(item_id)) is not None and at.calendar is not None:
         return at.ours  # on another device's calendar, which knows (commands/places.py)
-    if item_id not in event_links(ctx.conn, ctx.user_id):
+    if event_link(ctx.conn, ctx.user_id, item_id) is None:
         return False
     return one(ctx.conn, f"SELECT 1 FROM event_writes w WHERE w.item_id = ? AND {MAKES_IT}", [item_id]) is not None
 

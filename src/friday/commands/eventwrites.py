@@ -28,12 +28,12 @@ from googleapiclient.errors import HttpError
 from friday.api.commands import Changed
 from friday.api.types import Empty
 from friday.commands.calendars import editable
-from friday.commands.copies import tie
+from friday.commands.copies import event_key, tie
 from friday.commands.lastread import last_read, now_has, read_times, times_in
 from friday.commands.places import ANYONES, queue
 from friday.commands.registry import Ctx, command
-from friday.commands.taken_off import back_here, let_go, made_again, went_through, without
-from friday.commands.underway import as_made, finish, new_event_id, take, touched, unheard, wait
+from friday.commands.taken_off import back_here, let_go, made_again, took, went_through, without
+from friday.commands.underway import as_made, finish, new_event_ids, take, touched, unheard, wait
 from friday.commands.unsent import DELETES, NEEDS_OK, for_google, mac_calendar_ids, passed_by_itself, went_through_since
 from friday.commands.writer import Writer
 from friday.core.db import joined, one, rows
@@ -46,7 +46,7 @@ from friday.core.time import all_day_dates, format_utc, parse_utc
 from friday.ingest.ics import beside
 from friday.planner.elsewhere import by_id
 from friday.planner.hidden import MAX_TRIES
-from friday.planner.store import EventLink, event_links, kv_get, links_here, load_item, load_settings
+from friday.planner.store import EventLink, event_link, event_links, kv_get, link_here, load_item, load_settings
 from friday.sync import gcal, google_auth
 
 EDITING = (google_auth.EVENTS_SCOPE,)
@@ -58,7 +58,7 @@ def queue_event_write(ctx: Ctx, item: Item, op: str, target: str | None = None) 
     keeps it only in Friday), else to the calendar Settings names for new events."""
     if item.when != "fixed" or item.id is None or ctx.actor.startswith("sync:"):
         return False
-    link = event_links(ctx.conn, ctx.user_id).get(item.id)
+    link = event_link(ctx.conn, ctx.user_id, item.id or 0)
     if link is None and op == "delete" and device(ctx.conn) is not None and item.event_kind != "shove":
         # another device of yours may have put it on a calendar just now: gone from there too (taken_back.as_changed)
         queue(ctx.db, item.id, op, ctx.now_text, device=ANYONES)
@@ -337,6 +337,7 @@ def take_off(conn: sqlite3.Connection, google: Any, job: dict[str, Any], link: A
     delete = gcal.delete_from if job["op"] == "delete_from" else gcal.delete_event
     delete(google, link.calendar_id, link.event_id)
     with joined(conn):  # brought back after this, it finds the delete gone, not going
+        took(conn, job, link)
         went_through(conn, job, now_text)
         finish(conn, job["id"], now_text)
 
@@ -350,7 +351,7 @@ def send(
     user_id: int,
 ) -> None:
     item = load_item(conn, job["item_id"], user_id)
-    link = links_here(conn, user_id).get(job["item_id"])
+    link = link_here(conn, user_id, job["item_id"])
     tz = settings["time"].timezone
     if link is not None and link.kind != "gcal":
         return  # queued before its calendar turned out to be the Mac's: nothing to send to Google
@@ -369,6 +370,8 @@ def send(
     if job["op"] in DELETES:
         if link is not None and link.calendar_id:
             take_off(conn, google_for(link.calendar_id), job, link, format_utc(now_utc))
+        else:
+            took(conn, job, None)
         return
     if item is None or (item.status != "todo" and not (link is None and job["maybe_made"])):
         return  # a change saved before it was ticked done (or skipped): nothing to send, and nothing to delete
@@ -403,10 +406,11 @@ def send(
         "SELECT id FROM sources WHERE user_id = ? AND kind = 'gcal' AND json_extract(config, '$.calendar') = ?",
         [user_id, calendar],
     )
-    google, its_id = google_for(calendar), new_event_id(job, user_id)
+    google, its_ids, elsewhere = google_for(calendar), new_event_ids(conn, job, user_id), False
     if item.status == "todo":
-        made = gcal.insert_once(google, calendar, its_id, event_body(item, tz))
-    elif (found := gcal.read_event(google, calendar, its_id)) is not None:
+        made, was_there = gcal.insert_once(google, calendar, its_ids, event_body(item, tz))
+        elsewhere = was_there and not job["maybe_made"]  # another device of yours has just made it
+    elif (found := gcal.read_one(google, calendar, its_ids)) is not None:
         made = found  # undone or deleted here since that try, which did make it: it goes from there too
     else:
         return
@@ -414,7 +418,9 @@ def send(
         gcal.delete_event(google, calendar, made["id"])
         return
     sent = item
-    if job["maybe_made"]:  # by the last try, its answer lost: what you've changed here since is still to go
+    if elsewhere:
+        sent = as_made(item, made, tz)
+    elif job["maybe_made"]:  # by the last try, its answer lost: what you've changed here since is still to go
         sent = as_made(item, made, tz)
         if touched(made):  # changed there since: kept as Friday sent it, so the next reading finds that change
             sent, made = item, made | {"location": ""} | event_body(item, tz)
@@ -422,8 +428,16 @@ def send(
     # next change patches this event (instead of making another) and a delete finds it.
     source_id = source["id"] if source is not None else quiet_source(conn, calendar, user_id)
     remember(conn, source_id, made, now_utc, user_id, sent)
+    if elsewhere and not told_where(conn, item.id or 0):  # what's different there may be what that one hasn't told
+        return  # this one yet: once it has, the rest goes there (taken_back.as_changed)
     if not deleted_meanwhile(conn, item.id or 0, user_id, now_utc):  # deleted here while Google made it: there too
         changed_meanwhile(conn, sent, tz, user_id, now_utc)
+
+
+def told_where(conn: sqlite3.Connection, item_id: int) -> bool:
+    """Whether another device of yours has said it has the event on a calendar."""
+    on = "SELECT 1 FROM event_places WHERE item_id = ? AND device IS NOT ? AND calendar IS NOT NULL"
+    return one(conn, on, [item_id, device(conn)]) is not None
 
 
 def sent_in(body: dict[str, Any], item: Item) -> dict[str, Any]:
@@ -448,7 +462,8 @@ def move_there(
     made where it goes too."""
     to = job["calendar_id"] or ""
     google = {c["id"]: c for c in kv_get(conn, "google_calendars", [], user_id)}
-    if to in google and (via := reaches_both(google, link.calendar_id, to)) is not None:
+    via = reaches_both(google, link.calendar_id, to) if to in google else None
+    if via is not None and has_it_there(conn, google_for(via), item.id or 0, to) is None:
         try:
             moved = gcal.move_event(google_for(via), link.calendar_id, link.event_id, to)
             relink(conn, item.id or 0, link, to, "gcal", moved["id"], user_id)  # the same event: nothing of it was sent
@@ -468,6 +483,13 @@ def move_there(
     land(conn, item.id or 0, link, to, now_utc, user_id)
 
 
+def has_it_there(conn: sqlite3.Connection, google: Any, item_id: int, calendar: str) -> dict[str, Any] | None:
+    """The event itself on that calendar already, where another device of yours put it (taken_back.said_last)."""
+    said = "SELECT event_id FROM event_places WHERE item_id = ? AND calendar = ? AND device IS NOT ? ORDER BY device"
+    ids = [event_key(p["event_id"]) for p in rows(conn, said, [item_id, calendar, device(conn)])]
+    return gcal.read_one(google, calendar, ids)
+
+
 def move_across(
     conn: sqlite3.Connection,
     google_for: Callable[[str], Any],
@@ -483,12 +505,14 @@ def move_across(
     was lost, an earlier try made it, or it's an invitation both addresses got, whose guests and call stay. Whether
     there was an event to go by."""
     to, target, changed = job["calendar_id"], google_for(job["calendar_id"]), change_body(conn, item, tz)
-    its_id = new_event_id(job, job["user_id"])
-    made = gcal.read_event(target, to, link.event_id) or gcal.read_event(target, to, its_id)
+    its_ids = new_event_ids(conn, job, job["user_id"])
+    made = has_it_there(conn, target, item.id or 0, to)
+    made = made or gcal.read_event(target, to, link.event_id) or gcal.read_one(target, to, its_ids)
     if made is None and event is None:
         return False
     if made is None:
-        made = gcal.insert_once(target, to, its_id, {k: event[k] for k in CARRIED if event and k in event} | changed)
+        carried = {k: event[k] for k in CARRIED if event and k in event}
+        made, _ = gcal.insert_once(target, to, its_ids, carried | changed)
     elif changed:
         made = gcal.save_event(target, to, made["id"], changed)
     if event is not None:

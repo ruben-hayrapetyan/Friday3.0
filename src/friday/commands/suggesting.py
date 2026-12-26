@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from friday.commands import changed_there, copies, duplicates, feeds, sizes
+from friday.commands import changed_there, copies, duplicates, feeds, sizes, taken_off
 from friday.commands.inbox import record_spend, spend, with_end
 from friday.commands.lastread import (
     input_moment,
@@ -27,9 +27,10 @@ from friday.core.items import FieldError
 from friday.core.numbers import number_for
 from friday.core.plain import kept, plain
 from friday.core.settings import minutes_of
-from friday.core.time import format_utc, parse_local, parse_utc, planning_date, to_utc
+from friday.core.time import format_local, format_utc, parse_local, parse_utc, planning_date, to_local, to_utc
 from friday.ingest import llm, sort
 from friday.ingest.ics import Found, Proposed, content_hash, told
+from friday.planner.elsewhere import on_another, places
 from friday.planner.store import another_ai, load_settings
 
 log = logging.getLogger("friday.sync")
@@ -72,8 +73,9 @@ def take(
         [format_utc(now_utc), source["id"]],
     )
     keep_alerts(conn, source["id"], found)
-    made = 0
-    fresh = [(raw_id, f) for f in found if (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]
+    made, deleted = 0, taken_off.on_their_way_out(conn, source["id"], user_id)
+    fresh = [(raw_id, f) for f in found if f.external_id not in deleted
+             and (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]  # fmt: skip
     sorted_by = sort_fresh(conn, source, [f for _, f in fresh], settings, now_utc, user_id, client)
     trusted, name = bool(source["trusted"]), source["name"]
     for raw_id, f in fresh:
@@ -190,7 +192,8 @@ def gone(
     """Inputs the source no longer has (cancelled, declined, deleted): their pending suggestions are withdrawn, and
     an item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped,
     unless another of your calendars has it too, or this one has it under another id now ("this and following"
-    changed there): then it's that copy's from now on (commands/copies.py). `known`: the inputs Friday had when the
+    changed there): then it's that copy's from now on (commands/copies.py). One that another device of yours has on a
+    calendar this one doesn't read was moved there: this one lets go of it. `known`: the inputs Friday had when the
     reading began; one made or moved since isn't in it, and isn't gone.
     Gone means missing from what was read: an event that ended before the window's `since` was only left out by
     the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
@@ -218,6 +221,9 @@ def gone(
             copy = next((c for i in items if (c := copies.other_copy(conn, i["id"], gone=missing))), None)
             if copy is not None:
                 made += hand_over(conn, settings, now_utc, user_id, raw_id, [i["id"] for i in items], copy)
+            elif moved := [i["id"] for i in items if on_another(conn, user_id, i["id"])]:
+                for item_id in moved:
+                    copies.let_go_of(conn, item_id, raw_id)
             elif drops := ahead_drops(items, now_utc, until):
                 trusted = bool(source["trusted"])
                 made += suggest(conn, settings, now_utc, user_id, raw_id, drops, trusted, source["name"])
@@ -455,9 +461,11 @@ def suggest(
     """Suggestions from one input: a change to what an earlier one made is an edit; a likely duplicate is marked;
     a trusted source's fixed events are accepted at once. `late_ok_min`: how long overdue a new to-do may be and
     still come in (a to-do app's open task is still yours to do; a feed's missed deadline isn't)."""
-    made_before = made_items(conn, raw_id, now_utc)
     tz = settings["time"].timezone
     calendar = copies.is_calendar(conn, raw_id)
+    if calendar:
+        copies.back_on_it(conn, raw_id)
+    made_before = made_items(conn, raw_id, now_utc)
     conn.execute("UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id])
     found: list[duplicates.Candidate] | None = None
     refused: list[duplicates.Candidate] | None = None
@@ -488,6 +496,11 @@ def suggest(
             continue  # the same event on another of your calendars already made this task
         if command == "add":
             fields = addable(fields, settings["presets"])
+        if calendar and command == "add" and p.fixed and not earlier and (
+            have_it := copies.there_already(conn, raw_id, user_id)
+        ) is not None:  # fmt: skip
+            made += from_here_too(conn, settings, now_utc, user_id, raw_id, have_it, p, fields, trusted, source)
+            continue
         if earlier and command == "add":
             fields, named = feeds.news(conn, raw_id, fields, tz, now_utc), {"title": fields["title"]}
             if calendar:  # only what the calendar changed: the rest is yours (commands/changed_there.py)
@@ -538,6 +551,48 @@ def suggest(
         elif aside and calendar and same is not None and same.open:
             made += arrived(conn, settings, now_utc, user_id, same.item_id)
     return made
+
+
+def from_here_too(
+    conn: sqlite3.Connection,
+    settings: dict,
+    now_utc: int,
+    user_id: int,
+    raw_id: int,
+    item: dict[str, Any],
+    p: Proposed,
+    fields: dict[str, Any],
+    trusted: bool,
+    source: str,
+) -> int:
+    """An event another device of yours has from this calendar, read here now (25 Dec, change 1: a second computer on
+    one Google account): it's that one, and read from here too. What the calendar says otherwise is newer than what
+    this device has heard of it, unless a change made in Friday is still on its way there, or never goes there (a
+    calendar shared with you to look at): the device that has it from before knows which of them changed."""
+    at = places(conn, user_id, item["id"]).get(item["id"])
+    waits = one(conn, "SELECT 1 FROM event_writes WHERE item_id = ? AND done_utc IS NULL", [item["id"]]) is not None
+    waits = waits or (at is not None and at.calendar is not None and not at.calendar.saves)
+    said = {k: v for k, v in fields.items() if k not in changed_there.NOT_THERES}
+    changes = duplicates.real_changes(conn, item["id"], said, settings)
+    news = bool(changes) and not waits and item["status"] == "todo"
+    known = fields | (as_known(item, settings["time"].timezone) if news else {})  # so a new name there is one
+    tied = propose(conn, user_id, now_utc, raw_id, "add", known, f"repeat:{p.series}" if p.series else None, p.quotes,
+                   p.confidence, status="accepted")  # fmt: skip
+    conn.execute("UPDATE suggestions SET item_id = ?, decided_utc = ? WHERE id = ?",
+                 [item["id"], format_utc(now_utc), tied])  # fmt: skip
+    if not news:
+        return 0
+    asked = {"id": item["id"], "title": fields["title"]} | changes
+    change = propose(conn, user_id, now_utc, raw_id, "edit", asked, quotes=p.quotes, confidence=p.confidence)
+    if trusted:
+        accept_trusted(conn, now_utc, user_id, change, source)
+    return 1
+
+
+def as_known(item: dict[str, Any], tz: str) -> dict[str, Any]:
+    """An event as this device has heard of it, as a reading of its calendar says one."""
+    times = {k: format_local(to_local(parse_utc(item[f"{k}_utc"]), tz)) for k in ("start", "end") if item[f"{k}_utc"]}
+    return {"title": item["title"], "location": item["location"], **times}
 
 
 def propose(
