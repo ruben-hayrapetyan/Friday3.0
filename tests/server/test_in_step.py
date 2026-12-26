@@ -99,6 +99,12 @@ def until(true: Callable[[], Any], seconds: float = 10) -> Any:
     return found
 
 
+def devices(client: TestClient) -> dict[str, Any]:
+    """As Settings -> Devices asks for them."""
+    said: dict[str, Any] = client.get("/api/devices").json()
+    return said
+
+
 def titles(client: TestClient) -> set[str]:
     return {i["title"] for i in client.get("/api/q/items").json()}
 
@@ -126,7 +132,8 @@ def test_a_page_joins_a_mac_and_each_has_what_the_other_changes(mac: Computer, a
         page.do("add", text="Milk")
         page.post.send()
         until(lambda: "Milk" in titles(client))
-        until(lambda: client.get("/api/devices").json()["others"] == ["iPhone"])
+        until(lambda: [o["name"] for o in devices(client)["others"]] == ["iPhone"])
+        until(lambda: devices(client)["others"][0]["ago_s"] is not None)  # and heard from
         assert client.post("/api/c/done", json={"id": essay}).status_code == 200
         until(lambda: page.post.hear(0) == 0 and "Essay" not in {i["title"] for i in page.ask("items")})
 
@@ -143,8 +150,7 @@ def test_a_code_opens_fridays_page_and_not_this_macs(mac: Computer, monkeypatch:
 def test_a_mac_numbers_as_ever_until_it_has_others(mac: Computer) -> None:
     with mac.open() as client:
         assert add(client, "Essay ~2h") < 1000
-        said = client.get("/api/devices").json()
-        assert said == {"joined": False, "here": None, "others": [], "reached": True}
+        assert devices(client) == {"joined": False, "id": None, "here": None, "others": [], "reached": None}
         assert numbers.device(mac.app.conn) is None  # asked, not begun
         client.post("/api/devices/invite", json={"name": "Mac", "at": PAGE})
         mine = numbers.device(mac.app.conn)
@@ -157,8 +163,9 @@ def test_a_mac_joins_a_page(mac: Computer, around: Around) -> None:
     with mac.open() as client:
         words = " ".join(page.post.invite("iPhone")["words"])
         assert client.post("/api/devices/look", json={"words": words}).json()["name"] == "iPhone"
-        said = client.post("/api/devices/join", json={"name": "Mac", "bring": False})
-        assert said.json() == {"joined": True, "here": "Mac", "others": ["iPhone"], "reached": True}
+        said = client.post("/api/devices/join", json={"name": "Mac", "bring": False}).json()
+        assert (said["joined"], said["here"], said["id"]) == (True, "Mac", str(numbers.device(mac.app.conn)))
+        assert [(o["name"], o["id"]) for o in said["others"]] == [("iPhone", str(numbers.device(page.conn)))]
         assert titles(client) == {"Essay"}
         page.do("add", text="Milk")
         page.post.send()
@@ -180,9 +187,9 @@ def test_offline_it_goes_on_and_catches_up(mac: Computer, around: Around, wire: 
     monkeypatch.setattr("friday.server.post.LONGEST_S", 0.05)
     with mac.open() as client:
         page = joined_by_a_page(client, around)
-        until(lambda: client.get("/api/devices").json()["others"])
+        until(lambda: devices(client)["reached"] is True and devices(client)["others"])
         wire.cut = True
-        until(lambda: not client.get("/api/devices").json()["reached"])
+        until(lambda: devices(client)["reached"] is False)  # None is only "not asked yet"
         add(client, "Essay ~2h")
         page.do("add", text="Milk")
         page.post.send()
@@ -191,7 +198,7 @@ def test_offline_it_goes_on_and_catches_up(mac: Computer, around: Around, wire: 
         wire.cut = False
         until(lambda: "Milk" in titles(client))
         until(lambda: page.post.hear(0) == 0 and {"Essay", "Milk"} == {i["title"] for i in page.ask("items")})
-        until(lambda: client.get("/api/devices").json()["reached"])
+        until(lambda: devices(client)["reached"] is True)
 
 
 def test_opened_again_it_goes_on_by_itself(mac: Computer, around: Around) -> None:
@@ -231,8 +238,8 @@ def test_what_nobody_asked_for_here_goes_too(mac: Computer, around: Around) -> N
 
 
 @pytest.mark.parametrize("who", ["phone", "assistant", "another site"])
-def test_only_you_at_the_computer_add_a_device(mac: Computer, who: str) -> None:
-    """What a device that joins gets is all of your week."""
+def test_only_you_at_the_computer_add_or_remove_a_device(mac: Computer, who: str) -> None:
+    """What a device that joins gets is all of your week, and what one that's removed loses."""
     with mac.open() as client:
         if who == "phone":
             how: dict[str, Any] = {"headers": {"x-friday-client": "phone"}}
@@ -242,10 +249,11 @@ def test_only_you_at_the_computer_add_a_device(mac: Computer, who: str) -> None:
             how = {"headers": {"authorization": f"Bearer {token}"}}
         else:
             how = {"headers": {"origin": "https://elsewhere.example"}}
-        for name in ("invite", "look", "join"):
+        for name in ("invite", "look", "join", "rename", "remove", "leave", "begin"):
             refused = client.post(f"/api/devices/{name}", json={"name": "x", "at": PAGE, "words": "x"}, **how)
             assert refused.status_code == (403 if who == "another site" else 422), refused.text
-            assert who == "another site" or refused.json()["message"].startswith("device: Only you can add a device")
+            why = "device: Only you can add or remove a device"
+            assert who == "another site" or refused.json()["message"].startswith(why)
         assert numbers.device(mac.app.conn) is None
 
 
