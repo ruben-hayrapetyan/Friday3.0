@@ -76,7 +76,7 @@ def test_a_device_that_wont_say_its_time_zone_still_has_a_friday(tmp_path: Path,
 def test_each_minute_it_does_what_the_server_would(week: Kept, zone: dict) -> None:
     week.ask("/api/c/add", {"text": "essay ~2h"})
     week.page.minute()
-    zone["zone"] = "America/Chicago"  # you travelled
+    zone["zone"] = "America/Chicago"  # you traveled
     week.now += 60 * 24
     week.told.clear()
     week.page.minute()
