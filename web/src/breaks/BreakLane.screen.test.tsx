@@ -5,7 +5,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { addDays } from "@/lib/time"
-import { friday, openFriday } from "@/test/friday"
+import { friday, openFriday, openPhone } from "@/test/friday"
 
 const today = async () => (await friday.q<{ today: string }>("calendar", { start: "2026-01-01", days: "1" })).today
 const views = () => screen.getByRole("group", { name: "View" })
@@ -88,3 +88,40 @@ describe("a break day in the day view", () => {
   })
 })
 
+// 26 Dec: a phone has no room for a list beside the hours: it lay over the day's date, its own name a word a line. There
+// the break's line opens it from the bottom, as the iPhone app's does.
+describe("a break day on a phone", () => {
+  const band = () => screen.findByRole("button", { name: /^Winter break: \d+ things? to do$/ }, { timeout: 15_000 })
+
+  it("keeps the hours' whole width, and the break's line opens the day's list and closes it", async () => {
+    await onBreak("light")
+    const { user } = await openPhone("/")
+    await user.click(await band())
+    const list = await screen.findByRole("dialog", { name: /^Winter break · day 1 of 3$/ })
+    expect(screen.queryByRole("region", { name: /the day's list$/ })).toBeNull() // no lane over the hours
+    const box = () => within(list).getAllByRole("checkbox")[0]
+    await within(list).findAllByRole("checkbox", {}, { timeout: 15_000 })
+    for (const ticked of ["true", "false"]) {
+      await user.click(box())
+      await waitFor(() => expect(box().getAttribute("aria-checked")).toBe(ticked))
+    }
+    await user.click(within(list).getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("the break's settings open from the list, in its place", async () => {
+    await onBreak("light")
+    const { user } = await openPhone("/")
+    await user.click(await band())
+    await user.click(within(await screen.findByRole("dialog", { name: /^Winter break/ })).getByRole("button", { name: "Break settings" }))
+    await waitFor(() => expect(screen.getAllByRole("dialog")).toHaveLength(1))
+    expect(within(screen.getByRole("dialog")).queryByText(/day 1 of 3/)).toBeNull()
+  })
+
+  it("an Off day has no list: its line opens the break's settings", async () => {
+    await onBreak("off")
+    const { user } = await openPhone("/")
+    await user.click(await screen.findByRole("button", { name: /^Winter break: Off$/ }, { timeout: 15_000 }))
+    expect(within(await screen.findByRole("dialog")).queryByText(/day 1 of 3/)).toBeNull()
+  })
+})

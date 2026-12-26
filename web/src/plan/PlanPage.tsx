@@ -137,6 +137,7 @@ function useDays(first: string, view: 1 | 3 | 7) {
 
 function Days({ first, view, onStep, drawer, main, aside }: { first: string; view: 1 | 3 | 7; onStep: (by: number) => void; drawer: number; main: number; aside: boolean }) {
   const { days, planned, calendar, plan } = useDays(first, view)
+  const { phone } = useShell().layout
   const line = useLane(main) // between a break day's hours and its list
   const w = useWhatIf()
   const trying = w.on
@@ -157,7 +158,7 @@ function Days({ first, view, onStep, drawer, main, aside }: { first: string; vie
   // A break day in the day view: its list inside the calendar, where the day's panel goes, always open (20 Dec); an
   // Off day has nothing to list; the to-do drawer, opened, takes the side while it's open.
   const away = view === 1 ? calendar?.days.find((d) => d.date === first)?.vacation : undefined
-  const lane = !!away && away.mode !== "off" && !drawer && !trying
+  const lane = !!away && away.mode !== "off" && !drawer && !trying && !phone // a phone's opens from the break's line
   const margin = drawer ? drawer + 24 : lane ? line.width + 24 : view === 1 && aside ? 364 : 12
   return (
     <>

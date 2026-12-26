@@ -32,6 +32,14 @@
 .ph-sheet form { display: grid; gap: 12px; }
 .ph-sheet .input { padding: 11px 12px; font-size: 16px; }
 .ph-sheet .btn-primary { min-height: 46px; justify-content: center; }
+.ph-sheet.ph-break { display: flex; flex-direction: column; max-height: 80dvh; }
+.ph-break .btn { min-height: 40px !important; }
+.ph-break .btn-icon { width: 40px !important; }
+.ph-break-line { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; min-width: 0; min-height: 44px; margin: 0 12px 8px; padding: 6px 12px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--fr-break) 16%, transparent); color: var(--fr-break); font-size: 13px; text-align: left; }
+.ph-break-line > :nth-child(2) { display: grid; flex: 1; min-width: 0; }
+.ph-break-line b { font-weight: 600; overflow-wrap: anywhere; }
+.ph-break-line small { font-size: 12px; }
+.ph-break-line > .tnum { flex: none; }
 .ph-read { min-height: 20px; color: var(--color-neutral-300); overflow-wrap: anywhere; }
 @keyframes ph-rise { from { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) { .ph-sheet { animation: none; } }

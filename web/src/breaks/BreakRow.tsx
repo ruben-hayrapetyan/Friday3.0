@@ -10,6 +10,7 @@ import { Check, Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useLook } from "@/theme/LookProvider"
 import { tickedNow, useBreakDay } from "./BreakDay"
+import { BreakSheet } from "./BreakSheet"
 import { useShell } from "@/shell/ShellContext"
 import { dur } from "@/lib/format"
 import { BREAK_ICON, dayWords, inView, rangeWords, things } from "./words"
@@ -47,9 +48,10 @@ export function lineWords(v: OnBreak): string {
 }
 
 export function BreakRow({ days, dates }: { days: Day[]; dates: string[] }) {
-  const { setBreakEdit } = useShell()
+  const { setBreakEdit, layout } = useShell()
   const runs = breaksIn(days, dates)
   if (!runs.length) return null
+  if (layout.phone && dates.length === 1) return <PhoneBreak key={dates[0]} date={dates[0]} v={runs[0].vacation} />
   return (
     <div style={{ gridColumn: "2 / -1", display: "grid", gridTemplateColumns: `repeat(${dates.length}, minmax(0,1fr))`, gap: "3px 0", padding: "0 0 8px" }}>
       {runs.map(({ vacation, start, end }) => {
@@ -90,6 +92,28 @@ export function BreakRow({ days, dates }: { days: Day[]; dates: string[] }) {
         return <BreakSlip key={`slip${date}`} date={date} v={v} column={n + 1} />
       })}
     </div>
+  )
+}
+
+/** A phone's day (26 Dec, as the iPhone app's): one line to tap, with what's left of the day's list, which it opens. An
+ * Off day has none: the break's settings. */
+function PhoneBreak({ date, v }: { date: string; v: OnBreak }) {
+  const { setBreakEdit } = useShell()
+  const [open, setOpen] = useState(false)
+  const off = v.mode === "off"
+  return (
+    <>
+      <button className="fr-plain ph-break-line" onClick={() => (off ? setBreakEdit({ id: v.id }) : setOpen(true))} aria-label={`${v.name}: ${lineWords(v)}`}>
+        <Icon name={BREAK_ICON} size={16} />
+        <span>
+          <b>{v.name}</b>
+          {!off && <small>{`Light · about ${dur(v.work_min)} a day`}</small>}
+        </span>
+        <span className="tnum">{lineWords(v)}</span>
+        <Icon name="caret-right" size={12} />
+      </button>
+      {open && <BreakSheet date={date} on={v} onClose={() => setOpen(false)} />}
+    </>
   )
 }
 
