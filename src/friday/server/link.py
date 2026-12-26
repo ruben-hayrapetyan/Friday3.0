@@ -25,7 +25,9 @@ from friday.commands.kinds import without_removed
 from friday.commands.places import (
     events_elsewhere,
     events_read_here,
+    events_told,
     made_there,
+    news,
     own_to_send,
     read_afresh,
     tell,
@@ -278,10 +280,16 @@ class Link:
     def to_send(self, conn: sqlite3.Connection) -> Letter | None:
         """What the others haven't heard; None when that's nothing. Written again until it has `arrived`."""
         with joined(conn):  # what's said while it's written down is in the next one
-            return self.letter(conn, Step(conn, self.user_id), self.state(conn))
+            changed = self.told(conn)
+            letter = self.letter(conn, Step(conn, self.user_id), self.state(conn))
+        if changed:
+            for event in ("items.changed", "status.changed"):
+                self.hub.publish(event, None)
+            if self.supervisor is not None:
+                self.supervisor.request(0, reason="devices")
+        return letter
 
     def letter(self, conn: sqlite3.Connection, step: Step, state: dict[str, Any]) -> Letter | None:
-        tell(conn, self.user_id)
         tell_cards(conn, self.clock_ms() // 60_000, self.user_id)
         step.say(self.clock_ms())
         said, upto = step.mine_since(state["sent"])
@@ -365,9 +373,7 @@ class Link:
             changed = step.hear(said, self.clock_ms())
             without_removed(conn, now, self.user_id)
         if places:
-            if made := made_there(conn, known, self.user_id):
-                as_one(conn, made, found_again(conn, made, self.tz(conn), self.user_id), self.user_id)
-                told_too(conn, {*made.values()}, now, self.user_id)
+            self.one_of_each(conn, news(known, events_elsewhere(conn, step.device, self.user_id)))
             told_apart(conn, self.user_id)
         tags_heard(conn, tags, now, self.user_id)
         answers_heard(conn, step, said, now, self.user_id)
@@ -385,6 +391,26 @@ class Link:
             told += [("items.changed", None), ("status.changed", None)]
         if message.get("plan"):
             self.plan_heard(conn, step, message["plan"], told)
+
+    def one_of_each(self, conn: sqlite3.Connection, new: set[str]) -> bool:
+        """Events of this device that turn out to be another's too, `new` to either: whether there were any."""
+        made = made_there(conn, new, self.user_id)
+        if made:
+            as_one(conn, made, found_again(conn, made, self.tz(conn), self.user_id), self.user_id)
+            told_too(conn, {*made.values()}, self.clock_ms() // 60_000, self.user_id)
+        return bool(made)
+
+    def told(self, conn: sqlite3.Connection) -> bool:
+        """Where this device's events are, for the others, and whether that changed your week: one just read here can be
+        one that's another's too (26 Dec: only what's just been heard was looked at, and an event the other had put
+        there anew was here twice)."""
+        before = events_told(conn, self.user_id)
+        tell(conn, self.user_id)
+        if not self.one_of_each(conn, news(before, events_told(conn, self.user_id))):
+            return False
+        tell(conn, self.user_id)
+        bump_generation(conn, self.user_id)
+        return True
 
     def plan_heard(self, conn: sqlite3.Connection, step: Step, plan: dict[str, Any], told: Told) -> None:
         """Another's plan, taken when it's for this week, and made after the one here where that is too: of two made at

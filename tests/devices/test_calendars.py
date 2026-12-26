@@ -4,7 +4,8 @@ calendar, sent by the laptop."""
 
 import os
 import random
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -973,9 +974,17 @@ class Pressed:
         self.b, self.rng, self.made, self.log = b, random.Random(seed), 0, list[str]()
         self.there_too = there_too
         self.commands: dict[int, list[int]] = {id(b.laptop): [], id(b.phone): []}
+        self.known, self.let_go = set[str](), set[str]()  # your events, and those you ever deleted or took back
 
     def press(self) -> None:
         d = self.rng.choice([self.b.laptop, self.b.phone, self.b.phone])
+        before = open_events(d)
+        self.pressed(d)
+        now = open_events(d)
+        self.known |= now.keys()
+        self.let_go |= (before - now).keys()  # one of two of a name too, there till both devices know they're one
+
+    def pressed(self, d: Device) -> None:
         what = self.rng.choice(["add", "add", "edit", "edit", "edit", "drop", "move", "undo", "undo", "reopen"])
         open_ones = [i for i in d.app.table("items") if i["when_kind"] == "fixed" and i["status"] == "todo"]
         cancelled = leavers(d.conn, 1)  # gone from the calendar itself: opened again, it's Friday's alone
@@ -1031,6 +1040,8 @@ class Pressed:
                 one["location"] = f"Hall {hour}"
             else:
                 events.remove(one)
+                if what.startswith("delete"):
+                    self.let_go.add(named(one["summary"]))
                 if what.startswith("move"):
                     self.b.google.calendars_by_id[to].append(one)
         self.log.append(f"google {cid} {what}")
@@ -1050,7 +1061,30 @@ class Pressed:
         elif what == "reads":
             read_now(self.b.laptop, self.b.google)
         else:
-            d.app.now_utc += self.rng.randint(1, 4)
+            self.later()
+
+    def later(self) -> None:
+        """A few minutes on, for both: what their clocks say apart is tested on its own."""
+        minutes = self.rng.randint(1, 4)
+        for d in (self.b.laptop, self.b.phone):
+            d.app.now_utc += minutes
+
+
+def named(title: str) -> str:
+    """An event's first name: the presses only add to it."""
+    return title.rstrip("!?")
+
+
+def open_events(device: Device) -> Counter[str]:
+    items = device.app.table("items")
+    return Counter(named(i["title"]) for i in items if i["when_kind"] == "fixed" and i["status"] == "todo")
+
+
+def all_kept(pressed: Pressed, devices: Iterable[Device]) -> None:
+    """Whatever you never deleted, here or in Google, is in your week still, on a calendar or in Friday alone (26 Dec:
+    an event taken off its calendar on one computer was gone from both)."""
+    for d in devices:
+        assert pressed.known - pressed.let_go <= open_events(d).keys(), "\n".join(pressed.log)
 
 
 def turned_down(devices: tuple[Device, ...]) -> set[str]:
@@ -1093,4 +1127,5 @@ def test_google_has_what_friday_has_whatever_you_press_and_whenever_its_heard(
                 here.setdefault(item["calendar"] or "", []).append((item["title"], item["start"], item["location"]))
         here.pop("", None)
         assert {k: sorted(v, key=str) for k, v in here.items()} == on, "\n".join(pressed.log)
+    all_kept(pressed, (b.laptop, b.phone))
     b.as_one()

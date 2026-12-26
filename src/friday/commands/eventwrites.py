@@ -385,9 +385,9 @@ def send(
         if job["maybe_made"]:  # what the last try sent may be there, though it's undone here since
             whole = {"location": ""} | event_body(item, tz)
             body |= {part: whole[part] for part in (job["rule"] or "").split(",") if part in SENDS}
+        conn.execute("UPDATE event_writes SET rule = ? WHERE id = ?", [",".join(body), job["id"]])
         if not body:  # its length of prep, its notes, its category: Friday's own
             return
-        conn.execute("UPDATE event_writes SET rule = ? WHERE id = ?", [",".join(body), job["id"]])
         try:
             made = gcal.save_event(google_for(link.calendar_id), link.calendar_id, link.event_id, body)
         except HttpError as error:
@@ -416,7 +416,8 @@ def send(
     )
     google, its_ids, elsewhere = google_for(calendar), new_event_ids(conn, job, user_id), False
     if item.status == "todo":
-        made, was_there = gcal.insert_once(google, calendar, its_ids, event_body(item, tz))
+        made = has_it_there(conn, google, item.id or 0, calendar)  # put there before you joined your devices, say
+        made, was_there = (made, True) if made else gcal.insert_once(google, calendar, its_ids, event_body(item, tz))
         elsewhere = was_there and not job["maybe_made"]  # another device of yours has just made it
     elif (found := gcal.read_one(google, calendar, its_ids)) is not None:
         made = found  # undone or deleted here since that try, which did make it: it goes from there too
@@ -444,7 +445,8 @@ def send(
 
 def followed(conn: sqlite3.Connection, google_for: Callable[[str], Any], job: dict[str, Any], link: Any) -> bool:
     """An event gone from its calendar that's on another of those Friday reads: you moved it in Google since they were
-    last read (26 Dec). It's read from there from now on, and what you changed of it here goes there."""
+    last read, or another computer did (26 Dec). It's read from there from now on, and what you changed of it here goes
+    there; a move out of there says so, for the computer that put it there (elsewhere.taken_off)."""
     listed = {c["id"] for c in kv_get(conn, "google_calendars", [], job["user_id"])}
     reads = "SELECT json_extract(config, '$.calendar') AS id FROM sources WHERE user_id = ? AND kind = 'gcal' "
     for calendar in [r["id"] for r in rows(conn, f"{reads} AND enabled = 1 ORDER BY id", [job["user_id"]])]:
@@ -452,6 +454,8 @@ def followed(conn: sqlite3.Connection, google_for: Callable[[str], Any], job: di
             continue
         if gcal.read_event(google_for(calendar), calendar, link.event_id) is not None:
             relink(conn, job["item_id"], link, calendar, "gcal", link.event_id, job["user_id"])
+            if job["op"] == "move":
+                conn.execute("UPDATE event_writes SET rule = ? WHERE id = ?", [calendar, job["id"]])
             return True
     return False
 

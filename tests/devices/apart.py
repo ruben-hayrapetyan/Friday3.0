@@ -62,7 +62,7 @@ class Apart(App):
                 self.links[id(a)].arrived(a.conn, self.n, "box")
                 self.links[id(b)].came(b.conn, "box", [(self.n, letter.said)])
                 unread = [p for p in kept(b.conn, 1) if p["where"] == "Devices"]
-                assert unread == []
+                assert unread == [], unread
             if not said:
                 return
         raise AssertionError("they never stop talking")

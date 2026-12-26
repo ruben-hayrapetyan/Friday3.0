@@ -189,20 +189,21 @@ def gone(
     since: int | None = None,
     known: dict[int, str] | None = None,
 ) -> int:
-    """Inputs the source no longer has (cancelled, declined, deleted): their pending suggestions are withdrawn, and
-    an item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped,
-    unless another of your calendars has it too, or this one has it under another id now ("this and following"
-    changed there): then it's that copy's from now on (commands/copies.py). One that another device of yours has on a
+    """Inputs the source no longer has (cancelled, declined, deleted): their pending suggestions are withdrawn, and an
+    item they made that is still ahead (before `until`, for a calendar read in a window) is suggested dropped, unless
+    another of your calendars has it too, or this one has it under another id now ("this and following" changed
+    there): then it's that copy's from now on (commands/copies.py). One that another device of yours has on a
     calendar this one doesn't read was moved there: this one lets go of it. `known`: the inputs Friday had when the
-    reading began; one made or moved since isn't in it, and isn't gone.
-    Gone means missing from what was read: an event that ended before the window's `since` was only left out by
-    the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
-    the user had moved to Sunday); so was one that starts at `until` or later, which is looked at once its week is read
-    (24 Dec, the audit: one made here for February and deleted there stayed for good). Each is done with on its own, and
-    only then: Friday quit, or one that fails, leaves the rest to the next reading."""
+    reading began; one made or moved since isn't in it, and isn't gone. Gone means missing from what was read: an
+    event that ended before the window's `since` was only left out by the window, and stays as it is (5 Dec:
+    Thursday's "HW13 due", out of a window from Friday, dropped the to-do the user had moved to Sunday); so was one
+    that starts at `until` or later, which is looked at once its week is read (24 Dec, the audit: one made here for
+    February and deleted there stayed for good); and so is one you've just said is to be in Friday alone, which
+    hasn't gone from there yet (26 Dec). Each is done with on its own, and only then: Friday quit, or one that fails,
+    leaves the rest to the next reading."""
     made = 0
     tz = settings["time"].timezone
-    alone = taken_off.off_to_friday(conn, source["id"], user_id)  # to be in Friday alone, and not gone from here yet
+    alone = taken_off.off_to_friday(conn, source["id"], user_id)
     missing = [
         r["id"]
         for r in rows(conn, INPUTS, [source["id"]])
@@ -526,6 +527,8 @@ def suggest(
         repeat_task = p.series and not duplicates.is_event(fields, settings)
         # Nor one that left with its calendar: on a calendar again, it comes back (commands/copies.py).
         have = duplicates.yours(mine(), calendar, bool(p.series)) if command == "add" and not repeat_task else []
+        if calendar and have and (theirs := copies.soon_one(conn, raw_id, user_id)):
+            have = [c for c in have if c.id not in theirs]
         same = duplicates.duplicate_of(fields, settings, have)
         if calendar and command == "add" and p.fixed:  # the very event, from another calendar: whatever it's called
             same = duplicates.same_event(conn, raw_id, have) or same
@@ -570,10 +573,12 @@ def from_here_too(
     """An event another device of yours has from this calendar, read here now (25 Dec, change 1: a second computer on
     one Google account): it's that one, and read from here too. What the calendar says otherwise is newer than what
     this device has heard of it, unless a change made in Friday is still on its way there, or never goes there (a
-    calendar shared with you to look at): the device that has it from before knows which of them changed."""
+    calendar shared with you to look at), or this one had it all along and another took it off its calendar and put it
+    here: the device that has it from before knows which of them changed, and sends what it hadn't heard."""
     at = places(conn, user_id, item["id"]).get(item["id"])
     waits = one(conn, "SELECT 1 FROM event_writes WHERE item_id = ? AND done_utc IS NULL", [item["id"]]) is not None
     waits = waits or (at is not None and at.calendar is not None and not at.calendar.saves)
+    waits = waits or copies.made_from_yours(conn, item["id"])
     said = {k: v for k, v in fields.items() if k not in changed_there.NOT_THERES}
     changes = duplicates.real_changes(conn, item["id"], said, settings)
     news = bool(changes) and not waits and item["status"] == "todo"

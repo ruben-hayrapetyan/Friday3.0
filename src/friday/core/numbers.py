@@ -106,11 +106,34 @@ def number_for(conn: sqlite3.Connection, table: str, values: Mapping[str, Any], 
             return found
     low = mine * EACH
     last = last_given(conn, table, low)
-    if table == "event_writes":  # after every one known here, so which came later shows (`in_order`)
+    if table == "event_writes":  # after every one known here, so which came later shows (`in_order`, `after_known`)
         known = one(conn, "SELECT max(id % ?) AS n FROM event_writes WHERE id < ?", [EACH, ALIKE])
         last = max(last, low + ((known["n"] if known else None) or 0))
     keep_last(conn, table, last + 1)
     return last + 1
+
+
+KNOWN = "known"  # `among`: when the latest change to a calendar was made that was here and is no more
+
+
+def replaced(conn: sqlite3.Connection, write: Mapping[str, Any]) -> None:
+    """A change to a calendar goes from here, for another in its place perhaps: that one is after it all the same (26
+    Dec: kept only in Friday just as the other computer moved it, the event was gone from both)."""
+    if (mine := device(conn)) is None:
+        return
+    keep_last(
+        conn, "event_writes", max(last_given(conn, "event_writes", mine * EACH), mine * EACH + place_of(write)[1])
+    )
+    among.put(conn, KNOWN, max(write["queued_utc"], among.get(conn, KNOWN, "")))
+
+
+def after_known(conn: sqlite3.Connection, user_id: int, now_text: str) -> str:
+    """When a change to a calendar made now is said to be made: after all those known here, also where the clock of the
+    device they were made on is ahead of this one's."""
+    if device(conn) is None:
+        return now_text
+    there = one(conn, "SELECT max(queued_utc) AS at FROM event_writes WHERE user_id = ?", [user_id])
+    return max(now_text, (there["at"] if there else None) or "", among.get(conn, KNOWN, ""))
 
 
 def written(conn: sqlite3.Connection, item_id: int) -> bool:

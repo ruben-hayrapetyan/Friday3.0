@@ -13,7 +13,7 @@ from functools import cached_property
 from typing import Any
 
 from friday.core.db import joined, one
-from friday.core.numbers import number_for
+from friday.core.numbers import number_for, replaced
 
 # What Friday's own jobs keep in a row beside what a command wrote there: when a calendar was last read and how that
 # went, how sending a change to it goes, the rule a calendar gives its repeat, what it says of an event. When a job
@@ -140,6 +140,8 @@ class Writer:
             return
         clause, params = where(key)
         self.conn.execute(f"DELETE FROM {table} WHERE {clause}", params)
+        if table == "event_writes":
+            replaced(self.conn, before)
         self.changes.append({"op": "delete", "table": table, "key": key, "before": before})
 
     def upsert(self, table: str, key: Key, values: Row) -> None:

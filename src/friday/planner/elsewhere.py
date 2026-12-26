@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from friday.core import numbers
 from friday.core.db import one, rows
+from friday.core.numbers import in_order
 
 CALENDARS_OF = "calendars_of"  # kv: each device's calendars, by its number
 ITS_CARD = ("id", "user_id", "batch", "command", "input", "quotes", "confidence", "duplicate_of", "status",
@@ -60,12 +61,43 @@ def listed(conn: sqlite3.Connection, user_id: int) -> list[Listed]:
             for device in sorted(known, key=int) if int(device) != mine for c in known[device]]  # fmt: skip
 
 
+def taken_off(
+    conn: sqlite3.Connection, user_id: int, item_id: int | None = None
+) -> dict[int, dict[str, dict[int, str]]]:
+    """The calendars each event was moved off in Friday, with nothing of it put there since: the devices that did it,
+    and when (26 Dec: the others found it gone from there, took it for cancelled, and it was gone from your week). Two
+    moved at once, neither device knowing of the other's: the one from where the first had put it came after."""
+    since = (
+        "SELECT 1 FROM event_writes p WHERE p.item_id = w.item_id AND p.op IN ('save', 'move') "
+        "AND (p.op = 'save' OR p.device IS w.device OR p.rule IS w.calendar_id)"
+    )
+    found = rows(
+        conn,
+        "SELECT w.item_id, w.rule, w.device, w.done_utc FROM event_writes w WHERE w.user_id = ? "
+        "AND (? IS NULL OR w.item_id = ?) AND w.op = 'move' AND w.rule > '' AND w.calendar_id <> w.rule "
+        f"AND w.done_utc IS NOT NULL AND NOT EXISTS ({since} AND p.calendar_id = w.rule AND p.done_utc IS NOT NULL "
+        f"AND ({in_order('p')}) > ({in_order('w')})) ORDER BY {in_order('w')}",
+        [user_id, item_id, item_id],
+    )
+    out: dict[int, dict[str, dict[int, str]]] = {}
+    for r in found:
+        out.setdefault(r["item_id"], {}).setdefault(r["rule"], {})[r["device"]] = r["done_utc"]
+    return out
+
+
+def left_since(off: dict[str, dict[int, str]], calendar: str | None, device: int | None, found: str | None) -> bool:
+    """Whether another device took the event off a calendar after this one last found it there (`found`): moved back
+    there in Google itself, it's found there again."""
+    return any(by != device and (found or "") <= at for by, at in off.get(calendar or "", {}).items())
+
+
 def places(conn: sqlite3.Connection, user_id: int, item_id: int | None = None) -> dict[int, Place]:
     """Where each event is that another device has on a calendar, by item id; or only one's. With two that have it, it's
-    the first's, and on the other's too."""
+    the first's, and on the other's too. Not where another took it off since: that device hasn't heard yet."""
     there = {(c.device, c.id): c for c in listed(conn, user_id)}
     if not there:
         return {}
+    off = taken_off(conn, user_id, item_id)
     found = rows(
         conn,
         "SELECT * FROM event_places WHERE user_id = ? AND (? IS NULL OR item_id = ?) ORDER BY device",
@@ -73,8 +105,11 @@ def places(conn: sqlite3.Connection, user_id: int, item_id: int | None = None) -
     )
     out: dict[int, Place] = {}
     for r in found:
+        of = off.get(r["item_id"], {})
+        gone = {c for c in of if left_since(of, c, r["device"], r["found_utc"])}
         on, before = there.get((r["device"], r["calendar"])), out.get(r["item_id"])
-        also = [c for at in json.loads(r["also"]) if (c := there.get((r["device"], at))) is not None]
+        on = None if on is not None and on.id in gone else on
+        also = [c for at in json.loads(r["also"]) if (c := there.get((r["device"], at))) is not None and at not in gone]
         if before is not None and before.calendar is not None:
             known = {before.calendar.id, *(c.id for c in before.also)}  # two computers can have the one calendar
             more = [c for c in ([on] if on else []) + also if c.id not in known]

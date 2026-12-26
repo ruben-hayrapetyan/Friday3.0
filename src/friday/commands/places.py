@@ -33,11 +33,8 @@ MAKES_IT = "(w.op = 'save' AND w.calendar_id > '')"
 
 def queue(db: Writer, item_id: int, op: str, now_text: str, calendar: str | None = None,
           rule: str | None = None, device: int | None = None) -> None:  # fmt: skip
-    """A change to an event's calendar, for the device that has it to send: the write job, or the Mac app. It's after
-    those known of here, also where the clock of the device they were made on is ahead of this one's."""
-    if numbers.device(db.conn) is not None:
-        known = "SELECT max(queued_utc) AS at FROM event_writes WHERE user_id = ?"
-        now_text = max(now_text, (one(db.conn, known, [db.user_id]) or {}).get("at") or "")
+    """A change to an event's calendar, for the device that has it to send: the write job, or the Mac app."""
+    now_text = numbers.after_known(db.conn, db.user_id, now_text)
     row = {"item_id": item_id, "op": op, "calendar_id": calendar, "rule": rule, "queued_utc": now_text}
     whose = sender(db.conn, db.user_id, item_id, calendar) if device is None else device
     db.insert("event_writes", row | {"device": whose})
@@ -134,7 +131,7 @@ def events_here(
     gone from its calendar is on none, and says which event it was."""
     found = rows(
         conn,
-        "SELECT s.item_id, s.duplicate_of, s.status, r.source_id, r.external_id, "
+        "SELECT s.item_id, s.duplicate_of, s.status, r.source_id, r.external_id, r.received_utc, "
         "r.status = 'ignored' AND i.status <> 'todo' AS gone, "
         "json_extract(CASE WHEN json_valid(r.content) THEN r.content END, '$.has') AS has "
         "FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
@@ -143,7 +140,7 @@ def events_here(
         f"AND r.source_id IN ({', '.join('?' * len(sources))}) ORDER BY s.id",
         [user_id, *sources],
     )
-    nowhere = {"calendar": None, "event_id": None, "has": None}
+    nowhere = {"calendar": None, "event_id": None, "has": None, "found_utc": None}
     on: dict[int, dict[str, Any]] = {}
     also: dict[int, set[str]] = {}
     for r in found:
@@ -153,7 +150,8 @@ def events_here(
         elif r["gone"]:  # it was on one here, and is on none
             on[r["item_id"]] = nowhere | {"event_id": r["external_id"]}
         else:
-            on[r["item_id"]] = {"calendar": its_id(source), "event_id": r["external_id"], "has": r["has"]}
+            on[r["item_id"]] = {"calendar": its_id(source), "event_id": r["external_id"], "has": r["has"],
+                                "found_utc": r["received_utc"]}  # fmt: skip
     made = {r["item_id"] for r in rows(conn, f"SELECT DISTINCT item_id FROM event_writes w WHERE {MAKES_IT}")}
     return {
         k: {
@@ -174,23 +172,35 @@ def events_read_here(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, st
     return {item_id: event_key(at["event_id"]) for item_id, at in here.items() if at["calendar"]}
 
 
+def events_told(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, str]:
+    """The same as the others last heard it from this device."""
+    found = "SELECT item_id, event_id FROM event_places WHERE user_id = ? AND device = ? AND calendar IS NOT NULL"
+    told = rows(conn, found, [user_id, numbers.device(conn)])
+    return {r["item_id"]: event_key(r["event_id"]) for r in told}
+
+
 def events_elsewhere(conn: sqlite3.Connection, mine: int, user_id: int = 1) -> dict[int, str]:
     """The same of those your other devices have on theirs."""
     found = "SELECT item_id, event_id FROM event_places WHERE user_id = ? AND device <> ? AND calendar IS NOT NULL"
     return {r["item_id"]: event_key(r["event_id"]) for r in rows(conn, found, [user_id, mine])}
 
 
-def made_there(conn: sqlite3.Connection, known: dict[int, str], user_id: int = 1) -> dict[int, int]:
+def news(before: dict[int, str], after: dict[int, str]) -> set[str]:
+    """The events of a calendar that one of yours is found to be, or another than before."""
+    return {key for n, key in after.items() if before.get(n) != key}
+
+
+def made_there(conn: sqlite3.Connection, new: set[str], user_id: int = 1) -> dict[int, int]:
     """Events this device read off a calendar that another of yours has as others: it put them there, and this one read
-    them before it heard so. By their numbers here, those they have there: there's one of each from now on. `known`:
-    `events_elsewhere` before hearing. The device that made an event keeps it as it is; of two that read it, each with
-    a number of its own, the smaller number stands, on both. One event there that's two here (one of them deleted, say)
-    is those two on both: only what the other doesn't have is paired, one you still have before one that's gone."""
-    mine = numbers.device(conn) or 0
-    elsewhere = events_elsewhere(conn, mine, user_id)
-    new = {key for n, key in elsewhere.items() if known.get(n) != key}
+    them before it heard so. By their numbers here, those they have there: there's one of each from now on. `new`:
+    the ones to look at, just heard of from there or just read here (`news`). The device that made an event keeps it
+    as it is; of two that read it, each with a number of its own, the smaller number stands, on both. One event there
+    that's two here (one of them deleted, say) is those two on both: only what the other doesn't have is paired, one
+    you still have before one that's gone."""
     if not new:
         return {}
+    mine = numbers.device(conn) or 0
+    elsewhere = events_elsewhere(conn, mine, user_id)
     here = {n: at for n, at in events_here(conn, user_id, sources_here(conn, user_id)).items() if at["calendar"]}
     ours, theirs = defaultdict[str, set[int]](set), defaultdict[str, set[int]](set)
     for n, at in here.items():

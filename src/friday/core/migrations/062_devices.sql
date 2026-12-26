@@ -43,7 +43,8 @@ CREATE TABLE touched (
 
 -- Which calendar each event is on, said by the device that has that calendar, for those that can't see it
 -- (commands/places.py). What it has there: `event_id`; `also`, the other calendars it's on, by id; `has`, its guests,
--- its call and its files (commands/lastread.what_it_has); `ours`, whether Friday made it there rather than read it.
+-- its call and its files (commands/lastread.what_it_has); `ours`, whether Friday made it there rather than read it;
+-- `found_utc`, when that device last took it from there or put it there.
 CREATE TABLE event_places (
   user_id INTEGER NOT NULL DEFAULT 1,
   item_id INTEGER NOT NULL REFERENCES items (id) ON DELETE CASCADE,
@@ -53,6 +54,7 @@ CREATE TABLE event_places (
   also TEXT NOT NULL DEFAULT '[]',
   has TEXT,
   ours INTEGER NOT NULL DEFAULT 0 CHECK (ours IN (0, 1)),
+  found_utc TEXT,
   PRIMARY KEY (item_id, device)
 ) STRICT;
 

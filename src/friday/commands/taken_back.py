@@ -24,7 +24,7 @@ from friday.core.db import one, rows
 from friday.core.numbers import in_order, place_of
 from friday.core.time import format_utc
 from friday.devices.changes import THERE, Said
-from friday.planner.elsewhere import on_another
+from friday.planner.elsewhere import left_since, on_another, taken_off
 from friday.planner.hidden import marks
 from friday.planner.store import kv_get, link_here, links_here, load_item, load_settings
 
@@ -70,8 +70,15 @@ def calendars_told(conn: sqlite3.Connection, said: list[Said], now_utc: int, use
     for n in gone:
         to_go(ctx, n)
     about = {json.loads(s.key)[0] for s in said if s.tbl in ("items", "event_places")}
-    for n in sorted(about & links_here(conn, user_id).keys()):
-        as_changed(ctx, n)
+    writes = [json.loads(s.key)[0] for s in said if s.tbl == "event_writes"]
+    about |= {w["item_id"] for w in rows(conn, f"SELECT item_id FROM event_writes WHERE id IN ({marks(writes)}) "
+                                               "AND op = 'move'", writes)}  # fmt: skip
+    links = links_here(conn, user_id)
+    for n in sorted(about):
+        if n in links:
+            as_changed(ctx, n)
+        elif made_after_it_left(ctx, n, None):
+            ctx.db.update("items", {"id": n}, {"status": "todo"})
     for n in sorted({json.loads(s.key)[0] for s in said if s.tbl == "event_writes"} - {*undone}):
         made_anew(conn, n, user_id)
 
@@ -88,8 +95,8 @@ def as_it_is_now(ctx: Ctx, write: dict[str, Any]) -> None:
     item = load_item(ctx.conn, write["item_id"], ctx.user_id)
     if item is None or item.id is None:
         return
-    if item.status != "todo":
-        if write["op"] not in DELETES:
+    if item.status != "todo":  # one found gone from its calendar has nothing to go from
+        if write["op"] not in DELETES and item.id not in leavers(ctx.conn, ctx.user_id):
             to_go(ctx, item.id)
     elif write["op"] in DELETES:
         put_back(ctx, item.id)
@@ -113,19 +120,29 @@ def as_changed(ctx: Ctx, item_id: int) -> None:
     too may be as that one has just read it there. Deleted here, and there too by a device that took it back, it's to
     be on its calendar still: only this one knows of its own delete. Nothing of a to-do goes to the calendar it was
     read from."""
-    item = load_item(ctx.conn, item_id, ctx.user_id)
+    item, link = load_item(ctx.conn, item_id, ctx.user_id), link_here(ctx.conn, ctx.user_id, item_id)
     if item is not None and item.when != "fixed":
+        return
+    if item is not None and link is not None and (
+        moved_off(ctx, item_id, link) or (item.status == "dropped" and on_another(ctx.conn, ctx.user_id, item_id)
+                                          and item_id in leavers(ctx.conn, ctx.user_id))
+    ):  # fmt: skip
+        if item_id in leavers(ctx.conn, ctx.user_id):  # not cancelled: moved, as this one hears now
+            left = ctx.db.fetch("items", {"id": item_id}) or {}
+            come_back(ctx, [item_id, *left_with(ctx, left)], None)
+        let_go(ctx.conn, item_id, link)
         return
     if item is None or (item.status == "todo" and put_back(ctx, item_id)):
         return
-    link = link_here(ctx.conn, ctx.user_id, item_id)
     made = one(ctx.conn, f"SELECT 1 FROM event_writes w WHERE item_id = ? AND {MAKES_IT} AND {SENT_HERE}", [item_id])
     if item.status == "todo":
         if link is not None and (there := said_last(ctx, item_id, link)) is not None:
             queue(ctx.db, item_id, "move", ctx.now_text, there, link.calendar_id)
-        elif (made or not read_too(ctx, item_id)) and not waits(ctx, item_id, ("save",)) and (
-            change_body(ctx.conn, item, ctx.tz)
-        ):  # fmt: skip
+        elif (
+            (made or not read_too(ctx, item_id) or held_back(ctx, item_id))
+            and not waits(ctx, item_id, ("save",))
+            and change_body(ctx.conn, item, ctx.tz)
+        ):
             queue_event_write(ctx, item, "save")
         return
     if made or link is not None:
@@ -134,15 +151,28 @@ def as_changed(ctx: Ctx, item_id: int) -> None:
             ctx.db.update("event_writes", {"id": job["id"]}, {"device": numbers.device(ctx.conn)})
     if link is None or (at := (link.calendar_id, event_key(link.event_id))) in going(ctx, item_id):
         return
-    if on_another(ctx.conn, ctx.user_id, item_id) and item_id in leavers(ctx.conn, ctx.user_id):
-        left = ctx.db.fetch("items", {"id": item_id}) or {}  # not cancelled: moved there, as this one hears now
-        come_back(ctx, [item_id, *left_with(ctx, left)], None)
-        let_go(ctx.conn, item_id, link)
-        return
     if item.status == "dropped" and made_after_it_left(ctx, item_id, link):
         ctx.db.update("items", {"id": item_id}, {"status": "todo"})
     elif at[0] and deleted_elsewhere(ctx, item_id, link):
         to_go(ctx, item_id)
+
+
+def moved_off(ctx: Ctx, item_id: int, link: Any) -> bool:
+    """Whether another device of yours moved the event off the calendar it's read from here, since it was."""
+    found = one(ctx.conn, "SELECT received_utc FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+                [link.source_id, link.event_id])  # fmt: skip
+    off = taken_off(ctx.conn, ctx.user_id, item_id).get(item_id, {})
+    return left_since(off, link.calendar_id, numbers.device(ctx.conn), found["received_utc"] if found else None)
+
+
+def held_back(ctx: Ctx, item_id: int) -> bool:
+    """Whether the last change this device was to send of an event never went, as it was deleted just then: it says
+    nothing of what it sent (`eventwrites.send`)."""
+    sent = (
+        f"SELECT rule FROM event_writes w WHERE item_id = ? AND op = 'save' AND done_utc IS NOT NULL AND {SENT_HERE} "
+    )
+    last = rows(ctx.conn, f"{sent} ORDER BY {in_order('w')}", [item_id])
+    return bool(last) and last[-1]["rule"] is None
 
 
 def read_too(ctx: Ctx, item_id: int) -> bool:
@@ -174,15 +204,19 @@ def deleted_elsewhere(ctx: Ctx, item_id: int, link: Any) -> bool:
     return bool(deletes) and not any(d["done_utc"] and took_it(d, link) for d in deletes)
 
 
-def made_after_it_left(ctx: Ctx, item_id: int, link: Any) -> bool:
+def made_after_it_left(ctx: Ctx, item_id: int, link: Any | None) -> bool:
     """Whether an event is gone here only because another device of yours found it gone from its calendar, before it
-    heard that you had changed it here and it was made there again: it's in your week."""
+    heard that you had moved it off there, or changed it here and it was made there again: it's in your week."""
     mine, raw = numbers.device(ctx.conn), "SELECT status FROM raw_inputs WHERE source_id = ? AND external_id = ?"
-    if (one(ctx.conn, raw, [link.source_id, link.event_id]) or {"status": "ignored"})["status"] == "ignored":
+    if link is None:
+        item = ctx.db.fetch("items", {"id": item_id})
+        if item is None or item["status"] != "dropped" or item["when_kind"] != "fixed":
+            return False
+    elif (one(ctx.conn, raw, [link.source_id, link.event_id]) or {"status": "ignored"})["status"] == "ignored":
         return False  # the one made again has gone too
     off = "SELECT * FROM event_places WHERE item_id = ? AND device <> ? AND calendar IS NULL AND event_id IS NOT NULL"
     lost = {p["device"] for p in rows(ctx.conn, off, [item_id, mine])
-            if event_key(p["event_id"]) != event_key(link.event_id)}  # fmt: skip
+            if link is None or event_key(p["event_id"]) != event_key(link.event_id)}  # fmt: skip
     writes = rows(ctx.conn, f"SELECT w.* FROM event_writes w WHERE item_id = ? AND (op = 'move' OR {MAKES_IT} OR op IN "
                             f"({marks(DELETES)})) ORDER BY {in_order('w')}", [item_id, *DELETES])  # fmt: skip
     if not lost - {w["device"] for w in writes if w["op"] in DELETES} or not writes:

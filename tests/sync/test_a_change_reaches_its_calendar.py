@@ -342,7 +342,7 @@ def test_moved_to_another_accounts_calendar_its_made_there_and_gone_here(app: Ap
 
 @pytest.mark.parametrize("then", ["read first", "sent first"])
 def test_kept_only_in_friday_as_its_deleted_there_it_stays(app: App, then: str) -> None:
-    """You had just said it's to be in Friday alone: whether its calendar has it says nothing of it any more (26 Dec)."""
+    """You had just said it's to be in Friday alone: whether its calendar has it says nothing of it now (26 Dec)."""
     accounts, mine, _ = two_accounts(app)
     its = dentist(app)["id"]
     app.do("event_calendar", id=its, calendar="")

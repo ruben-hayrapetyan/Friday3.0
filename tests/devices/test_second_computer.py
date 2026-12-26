@@ -4,6 +4,7 @@ what the second brings is numbered anew, wherever Friday wrote a number down; an
 import json
 import os
 from collections.abc import Callable
+from random import Random
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,8 +21,14 @@ from friday.planner.store import links_here
 from friday.server.link import Link
 from friday.sim.fakes import FakeGoogle, event
 from tests.devices.devices import as_it_says, week
-from tests.devices.test_calendars import CLASSES, WORK, Pressed, as_listed, lecture, read_now, turned_down
+from tests.devices.test_calendars import CLASSES, WORK, Pressed, all_kept, as_listed, lecture, read_now, turned_down
 from tests.devices.test_link import Around, Device, around, join, settled  # noqa: F401 (a fixture)
+
+
+@pytest.fixture(autouse=True)
+def numbered_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which of two said something first goes by their numbers where the clock doesn't tell: any, but each run's."""
+    monkeypatch.setattr(numbers, "secrets", SimpleNamespace(randbelow=Random(1).randrange))
 
 
 def computer(around: Around) -> Device:  # noqa: F811
@@ -594,6 +601,291 @@ def test_put_on_two_calendars_at_once_its_on_the_one_said_last(both: tuple[Devic
     assert all(d.app.do("item", id=party)["item"]["calendar"] == "Work" for d in both)
 
 
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("heard", [True, False])
+@pytest.mark.parametrize("asleep", [True, False])
+def test_kept_only_in_friday_on_one_its_in_friday_on_both(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, heard: bool, asleep: bool
+) -> None:
+    """The other found it gone from the calendar they both read, took it for cancelled there, and it was gone from
+    both (26 Dec). Whether it hears of it first or not; and the one you did it on says so at once, whenever the other
+    wakes."""
+    mover, other = both[on], both[1 - on]
+    lecture = of(mover, "CS 1110 Lecture")["id"]
+    mover.do("event_calendar", id=lecture, calendar="")
+    sent(mover, google)
+    mover.post.send()
+    if asleep:
+        mover.post.hear(0)
+        assert mover.app.do("item", id=lecture)["item"]["calendar"] is None
+    if heard:
+        other.post.hear(0)
+    read_now(other, google)
+    settle_there(both, google)
+    assert google.calendars_by_id[CLASSES] == []
+    for d in both:
+        assert titles(d) == ["CS 1110 Lecture"]
+        assert d.app.do("item", id=lecture)["item"]["calendar"] is None
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("ahead", [-3, 0, 3])
+def test_kept_only_in_friday_as_the_other_moves_it_whatever_their_clocks_say(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, ahead: int
+) -> None:
+    """Said last, knowing of the move: with the mover's clock two minutes ahead, the move seemed the later, and the
+    event was gone from both (26 Dec)."""
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+        read_now(d, google)
+        settled(list(both))
+    mover, keeper = both[on], both[1 - on]
+    mover.app.now_utc += ahead
+    lecture = of(mover, "CS 1110 Lecture")["id"]
+    mover.do("event_calendar", id=lecture, calendar=WORK)
+    settled(list(both))
+    keeper.do("event_calendar", id=lecture, calendar="")
+    sent(mover, google)
+    read_now(keeper, google)
+    settle_there(both, google)
+    assert titles(mover) == titles(keeper) == ["CS 1110 Lecture"]
+    assert google.calendars_by_id[CLASSES] == google.calendars_by_id[WORK] == []
+    assert [d.app.do("item", id=lecture)["item"]["calendar"] for d in both] == [None, None]
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("knew", [True, False])
+@pytest.mark.parametrize("told", [True, False])
+@pytest.mark.parametrize("ahead", [-3, 0, 3])
+def test_kept_only_in_friday_as_the_other_moves_it_and_it_finds_it_gone(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, knew: bool, told: bool, ahead: int
+) -> None:
+    """The other computer found it gone from where it had just moved it, before it heard why: it took it for cancelled,
+    or for deleted by you, and the event was gone from both (26 Dec)."""
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+        read_now(d, google)
+        settled(list(both))
+    mover, keeper = both[on], both[1 - on]
+    mover.app.now_utc += ahead
+    lecture = of(mover, "CS 1110 Lecture")["id"]
+    mover.do("event_calendar", id=lecture, calendar=WORK)
+    if knew:
+        settled(list(both))
+    keeper.do("event_calendar", id=lecture, calendar="")
+    if told:
+        keeper.post.send()
+    sent(mover, google)
+    sent(keeper, google)
+    assert google.calendars_by_id[CLASSES] == google.calendars_by_id[WORK] == []
+    read_now(mover, google)
+    mover.post.hear(0)
+    settle_there(both, google)
+    assert titles(mover) == titles(keeper) == ["CS 1110 Lecture"]
+
+
+@pytest.mark.parametrize("read", [["Classes", "Work"], ["Work", "Classes"]], ids=" and ".join)
+@pytest.mark.parametrize("on", [0, 1])
+def test_moved_in_google_before_both_know_theirs_are_one(
+    pair: tuple[Device, Device], google: FakeGoogle, on: int, read: list[str]
+) -> None:
+    """Each read it before hearing of the other's, so one has it twice for a moment. Moved in Google just then, that one
+    let go of its own for the other's, and it was gone from both once they were one (26 Dec)."""
+    google.calendars_by_id[WORK] = []
+    for d in pair:
+        d.do("settings_set", key="gcal", value={"read": read, "trusted": read})
+    read_now(pair[on], google)
+    join(*pair)
+    read_now(pair[1 - on], google)
+    pair[1 - on].post.send()
+    pair[on].post.hear(0)
+    google.calendars_by_id[WORK].append(google.calendars_by_id[CLASSES].pop())
+    read_now(pair[on], google)
+    settle_there(pair, google)
+    assert titles(pair[0]) == titles(pair[1]) == ["CS 1110 Lecture"]
+    assert [d.app.do("item", id=of(d, "CS 1110 Lecture")["id"])["item"]["calendar"] for d in pair] == ["Work", "Work"]
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("to", [CLASSES, WORK])
+def test_deleted_and_put_there_anew_before_the_other_hears_its_one_event(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, to: str
+) -> None:
+    """The other computer had read it and found it gone again, and read it once more where it was put anew: it was in
+    your week twice, as only what's just been heard was looked at for being the same (26 Dec)."""
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+        read_now(d, google)
+        settled(list(both))
+    maker, reader = both[on], both[1 - on]
+    maker.do("add", **PARTY | {"calendar": WORK})
+    sent(maker, google)
+    read_now(reader, google)
+    party = of(maker, "Party")["id"]
+    maker.do("drop", id=party)
+    sent(maker, google)
+    maker.do("reopen", id=party)
+    maker.do("event_calendar", id=party, calendar=to)
+    for d in (reader, maker):
+        sent(d, google)
+        read_now(d, google)
+        for each in both:
+            each.post.send()
+        for each in both:
+            each.post.hear(0)
+    settle_there(both, google)
+    assert titles(maker) == titles(reader) == ["CS 1110 Lecture", "Party"]
+    assert [e["summary"] for e in google.calendars_by_id[to] if e["summary"] == "Party"] == ["Party"]
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("knew", [True, False])
+def test_kept_only_in_friday_on_both_before_either_hears(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, knew: bool
+) -> None:
+    """Both said it's to be in Friday alone; the first took it off its calendar, and the other, that found it gone from
+    there before it sent its own, took it for cancelled (26 Dec)."""
+    for d in both:
+        reads(d, google)
+        settled(list(both))
+    first, other = both[on], both[1 - on]
+    first.do("add", **PARTY)
+    if knew:
+        settled(list(both))
+    sent(first, google)
+    first.post.send()
+    first.do("event_calendar", id=of(first, "Party")["id"], calendar="")
+    read_now(other, google)
+    other.do("event_calendar", id=of(other, "Party")["id"], calendar="")
+    sent(first, google)
+    other.post.hear(0)
+    read_now(other, google)
+    sent(other, google)
+    settle_there(both, google)
+    assert titles(first) == titles(other) == ["CS 1110 Lecture", "Party"]
+    assert there(google) == ["CS 1110 Lecture"]
+
+
+def test_two_events_made_on_each_in_the_same_minute_are_two_in_google(
+    pair: tuple[Device, Device], google: FakeGoogle
+) -> None:
+    """Before they're joined each names its new events in Google by its own numbers: alike, the second was taken for the
+    first (26 Dec)."""
+    for d, title in zip(pair, ("Party", "Dinner"), strict=True):
+        reads(d, google)
+        d.do("add", **PARTY | {"title": title})
+    for d in pair:
+        sent(d, google)
+    assert sorted(there(google)) == ["CS 1110 Lecture", "Dinner", "Party"]
+    join(*pair)
+    assert in_the_end(pair, google) == ["CS 1110 Lecture", "Dinner", "Party"]
+
+
+@pytest.mark.parametrize("read", [["Classes", "Work"], ["Work", "Classes"]], ids=" and ".join)
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("heard", [True, False])
+@pytest.mark.parametrize("changed", [{"start": "2026-10-21T09:00", "end": "2026-10-21T10:00"}, {"title": "Chem"}, {}],
+                         ids=["time", "title", "nothing"])  # fmt: skip
+def test_taken_off_and_put_on_another_calendar_its_still_the_one_the_other_has(
+    both: tuple[Device, Device], google: FakeGoogle, read: list[str], on: int, heard: bool, changed: dict[str, str]
+) -> None:
+    """There it's a new event, unlike the one the other just gave another time: that other one is told whose it is (26
+    Dec: it had them both)."""
+    mover, other = both[on], both[1 - on]
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        calendars = read if d is other else ["Classes", "Work"]
+        d.do("settings_set", key="gcal", value={"read": calendars, "trusted": calendars, "new_events_to": WORK})
+        read_now(d, google)
+        settled(list(both))
+    lecture = of(mover, "CS 1110 Lecture")["id"]
+    if changed:
+        other.do("edit", id=lecture, **changed)
+        sent(other, google)
+    mover.do("event_calendar", id=lecture, calendar="")
+    sent(mover, google)
+    mover.do("event_calendar", id=lecture, calendar=WORK)
+    sent(mover, google)
+    if heard:
+        mover.post.send()
+        other.post.hear(0)
+    read_now(other, google)
+    settle_there(both, google)
+    called = changed.get("title", "CS 1110 Lecture")
+    assert titles(mover) == titles(other) == [called]
+    assert google.calendars_by_id[CLASSES] == []
+    (event,) = google.calendars_by_id[WORK]
+    assert event["summary"] == called
+    assert event["start"]["dateTime"][:16] == changed.get("start", "2026-10-20T10:00")
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("anew", [True, False])
+@pytest.mark.parametrize("first_reads", [0, 1])
+def test_moved_off_in_friday_and_back_in_google_its_there_again(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, anew: bool, first_reads: int
+) -> None:
+    """Nothing of Friday's says it's on its first calendar again, only the calendar does: its later changes count."""
+    mover, other = both[on], both[1 - on]
+    google.calendars_by_id[WORK] = []
+    for d in both:
+        d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+        read_now(d, google)
+        settled(list(both))
+    lecture = of(mover, "CS 1110 Lecture")["id"]
+    if anew:
+        mover.do("event_calendar", id=lecture, calendar="")
+        sent(mover, google)
+    mover.do("event_calendar", id=lecture, calendar=WORK)
+    settle_there(both, google)
+    google.calendars_by_id[CLASSES].append(google.calendars_by_id[WORK].pop())
+    for d in both:
+        d.app.now_utc += 600
+    for d in (both[first_reads], both[1 - first_reads]):
+        read_now(d, google)
+        settled(list(both))
+    settle_there(both, google)
+    assert titles(mover) == titles(other) == ["CS 1110 Lecture"]
+    assert [d.app.do("item", id=lecture)["item"]["calendar"] for d in both] == ["Classes", "Classes"]
+    for n, d in enumerate(both):
+        d.do("edit", id=lecture, title=f"Lecture {n}")
+        settle_there(both, google, later=70 + 10 * n)
+        assert [e["summary"] for e in google.calendars_by_id[CLASSES]] == [f"Lecture {n}"]
+        assert titles(mover) == titles(other) == [f"Lecture {n}"]
+        assert [d.app.do("item", id=lecture)["item"]["calendar"] for d in both] == ["Classes", "Classes"]
+    google.calendars_by_id[CLASSES] = []
+    settle_there(both, google, later=90)
+    assert titles(mover) == titles(other) == []
+
+
+@pytest.mark.parametrize("on", [0, 1])
+@pytest.mark.parametrize("changed", [{"start": "2026-10-21T09:00", "end": "2026-10-21T10:00"}, {"location": "Room 9"}],
+                         ids=["time", "place"])  # fmt: skip
+def test_what_you_changed_as_it_was_deleted_goes_there_once_its_back(
+    both: tuple[Device, Device], google: FakeGoogle, on: int, changed: dict[str, str]
+) -> None:
+    """Changed on one, deleted on the other and brought back before the calendar heard: the change was let go with the
+    event, and stayed in Friday (26 Dec)."""
+    changer, deleter = both[on], both[1 - on]
+    lecture = of(changer, "CS 1110 Lecture")["id"]
+    deleter.do("drop", id=lecture)
+    deleter.post.send()
+    changer.do("edit", id=lecture, **changed)
+    deleter.do("reopen", id=lecture)
+    changer.post.hear(0)
+    sent(changer, google)
+    settle_there(both, google)
+    (event,) = google.calendars_by_id[CLASSES]
+    assert (event["start"]["dateTime"][:16], event.get("location")) == (
+        changed.get("start", "2026-10-20T10:00"), changed.get("location"))  # fmt: skip
+    for d in both:
+        item = d.app.do("item", id=lecture)["item"]
+        assert (item["start"], item["location"]) == (changed.get("start", "2026-10-20T10:00"), changed.get("location"))
+
+
 @pytest.mark.parametrize("sends_first", [True, False])
 def test_deleted_on_the_one_that_joins_before_that_went_it_goes(
     pair: tuple[Device, Device], google: FakeGoogle, sends_first: bool
@@ -934,7 +1226,7 @@ class OnBoth(Pressed):
         elif what == "reads":
             read_now(d, self.b.google)
         elif what == "time":
-            d.app.now_utc += self.rng.randint(1, 4)
+            self.later()
 
 
 def for_a_while(pressed: OnBoth, presses: int) -> None:
@@ -944,28 +1236,14 @@ def for_a_while(pressed: OnBoth, presses: int) -> None:
             pressed.meanwhile()
 
 
-def test_two_events_made_on_each_in_the_same_minute_are_two_in_google(
-    pair: tuple[Device, Device], google: FakeGoogle
-) -> None:
-    """Before they're joined each names its new events in Google by its own numbers: alike, the second was taken for the
-    first (26 Dec)."""
-    for d, title in zip(pair, ("Party", "Dinner"), strict=True):
-        reads(d, google)
-        d.do("add", **PARTY | {"title": title})
-    for d in pair:
-        sent(d, google)
-    assert sorted(there(google)) == ["CS 1110 Lecture", "Dinner", "Party"]
-    join(*pair)
-    assert in_the_end(pair, google) == ["CS 1110 Lecture", "Dinner", "Party"]
-
-
 @pytest.mark.parametrize("bring", [True, False])
 @pytest.mark.parametrize("seed", range(int(os.environ.get("FRIDAY_MANY_DEVICES", "12"))))
 @pytest.mark.parametrize("there_too", [False, True], ids=["in Friday", "in Google too"])
 def test_whatever_each_did_before_google_and_both_have_the_same(
-    pair: tuple[Device, Device], seed: int, bring: bool, there_too: bool
+    pair: tuple[Device, Device], monkeypatch: pytest.MonkeyPatch, seed: int, bring: bool, there_too: bool
 ) -> None:
     first, second = pair
+    monkeypatch.setattr(numbers, "secrets", SimpleNamespace(randbelow=Random(seed).randrange))  # the same each time
     google = FakeGoogle({CLASSES: [lecture()], WORK: []})
     for d in pair:
         d.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"],
@@ -998,4 +1276,6 @@ def test_whatever_each_did_before_google_and_both_have_the_same(
                 here.setdefault(item["calendar"] or "", []).append((item["title"], item["start"], item["location"]))
         here.pop("", None)
         assert {k: sorted(v, key=str) for k, v in here.items()} == on, "\n".join(pressed.log)
+    if bring:  # else what the second had is let go as it joins
+        all_kept(pressed, pair)
     as_one(list(pair))

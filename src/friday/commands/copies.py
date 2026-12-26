@@ -83,7 +83,7 @@ def event_key(external_id: str) -> str:
 
 def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:
     """The items the same calendar event (by its id) made, or was found to be, read from another calendar: each with
-    the latest suggestion that says so."""
+    the latest suggestion that says so. And those another device of yours says it is (0: before any)."""
     mine = one(conn, "SELECT source_id, external_id FROM raw_inputs WHERE id = ?", [raw_id])
     if not mine or not mine["external_id"]:
         return {}
@@ -95,7 +95,53 @@ def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:
         "AND s.command != 'drop' AND s.status IN ('accepted', 'superseded') GROUP BY 1",
         [mine["source_id"], key, "%:" + escaped(key)],
     )
-    return {r["item_id"]: r["last"] for r in found if r["item_id"] is not None}
+    here = {r["item_id"]: r["last"] for r in found if r["item_id"]}
+    return dict.fromkeys(said_to_be(conn, key), 0) | here
+
+
+def made_from_yours(conn: sqlite3.Connection, item_id: int) -> bool:
+    """Whether another device of yours put an event there anew that this one had on a calendar itself: as that device
+    had it, which may be from before it heard what you changed here (26 Dec: its old name and time came back)."""
+    return one(
+        conn,
+        f"SELECT 1 FROM event_writes w WHERE w.item_id = ? AND w.op = 'save' AND w.calendar_id > '' AND w.done_utc IS "
+        "NOT NULL AND w.device <> (SELECT CAST(value AS INTEGER) FROM among WHERE name = 'number') AND EXISTS "
+        f"(SELECT 1 FROM {ON_CALENDARS} WHERE s.item_id = w.item_id AND s.command = 'add' AND s.status = 'superseded' "
+        "AND s.decided_utc IS NOT NULL)",
+        [item_id],
+    ) is not None  # fmt: skip
+
+
+def said_to_be(conn: sqlite3.Connection, key: str) -> list[int]:
+    """The items your other devices have that calendar event as (`event_key`): the one you have before one you
+    deleted."""
+    found = rows(
+        conn,
+        "SELECT p.item_id FROM event_places p JOIN items i ON i.id = p.item_id WHERE p.device <> (SELECT CAST(value AS "
+        "INTEGER) FROM among WHERE name = 'number') AND p.calendar IS NOT NULL AND (p.event_id = ? OR p.event_id LIKE "
+        "? ESCAPE '\\') ORDER BY i.status = 'todo' DESC, i.id",
+        [key, "%:" + escaped(key)],
+    )
+    return [r["item_id"] for r in found]
+
+
+def soon_one(conn: sqlite3.Connection, raw_id: int, user_id: int) -> set[int]:
+    """The items another device of yours has a calendar event as, where this one has it as one of its own: each read it
+    before it heard of the other's, and they're about to be one (places.made_there). Moved to another calendar just
+    then, it's this one's own that is read from there (26 Dec: that was let go for the other's, and gone from both)."""
+    mine = one(conn, "SELECT external_id FROM raw_inputs WHERE id = ?", [raw_id])
+    if not mine or not mine["external_id"]:
+        return set()
+    key, left = event_key(mine["external_id"]), leavers(conn, user_id)
+    theirs = set(said_to_be(conn, key))
+    here = rows(
+        conn,
+        f"SELECT i.id, i.status FROM {ON_CALENDARS} JOIN items i ON i.id = s.item_id WHERE s.command = 'add' "
+        "AND s.status IN ('accepted', 'superseded') AND (r.external_id = ? OR r.external_id LIKE ? ESCAPE '\\')",
+        [key, "%:" + escaped(key)],
+    )
+    own = {r["id"] for r in here if r["status"] == "todo" or r["id"] in left} - theirs
+    return theirs if own else set()
 
 
 def let_go_of(conn: sqlite3.Connection, item_id: int, raw_id: int) -> None:
@@ -113,17 +159,12 @@ def there_already(conn: sqlite3.Connection, raw_id: int, user_id: int) -> dict[s
     mine = one(conn, "SELECT external_id FROM raw_inputs WHERE id = ?", [raw_id])
     if not mine or not mine["external_id"]:
         return None
-    key, left = event_key(mine["external_id"]), leavers(conn, user_id)
-    return one(
-        conn,
-        "SELECT i.* FROM event_places p JOIN items i ON i.id = p.item_id WHERE p.device <> (SELECT CAST(value AS "
-        "INTEGER) FROM among WHERE name = 'number') AND p.calendar IS NOT NULL "
-        "AND (p.event_id = ? OR p.event_id LIKE ? ESCAPE '\\') "
-        f"AND i.id NOT IN (SELECT s.item_id FROM {ON_CALENDARS} WHERE s.status = 'accepted' AND s.item_id IS NOT NULL "
-        f"AND r.status != 'ignored') AND i.id NOT IN ({marks(left)}) "
-        "ORDER BY i.status = 'todo' DESC, i.id LIMIT 1",
-        [key, "%:" + escaped(key), *left],
-    )
+    left = leavers(conn, user_id) | soon_one(conn, raw_id, user_id)
+    tied = f"SELECT 1 FROM {ON_CALENDARS} WHERE s.item_id = ? AND s.status = 'accepted' AND r.status != 'ignored'"
+    for item_id in said_to_be(conn, event_key(mine["external_id"])):
+        if item_id not in left and one(conn, tied, [item_id]) is None:
+            return one(conn, "SELECT * FROM items WHERE id = ?", [item_id])
+    return None
 
 
 def back_on_it(conn: sqlite3.Connection, raw_id: int) -> None:
