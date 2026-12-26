@@ -47,9 +47,24 @@ export function shiftToThursday(now = new Date()): number {
   return Math.round((thursday.getTime() - now.getTime()) / 60_000)
 }
 
-/** `fridayd demo` over `folder` on `port`; resolves once it answers. `also`: more of its environment (a Linux page's
- * Friday says FRIDAY_APP_HOST=linux: setup.ts). */
-export async function serve(folder: string, port: number, seconds = 240, shiftMinutes = 0, also: Record<string, string> = {}): Promise<ChildProcess> {
+export type Served = { child: ChildProcess; port: number }
+type How = { seconds?: number; shiftMinutes?: number; also?: Record<string, string>; ports?: () => Promise<number> }
+
+/** `fridayd demo` over `folder`, on a port of its own; resolves once it answers. `also`: more of its environment (a
+ * Linux page's Friday says FRIDAY_APP_HOST=linux: setup.ts). Two files can find the same port free: the one that comes
+ * second tries another (27 Dec: it took the first's Friday for its own, which was stopped when that file was done). */
+export async function serve(folder: string, how: How = {}): Promise<Served> {
+  for (let tries = 1; ; tries++) {
+    const port = await (how.ports ?? freePort)()
+    try {
+      return { child: await begun(folder, port, how), port }
+    } catch (e) {
+      if (tries === 3 || !/address already in use/i.test(String(e))) throw e
+    }
+  }
+}
+
+async function begun(folder: string, port: number, { seconds = 60, shiftMinutes = 0, also = {} }: How): Promise<ChildProcess> {
   const env = { ...sampleEnv(), ...also } // the same on any machine: its planning, its services' keys, its AI
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", CASE, "--ready", "--port", String(port), "--shift-minutes", String(shiftMinutes)], {
     cwd: REPO,
@@ -58,20 +73,32 @@ export async function serve(folder: string, port: number, seconds = 240, shiftMi
   })
   let said = ""
   child.stderr?.on("data", (d: Buffer) => (said = (said + d.toString()).slice(-4000)))
+  const ended = new Promise<void>((done) => child.once("close", () => done())) // and all it said is read
   const until = Date.now() + seconds * 1000
   while (Date.now() < until) {
-    if (child.exitCode !== null) throw new Error(`fridayd demo stopped (${child.exitCode}):\n${said}`)
-    if (await answers(port)) return child
+    if (child.exitCode !== null) {
+      await ended
+      throw new Error(`fridayd demo stopped (${child.exitCode}):\n${said}`)
+    }
+    if (await answers(port, folder)) {
+      // gone in the middle of a test, the tests only say that nothing answers
+      child.once("close", (code, signal) => child.killed || console.error(`Friday stopped by itself (${code ?? signal}):\n${said}`))
+      return child
+    }
     await new Promise((r) => setTimeout(r, 250))
   }
   child.kill("SIGKILL")
   throw new Error(`fridayd demo didn't answer in ${seconds}s:\n${said}`)
 }
 
-/** Whether Friday answers on `port` yet (Node's own HTTP: a page's fetch would be held to the page's origin). */
-function answers(port: number): Promise<boolean> {
+/** Whether `folder`'s Friday answers on `port` yet (Node's own HTTP: a page's fetch would be held to the page's origin). */
+function answers(port: number, folder: string): Promise<boolean> {
   return new Promise((done) => {
-    const asked = get({ host: "127.0.0.1", port, path: "/api/q/status", timeout: 2000 }, (r) => (r.resume(), done(r.statusCode === 200)))
+    const asked = get({ host: "127.0.0.1", port, path: "/api/q/status", timeout: 2000 }, (r) => {
+      let said = ""
+      r.on("data", (d: Buffer) => (said += d.toString()))
+      r.on("end", () => done(r.statusCode === 200 && path.basename((JSON.parse(said) as { data_dir: string }).data_dir) === path.basename(folder)))
+    })
     asked.on("error", () => done(false))
     asked.on("timeout", () => (asked.destroy(), done(false)))
   })
