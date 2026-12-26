@@ -5,15 +5,14 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import type { TestProject } from "vitest/node"
-import { freePort, SCREEN_ZONE, serve, shiftToThursday, stop, sweepCopies } from "./server"
+import { SCREEN_ZONE, serve, shiftToThursday, stop, sweepCopies } from "./server"
 
 export default async function setup(project: TestProject) {
   const run = `${process.pid}${Date.now().toString(36)}` // this run's copies are named for it (sweepCopies)
   process.env.TZ = SCREEN_ZONE // 25 Nov: Thursday's 2pm is Alex's, and every file's page runs in his zone (server.ts)
   const folder = mkdtempSync(path.join(tmpdir(), "friday-sample-"))
-  const port = await freePort()
   const shiftMinutes = shiftToThursday() // one shift for the whole run: the server and every file's page agree
-  const server = await serve(folder, port, 240, shiftMinutes)
+  const { child: server, port } = await serve(folder, { seconds: 240, shiftMinutes })
   const base = `http://127.0.0.1:${port}`
   type Settings = { time?: { timezone?: string } }
   const zone = ((await (await fetch(`${base}/api/q/settings`)).json()) as Settings).time?.timezone
