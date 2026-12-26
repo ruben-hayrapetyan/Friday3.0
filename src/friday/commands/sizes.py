@@ -14,11 +14,15 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from friday.commands.registry import run
+from friday.core import numbers
 from friday.core.db import rows
 from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.estimate.instructions import work_in
 from friday.estimate.size import size_of
+from friday.planner.store import kv_get, kv_set
+
+SIZES = "sizes_of"  # kv: by device, the size of each to-do whose instructions it read, for the others
 
 
 @dataclass(frozen=True)
@@ -112,13 +116,34 @@ def size_there(conn: sqlite3.Connection, item_id: int | None) -> dict[str, float
     if not item_id:
         return {}
     found = conn.execute(f"SELECT r.counted {BROUGHT} AND i.id = ? ORDER BY s.id DESC", [item_id])
-    return next((size for (counted,) in found if (size := kept(counted).size)), {})
+    read_here = next((size for (counted,) in found if (size := kept(counted).size)), {})
+    return read_here or read_elsewhere(conn).get(item_id, {})
 
 
 def sizes_there(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, float]]:
     """`size_there` of every to-do whose instructions say, finished ones too: lengths are learned from those."""
+    return read_elsewhere(conn, user_id) | sizes_here(conn, user_id)
+
+
+def sizes_here(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, float]]:
     found = conn.execute(f"SELECT i.id, r.counted {BROUGHT} AND i.user_id = ? ORDER BY s.id", [user_id])
     return {item_id: size for item_id, counted in found if (size := kept(counted).size)}
+
+
+def read_elsewhere(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, dict[str, float]]:
+    """The sizes another device of yours read (26 Dec, change 1: a phone's page has no Canvas, and guessed two hours for
+    what the laptop knew was five)."""
+    said = kv_get(conn, SIZES, {}, user_id) or {}
+    return {int(item_id): size for device in sorted(said, key=int) for item_id, size in said[device].items()}
+
+
+def tell_sizes(conn: sqlite3.Connection, user_id: int = 1) -> None:
+    """The sizes this device read, for the others: written where they aren't so yet. Each says only its own: of two
+    computers that read one assignment at different times, neither writes over the other's."""
+    mine, said = str(numbers.device(conn)), kv_get(conn, SIZES, {}, user_id) or {}
+    here = {str(item_id): size for item_id, size in sorted(sizes_here(conn, user_id).items())}
+    if here != said.get(mine, {}):
+        kv_set(conn, SIZES, {k: v for k, v in (said | {mine: here}).items() if v}, user_id)
 
 
 def decide_again(conn: sqlite3.Connection, now_utc: int, user_id: int) -> int:

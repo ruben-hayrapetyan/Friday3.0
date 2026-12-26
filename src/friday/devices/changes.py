@@ -67,8 +67,9 @@ CHOSEN = frozenset({
     "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept",
     "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "plan_calendars", "pointless_archived",
     "project_options", "project_order", "project_rest", "rule_readings", "rule_wins", "rules_held",
-    "rules_learned_free", "series_calendars", "setup_done", "sleep_skipped", "step_waits", "steps_any_time",
-    "suggestions_restored", "terms_accepted", "tips_closed", "tour_offered", "week_notes", "went_back",
+    "rules_learned_free", "series_calendars", "setup_done", "sizes_of", "sleep_skipped", "step_waits",
+    "steps_any_time", "suggestions_restored", "terms_accepted", "tips_closed", "tour_offered", "week_notes",
+    "went_back",
 })  # fmt: skip
 # Settings of one device: what runs it, and what it's connected to
 OWN = frozenset({

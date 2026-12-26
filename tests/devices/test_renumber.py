@@ -186,6 +186,7 @@ KEPT = {
     "rules_learned_free": f'["you:project:{ITEM}:early"]',
     "series_calendars": f'{{"{SERIES}": "Classes@group"}}',
     "set_aside_twins": f'{{"{SUGGESTION}": {SUGGESTION}}}',
+    "sizes_of": f'{{"7": {{"{ITEM}": {{"problems": 20}}}}}}',
     "step_waits": f'{{"{ITEM}": [{ITEM}]}}',
     "steps_any_time": f"[{ITEM}]",
     "suggestions_restored": f"[{SUGGESTION}]",
