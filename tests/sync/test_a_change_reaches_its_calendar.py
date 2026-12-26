@@ -710,3 +710,26 @@ def test_and_while_that_one_doesnt_answer_it_waits(app: App) -> None:
     google.events = asked  # type: ignore[method-assign]
     assert write_events(app.conn, app.now_utc + 5, google=google) == 1
     assert (there(google), there(google, "Work@group")) == ({}, {"Dentist (Dr. Lee)": "2026-10-22T14:00"})
+
+
+@pytest.mark.parametrize("change", [{"location": "Room 18"}, {"alert_min": 30}, {"title": "Chess finals"}])
+def test_one_you_had_already_changed_in_google_then_here(app: App, change: dict[str, Any]) -> None:
+    """You wrote it down in Friday before your calendar had it, so what was read there was set aside as the one you had
+    (26 Dec: what it said was forgotten once Google's time was taken, and a place added here never went there)."""
+    google = google_with(app)
+    app.do("add", title="Chess club", when="fixed", start="2026-10-24T19:00", end="2026-10-24T20:00", calendar="")
+    google.calendars_by_id[CAL].append(event("c1", "Chess club", "2026-10-24T19:00", "2026-10-24T20:00"))
+    read(app, google, 60)
+    google.calendars_by_id[CAL][-1] |= {
+        "start": {"dateTime": "2026-10-24T18:00:00-04:00"}, "end": {"dateTime": "2026-10-24T19:00:00-04:00"},
+    }  # fmt: skip
+    read(app, google, 120)
+    (chess,) = [i for i in app.table("items") if i["title"] == "Chess club"]
+    assert chess["start_utc"] == "2026-10-24T22:00Z"
+    app.do("edit", id=chess["id"], **change)
+    write_events(app.conn, app.now_utc + 121, google=google)
+    now = google.calendars_by_id[CAL][-1]
+    alerts = [r["minutes"] for r in (now.get("reminders") or {}).get("overrides", [])]
+    said = {"title": now["summary"], "location": now.get("location"), "alert_min": alerts[0] if alerts else None}
+    assert {k: said[k] for k in change} == change
+    assert now["start"]["dateTime"] == "2026-10-24T18:00:00-04:00"
