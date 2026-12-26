@@ -357,9 +357,44 @@ func menuBarTests() {
 
     test("Pause and Done in the menu bar are for the timer it names (23 Dec)") {
         // you switch to Reading on your phone; for five seconds the menu still says Essay, and Done marked Reading done
-        check(MenuBarTimer.stopping(was, done: true) as NSDictionary == ["id": 7, "done": true], "done")
-        check(MenuBarTimer.stopping(was, done: false) as NSDictionary == ["id": 7], "pause")
+        check(MenuBarTimer.stopping(7, done: true) as NSDictionary == ["id": 7, "done": true], "done")
+        check(MenuBarTimer.stopping(7, done: false) as NSDictionary == ["id": 7], "pause")
         check(MenuBarTimer.stopping(nil, done: false).isEmpty, "none known: the last started, as before")
+        check(MenuBarTimer.rows(was) == [.pause(7), .done(7), .line, .open], "one alone: the menu as it was")
+        check(MenuBarTimer.rows(was) != MenuBarTimer.rows(.init(id: 8, title: "Essay", elapsed: 55)), "another of that name: built again")
+    }
+
+    test("several timed at once: each under its own name, with its own Pause and Done (27 Dec)") {
+        // a user: "you should be able to choose which task to "pause" or check off "done" for when timing multiple at once"
+        let status: [String: Any] = ["timer": ["item_id": 7, "title": "Problem set 4", "elapsed_s": 737], "alongside": [
+            ["item_id": 9, "title": "Listen to the lecture", "elapsed_s": 3737], ["item_id": 8, "title": "Laundry", "elapsed_s": 1482]]]
+        guard case .show(let now) = look(status, nil, nil) else { return check(false, "shown") }
+        check(MenuBarTimer.rows(now) == [.named(7), .pause(7), .done(7), .line, .named(8), .pause(8), .done(8), .line,
+                                         .named(9), .pause(9), .done(9), .line, .open], "the one started last first: \(MenuBarTimer.rows(now))")
+        onMain {
+            let timer = MenuBarTimer()
+            let menu = NSMenu()
+            timer.fill(menu, now, after: 3)
+            let said = menu.items.filter { !$0.isSeparatorItem }.map { ($0.attributedTitle?.string ?? $0.title).replacingOccurrences(of: "\t", with: " ") }
+            check(said == ["Problem set 4 12:20", "Pause", "Done", "Laundry 24:45", "Pause", "Done", "Listen to the lecture 1:02:20", "Pause", "Done",
+                           "Open Friday"], "\(said)")
+            let ids = menu.items.filter { $0.title == "Done" }.map { $0.representedObject as? Int }
+            check(ids == [7, 8, 9], "each is for the one it's under: \(ids)")
+            let heard = menu.items.filter { $0.title == "Pause" }.map { $0.accessibilityLabel() ?? "" }
+            check(heard == ["Pause Problem set 4", "Pause Laundry", "Pause Listen to the lecture"], "and VoiceOver says which: \(heard)")
+            check(menu.items.filter { $0.attributedTitle != nil }.allSatisfy { $0.action == nil }, "a name isn't pressed")
+
+            let first = menu.items[4]
+            timer.fill(menu, now, after: 4)
+            check(menu.items[4] === first && first.attributedTitle?.string == "Laundry\t24:46", "a second on: the same items, so an open menu stays as it is")
+            guard case .show(let two) = look(["timer": status["timer"]!, "alongside": [["item_id": 8, "title": "Laundry", "elapsed_s": 1490]]], nil, now)
+            else { return check(false, "shown") }
+            timer.fill(menu, two, after: 0)
+            check(menu.items.filter { $0.title == "Done" }.map { $0.representedObject as? Int } == [7, 8], "one stopped: the rest")
+            guard case .show(let one) = look(["timer": status["timer"]!, "alongside": []], nil, two) else { return check(false, "shown") }
+            timer.fill(menu, one, after: 0)
+            check(menu.items.map(\.title) == ["Pause", "Done", "", "Open Friday"], "one left: as it always was \(menu.items.map(\.title))")
+        }
     }
 
     test("Open Friday in the menu bar brings the window back however it went (24 Dec)") {
@@ -381,7 +416,8 @@ func menuBarTests() {
 
     test("the menu bar says when more is timed beside it (23 Dec)") {
         let two = look(["timer": timer, "alongside": [["item_id": 8], ["item_id": 9]]], essay, nil)
-        check(two == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120, more: 2)), "\(two)")
+        let others = [MenuBarTimer.Other(id: 9, title: "Timing", elapsed: 0), .init(id: 8, title: "Timing", elapsed: 0)]
+        check(two == .show(.init(id: 7, title: "Essay", elapsed: 60, before: 30, length: 120, others: others)), "\(two)")
         check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 2) == "● Essay 1:02 +2", MenuBarTimer.label(title: "Essay", seconds: 62, more: 2))
         check(MenuBarTimer.words(title: "Essay", seconds: 62, more: 1) == "Essay 1:02 +1", "beside the ring")
         check(MenuBarTimer.label(title: "Essay", seconds: 62, more: 0) == "● Essay 1:02", "alone: as before")
