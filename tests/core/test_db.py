@@ -706,7 +706,8 @@ def test_migration_62_leaves_a_friday_on_its_own_as_it_was(tmp_path: Path, monke
     old.close()
     conn = connect(path)
     assert schema_version(conn) == 62
-    assert [tuple(r) for r in conn.execute("SELECT * FROM event_writes")] == [(*r, None, None) for r in before]  # whose it is, what it took
+    # whose it is and what it took: nothing yet
+    assert [tuple(r) for r in conn.execute("SELECT * FROM event_writes")] == [(*r, None, None) for r in before]
     for table in ("numbered", "in_step", "touched", "event_places", "cards"):
         assert rows(conn, f"SELECT * FROM {table}") == []
     assert [r["name"] for r in rows(conn, "SELECT * FROM among")] == ["own"]  # what its new events' ids are made of
