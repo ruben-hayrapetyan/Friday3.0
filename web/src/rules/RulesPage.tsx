@@ -15,6 +15,8 @@ import { applyActions } from "@/dialogs/AskClaude"
 import { waiting } from "@/dialogs/asking"
 import { asOne, runCommand, takeBack, undoAll, useCommand } from "@/hooks/useCommand"
 import { useStatus } from "@/hooks/queries"
+import { AI_HERE, PRESS } from "@/host"
+import { IN_THE_APP } from "@/api/wire"
 import { useInbox } from "@/inbox/InboxPage"
 import { spoken } from "@/lib/aiName"
 import { Fields, type Reading, type TypedIn } from "./Fields"
@@ -98,7 +100,7 @@ export function RulesPage() {
             <div data-tour="week-paces" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0 4px" }}>
               <span style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
                 <span style={{ fontWeight: 500 }}>Your week</span>
-                <span className="fr-kicker">Days that go easier or harder, every week. Click a day to change it.</span>
+                <span className="fr-kicker">Days that go easier or harder, every week. {PRESS} a day to change it.</span>
               </span>
               <WeekPaces />
             </div>
@@ -186,7 +188,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   const box = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const yours = editing?.rule.words != null ? editing.rule : null
-  const ai = (!!llm?.ready || demo) && !none && !yours // an AI that can be asked (whichever is chosen); it adds, so not in an edit
+  const ai = AI_HERE && (!!llm?.ready || demo) && !none && !yours // an AI that can be asked (whichever is chosen); it adds, so not in an edit
   // the AI's answer waited on: typing, clearing or opening an edit stops it, so one for other words never shows under
   // these (23 Dec, the audit: ↩ then added the old sentence's rules)
   const wait = useRef<AbortController | null>(null)
@@ -228,6 +230,11 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   })
   const preview = readingQuery.data
   const current = !readingQuery.isPlaceholderData && settled === typed // the reading shown is of the words as typed
+  // on a phone, what Friday read would be under the keyboard: brought up as it comes
+  const read = !!text.trim() && !!preview
+  useEffect(() => {
+    if (read && layout.phone) box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" })
+  }, [read, layout.phone])
   const add = useCommand("rule_add", { label: (o) => o.result.message ?? "Added" })
   const save = useRuleCommand("rule_edit", (o) => o.result.message ?? "Saved")
   const notes = useNotes()
@@ -366,6 +373,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
           </button>
         </span>
       )}
+      {IN_THE_APP && text.trim() && !preview && !unanswered && <span className="fr-kicker" style={{ marginLeft: 28 }}>Your Mac is reading it…</span>}
       {text.trim() && preview ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", marginLeft: 28, borderRadius: "var(--radius-md)", background: "var(--color-surface)" }}>
           {claude ? (
@@ -388,6 +396,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
               <Icon name={ai ? "sparkle" : "question"} size={13} style={{ color: ai ? "var(--color-accent-300)" : undefined, flexShrink: 0, alignSelf: "center" }} />
               {ai ? (
                 <span>Friday can’t read this one itself. Press ↩ and {spoken(aiName)} will turn it into rules, shown here for you to check before anything changes.</span>
+              ) : !AI_HERE ? (
+                <span>Friday can’t read that as a rule yet. Say it another way, like the example in the box.</span>
               ) : (
                 <span>
                   Friday can’t read that as a rule yet, and no AI is set up to read it instead.{" "}
@@ -781,7 +791,7 @@ function Why({ rule, onAnswer }: { rule: RuleOut; onAnswer: (winner: string, los
             <span>{clash.said}</span>
           </span>
           {answered ? (
-            <span className="fr-kicker" style={{ marginLeft: 21 }}>{answered} Click it above to change it.</span>
+            <span className="fr-kicker" style={{ marginLeft: 21 }}>{answered} {PRESS} it above to change it.</span>
           ) : clash.ask ? (
             <>
               <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginLeft: 21 }}>

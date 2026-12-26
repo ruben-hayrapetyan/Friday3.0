@@ -8,7 +8,7 @@ import { useShell } from "@/shell/ShellContext"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
 import { H, Icon, useMenuClose } from "@/components/fr/controls"
-import { IN_PAGE } from "@/api/wire"
+import { IN_PAGE, IN_THE_APP } from "@/api/wire"
 import { isHere, useCanHaveOthers } from "@/host"
 import { useStatus } from "@/hooks/queries"
 import { useMenuPlace } from "@/lib/menuPlace"
@@ -46,7 +46,7 @@ const SECTIONS = [
 ].filter((s) => isHere(s.id))
 
 const LAST = "friday.settings.section"
-const FIRST = IN_PAGE ? "appearance" : "integrations" // the first visit is to connect calendars and mail
+const FIRST = isHere("integrations") && !IN_PAGE ? "integrations" : "appearance" // the first visit is to connect calendars and mail
 
 /** The section you were last on, `instead` of one that isn't here. */
 function remembered(instead?: string): string {
@@ -94,12 +94,17 @@ export function SettingsPage() {
         <span className="fr-h fr-title">Settings</span>
         <span className="fr-head-note" style={{ color: "var(--color-neutral-500)" }}>Changes apply right away</span>
         <div style={{ flex: 1 }} />
-        <SetupAnswers onAll={() => setDialog("setup")} />
-        {/* named itself: its words go where the head is narrow (24 Dec, the audit: a button with no name there) */}
-        <button className="btn btn-secondary" onClick={() => navigate("/")} aria-label="Back to plan" title="Back to plan">
-          <Icon name="arrow-left" size={15} />
-          <span className="fr-head-note">Back to plan</span>
-        </button>
+        {/* the app's own back button leads out of them there, and Setup's questions are the Mac's */}
+        {!IN_THE_APP && (
+          <>
+            <SetupAnswers onAll={() => setDialog("setup")} />
+            {/* named itself: its words go where the head is narrow (24 Dec, the audit: a button with no name there) */}
+            <button className="btn btn-secondary" onClick={() => navigate("/")} aria-label="Back to plan" title="Back to plan">
+              <Icon name="arrow-left" size={15} />
+              <span className="fr-head-note">Back to plan</span>
+            </button>
+          </>
+        )}
       </div>
       <div className="fr-panel" style={{ display: "grid", ...(tight ? { gridTemplateRows: "auto minmax(0,1fr)" } : { gridTemplateColumns: "208px minmax(0,1fr)", gridTemplateRows: "minmax(0,1fr)" }), overflow: "hidden" }}>
         <nav className="fr-scroll-column"
@@ -147,6 +152,11 @@ export function SettingsPage() {
               </div>
             )}
             <Page />
+            {IN_THE_APP && (
+              <span className="fr-kicker" style={{ padding: "18px 0", textWrap: "pretty" }}>
+                Integrations, shortcuts, updates and the rest of Friday’s settings are in Friday on your Mac.
+              </span>
+            )}
           </div>
         </div>
       </div>

@@ -2686,6 +2686,41 @@ await test("the pages behind the eye: what's done while a trip is on its way goe
     check(trips == 2 && did == ["area_edit", "undo"] && asked == ["/api/q/areas"], "together, in order: \(did) \(asked)")
 }
 
+await test("the pages behind the eye: a rule read as it's typed is asked for once, never kept (26 Dec)") {
+    let keep = MemoryPages()
+    let (p, mac) = await pages(keep)
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    let read = await p.look("/api/q/rule_read?text=no", keeping: false)
+    check(read.status == 200 && keep.kept?.answers.isEmpty == true, "answered, not kept: \(read)")
+    _ = await p.change("rule_add", ["text": "no"])
+    let asked = await mac.paths(1)
+    check(asked.isEmpty, "nor asked again with what's changed: \(asked)")
+    _ = await p.look("/api/q/rule_read?text=no", keeping: false)
+    let trips = await mac.trips.count
+    check(trips == 3, "the same words typed again: read again")
+}
+
+await test("a link of a page's opens the app's own: the day, the to-do, its card once the pages have gone (26 Dec)") {
+    let place = await Place()
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let todo = s.todos[0]
+    await MainActor.run { place.choosing = true; place.tab = .calendar }
+    await place.go(to: "/todo?item=\(todo.id)", s, today: "2026-10-19", after: 0)
+    let (choosing, tab) = await (place.choosing, place.tab)
+    check(!choosing && tab == .todo, "To-do, the eye closed")
+    check(await soon { place.todo?.id == todo.id }, "its card")
+    await place.go(to: "/?day=2026-10-21", s, today: "2026-10-19", after: 0)
+    let (day, there, card) = await (place.day, place.tab, place.todo)
+    check(day == "2026-10-21" && there == .calendar && card == nil, "that day on the calendar: \(String(describing: day))")
+    await place.go(to: "/inbox", s, today: "2026-10-19", after: 0)
+    let inbox = await place.tab
+    check(inbox == .inbox, "the Inbox")
+    await place.go(to: "/todo?item=999999", s, today: "2026-10-19", after: 0)
+    let gone = await (place.tab, place.todo)
+    check(gone.0 == .todo && gone.1 == nil, "one that's gone: the list")
+}
+
 await test("the pages behind the eye: with your Mac asleep a change says so and what's kept stays, with its time (26 Dec)") {
     let keep = MemoryPages()
     let (p, mac) = await pages(keep)

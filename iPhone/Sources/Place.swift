@@ -52,6 +52,28 @@ final class Place: ObservableObject {
         }
     }
 
+    /// A link of the pages behind the eye to a place of the app's own ("/?day=2026-12-28", "/todo?item=5"): there, with the
+    /// eye closed. A to-do's card comes once that has gone, `after` it: iOS shows one sheet at a time.
+    func go(to link: String, _ s: Snapshot?, today: String, after: Double = 0.6) {
+        uncover()
+        let parts = URLComponents(string: link)
+        let given = { (name: String) in parts?.queryItems?.first { $0.name == name }?.value }
+        switch parts?.path {
+        case "/todo":
+            tab = .todo
+            guard let card = given("item").flatMap(Int.init).flatMap({ id in s?.todos.first { $0.id == id } }) else { return }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                todo = card
+            }
+        case "/inbox": tab = .inbox
+        case "/body" where s?.mealsSleepTab != nil: tab = .mealsSleep
+        default:
+            tab = .calendar
+            if let day = given("day") { show(day, today: today) }
+        }
+    }
+
     /// Today is `today` now: a day chosen before it, come or gone by since, is let go (Day.still).
     func turned(to today: String) {
         let still = Day.still(day, chosenOn: chosenOn ?? today, today: today)

@@ -97,12 +97,14 @@ final class FileKeep: PhoneKeep {
     init(url: URL) { self.url = url }
 
     /// The file for one zone (iCloud's, or a test's stand-in): a phone's tests never read its real one.
-    static func named(_ key: String) -> FileKeep? {
+    static func named(_ key: String) -> FileKeep? { url("friday-phone", key).map(FileKeep.init(url:)) }
+
+    static func url(_ what: String, _ key: String) -> URL? {
         guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = key.map { $0.isLetter || $0.isNumber ? $0 : "-" }
-        return FileKeep(url: folder.appendingPathComponent("friday-phone-\(String(safe)).json"))
+        return folder.appendingPathComponent("\(what)-\(String(safe)).json")
     }
 
     func load() -> Kept? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
@@ -187,6 +189,9 @@ final class Phone: ObservableObject {
         await self?.ask("page", input, within: Pages.patience) ?? .unanswered
     }
     private let keptPages: PagesKeep?
+
+    /// The eye opened: its pages asked for before one is opened.
+    func warmPages(today: String) { pages.warm(for: mac, today: today) }
 
     init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil, pages: PagesKeep? = nil) {
         self.store = store

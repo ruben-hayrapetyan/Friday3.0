@@ -4,7 +4,8 @@ import { QueryClient } from "@tanstack/react-query"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { CouldNotStart, FROM_THE_BUILD, setWire, THE_SERVER } from "@/api/wire"
-import { Friday, READS } from "./App"
+import { Friday } from "./App"
+import { READS } from "./api/wire"
 import { friday, openFriday } from "@/test/friday"
 
 const real = () => globalThis.fetch

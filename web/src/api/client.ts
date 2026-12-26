@@ -2,7 +2,7 @@
 
 import { noteResponse } from "./offline"
 import type { components, operations } from "./schema"
-import { ask } from "./wire"
+import { ask, IN_THE_APP } from "./wire"
 
 export type Schemas = components["schemas"]
 type Ops = operations
@@ -123,6 +123,7 @@ export function laneOf(name: string, body?: unknown): Lane {
 }
 
 async function inTurn<T>(lane: Lane, read: () => Promise<T>): Promise<T> {
+  if (IN_THE_APP) return read() // all together, in one trip to your Mac
   if (reading[lane] >= AT_ONCE[lane]) await new Promise<void>((go) => waitingReads[lane].push(go))
   reading[lane]++
   try {

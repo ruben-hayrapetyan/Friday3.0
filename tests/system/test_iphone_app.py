@@ -265,3 +265,15 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
     taken = {"9-did", "9-now", "9-card", "9-calendars", "9-moved", "10-meals-sleep", "11-not-going", "11-moved",
              "11-handles", "11-locked", "11-new-at"}  # fmt: skip
     assert {p.stem for p in shots.glob("*.png")} >= taken
+
+
+def test_the_macs_own_pages_are_behind_the_phones_eye(world: World, app: tuple[str, Path], shots: Path) -> None:
+    """26 Dec, the user, of Projects, Rules, Insights and Settings: "Behind the eye, top left. don't show this without a
+    mac". Each opens as on the Mac, and a rule added there is on the Mac, once, as the phone's."""
+    friday_port, *_ = world
+    screen_tests(app, world, "FridayPhonePagesTests", shots)
+    rules = [r["sentence"] for r in ask(friday_port, "rules")]  # type: ignore[union-attr,index]
+    late = [r for r in rules if "9pm" in r and "Friday" in r]
+    assert len(late) == 1, rules
+    assert {p.stem for p in shots.glob("*.png")} >= {"9-eye", "9-projects", "9-rules", "9-insights", "9-settings",
+                                                     "9b-rule-read", "9b-rule-added"}  # fmt: skip

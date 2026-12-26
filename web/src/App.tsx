@@ -1,24 +1,18 @@
-import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { HashRouter } from "react-router"
 import { useServerEvents } from "@/api/events"
-import { CouldNotStart, IN_PAGE } from "@/api/wire"
+import { CouldNotStart, IN_PAGE, READS } from "@/api/wire"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
+import { Notice } from "@/components/Notice"
 import { Toasts } from "@/components/Toasts"
-import { readStatus, useCalendar, useSettings } from "@/hooks/queries"
-import { nowMin } from "@/hooks/useClock"
+import { useClockSetting, useDayStart, useToday } from "@/hooks/following"
+import { readStatus } from "@/hooks/queries"
 import { useOnLinux } from "@/host"
-import { setClock } from "@/lib/clock"
-import { setDayStart } from "@/lib/dayStart"
-import { fromMin } from "@/lib/time"
 import { Shell } from "@/shell/Shell"
 import { ShellProvider } from "@/shell/ShellContext"
 import { TermsGate, useTerms } from "@/terms/TermsGate"
 import { LookProvider } from "@/theme/LookProvider"
 
-/** How every read is made. `networkMode`: Friday's server is on this computer, so no Wi-Fi is no reason to wait (23 Dec,
- * the audit: with none, every read stopped, and a page showed nothing new and never finished loading). */
-export const READS = { staleTime: 30_000, retry: 1, networkMode: "always" } as const
 export const client = new QueryClient({ defaultOptions: { queries: READS } })
 
 export default function App() {
@@ -41,20 +35,6 @@ export function Friday({ client }: { client: QueryClient }) {
       </Toasts>
     </QueryClientProvider>
   )
-}
-
-/** Your day start, given to the helpers that place things by day (lib/dayStart.ts): set while rendering, so what
- * draws below already follows it. */
-export function useDayStart(): void {
-  const settings = useSettings().data as Record<string, { day_start?: string }> | undefined
-  setDayStart(settings?.time?.day_start)
-}
-
-/** Your clock, given to the helpers that write times (lib/clock.ts): set while rendering, as the day start is, so a
- * change of clock shows on everything drawn below at once. */
-export function useClockSetting(): void {
-  const settings = useSettings().data as { clock?: unknown } | undefined
-  setClock(settings?.clock)
 }
 
 function Root() {
@@ -101,30 +81,4 @@ function useStatusUntilReady() {
     queryFn: readStatus,
     refetchInterval: (q) => (q.state.status === "success" && q.state.data?.ready ? false : ASK_AGAIN_MS),
   })
-}
-
-/** The planning date, which starts at `day_start`, as the server counts it. Asked again every few minutes and when
- * the window comes back: read only when the calendar was, a Friday left open overnight stayed on yesterday past
- * day_start until something changed (audit, 12 Nov). */
-export function useToday(): string {
-  const [today, setToday] = useState(() => fromMin(nowMin()).slice(0, 10))
-  const calendar = useCalendar(today, 1).data
-  const client = useQueryClient()
-  useEffect(() => {
-    if (calendar && calendar.today !== today) setToday(calendar.today)
-  }, [calendar, today])
-  useEffect(() => {
-    const ask = () => void client.invalidateQueries({ queryKey: ["calendar", today, 1], exact: true })
-    const back = () => document.visibilityState === "visible" && ask()
-    const every = window.setInterval(ask, TODAY_EVERY)
-    document.addEventListener("visibilitychange", back)
-    return () => (window.clearInterval(every), document.removeEventListener("visibilitychange", back))
-  }, [client, today])
-  return today
-}
-
-export const TODAY_EVERY = 5 * 60_000
-
-function Notice({ children }: { children: React.ReactNode }) {
-  return <main style={{ display: "grid", placeItems: "center", height: "100vh", color: "var(--color-neutral-400)" }}>{children}</main>
 }

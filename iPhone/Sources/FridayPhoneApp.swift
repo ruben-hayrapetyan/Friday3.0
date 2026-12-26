@@ -4,7 +4,8 @@ import SwiftUI
 import UserNotifications
 
 /// Friday on your iPhone (C94, C142–C145): what Friday on your Mac plans, and the few changes made on the go: add a
-/// to-do or an event, the timer, done, skip, the Inbox's answers. Planning, rules and settings stay on the Mac.
+/// to-do or an event, the timer, done, skip, the Inbox's answers; and, behind the eye, its projects, rules, insights and
+/// settings (Pages.swift). Planning stays on the Mac.
 ///
 /// It reads the zone your Mac shares through your iCloud (CloudZone.swift), woken by iCloud's silent push when the Mac
 /// saves something, and every 20 seconds while open in case a push is late. Tests name the stand-in for iCloud
@@ -35,23 +36,26 @@ struct FridayPhoneApp: App {
         let store: RecordStore
         let cloud: CloudStore?
         let keep: FileKeep?  // what's kept between launches, for this zone alone
+        let pages: PagesFile?  // and what its pages were last told
         if let standIn = given["FRIDAY_STANDIN"] {
             store = URL(string: standIn).map(StandInStore.init(base:)) ?? NoZone()
             cloud = nil
             every = 2
             keep = standIn.isEmpty ? nil : FileKeep.named("standin-\(standIn)")
+            pages = standIn.isEmpty ? nil : PagesFile.named("standin-\(standIn)")
         } else {
             let name = given["FRIDAY_ZONE"] ?? CloudStore.zoneName
             store = CloudStore(zoneName: name)
             cloud = store as? CloudStore
             every = Double(given["FRIDAY_POLL_SECONDS"] ?? "") ?? 20
             keep = FileKeep.named("icloud-\(name)")
+            pages = PagesFile.named("icloud-\(name)")
         }
-        if given["FRIDAY_FRESH_VIEWS"] != nil, let keep {  // the screen tests: nothing kept from a run before
-            try? FileManager.default.removeItem(at: keep.url)
+        if given["FRIDAY_FRESH_VIEWS"] != nil {  // the screen tests: nothing kept from a run before
+            for url in [keep?.url, pages?.url].compactMap({ $0 }) { try? FileManager.default.removeItem(at: url) }
         }
         linked = !(store is NoZone)
-        let phone = Phone(store: store, keep: keep)
+        let phone = Phone(store: store, keep: keep, pages: pages)
         _phone = StateObject(wrappedValue: phone)
         if let cloud { phone.linkUp = { [weak phone] in await Self.linkUp(cloud, phone) } }
         Self.outside(phone)

@@ -59,6 +59,10 @@ once and sends) in `iPhone/test.sh`, run on the Mac against a real snapshot kept
 `tests/system/test_iphone_app.py` against the web screen tests' Friday (Alex's Thursday at 2pm, `tests/phone/demo.py
 --screen`) through the stand-in and the Mac's link, which then checks the Mac made each change once; and a look at
 its screenshots (SHOTS=folder). Both need the Mac (the simulator: Xcode, an iOS runtime, xcodegen): the Mac half.
+Its pages behind the eye (Projects, Rules, Insights, Settings) are web/'s, built by `iPhone/pages.sh`: their tests are the
+web's, and `web/src/app/Pages.screen.test.tsx` draws them as the app does; what they may send is held to their source by
+`tests/phone/pages.py`; what the app keeps and asks is in `iPhone/test.sh`; and `FridayPhonePagesTests` opens each in the
+simulator.
 Through your real iCloud (step 3), `tests/system/test_iphone_icloud.py`: the zone's contract (the one the stand-in
 holds, `--contract` in the e2e test) against CloudKit, and the phone in the simulator "Friday iPhone tests" (signed
 into your Apple ID) linked to a demo Friday by the Mac's link signed as Friday Test (`Mac/tools/PhoneLinkRound/

@@ -14,15 +14,32 @@ const WORKERS = Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2
 
 // Friday with no server, running inside the page (change 1): `vite build --mode page`, to a folder of its own.
 const IN_PAGE = "page";
+// Projects, Rules, Insights and Settings in the iPhone app (26 Dec): `vite build --mode phone`, run by iPhone/pages.sh,
+// from a start of its own (phone.html).
+const IN_THE_APP = "phone";
+
+/** Fonts as woff2 alone: every iPhone reads it, and the older kinds are 4 MB more in the app. */
+const onlyWoff2 = {
+  name: "friday-only-woff2",
+  generateBundle(_: unknown, files: Record<string, unknown>) {
+    for (const name of Object.keys(files)) if (/\.(woff|ttf|eot)$|Phosphor.*\.svg$/.test(name)) delete files[name];
+  },
+};
 
 export default defineConfig(({ mode }) => ({
-  build: mode === IN_PAGE ? { outDir: "dist-page" } : {},
+  build:
+    mode === IN_PAGE
+      ? { outDir: "dist-page" }
+      : mode === IN_THE_APP
+        ? { outDir: "../iPhone/Generated/Pages", emptyOutDir: true, copyPublicDir: false, rollupOptions: { input: "phone.html" } }
+        : {},
   plugins: [
     react(),
     tailwindcss(),
     mode === IN_PAGE && fridayInPage(),
+    mode === IN_THE_APP && onlyWoff2,
     // The installable app (DESIGN §18.11): our own service worker, given the list of built files to keep.
-    VitePWA({
+    mode !== IN_THE_APP && VitePWA({
       strategies: "injectManifest",
       srcDir: "src",
       filename: "sw.ts",

@@ -5,7 +5,7 @@
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
 import type { Block } from "./client"
-import { events, type Stream } from "./wire"
+import { events, IN_THE_APP, type Stream } from "./wire"
 
 export const GHOSTS = ["ghosts"] as const
 
@@ -62,8 +62,9 @@ const gathered = new Map<QueryClient, { keys: Set<string>; since: number }>()
 
 // While a change you made is on its way the page already shows it, so nothing is read again until Friday has it: a
 // read in between answers from before it (23 Dec, the audit: two to-dos ticked quickly, the second's tick flicked off
-// and on again when the first one's refresh came). Never for longer than HOLD_MS.
-export const HOLD_MS = 3000
+// and on again when the first one's refresh came). Never for longer than HOLD_MS: on the iPhone, for as long as the app
+// waits for your Mac (iPhone/Sources/Pages.swift patience).
+export const HOLD_MS = IN_THE_APP ? 45_000 : 3000
 const onTheirWay = new WeakMap<QueryClient, number>()
 
 /** A change shown before Friday has it; what this returns is called once Friday has answered. */

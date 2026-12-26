@@ -7,6 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 DERIVED="${1:-${TMPDIR:-/tmp}/friday-iphone-build}"
+./pages.sh  # first: the project lists its folder
 xcodegen generate --quiet
 xcodebuild build-for-testing -project FridayPhone.xcodeproj -scheme FridayPhone \
   -destination "generic/platform=iOS Simulator" -derivedDataPath "$DERIVED" -quiet >&2

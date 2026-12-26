@@ -135,7 +135,7 @@ struct CalendarView: View {
                             .accessibilityLabel("New event")
                     }
                 }
-                .sheet(isPresented: $place.choosing) { ShowSheet(s: s, today: today).presentationDetents([.medium, .large]) }
+                .sheet(isPresented: $place.choosing) { ShowSheet(s: s, today: today) }
                 .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])

@@ -23,9 +23,14 @@ struct ShowSheet: View {
     @Environment(\.dismiss) var dismiss
     let s: Snapshot
     let today: String
+    @State private var opened: [EyePage] = []
+    @State private var height = PresentationDetent.medium
+
+    /// Friday's pages (26 Dec, the user: "don't show this without a mac"): with a Mac whose Friday answers them.
+    private var pages: Bool { !phone.sample && s.pages == true }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $opened) {
             List {
                 Section {
                     Toggle(isOn: $store.showing.plan) {
@@ -54,6 +59,23 @@ struct ShowSheet: View {
                     }
                 } footer: {
                     Text("What the calendar draws. It never changes the plan.")
+                }
+                if pages {
+                    Section {
+                        ForEach(EyePage.allCases) { page in
+                            NavigationLink(value: page) {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(page.title).foregroundStyle(Look.ink)
+                                        Text(page.note).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } icon: { Image(systemName: page.icon).foregroundStyle(Look.accent) }
+                            }
+                            .accessibilityIdentifier("eye.\(page.rawValue)")
+                        }
+                    } header: {
+                        Text("Elsewhere in Friday").font(Look.head(.subheadline)).textCase(nil)
+                    }
                 }
                 Section {
                     calendarRow(name: "Only Friday", paint: nil, hint: "Events not saved to a calendar",
@@ -85,7 +107,11 @@ struct ShowSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+            .navigationDestination(for: EyePage.self) { PagesView(page: $0, pages: phone.pages, today: today) }
         }
+        .presentationDetents([.medium, .large], selection: $height)
+        .onChange(of: opened) { if !opened.isEmpty { height = .large } }
+        .onAppear { if pages { phone.warmPages(today: today) } }
     }
 
     /// A calendar, as Calendar's list has it: its paint as a ticked circle while it shows, an empty one while it doesn't.

@@ -24,8 +24,15 @@ targets:
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
       - path: ../Mac/Shared/Telling.swift  # what it tells you (21 Dec): the Mac app's notifications, the same here
       - path: ../Mac/Shared/TellingCenter.swift
+      - path: Generated/Pages  # Friday's own pages behind the eye, built from web/ by iPhone/pages.sh (26 Dec)
+        type: folder
+        buildPhase: resources
       - Resources  # the icon (the Mac's, drawn by iPhone/make-icon.sh) and the privacy manifest
       - Glances/Shared  # what the app and its glances share (20 Dec): the live timer, its Pause and Done, their views
+    preBuildScripts:
+      - name: Friday's pages are web/'s as it is now
+        script: '"$SRCROOT/pages.sh" --check'
+        basedOnDependencyAnalysis: false
     dependencies:
       - target: FridayGlances  # the widgets and the live timer, inside the app
     settings:

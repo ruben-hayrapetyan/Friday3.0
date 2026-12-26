@@ -6,6 +6,7 @@ import { useState } from "react"
 import { Menu, Seg } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { usePaces, useSettings } from "@/hooks/queries"
+import { PRESS } from "@/host"
 import { clockTime, dur } from "@/lib/format"
 import { useNavigate } from "react-router"
 import { bufferChoices, bufferLabel, useBuffers } from "./buffers"
@@ -106,7 +107,7 @@ export function Schedule() {
           size="big"
         />
       </Field>
-      <Field name="When a block passes and you didn’t time it or mark it" note={missed === "not_done" ? "Friday plans the work again and the Inbox doesn’t ask. Click a missed block if you did it after all." : "Friday counts it as done, and the Inbox asks how much you actually did."}>
+      <Field name="When a block passes and you didn’t time it or mark it" note={missed === "not_done" ? `Friday plans the work again and the Inbox doesn’t ask. ${PRESS} a missed block if you did it after all.` : "Friday counts it as done, and the Inbox asks how much you actually did."}>
         <Seg
           options={[
             { value: "not_done", label: "Plan it again" },

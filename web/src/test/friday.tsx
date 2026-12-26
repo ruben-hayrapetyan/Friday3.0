@@ -5,7 +5,8 @@ import { QueryClient } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { onTestFinished } from "vitest"
-import { Friday, READS } from "@/App"
+import { Friday } from "@/App"
+import { READS } from "@/api/wire"
 
 export { friday, sent } from "./setup"
 
