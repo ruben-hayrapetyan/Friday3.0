@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from friday.commands.registry import Ctx
+from friday.core.another import by_another
 from friday.core.db import one, rows
 from friday.core.settings import minutes_of
 from friday.core.time import format_local, format_utc, parse_utc, planning_date, to_local
@@ -259,17 +260,23 @@ def state(ctx: Ctx, found: list[Comparison], asked: list[str], rules: tuple[str,
     weeks: dict[int, list[int]] = defaultdict(list)
     for n, at in enumerate(asked):
         weeks[parse_utc(at) // (7 * 1440)].append(n)
+    seen = [
+        Week(*design([found[n] for n in weeks[week_no]], rules), 0, 0, checkin_in(ctx, week_no), None)
+        for week_no in sorted(weeks)
+    ]
+    return units_of(rules, seen, ctx.settings["learn"].state_gate_nats)
+
+
+@by_another
+def units_of(rules: tuple[str, ...], weeks: list[Week], gate: float) -> dict[str, Any]:
     model = StateModel(rules)
-    for week_no in sorted(weeks):
-        picked = [found[n] for n in weeks[week_no]]
-        x, weight = design(picked, rules)
-        week = Week(x, weight, 0, 0, checkin_in(ctx, week_no), None)
+    for week in weeks:
         model.score(week, model.predict_h(week.checkin, None), model.theta)
         model.add(week, iters=60)
     h = model.h[-1] if model.h else np.zeros(4)
     return {
         "h": [float(v) for v in h],
-        "on": model.units_on(ctx.settings["learn"].state_gate_nats),
+        "on": model.units_on(gate),
         "gain": round(model.gain, 2),
         "mood": model.mood(h),
     }

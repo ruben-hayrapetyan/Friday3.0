@@ -21,6 +21,7 @@ import traceback
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from functools import partial
 from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from friday.core import problems
+from friday.core.another import Work
 from friday.core.db import connect, joined
 from friday.notify.webhooks import fire
 from friday.planner.service import TRIAL, plan_snapshot, save_plan
@@ -55,15 +57,13 @@ def child(pipe: Connection, cancel_buffer: object, plugin_dir: Path) -> None:
         job = pipe.recv()
         if job is None:
             return
-        pipe.send(answer_to(*job, cancel))
+        pipe.send(answer_to(partial(plan_snapshot, *job, cancel)))
 
 
-def answer_to(
-    snapshot: Snapshot, warm: bool, cancel: np.ndarray | None, plan: Callable[..., Any] = plan_snapshot
-) -> tuple[str, Any]:
-    """Its plan, or what the solve raised, whatever it was: that's reported, and the worker lives on."""
+def answer_to(work: Work) -> tuple[str, Any]:
+    """The plan it makes, or what the solve raised, whatever it was: that's reported, and the worker lives on."""
     try:
-        return "plan", plan(snapshot, warm, cancel)
+        return "plan", work()
     except Exception:
         return "error", traceback.format_exc()
 

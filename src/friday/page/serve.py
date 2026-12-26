@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from functools import cache, cached_property
+from functools import cache, cached_property, partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -67,7 +67,7 @@ class Page:
     def __init__(self, db_path: Path, tell: Callable[[str, Any], None], clock: Callable[[], int] = server.wall_clock,
                  other: Other | None = None) -> None:  # fmt: skip
         """`other`: the page's worker that makes full plans; without one, a plan is made here when it's asked for."""
-        self.questions = Questions(self.generation, lambda job: self.supervising().lent().send(job, self.questions),
+        self.questions = Questions(self.generation, lambda work: self.supervising().lent().does(work, self.questions),
                                    lambda: self.supervising().spawn())  # fmt: skip
         self.looking = Questions(self.generation, lambda _: None, lambda: None)  # what Friday looks into by itself
         # one asked again with a plan made for it is asked at the same moment
@@ -87,8 +87,8 @@ class Page:
             return None
         with self.services.connection() as conn:
             self.planner.turn(conn)
-        if self.planner.idle() and (job := self.looking.needs()):  # with nothing of yours to plan
-            self.planner.reached.send(job, self.looking)
+        if self.planner.idle() and (work := self.looking.needs()):  # with nothing of yours to plan
+            self.planner.reached.does(work, self.looking)
         return self.planner.more_in()
 
     def planned(self, answer: bytes) -> float | None:
@@ -119,13 +119,14 @@ class Page:
             backups = self.services.db_path.parent / "backups"
             run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, without=PLANNING)
         if self.planner and not self.looking.waiting:
-            self.looking.ask(Question("jobs", self.look_into, lambda _: None, self.services.clock()))
+            for job in PLANNING:  # each with answers of its own: the first, done, isn't run again with the second
+                self.looking.ask(Question(job, partial(self.look_into, job), lambda _: None, self.services.clock()))
 
-    def look_into(self) -> None:
-        """The jobs that make plans of their own, for your Inbox."""
+    def look_into(self, job: str) -> None:
+        """One of the jobs that make plans of their own, for your Inbox."""
         with self.services.connection() as conn:
             backups = self.services.db_path.parent / "backups"
-            run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, only=PLANNING)
+            run_due(conn, self.services.clock(), self.services.hub, self.planner, backups, only=(job,))
 
     def to_save(self) -> str:
         """A copy of the whole week, for the browser to save as a file (Settings → Back up): where it is. (Not `copy`:

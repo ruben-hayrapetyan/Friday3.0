@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from friday.core.another import by_another
 from friday.core.time import format_local, to_local
 from friday.engine.construct import prepare_start
 from friday.engine.problem import NEVER_LEARNED
@@ -36,6 +37,7 @@ class DayVersion:
     templates: dict[str, float]  # hours inside each rule template (learn/proposals.py)
 
 
+@by_another
 def day_versions(snapshot: Snapshot, day: date, n: int = 6, seed: int = 0) -> list[DayVersion]:
     """The current plan's version of `day` and up to `n` sampled ones that differ from it. From the problem the plan
     was made from, each week's shares of long work included (23 Dec, the audit: without them the day was packed with

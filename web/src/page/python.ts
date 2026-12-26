@@ -1,7 +1,7 @@
 // The browser's Python with Friday's code in it: for the worker that runs Friday (worker.ts), and the one that makes its
 // full plans (planner.ts).
 import type { FileSystem } from "./files"
-import type { Search } from "./search"
+import { type Search, searchIn } from "./search"
 
 /** The browser's Python (web/get-pyodide.sh), as much of it as is used. */
 export type Python = {
@@ -14,15 +14,17 @@ export type Python = {
 }
 const LIBRARIES = ["numpy", "pydantic", "python-dateutil", "tzdata"]
 
-/** Python, with Friday's code where it's looked for; `more`: libraries besides those Friday itself needs. */
+/** Python, with Friday's code where it's looked for, and its search; `more`: libraries besides those Friday itself needs. */
 export async function openPython(...more: string[]): Promise<Python> {
   const at = `${self.location.origin}/pyodide/`
   const code = fetched("/friday.zip")
+  const search = fetched("/friday_search.wasm").then((bytes) => WebAssembly.instantiate(bytes))
   const { loadPyodide } = (await import(/* @vite-ignore */ `${at}pyodide.mjs`)) as { loadPyodide: (how: object) => Promise<Python> }
   const python = await loadPyodide({ indexURL: at, env: { HOME: "/home/friday", FRIDAY_CONFIG: "/nowhere" } })
   await python.loadPackage([...LIBRARIES, ...more], { messageCallback: () => undefined })
   python.unpackArchive(await code, "zip", { extractDir: "/friday" })
   python.runPython('import sys; sys.path.insert(0, "/friday")')
+  python.registerJsModule("friday_search", searchIn((await search).instance.exports))
   return python
 }
 

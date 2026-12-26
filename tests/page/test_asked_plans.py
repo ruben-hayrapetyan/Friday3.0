@@ -18,6 +18,7 @@ from friday.page.planner import solved
 from friday.page.serve import Page
 from friday.planner.store import generation
 from friday.server import worker
+from tests.page.conftest import with_scipy
 from tests.page.test_planner import Here
 
 
@@ -80,7 +81,8 @@ def here(tmp_path: Path, time: Any) -> Asking:
 def as_a_server_says(here: Asking, name: str, body: dict | None = None, how: str = "", kind: str = "q") -> Any:
     alone = Page(here.page.services.db_path, lambda *_: None, lambda: here.app.now_utc)
     sent = ("POST", json.dumps(body)) if body is not None else ("GET", None)
-    return json.loads(alone.answer(sent[0], f"/api/{kind}/{name}{how}", sent[1], {})[1])
+    with with_scipy():
+        return json.loads(alone.answer(sent[0], f"/api/{kind}/{name}{how}", sent[1], {})[1])
 
 
 def same(a: Any, b: Any) -> bool:
@@ -104,6 +106,17 @@ def test_it_says_what_a_server_says_once_the_plans_are_made(here: Asking, name: 
     ((status, said),) = here.said
     whatif.BEFORE.clear()
     assert status == 200 and same(said, as_a_server_says(here, name, body))
+
+
+def test_ways_to_plan_less_are_what_a_server_offers(here: Asking) -> None:
+    for title in ("poster", "slides", "report"):
+        here.do("add", title=title, duration_min=600)
+    days = "?start=2026-10-19&days=1"
+    here.app.at("2026-10-19T09:01")
+    assert here.later("lighten", how=days)
+    here.made()
+    ((status, said),) = here.said
+    assert status == 200 and said == as_a_server_says(here, "lighten", how=days)
 
 
 def test_a_preview_in_full_keeps_nothing_and_says_the_plan_it_would_make(here: Asking) -> None:
@@ -261,7 +274,7 @@ def test_what_friday_looks_into_at_night_it_looks_into_in_a_page(night: Asking) 
     settle(night)
     assert set(ran(night)) == {"questions", "clashes"} and all(at > before.get(n, "") for n, at in ran(night).items())
     found = night.ask("rule_clashes")
-    with connect(night.page.services.db_path) as conn:
+    with connect(night.page.services.db_path) as conn, with_scipy():
         find_clashes(conn, night.app.now_utc, 1)
     assert found and found == night.ask("rule_clashes"), "as a server finds"
 
@@ -287,6 +300,27 @@ def test_your_question_and_the_plan_kept_go_before_what_friday_looks_into(night:
     assert night.plans() == settle_plan + 1, "the kept plan next"
     settle(night)
     assert set(ran(night)) == {"questions", "clashes"}
+
+
+def test_your_answers_are_learned_from_in_a_page(night: Asking) -> None:
+    """Two ways your tomorrow could go, for your Inbox: asked, answered, and weighed with the evening's review."""
+    night.do("settings_set", key="learn", value={"state_inference": "on"})
+    for text in ("essay due wed 17:00 ~3h", "reading due wed ~2h", "laundry ~1h", "gym ~1h"):
+        night.do("add", text=text)
+    night.app.now_utc += 60
+    night.page.minute()
+    settle(night)
+    asked = night.ask("questions")["comparisons"]
+    assert asked and all(q["a"] != q["b"] for q in asked)
+    for q in asked:
+        night.do("compare_answer", id=q["id"], answer="a")
+    night.app.at("2026-10-19T21:00")
+    if night.later("review_submit", {}, "c"):
+        night.made()
+    assert night.said.pop()[0] == 200
+    learned = night.ask("learning")
+    assert learned["suggested"] and learned["state"]["mood"] == "normal"
+    assert kept(night.app.conn, 1) == [], "nothing went wrong"
 
 
 def test_a_change_while_friday_looks_into_something_is_planned_at_once(night: Asking) -> None:

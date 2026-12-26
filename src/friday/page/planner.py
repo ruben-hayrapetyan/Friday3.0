@@ -4,9 +4,10 @@ the page's workers in the place of a process (web/src/page/planner.ts). Nothing 
 
 import pickle
 import time
+from functools import partial
 from typing import Any, Protocol
 
-from friday.planner.made import made
+from friday.core.another import Work
 from friday.planner.service import MAKING, plan_snapshot
 from friday.server.worker import Supervisor, answer_to
 
@@ -20,9 +21,9 @@ class Other(Protocol):
 
 
 def solved(job: bytes) -> bytes:
-    """In that worker: the plan of a week it was sent, or why there's none."""
-    number, asked, snapshot, warm = pickle.loads(job)
-    return pickle.dumps((number, answer_to(snapshot, warm, None, made if asked else plan_snapshot)))
+    """In that worker: the plan of a week it was sent, or the answer to other work, or why there's none."""
+    number, work = pickle.loads(job)
+    return pickle.dumps((number, answer_to(work)))
 
 
 class Hears(Protocol):
@@ -40,7 +41,7 @@ class Reached:
     def __init__(self, other: Other) -> None:
         self.other, self.alive, self.sent, self.said = other, False, 0, list[Any]()
         self.busy = False
-        self.answering: Hears | None = None  # whose plan it's making; None: the one Friday keeps
+        self.answering: Hears | None = None  # whose work it's doing; None: the one Friday keeps
 
     def begin(self) -> None:
         self.said.clear()
@@ -48,14 +49,18 @@ class Reached:
         self.other.begin()
         self.alive, self.busy = True, False
 
-    def send(self, job: tuple[Any, bool], answering: Hears | None = None) -> None:
+    def send(self, job: tuple[Any, bool]) -> None:
+        """The plan Friday keeps, of a week as it is now."""
+        self.does(partial(plan_snapshot, *job))
+
+    def does(self, work: Work, answering: Hears | None = None) -> None:
         """What's sent goes before what it's doing, which is ended: whoever sent that sends it again. `answering`:
         questions a plan is made for (page/asked.py)."""
         if self.busy:
             self.begin()
         self.sent += 1
         self.busy, self.answering = True, answering
-        self.other.solve(pickle.dumps((self.sent, answering is not None, *job)))
+        self.other.solve(pickle.dumps((self.sent, work)))
 
     def hear(self, answer: bytes) -> None:
         number, said = pickle.loads(answer)

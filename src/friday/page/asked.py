@@ -2,15 +2,14 @@
 which its Friday can't do and answer too, so what was asked stops where it needs a plan, the page's other worker makes
 it, and it's asked again from the start with the plan there; again for each plan it needs. Nothing it did the time
 before is kept (what changes your week is taken back when it stops), and it's the same moment each time, so it needs
-the same plans. A change of yours meanwhile, and it's asked of the week as it is now, from the first plan."""
+the same plans. A change of yours meanwhile, and it's asked of the week as it is now, from the first plan. Other work
+that isn't for the page's Friday to do (core/another.py) is asked for in the same way."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from friday.planner.assemble import AssembledPlan
-from friday.planner.made import ELSEWHERE
-from friday.planner.snapshot import Snapshot
+from friday.core.another import ANOTHER, Work
 
 DIED = "the page's other worker ended twice while it made a plan for this ({why})"
 
@@ -18,8 +17,8 @@ DIED = "the page's other worker ended twice while it made a plan for this ({why}
 class Unplanned(BaseException):
     """A plan is needed: what was asked goes no further. (Not an Exception: nothing on the way may take it for one.)"""
 
-    def __init__(self, snapshot: Snapshot, warm: bool) -> None:
-        self.job = (snapshot, warm)
+    def __init__(self, work: Work) -> None:
+        self.work = work
 
 
 class NotMade(Exception):
@@ -32,15 +31,15 @@ class Question:
     run: Callable[[], Any]  # its answer; stops at `Unplanned`
     done: Callable[[Any], None]  # told its answer
     now: int
-    plans: list[AssembledPlan | NotMade] = field(default_factory=list)  # made so far, in the order it needs them
+    plans: list[Any] = field(default_factory=list)  # made so far, in the order it needs them; or NotMade
     generation: int = -1  # the week they're of
     given: int = 0
-    job: tuple[Snapshot, bool] | None = None
+    work: Work | None = None
     died: bool = False
 
-    def plan(self, snapshot: Snapshot, warm: bool) -> AssembledPlan:
+    def plan(self, work: Work) -> Any:
         if self.given == len(self.plans):
-            raise Unplanned(snapshot, warm)
+            raise Unplanned(work)
         self.given += 1
         found = self.plans[self.given - 1]
         if isinstance(found, NotMade):
@@ -51,7 +50,7 @@ class Question:
 class Questions:
     """Those waiting for plans, the first of them the one plans are made for."""
 
-    def __init__(self, generation: Callable[[], int], send: Callable[[tuple[Snapshot, bool]], None],
+    def __init__(self, generation: Callable[[], int], send: Callable[[Work], None],
                  stop: Callable[[], None]) -> None:  # fmt: skip
         """`send`: a plan to make; `stop`: the one being made isn't wanted any more."""
         self.generation, self.send, self.stop = generation, send, stop
@@ -72,24 +71,24 @@ class Questions:
             question.generation = now
             question.plans.clear()
         question.given, self.now = 0, question.now
-        asked = ELSEWHERE.set(question.plan)
+        asked = ANOTHER.set(question.plan)
         try:
             said = question.run()
         except Unplanned as needs:
-            question.job = needs.job
+            question.work = needs.work
             return False
         finally:
-            ELSEWHERE.reset(asked)
+            ANOTHER.reset(asked)
             self.now = None
         question.done(said)
         return True
 
-    def needs(self) -> tuple[Snapshot, bool] | None:
-        return self.waiting[0].job if self.waiting else None
+    def needs(self) -> Work | None:
+        return self.waiting[0].work if self.waiting else None
 
     def go_on(self) -> None:
-        if job := self.needs():
-            self.send(job)
+        if work := self.needs():
+            self.send(work)
 
     def heard(self, kind: str, what: Any) -> None:
         """A plan for the first, or what its search raised."""

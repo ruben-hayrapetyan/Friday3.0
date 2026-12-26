@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from friday.api.types import BlockOut, ChangeOut, LateChange
+from friday.core.another import by_another
 from friday.core.calendars import fallback_level, rating_key
 from friday.core.dates import day_words
 from friday.core.items import Item
@@ -808,6 +809,7 @@ class LightenOption:
     side_effects: list[str]
 
 
+@by_another
 def lighten(snapshot: Snapshot, first: date, days: int) -> list[LightenOption]:
     """Ways to plan less in `days` days from `first` when they hold more than your usual (15 Nov: a client's Load
     ahead said a week held 1 h more than they could do, and its button opened what gives when work is late, which said
