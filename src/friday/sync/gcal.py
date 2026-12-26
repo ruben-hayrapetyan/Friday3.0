@@ -258,23 +258,37 @@ class Block:
     all_day: bool = False  # a break (19 Nov): `start` and `end` are dates, the end the day after the last
 
 
-def own_calendar(service: Any, calendar_id: str | None, tz: str) -> str:
-    """The "Friday" calendar, made again if you deleted it."""
-    if calendar_id:
-        try:
-            service.calendars().get(calendarId=calendar_id).execute()
-            return calendar_id
-        except HttpError as error:
-            if error.resp.status not in (404, 410):
-                raise
-    return service.calendars().insert(body={"summary": "Friday", "timeZone": tz}).execute()["id"]
+def has_calendar(service: Any, calendar_id: str) -> bool:
+    """Whether a calendar is there still: you may have deleted it in Google."""
+    try:
+        service.calendars().get(calendarId=calendar_id).execute()
+    except HttpError as error:
+        if error.resp.status not in (404, 410):
+            raise
+        return False
+    return True
 
 
-def publish(service: Any, calendar_id: str, blocks: list[Block], time_min: str) -> tuple[int, int, int]:
+def own_calendar(service: Any, tz: str) -> str:
+    """A "Friday" calendar, made for the plan."""
+    return str(service.calendars().insert(body={"summary": "Friday", "timeZone": tz}).execute()["id"])
+
+
+def empty(service: Any, calendar_id: str, time_min: str) -> None:
+    """The plan taken off a calendar of Friday's, from `time_min` on; one you've deleted has none."""
+    if has_calendar(service, calendar_id):
+        publish(service, calendar_id, [], time_min)
+
+
+def publish(
+    service: Any, calendar_id: str, blocks: list[Block], time_min: str, at_once: bool = False
+) -> tuple[int, int, int]:
     """Make the calendar from `time_min` on match the blocks; returns (created, changed, deleted).
-    Events changed or added in Google are overwritten: the calendar is a view of the plan."""
+    Events changed or added in Google are overwritten: the calendar is a view of the plan. `at_once`: another device of
+    yours may be putting the same plan there just now, so what's made here is looked at again, and of two of one block
+    the first by id stays, whichever of them looks."""
     have: dict[str | None, list[dict[str, Any]]] = {}
-    for e in events(service, calendar_id, time_min):
+    for e in sorted(events(service, calendar_id, time_min), key=lambda e: str(e["id"])):
         have.setdefault(e.get("extendedProperties", {}).get("private", {}).get(KEY), []).append(e)
     created = changed = 0
     api = service.events()
@@ -292,7 +306,10 @@ def publish(service: Any, calendar_id: str, blocks: list[Block], time_min: str) 
             changed += 1
     stale = [e for group in have.values() for e in group]
     for e in stale:
-        api.delete(calendarId=calendar_id, eventId=e["id"]).execute()
+        delete_event(service, calendar_id, e["id"])
+    if created and at_once:
+        again = publish(service, calendar_id, blocks, time_min)
+        return created + again[0], changed + again[1], len(stale) + again[2]
     return created, changed, len(stale)
 
 

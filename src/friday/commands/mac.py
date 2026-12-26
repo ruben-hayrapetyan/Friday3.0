@@ -51,7 +51,7 @@ from friday.commands.eventwrites import (
     saved,
 )
 from friday.commands.lastread import FIELDS, input_times, last_read
-from friday.commands.places import SENT_HERE
+from friday.commands.places import SENT_HERE, plan_calendars
 from friday.commands.registry import Ctx, command, query
 from friday.commands.taken_off import back_here, let_go, took, went_through, without
 from friday.commands.underway import finish, take, wait
@@ -591,7 +591,7 @@ def plans_copy(ctx: Ctx, calendars: list[MacCalendar]) -> set[str]:
     the Mac: called "Friday", in an account that isn't iCloud. Google's own list leaves it out by its id; here there's
     only the name, so one starts off, or stops once, and you can switch it on (23 Dec, the audit: read back as events,
     the plan was planned round, published again, and read back again)."""
-    if not (kv_get(ctx.conn, "gcal_publish", {}, ctx.user_id) or {}).get("calendar"):
+    if not plan_calendars(ctx.conn, ctx.user_id):
         return set()
     return {c.id for c in calendars
             if c.name == "Friday" and c.type not in ("local", *OFF_TYPES) and c.account != "iCloud"}  # fmt: skip

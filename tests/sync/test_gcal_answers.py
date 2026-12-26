@@ -138,22 +138,22 @@ class TestOwnCalendar:
     @pytest.mark.parametrize("status", [404, 410])
     def test_the_friday_calendar_is_made_again_once_you_deleted_it(self, status: int) -> None:
         google = Google(get=refused(status), insert={"id": "friday2@group"})
-        assert gcal.own_calendar(google, "friday1@group", "America/New_York") == "friday2@group"
+        assert not gcal.has_calendar(google, "friday1@group")
+        assert gcal.own_calendar(google, "America/New_York") == "friday2@group"
         assert google.asked[-1] == ("insert", {"body": {"summary": "Friday", "timeZone": "America/New_York"}})
 
     def test_the_friday_calendar_still_there_is_kept(self) -> None:
         google = Google(get={"id": "friday1@group"})
-        assert gcal.own_calendar(google, "friday1@group", "America/New_York") == "friday1@group"
-        assert google.calls() == ["get"]
+        assert gcal.has_calendar(google, "friday1@group") and google.calls() == ["get"]
 
     def test_a_first_friday_calendar_is_made(self) -> None:
         google = Google(insert={"id": "friday1@group"})
-        assert gcal.own_calendar(google, None, "America/New_York") == "friday1@group" and google.calls() == ["insert"]
+        assert gcal.own_calendar(google, "America/New_York") == "friday1@group" and google.calls() == ["insert"]
 
     def test_the_friday_calendar_unreadable_otherwise_is_not_made_twice(self) -> None:
         google = Google(get=refused(503))
         with pytest.raises(HttpError):
-            gcal.own_calendar(google, "friday1@group", "America/New_York")
+            gcal.has_calendar(google, "friday1@group")
         assert google.calls() == ["get"]
 
 

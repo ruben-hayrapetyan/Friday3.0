@@ -17,6 +17,7 @@ from friday.commands.ai_command import AiCommand
 from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import record_spend, spend
 from friday.commands.mail import MAIL_KINDS, read_mail, switched_off
+from friday.commands.places import plan_calendars
 from friday.commands.series import keep_calendar_rules
 from friday.commands.suggesting import suggest, take, write_raw
 from friday.commands.underway import ids_on_the_way
@@ -353,8 +354,8 @@ def list_calendars(
         found += [c | {"account": account} for c in listed]
     # Friday's own published "Friday" calendar is its plan, not one of yours: listed, it was read back as events and
     # offered for new ones, which the next publish deleted (audit, 8 Nov).
-    published = (kv_get(conn, "gcal_publish", {}, user_id) or {}).get("calendar")
-    found = [c for c in found if not published or c.get("id") != published]
+    published = plan_calendars(conn, user_id)
+    found = [c for c in found if c.get("id") not in published]
     return named(merged(found)), services, broken
 
 

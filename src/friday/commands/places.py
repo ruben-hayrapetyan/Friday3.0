@@ -20,6 +20,8 @@ from friday.planner.elsewhere import CALENDARS_OF, by_id, places
 from friday.planner.hidden import CALENDAR_KINDS
 from friday.planner.store import kv_get, kv_set, link_here
 
+PLANS = "plan_calendars"  # each "Friday" calendar your devices made in Google for the plan, by its id: the account it's
+# in, when it was made, and whether it's over: you deleted it, or the plan is on one made before it
 LISTS = {"gcal": "google_calendars", "mac": "mac_calendars"}
 ANYONES = 0  # `event_writes.device` of a delete for whichever device has the event: none is known to here
 # A write this device sends (`event_writes w`): its own to send, or of a Friday that's the only one
@@ -80,6 +82,13 @@ def tell(conn: sqlite3.Connection, user_id: int = 1) -> None:
         if was.get(item_id) != row:
             conn.execute(f"INSERT OR REPLACE INTO event_places ({', '.join(row)}) VALUES "
                          f"({', '.join('?' * len(row))})", list(row.values()))  # fmt: skip
+
+
+def plan_calendars(conn: sqlite3.Connection, user_id: int = 1) -> dict[str, dict[str, Any]]:
+    """The calendars the plan is or was on, whichever device put it there: none is one of yours to read."""
+    here = kv_get(conn, "gcal_publish", {}, user_id) or {}
+    mine = {here["calendar"]: {"account": here.get("account"), "made": here.get("at")}} if here.get("calendar") else {}
+    return mine | (kv_get(conn, PLANS, {}, user_id) or {})
 
 
 def sources_here(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, Any]]:
