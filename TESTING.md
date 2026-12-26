@@ -183,8 +183,8 @@ same history. A dozen of each run in every check; before a release, on debian, h
     FRIDAY_MANY_DEVICES=300 uv run pytest tests/devices
     FRIDAY_TWO_DEVICES=1 uv run pytest tests/commands tests/sync   # each test again, on a laptop with a phone in step
 
-In a real Chrome, on the page that needs no server (`pnpm --dir web exec vite build --mode page`), with a postbox of
-their own: `node web/e2e/in-page.mjs` (one page: offline, a second tab, a newer version), `node web/e2e/in-step.mjs` (a
+In a real Chrome, on the page that needs no server (`pnpm --dir web exec vite build --mode page`), served as it would be
+online with its postbox (`friday/devices/online.py`): `node web/e2e/in-page.mjs` (one page: offline, a second tab, a newer version), `node web/e2e/in-step.mjs` (a
 laptop, a phone and a tablet join and stay in step), and `node web/e2e/computers.mjs` (two computers with a server each,
 and a phone).
 

@@ -10,23 +10,29 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 import uvicorn
-from starlette.applications import Starlette
-from starlette.middleware import Middleware
-from starlette.middleware.gzip import GZipMiddleware
-from starlette.routing import Mount
-from starlette.staticfiles import StaticFiles
 
-from friday.devices import postbox
+from friday.devices import online
 
 DIST = Path(__file__).parents[2] / "web/dist-page"
 PLATE = "Statistics MWF 10-10:50\nHistory essay 3h due Friday\nStudy group Tuesday 7-9"
-PHONE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2}
+# Where it's between 2 and 3 in the afternoon now: as much room in the day whenever this runs, and past the morning,
+# when a summary opens by itself over the page
+EAST = (14 - datetime.now(UTC).hour + 12) % 24 - 12
+WHERE = f"Etc/GMT{'-' if EAST > 0 else '+'}{abs(EAST)}"  # these are named the other way round: GMT-3 is 3 hours east
+PHONE = {
+    "timezone_id": WHERE,
+    "viewport": {"width": 390, "height": 844},
+    "is_mobile": True,
+    "has_touch": True,
+    "device_scale_factor": 2,
+}
 
 
 EMPTIED = """async () => {
@@ -45,13 +51,11 @@ ASKED = """url => new Promise((said) => {
 
 @pytest.fixture(scope="module")
 def addresses(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Iterator[str]]:
-    """The page's files with a postbox beside them, as online, at several addresses: a phone has one of its own, as
-    this WebKit keeps one set of files for each, whichever window opens it."""
+    """The page and the postbox as they'd be online (friday/devices/online.py), at several addresses: a phone has one
+    of its own, as this WebKit keeps one set of files for each, whichever window opens it."""
     if not (DIST / "index.html").exists():
         pytest.skip(f"no {DIST}: build it first")
-    letters = postbox.served(tmp_path_factory.mktemp("postbox") / "postbox.db")
-    letters.routes.append(Mount("/", StaticFiles(directory=DIST, html=True)))
-    app = Starlette(routes=[Mount("/", letters)], middleware=[Middleware(GZipMiddleware)])
+    app = online.served(DIST, tmp_path_factory.mktemp("postbox"))
     doors = [socket.create_server(("127.0.0.1", 0)) for _ in range(6)]
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
     threading.Thread(target=server.run, kwargs={"sockets": doors}, daemon=True).start()
@@ -148,7 +152,7 @@ def test_a_week_in_a_page_is_planned_and_kept(phone: Callable[[], Phone]) -> Non
     mine.press("End the tour")
     mine.shows("then History essay")
     mine.until(lambda: mine.page.evaluate("window.plans > 0"), "full plan", 60)
-    today = date.today()  # noqa: DTZ011 (as the browser has it)
+    today = datetime.now(ZoneInfo(WHERE)).date()
     assert "options" in mine.asks(f"lighten?start={today}&days=1"), "its other worker works this out"
     assert "options" in mine.asks("triage"), "and this it does itself"
 

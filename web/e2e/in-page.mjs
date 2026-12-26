@@ -203,6 +203,7 @@ await step("a newer version opened in another tab takes over, and the older tabs
   const third = await person(await chrome.newTab(), base)
   await third.page("Network.enable")
   await third.page("Network.setBypassServiceWorker", { bypass: true }) // straight from the server, as a newer version is
+  await third.page("Network.setCacheDisabled", { cacheDisabled: true }) // a real one's worker has a name of its own
   await third.open("/todo")
   for (const tab of [first, second]) await tab.until("!window.before", "the older page to open again")
   for (const tab of [third, first, second]) for (const words of ["essay", "call home"]) await tab.shows(words)

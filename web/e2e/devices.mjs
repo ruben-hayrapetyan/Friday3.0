@@ -1,28 +1,7 @@
-// What the checks of your devices in step share (in-step.mjs, computers.mjs): a postbox on this computer, nine words off
-// a device, and whether all show one plan.
-import { spawn } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import path from "node:path"
-import { REPO, ended, evaluate, freePort, wait } from "../scripts/browser.mjs"
+// What the checks of your devices in step share (in-step.mjs, computers.mjs): nine words off a device, and whether all
+// show one plan.
+import { evaluate, wait } from "../scripts/browser.mjs"
 import { SIZE } from "./page.mjs"
-
-/** A postbox, open. It keeps what it has in `folder`, closed and opened again too. */
-export async function postbox() {
-  const folder = mkdtempSync(path.join(tmpdir(), "friday-postbox-"))
-  const port = await freePort()
-  const post = `http://127.0.0.1:${port}`
-  let open
-  const closePostbox = () => ended(open)
-  async function openPostbox() {
-    open = spawn("uv", ["run", "--frozen", "--quiet", "python", "-m", "friday.devices.postbox", "--data", folder, "--port", String(port)], { cwd: REPO, stdio: "inherit", detached: true })
-    for (let end = Date.now() + 20_000; Date.now() < end; await wait(100)) if (await fetch(`${post}/post/letters`).then(() => true, () => false)) return
-    throw new Error("the postbox didn't open")
-  }
-  process.on("exit", () => (closePostbox(), rmSync(folder, { recursive: true, force: true })))
-  await openPostbox()
-  return { folder, post, openPostbox, closePostbox }
-}
 
 /** The week's blocks, each with its times, as the calendar of a wide window has them. */
 async function week(tab) {

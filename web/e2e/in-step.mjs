@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Your devices in step, in real Chromes (change 1): a laptop, a phone and a tablet, each a browser of its own with a week
-// of its own, and a postbox between them on this computer. What must hold: a device joins with nine words or by a code,
+// of its own, and the page and the postbox served from this computer. What must hold: a device joins with nine words or by a code,
 // all show the same week and the same plan, what's changed without internet is on all of them after, and the postbox
 // can't read any of it.
 //
@@ -10,11 +10,10 @@
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { evaluate, openChrome } from "../scripts/browser.mjs"
-import { invite, onePlan, postbox } from "./devices.mjs"
+import { invite, onePlan } from "./devices.mjs"
 import { SIZE, finish, person, picture, serveFiles, step, tenInTheMorning } from "./page.mjs"
 
-const { folder, post, openPostbox, closePostbox } = await postbox()
-const { base, asked } = await serveFiles({ post: () => post })
+const { base, asked, folder, openOnline, closeOnline } = await serveFiles()
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }
 const browsers = []
 /** A device: a Chrome with a profile of its own. */
@@ -81,7 +80,7 @@ await step("what's added on one is on the other in seconds, in one plan", async 
 })
 if (took) console.log(`          it was there in ${(took / 1000).toFixed(1)}s`)
 await step("changed on both with no internet, both have all of it once there is", async () => {
-  closePostbox()
+  closeOnline()
   await laptop.open("/todo")
   await phone.open("/todo")
   await laptop.add("call the bank due sunday ~15m")
@@ -92,7 +91,7 @@ await step("changed on both with no internet, both have all of it once there is"
   }
   await laptop.open("/settings/devices")
   await laptop.shows("Waiting for the internet", 30_000)
-  await openPostbox()
+  await openOnline()
   await laptop.shows("In step", 70_000)
   await onePlan([laptop, phone], ["History essay", "lab report", "call the bank", "water the plants"], 120_000)
 })

@@ -8,11 +8,10 @@
 //
 // Exit 0: all held; 1: something didn't. Build web/dist and web/dist-page first.
 import { evaluate, openChrome, serveSample } from "../scripts/browser.mjs"
-import { invite, onePlan, postbox } from "./devices.mjs"
+import { invite, onePlan } from "./devices.mjs"
 import { finish, person, picture, serveFiles, step } from "./page.mjs"
 
-const { post } = await postbox()
-const online = await serveFiles({ post: () => post })
+const online = await serveFiles()
 const more = { FRIDAY_PAGE_AT: `${online.base}/` }
 const [used, fresh] = await Promise.all([serveSample({ more }), serveSample({ more, ready: false })])
 const browsers = []

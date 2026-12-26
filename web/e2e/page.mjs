@@ -1,42 +1,50 @@
 // A Friday with no server, for the checks that use one as a person would (in-page.mjs, in-step.mjs): the page build from
-// a server of plain files, the time it is there, and what a person does in a tab. Build web/dist-page first.
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+// the server that would have it online (friday/devices/online.py), the time it is there, and what a person does in a
+// tab. Build web/dist-page first.
+import { spawn } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
+import { tmpdir } from "node:os"
 import path from "node:path"
-import { CLICK, REPO, evaluate, load, wait } from "../scripts/browser.mjs"
+import { CLICK, REPO, ended, evaluate, freePort, load, wait } from "../scripts/browser.mjs"
 
-const DIST = path.join(REPO, "web/dist-page")
-const KINDS = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" }
 export const shots = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null
 
-/** The server. `there.missing`: a file it hasn't got just now; `there.later`: how much later than it was the version it
- * has was made; `asked`: what it was asked for that isn't a file it has. `post`: says where the postbox is. */
-export async function serveFiles({ post } = {}) {
+/** The page and the postbox, at one address. `there.missing`: a file it hasn't got just now; `there.later`: how much
+ * later than it was the version it has was made; `asked`: what it was asked for that it hasn't got. It keeps its
+ * letters in `folder`; `closeOnline` and `openOnline`: no internet, and there again. */
+export async function serveFiles() {
   const there = { missing: "", later: 0 }
   const asked = []
-  const files = createServer(async (request, answer) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "friday-online-"))
+  const port = await freePort()
+  let open
+  const closeOnline = () => ended(open)
+  async function openOnline() {
+    const given = ["--page", path.join(REPO, "web/dist-page"), "--data", folder, "--port", String(port)]
+    open = spawn("uv", ["run", "--frozen", "--quiet", "python", "-m", "friday.devices.online", ...given], { cwd: REPO, stdio: "inherit", detached: true })
+    for (let end = Date.now() + 30_000; Date.now() < end; await wait(100)) if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) return
+    throw new Error("the page isn't served")
+  }
+  process.on("exit", () => (closeOnline(), rmSync(folder, { recursive: true, force: true })))
+  await openOnline()
+  const front = createServer(async (request, answer) => {
     const { pathname } = new URL(request.url, "http://here")
-    if (post && pathname.startsWith("/post/")) return passedOn(post, request, answer)
-    const file = path.join(DIST, pathname === "/" ? "index.html" : pathname)
     if (pathname === there.missing) return answer.writeHead(404).end()
-    if (!file.startsWith(DIST) || !existsSync(file)) {
-      if (pathname !== "/favicon.ico") asked.push(pathname)
-      return answer.writeHead(404).end()
-    }
-    const bytes = readFileSync(file)
-    const kind = { "content-type": KINDS[path.extname(file)] ?? "application/octet-stream" }
-    answer.writeHead(200, kind).end(/\/worker-[^/]*\.js$/.test(file) ? made(bytes.toString(), there.later) : bytes)
+    const parts = []
+    for await (const part of request) parts.push(part)
+    const { authorization } = request.headers
+    const headers = { "accept-encoding": "identity", ...(authorization && { authorization }) }
+    const said = await fetch(`http://127.0.0.1:${port}${request.url}`, { method: request.method, headers, ...(parts.length && { body: Buffer.concat(parts) }) }).catch(() => null)
+    if (!said) return request.socket.destroy() // as with no internet
+    if (said.status === 404 && !pathname.startsWith("/post/") && pathname !== "/favicon.ico") asked.push(pathname)
+    const bytes = Buffer.from(await said.arrayBuffer())
+    const { "content-length": _, "transfer-encoding": __, ...rest } = Object.fromEntries(said.headers)
+    answer.writeHead(said.status, rest).end(/\/worker-[^/]*\.js$/.test(pathname) && said.ok ? made(bytes.toString(), there.later) : bytes)
   })
-  await new Promise((ready) => files.listen(0, "127.0.0.1", ready))
-  return { there, asked, base: `http://127.0.0.1:${files.address().port}`, close: () => new Promise((stopped) => (files.close(stopped), files.closeAllConnections())) }
-}
-async function passedOn(post, request, answer) {
-  const parts = []
-  for await (const part of request) parts.push(part)
-  const { authorization } = request.headers
-  const said = await fetch(`${post()}${request.url}`, { method: request.method, headers: { authorization }, ...(parts.length && { body: Buffer.concat(parts) }) }).catch(() => null)
-  if (!said) return request.socket.destroy() // as with no internet
-  answer.writeHead(said.status, { "content-type": said.headers.get("content-type") ?? "" }).end(Buffer.from(await said.arrayBuffer()))
+  await new Promise((ready) => front.listen(0, "127.0.0.1", ready))
+  const close = () => new Promise((stopped) => (front.close(stopped), front.closeAllConnections()))
+  return { there, asked, base: `http://127.0.0.1:${front.address().port}`, close, folder, openOnline, closeOnline }
 }
 /** The worker as a version made that much later. */
 function made(code, later) {
@@ -56,6 +64,8 @@ let looks = 0
 export async function person(tab, base) {
   const { page } = tab
   await page("Emulation.setDeviceMetricsOverride", SIZE)
+  // what the page's own rules (its content-security-policy) refused, kept over reloads
+  await page("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("securitypolicyviolation", (e) => sessionStorage.setItem("refused", (sessionStorage.getItem("refused") ?? "") + e.violatedDirective + " " + (e.blockedURI || e.sourceFile) + "; "))` })
   const until = async (expression, said, ms = 10_000) => {
     for (let end = Date.now() + ms; Date.now() < end; await wait(100)) if (await evaluate(page, expression).catch(() => false)) return
     throw new Error(`waited ${ms / 1000}s for ${said}; at ${await evaluate(page, "location.hash")} the page says: ${await evaluate(page, "document.body.innerText.slice(0, 300)")}`)
@@ -68,6 +78,8 @@ export async function person(tab, base) {
   }
   /** By Friday's own account nothing went wrong so far (Settings, Advanced, Diagnose), or what did, with its detail. */
   const nothingWrong = async () => {
+    const refused = await evaluate(page, `sessionStorage.getItem("refused")`)
+    if (refused) throw new Error(`the page's own rules refused ${refused}`)
     await evaluate(page, `location.hash = "#/settings/advanced"`)
     await until(`document.body.innerText.includes("Nothing has gone wrong") || !!document.querySelector('[aria-label="What went wrong"] button')`, "Diagnose")
     if (await evaluate(page, `document.body.innerText.includes("Nothing has gone wrong")`)) return
