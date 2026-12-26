@@ -63,6 +63,21 @@ def on_their_way_out(conn: sqlite3.Connection, source_id: int, user_id: int) -> 
             if t["status"] != "todo" and t["link"].source_id == source_id and t["id"] not in left}  # fmt: skip
 
 
+def off_to_friday(conn: sqlite3.Connection, source_id: int, user_id: int) -> set[int]:
+    """What was read from a calendar (raw_inputs) of the events you've said are to be in Friday alone, and that haven't
+    been taken off it yet."""
+    waiting = rows(
+        conn,
+        "SELECT item_id FROM event_writes WHERE user_id = ? AND op = 'move' AND calendar_id = '' AND done_utc IS NULL "
+        "AND tries < ?",
+        [user_id, MAX_TRIES],
+    )
+    links = event_links(conn, user_id) if waiting else {}
+    its = [link.event_id for w in waiting if (link := links.get(w["item_id"])) and link.source_id == source_id]
+    of = f"SELECT id FROM raw_inputs WHERE source_id = ? AND external_id IN ({', '.join('?' * len(its))})"
+    return {r["id"] for r in rows(conn, of, [source_id, *its])}
+
+
 def back_here(
     conn: sqlite3.Connection, job: dict[str, Any], links: dict[int, Any] | None = None
 ) -> list[dict[str, Any]]:

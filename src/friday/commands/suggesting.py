@@ -193,10 +193,13 @@ def gone(
     Gone means missing from what was read: an event that ended before the window's `since` was only left out by
     the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
     the user had moved to Sunday); so was one that starts at `until` or later, which is looked at once its week is read
-    (24 Dec, the audit: one made here for February and deleted there stayed for good). Each is done with on its own, and
-    only then: Friday quit, or one that fails, leaves the rest to the next reading."""
+    (24 Dec, the audit: one made here for February and deleted there stayed for good). One you've just said is to be in
+    Friday alone, and that hasn't been taken off there yet, is gone from it all the same, but stays in your week
+    (26 Dec). Each is done with on its own, and only then: Friday quit, or one that fails, leaves the rest to the next
+    reading."""
     made = 0
     tz = settings["time"].timezone
+    alone = taken_off.off_to_friday(conn, source["id"], user_id)
     missing = [
         r["id"]
         for r in rows(conn, INPUTS, [source["id"]])
@@ -216,7 +219,7 @@ def gone(
             copy = next((c for i in items if (c := copies.other_copy(conn, i["id"], gone=missing))), None)
             if copy is not None:
                 made += hand_over(conn, settings, now_utc, user_id, raw_id, [i["id"] for i in items], copy)
-            elif drops := ahead_drops(items, now_utc, until):
+            elif (drops := ahead_drops(items, now_utc, until)) and raw_id not in alone:
                 trusted = bool(source["trusted"])
                 made += suggest(conn, settings, now_utc, user_id, raw_id, drops, trusted, source["name"])
         except Exception:
