@@ -161,6 +161,7 @@ KEPT = {
     "asks_later": f'{{"length:{ITEM}": "4", "suggestion:{SUGGESTION}": "1", "lock:{PIN}": "1", '
                   f'"decision:lock:{PIN}": "1", '
                   f'"decision:lock:-{ITEM}": "1", "decision:length:{ITEM}": "2", "durations": "8"}}',
+    "brought_in": f'{{"7": {{"{ITEM}": {{"from": "Canvas"}}}}}}',
     "conflicts_answered": f'{{"length:{ITEM}": "90", "weight:you:project:{ITEM}:early": "3"}}',
     "event_holds": f'{{"{ITEM}": {ITEM}}}',
     "event_holds_loose": f"[{ITEM}]",
@@ -186,7 +187,6 @@ KEPT = {
     "rules_learned_free": f'["you:project:{ITEM}:early"]',
     "series_calendars": f'{{"{SERIES}": "Classes@group"}}',
     "set_aside_twins": f'{{"{SUGGESTION}": {SUGGESTION}}}',
-    "sizes_of": f'{{"7": {{"{ITEM}": {{"problems": 20}}}}}}',
     "step_waits": f'{{"{ITEM}": [{ITEM}]}}',
     "steps_any_time": f"[{ITEM}]",
     "suggestions_restored": f"[{SUGGESTION}]",

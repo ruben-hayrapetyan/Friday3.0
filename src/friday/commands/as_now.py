@@ -22,7 +22,7 @@ SETTINGS = ("llm", "phone", "webhooks", "server", "updates")
 KV = frozenset({
     "agent_tokens", "phones", "phone_codes", "iphone_link", "shortcuts_taken", "terms_accepted",  # yours to give
     "google_calendars", "mac_calendars", "mac_events", "mac_window", "gcal_publish",  # what your calendars have
-    "calendars_of", "plan_calendars", "sizes_of",  # and your other devices' (commands/places.py, sizes.py)
+    "calendars_of", "plan_calendars", "brought_in",  # and your other devices' (commands/places.py, brought.py)
     "ai_command", "local_models", "llm_usage", "mac_plan_problem", "publish_failing",  # this computer
     "client_reports", "problems", "server_problems", "demo", "sample_day",
 })  # fmt: skip

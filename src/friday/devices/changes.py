@@ -61,15 +61,15 @@ class Table:
 # Choices and notes of yours Friday keeps beside your settings. What it finds out by itself (what it learned, ratings,
 # plans tried), each device finds.
 CHOSEN = frozenset({
-    "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "calendars_of", "chroma_colors",
-    "conflicts_answered", "devices", "event_categories", "event_holds", "event_holds_loose", "events_going",
-    "events_kept", "events_skipped", "events_through", "events_you_go_to", "friction", "friday_only_events",
-    "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted", "locks_kept",
-    "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "plan_calendars", "pointless_archived",
-    "project_options", "project_order", "project_rest", "rule_readings", "rule_wins", "rules_held",
-    "rules_learned_free", "series_calendars", "setup_done", "sizes_of", "sleep_skipped", "step_waits",
-    "steps_any_time", "suggestions_restored", "terms_accepted", "tips_closed", "tour_offered", "week_notes",
-    "went_back",
+    "archived_projects", "asks_later", "beat_nights_yes", "breaks_declined", "brought_in", "calendars_of",
+    "chroma_colors", "conflicts_answered", "devices", "event_categories", "event_holds", "event_holds_loose",
+    "events_going", "events_kept", "events_skipped", "events_through", "events_you_go_to", "friction",
+    "friday_only_events", "imported_todos", "late_accepted", "learned_durations_wanted", "learned_energy_wanted",
+    "locks_kept", "not_duplicates", "ongoing_projects", "order_choices", "order_refused", "plan_calendars",
+    "pointless_archived", "project_options", "project_order", "project_rest", "rule_readings", "rule_wins",
+    "rules_held", "rules_learned_free", "series_calendars", "setup_done", "sleep_skipped", "step_waits",
+    "steps_any_time", "suggestions_restored", "terms_accepted", "tips_closed", "to_review", "tour_offered",
+    "week_notes", "went_back",
 })  # fmt: skip
 # Settings of one device: what runs it, and what it's connected to
 OWN = frozenset({

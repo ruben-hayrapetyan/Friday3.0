@@ -1,5 +1,6 @@
-"""How much work an assignment is ("problems 1–20"), read off its instructions by the laptop, which has Canvas, is known
-on the phone too (change 1; 26 Dec: "Friday decides" pressed there made five hours two, and its page said so)."""
+"""What the laptop brought in, known on the phone too (change 1): how much work an assignment is by its instructions
+("problems 1–20"; 26 Dec: "Friday decides" pressed there made five hours two, and its page said so), and which to-dos
+came from your classes and mail, to go over again."""
 
 from pathlib import Path
 from typing import Any
@@ -116,7 +117,7 @@ def test_two_computers_that_read_it_at_different_times_dont_argue(
 def test_on_its_own_nothing_is_written_down(around: Around, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     alone = around.device()
     c = Course(monkeypatch, [alone], alone)
-    assert c.guesses() == [(300, {"problems": 20})] and kv_get(alone.conn, "sizes_of", None) is None
+    assert c.guesses() == [(300, {"problems": 20})] and kv_get(alone.conn, "brought_in", None) is None
     phone = around.device()
     c.devices = [alone, phone]
     join(alone, phone)
@@ -129,8 +130,54 @@ def test_deleted_or_disconnected_nothing_is_left_of_it(
 ) -> None:  # fmt: skip
     laptop, phone = two
     c = Course(monkeypatch, two, laptop)
-    assert [len(of) for d in two for of in kv_get(d.conn, "sizes_of", {}).values()] == [1, 1]
+    assert [len(of) for d in two for of in kv_get(d.conn, "brought_in", {}).values()] == [2, 2]
     laptop.do("integration_disconnect", id=c.has[0].source_id, keep=True)
     settled(two)
     here, there = c.guesses()
     assert here == there
+
+
+@pytest.mark.parametrize("on", [0, 1])
+def test_going_over_what_was_brought_in_is_the_same_on_each(
+    two: list[Device], monkeypatch: pytest.MonkeyPatch, on: int  # noqa: F811
+) -> None:  # fmt: skip
+    """Pressed on the phone there was nothing to go over, and pressed on the laptop the phone had nothing left."""
+    c = Course(monkeypatch, two, two[0])
+    two[1].do("add", title="Laundry", due="2026-10-22T17:00")
+    settled(two)
+    assert "2 tasks" in two[on].do("review_again")["result"]["message"]
+    settled(two)
+    here, there = (d.app.do("to_review") for d in two)
+    assert here == there and {i["title"] for i in here["items"]} == {"PSET 8", "Essay"}
+    assert set(here["sources"].values()) == {"Canvas"}
+    (essay,) = [i["id"] for i in here["items"] if i["title"] == "Essay"]
+    two[1 - on].do("reviewed", ids=[essay], keep=False)
+    c.read()
+    for d in two:
+        assert [i["title"] for i in d.app.do("to_review")["items"]] == ["PSET 8"]
+
+
+def test_of_two_alike_the_one_from_your_classes_is_kept_on_each(
+    two: list[Device], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    Course(monkeypatch, two, two[0])
+    two[1].do("add", title="PSET 8", due="2026-10-29T12:00")
+    settled(two)
+    here, there = (d.app.do("duplicates") for d in two)
+    assert here == there and here["groups"]
+
+
+def test_ticking_one_off_says_nothing_more_of_the_rest(
+    two: list[Device], monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:  # fmt: skip
+    laptop, phone = two
+    c = Course(monkeypatch, two, laptop)
+    before = kv_get(laptop.conn, "brought_in", {})
+    (essay,) = [i["id"] for i in phone.app.table("items") if i["title"] == "Essay"]
+    phone.do("done", id=essay)
+    settled(two)
+    assert kv_get(laptop.conn, "brought_in", {}) == before
+    c.fake.add("Reading", "2026-10-29")
+    c.read()
+    (of,) = kv_get(phone.conn, "brought_in", {}).values()
+    assert str(essay) not in of and len(of) == 2

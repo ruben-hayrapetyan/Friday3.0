@@ -261,7 +261,7 @@ HERE = {
     "local_models", "mac_calendars", "mac_events", "mac_plan_problem", "mac_reminders", "mac_sync_now", "mac_window",
     "meals_decided", "next_cold", "next_stability", "other_way", "phones", "planned_late", "problems", "provisional",
     "publish_failing", "repeats_day_start_from", "restored", "rule_clashes", "server_problems", "set_aside_twins",
-    "shortcuts_taken", "sync_now", "tips_shown", "to_review",
+    "shortcuts_taken", "sync_now", "tips_shown",
     "update_checked", "update_later", "update_newer", "update_notes", "update_refused", "update_seen",
     "update_test_user",
 }  # fmt: skip

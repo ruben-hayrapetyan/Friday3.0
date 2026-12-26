@@ -6,13 +6,15 @@ queues what you change for that device to send (commands/places.py). What waits 
 
 import json
 import sqlite3
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from friday.core import numbers
 from friday.core.db import one, rows
 from friday.core.numbers import in_order
 
 CALENDARS_OF = "calendars_of"  # kv: each device's calendars, by its number
+# kv: by device, the to-dos it brought in (commands/brought.py), by item id: {"from": "Canvas", "size": {"pages": 20}}
+BROUGHT_IN = "brought_in"
 ITS_CARD = ("id", "user_id", "batch", "command", "input", "quotes", "confidence", "duplicate_of", "status",
             "created_utc", "decided_utc", "item_id")  # fmt: skip
 # What waits in the Inbox, or did (a table, in SQL): the suggestions of what this device reads itself, and the cards of
@@ -53,12 +55,17 @@ class Place(NamedTuple):
 
 def listed(conn: sqlite3.Connection, user_id: int) -> list[Listed]:
     """The calendars of your other devices, in their order; one two of them have, once a device."""
+    return [Listed(device, *(c[name] for name in Listed._fields[1:]))
+            for device, theirs in told_by(conn, CALENDARS_OF, user_id) for c in theirs]  # fmt: skip
+
+
+def told_by(conn: sqlite3.Connection, key: str, user_id: int) -> list[tuple[int, Any]]:
+    """What each other device says of itself there, in their order; nothing on a Friday of its own."""
     if (mine := numbers.device(conn)) is None:
         return []
-    said = one(conn, "SELECT value FROM kv WHERE user_id = ? AND key = ?", [user_id, CALENDARS_OF])
+    said = one(conn, "SELECT value FROM kv WHERE user_id = ? AND key = ?", [user_id, key])
     known = json.loads(said["value"]) if said else {}
-    return [Listed(int(device), *(c[name] for name in Listed._fields[1:]))
-            for device in sorted(known, key=int) if int(device) != mine for c in known[device]]  # fmt: skip
+    return [(int(device), known[device]) for device in sorted(known, key=int) if int(device) != mine]
 
 
 def taken_off(
@@ -128,6 +135,12 @@ def on_another(conn: sqlite3.Connection, user_id: int, item_id: int) -> bool:
     read = {r["id"] for r in rows(conn, "SELECT json_extract(config, '$.calendar') AS id FROM sources "
                                         "WHERE user_id = ? AND enabled = 1", [user_id])}  # fmt: skip
     return any(c.id not in read for c in (at.calendar, *at.also) if c is not None)
+
+
+def brought_in(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, Any]]:
+    """The to-dos another device of yours brought in: where from, and the size its instructions say, if they do."""
+    others = reversed(told_by(conn, BROUGHT_IN, user_id))  # of two that did, the first one's word
+    return {int(item_id): of for _, theirs in others for item_id, of in theirs.items()}
 
 
 def by_id(conn: sqlite3.Connection, user_id: int) -> dict[str, Listed]:

@@ -133,6 +133,7 @@ FEATURES = at(rules=by(RULE))
 KV: dict[str, Shape] = {
     "archived_projects": by(ITEM, at(steps=those(ITEM), rules=RULES)),
     "asks_later": by(ASKED),
+    "brought_in": by(as_is, by(ITEM)),  # by device
     "conflicts_answered": by(ASKED),
     "event_holds": by(ITEM, ITEM),
     "event_holds_loose": those(ITEM),
@@ -158,7 +159,6 @@ KV: dict[str, Shape] = {
     "rules_learned_free": those(RULE),
     "series_calendars": by(SERIES),
     "set_aside_twins": by(SUGGESTION, SUGGESTION),
-    "sizes_of": by(as_is, by(ITEM)),  # by device
     "step_waits": by(ITEM, those(ITEM)),
     "steps_any_time": those(ITEM),
     "suggestions_restored": those(SUGGESTION),

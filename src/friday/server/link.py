@@ -20,6 +20,7 @@ import zlib
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+from friday.commands.brought import tell_brought
 from friday.commands.cards import answers_heard, answers_told, tags_heard, tell_cards
 from friday.commands.kinds import without_removed
 from friday.commands.places import (
@@ -35,7 +36,6 @@ from friday.commands.places import (
 )
 from friday.commands.registry import bump_generation
 from friday.commands.settings import loosened_too, plan_wanted
-from friday.commands.sizes import tell_sizes
 from friday.commands.taken_back import calendars_told, found_again, on_its_way, told_too
 from friday.commands.telling import done_elsewhere, tell_done_elsewhere
 from friday.core import among, numbers
@@ -157,7 +157,7 @@ class Link:
                 step = Step(conn, self.user_id)
                 own_to_send(conn, step.device)
                 tell(conn, self.user_id)
-                tell_sizes(conn, self.user_id)
+                tell_brought(conn, self.user_id)
                 step.watch()
                 self.call(conn, step.device, name)
                 step.say(self.clock_ms())
@@ -232,7 +232,7 @@ class Link:
             own_to_send(conn, step.device)
             told_too(conn, both, self.clock_ms() // 60_000, self.user_id)
             tell(conn, self.user_id)
-            tell_sizes(conn, self.user_id)
+            tell_brought(conn, self.user_id)
             tell_cards(conn, self.clock_ms() // 60_000, self.user_id)
             step.watch()
             brought = step.say(self.clock_ms())
@@ -414,7 +414,7 @@ class Link:
         there anew was here twice)."""
         before = events_told(conn, self.user_id)
         tell(conn, self.user_id)
-        tell_sizes(conn, self.user_id)
+        tell_brought(conn, self.user_id)
         if not self.one_of_each(conn, news(before, events_told(conn, self.user_id))):
             return False
         tell(conn, self.user_id)
