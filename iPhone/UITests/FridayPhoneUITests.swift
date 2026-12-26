@@ -156,9 +156,12 @@ final class FridayPhoneUITests: XCTestCase {
         let plan = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Friday's plan")).firstMatch
         XCTAssert(plan.waitForExistence(timeout: 5))
         XCTAssertEqual(plan.value as? String, "1", "on at first")
-        XCTAssert(app.descendants(matching: .any).matching(identifier: "show.calendar").count >= 1, "the calendars")
         XCTAssert(containing("What the calendar draws. It never changes the plan.").exists, "the Mac's words")
         shot("3c-show")
+        let calendar = app.descendants(matching: .any).matching(identifier: "show.calendar").firstMatch
+        for _ in 0..<3 where !calendar.exists { app.swipeUp() }  // below Friday's pages
+        XCTAssert(calendar.exists, "the calendars")
+        for _ in 0..<3 where !plan.isHittable { app.swipeDown() }
         plan.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()  // its switch
         XCTAssertEqual(plan.value as? String, "0")
         app.buttons["Done"].tap()
