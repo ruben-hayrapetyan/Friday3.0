@@ -202,10 +202,12 @@ def gone(
     only then: Friday quit, or one that fails, leaves the rest to the next reading."""
     made = 0
     tz = settings["time"].timezone
+    alone = taken_off.off_to_friday(conn, source["id"], user_id)  # to be in Friday alone, and not gone from here yet
     missing = [
         r["id"]
         for r in rows(conn, INPUTS, [source["id"]])
         if r["external_id"] not in seen
+        and r["external_id"] not in alone
         and (known is None or known.get(r["id"]) == r["external_id"])
         and (since is None or (ended := input_moment(r["content"], "end", tz)) is None or ended > since)
         and (until is None or (starts := input_moment(r["content"], "start", tz)) is None or starts < until)

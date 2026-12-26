@@ -63,6 +63,20 @@ def on_their_way_out(conn: sqlite3.Connection, source_id: int, user_id: int) -> 
             if t["status"] != "todo" and t["link"].source_id == source_id and t["id"] not in left}  # fmt: skip
 
 
+def off_to_friday(conn: sqlite3.Connection, source_id: int, user_id: int) -> set[str]:
+    """The events of a calendar, by their ids there, that you've said are to be in Friday alone, and that haven't been
+    taken off it yet."""
+    waiting = rows(
+        conn,
+        "SELECT item_id FROM event_writes WHERE user_id = ? AND op = 'move' AND calendar_id = '' AND done_utc IS NULL "
+        "AND tries < ?",
+        [user_id, MAX_TRIES],
+    )
+    links = event_links(conn, user_id) if waiting else {}
+    its = [links[w["item_id"]] for w in waiting if w["item_id"] in links]
+    return {link.event_id for link in its if link.source_id == source_id}
+
+
 def took(conn: sqlite3.Connection, job: dict[str, Any], link: Any | None) -> None:
     """A delete that went says which event it took, and off which calendar, or that there was none ("")."""
     conn.execute(

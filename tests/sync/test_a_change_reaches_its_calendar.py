@@ -340,6 +340,23 @@ def test_moved_to_another_accounts_calendar_its_made_there_and_gone_here(app: Ap
     assert list(there(school, "school@g")) == ["Dentist (Dr. Lee)"]
 
 
+@pytest.mark.parametrize("then", ["read first", "sent first"])
+def test_kept_only_in_friday_as_its_deleted_there_it_stays(app: App, then: str) -> None:
+    """You had just said it's to be in Friday alone: whether its calendar has it says nothing of it any more (26 Dec)."""
+    accounts, mine, _ = two_accounts(app)
+    its = dentist(app)["id"]
+    app.do("event_calendar", id=its, calendar="")
+    mine.calendars_by_id["me@g"].clear()
+    if then == "sent first":
+        write_events(app.conn, app.now_utc, google=accounts)
+    for minutes in (60, 120):
+        sync(app.conn, app.now_utc + minutes, google=accounts)
+        write_events(app.conn, app.now_utc + minutes, google=accounts)
+        assert [i["status"] for i in app.table("items")] == ["todo"]
+    assert app.do("item", id=its)["item"]["calendar"] is None
+    assert there(mine, "me@g") == {}
+
+
 def test_the_answer_lost_halfway_its_still_one_event(app: App) -> None:
     """Made there, and then no connection for taking it off here: the next try finds what it made."""
     accounts, mine, school = two_accounts(app)
