@@ -79,4 +79,5 @@ ALTER TABLE event_writes ADD COLUMN device INTEGER;
 
 -- Where one event is, and what's said of it, is asked for one event at a time as another device's changes come in
 CREATE INDEX suggestions_by_item ON suggestions (item_id);
+CREATE INDEX suggestions_by_copy ON suggestions (duplicate_of);
 CREATE INDEX event_writes_by_item ON event_writes (item_id);

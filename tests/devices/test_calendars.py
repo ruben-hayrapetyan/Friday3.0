@@ -351,6 +351,30 @@ def test_a_change_undone_after_it_went_is_put_back_there(both: Callable[..., Bot
     b.as_one()
 
 
+@pytest.mark.parametrize("change", [{"title": "Oops"}, {"location": "Room 9"},
+                                    {"start": "2026-10-20T13:00", "end": "2026-10-20T14:15"}])  # fmt: skip
+def test_the_same_change_on_both_and_taken_back_on_one(both: Callable[..., Both], change: dict[str, Any]) -> None:
+    """The laptop had sent its own by then, and the phone's change, taken back before anyone heard of it, left nothing
+    to send: Friday said one thing on both, and Google another (26 Dec)."""
+    b = both()
+    lecture_ = b.id("CS 1110 Lecture")
+    was = dict(b.google.calendars_by_id[CLASSES][0])
+    b.laptop.do("edit", id=lecture_, **change)
+    write_events(b.laptop.conn, b.laptop.app.now_utc, google=b.google)
+    made = b.phone.do("edit", id=lecture_, **change)
+    b.phone.app.now_utc += 1
+    b.phone.do("undo", command_id=made["command_id"])
+    b.share()
+    b.writes()
+    (now,) = b.google.calendars_by_id[CLASSES]
+    said = lambda e: (e["summary"], e["start"]["dateTime"][:16], e.get("location") or None)  # noqa: E731
+    for d in (b.laptop, b.phone):
+        shows = d.app.do("item", id=lecture_)["item"]
+        assert (shows["title"], shows["start"], shows["location"]) == said(now) == said(was)
+    b.reads()
+    b.as_one()
+
+
 def went(b: Both, known: bool) -> None:
     """The laptop sends what it has heard; the phone hears so, or doesn't."""
     b.share()

@@ -108,8 +108,10 @@ def as_it_is_now(ctx: Ctx, write: dict[str, Any]) -> None:
 def as_changed(ctx: Ctx, item_id: int) -> None:
     """An event on a calendar here, changed or deleted on another device before it heard where it is: that device had
     no calendar to send it to, so what differs is sent from here. An event read from a calendar comes to the others
-    with where it is, and what they change of it they queue themselves. But deleted here, and there too by a device
-    that took it back, it's to be on its calendar still: only this one knows of its own delete."""
+    with where it is, and what they change of it they queue themselves; but changed and changed back, they have nothing
+    to send, and what differs then is a change of this device's, sent already (26 Dec). One that another computer reads
+    too may be as that one has just read it there. Deleted here, and there too by a device that took it back, it's to
+    be on its calendar still: only this one knows of its own delete."""
     item = load_item(ctx.conn, item_id, ctx.user_id)
     if item is None or (item.status == "todo" and put_back(ctx, item_id)):
         return
@@ -118,7 +120,9 @@ def as_changed(ctx: Ctx, item_id: int) -> None:
     if item.status == "todo":
         if link is not None and (there := said_last(ctx, item_id, link)) is not None:
             queue(ctx.db, item_id, "move", ctx.now_text, there, link.calendar_id)
-        elif made and not waits(ctx, item_id, ("save",)) and change_body(ctx.conn, item, ctx.tz):
+        elif (made or not read_too(ctx, item_id)) and not waits(ctx, item_id, ("save",)) and (
+            change_body(ctx.conn, item, ctx.tz)
+        ):  # fmt: skip
             queue_event_write(ctx, item, "save")
         return
     if made or link is not None:
@@ -136,6 +140,12 @@ def as_changed(ctx: Ctx, item_id: int) -> None:
         ctx.db.update("items", {"id": item_id}, {"status": "todo"})
     elif at[0] and deleted_elsewhere(ctx, item_id, link):
         to_go(ctx, item_id)
+
+
+def read_too(ctx: Ctx, item_id: int) -> bool:
+    """Whether another of your devices has the event on a calendar itself."""
+    there = "SELECT 1 FROM event_places WHERE item_id = ? AND device <> ? AND calendar IS NOT NULL"
+    return one(ctx.conn, there, [item_id, numbers.device(ctx.conn)]) is not None
 
 
 def going(ctx: Ctx, item_id: int) -> set[tuple[str | None, str]]:
