@@ -39,6 +39,19 @@ test("a Friday that's only busy keeps what the top bar shows; one that has gone 
   assert.deepEqual(w.menu(), ["Friday isn't running", "Open Friday", "New to-do…", "Quit Friday"], "nothing there: said at once")
 })
 
+test("several timed at once: each is paused or done by itself, and the menu goes on with the rest", async (t) => {
+  const alongside = [{ item_id: 9, title: "Wash & fold", elapsed_s: 1482 }]
+  const w = await opened(t, { args: ["--hidden"], answers: { status: { ...TIMING, alongside }, item: ESSAY } })
+  await until("the menu", () => w.menu().length)
+  assert.deepEqual(w.menu(), ["Essay · 30m", "Pause", "Done", "Wash && fold · 24m", "Pause", "Done", "Open Friday", "New to-do…", "Quit Friday"])
+  w.friday.answers.status = TIMING
+  w.press("Done", 1)
+  await until("it's sent", () => w.friday.sent.some(([c]) => c === "stop"))
+  assert.deepEqual(w.friday.sent.filter(([c]) => c === "stop").map(([, how]) => how), [{ id: 9, done: true }])
+  await until("the other alone", () => w.menu().length === 6)
+  assert.deepEqual(w.menu().slice(0, 3), ["Essay · 30m", "Pause", "Done"])
+})
+
 test("what's next stays while only that answer is late", async (t) => {
   const next = { title: "Dinner", start: "2099-01-01T18:00" }
   const w = await opened(t, { args: ["--hidden"], answers: { now: { current: null, next } } })

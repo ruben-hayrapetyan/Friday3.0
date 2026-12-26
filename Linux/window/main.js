@@ -20,7 +20,7 @@ import { placeOf } from "./place.js"
 import { started } from "./run.js"
 import { FridayServer, isFridays, keptPort, opensOutside } from "./server.js"
 import { Teller } from "./telling.js"
-import { firstLine, fraction, iconPixels, timed, timerActs, waitingCount } from "./timer.js"
+import { firstLine, fraction, iconPixels, timed, timers, waitingCount } from "./timer.js"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const UNIT = process.env.FRIDAY_UNIT || "friday"
@@ -330,15 +330,19 @@ function drawTray({ told, timing, now, off }) {
   const today = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`
   const first = firstLine({ timing, now: now?.current, next: now?.next, clock, today, off })
   // no number: the Inbox's own counts more than what's told (planned time to account for, copies…), in the sidebar
-  const acts = timerActs(timing)
-  const menu = JSON.stringify([first, acts, count > 0])
+  const running = timers(timing)
+  const menu = JSON.stringify([first, running, count > 0])
   if (menu === shownMenu) return // rebuilt only when it says or does something else: that closes it under your pointer
   shownMenu = menu
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: plain(first), enabled: false },
-      { type: "separator" },
-      ...(acts.length ? [...acts.map(({ label, send }) => ({ label, click: () => void stop(send) })), { type: "separator" }] : []),
+      ...(running.length ? [] : [{ label: plain(first), enabled: false }, { type: "separator" }]),
+      ...running.flatMap(({ name, acts }) => [
+        { label: plain(name), enabled: false },
+        ...(running.length === 1 ? [{ type: "separator" }] : []), // several: each name right over its own two
+        ...acts.map(({ label, send }) => ({ label, click: () => void stop(send) })),
+        { type: "separator" },
+      ]),
       ...(count ? [{ label: "Inbox", click: () => show({ action: "go", argument: "/inbox" }) }] : []),
       { label: "Open Friday", click: () => show() },
       { label: "New to-do…", click: () => show({ action: "newTodo" }) },
