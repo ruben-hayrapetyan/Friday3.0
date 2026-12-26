@@ -3,6 +3,7 @@ Bradley–Terry parts, plus query choice and the gate)."""
 
 import numpy as np
 import pytest
+from scipy.optimize import minimize
 
 from friday.learn.preferences import Comparison, accuracy, answer_scale, bt_fit, design, fit
 from friday.learn.proposals import TEMPLATES, cv_gain, propose
@@ -57,6 +58,26 @@ def test_the_fit_recovers_the_direction_of_the_true_weights() -> None:
     x, _ = design(found, RULES)
     theta = bt_fit(x, np.ones(D), np.full(D, 10.0), np.full(D, 0.02))
     assert theta @ truth / np.linalg.norm(theta) / np.linalg.norm(truth) > 0.9
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_fit_is_the_lowest_point_scipy_finds(seed: int) -> None:
+    """Weights at their bound, few answers or many, sure of them or not, and an answer counted several times."""
+    rng = np.random.default_rng(seed)
+    n, d = int(rng.integers(1, 200)), int(rng.integers(1, D + 1))
+    x = rng.normal(size=(n, d)) + rng.normal(0, 0.5, d)
+    x /= np.abs(x).sum(axis=1, keepdims=True)
+    prior, sd, low = rng.uniform(0.02, 3, d), rng.uniform(0.1, 10, d), np.full(d, 0.02)
+    weight, scale = rng.choice([1.0, 3.0], n), float(rng.choice([0.02, 0.05, 0.5]))
+
+    def cost(theta: np.ndarray) -> float:
+        return float((weight * np.logaddexp(0, x @ theta / scale)).sum() + 0.5 * (((theta - prior) / sd) ** 2).sum())
+
+    found = bt_fit(x, prior, sd, low, weight, scale)
+    theirs = minimize(cost, prior, method="L-BFGS-B", bounds=[(lo, None) for lo in low], options={"maxiter": 5000}).x
+    assert (found >= low).all() and cost(found) <= cost(theirs) + 1e-9
+    aside = np.maximum(found + rng.normal(0, 1e-3, (200, d)), low)  # and there's none lower beside it
+    assert cost(found) <= min(cost(near) for near in aside)
 
 
 def test_learning_predicts_held_out_answers_better_than_the_hand_set_weights() -> None:
