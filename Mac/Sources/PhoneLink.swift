@@ -16,6 +16,9 @@ protocol FridayAPI: AnyObject {
     /// A change made on the phone, sent as the phone's (X-Friday-Client: phone) with its id, and the time zone its times
     /// are in when the phone said it (X-Friday-Zone): the server's status and answer, or nil when nothing answered.
     func send(_ command: String, _ input: [String: Any], once: String, zone: String?) async -> (status: Int, answer: Any?)?
+    /// What a page of the phone's reads, by its path ("/api/q/load?weeks=8"), as the Mac's own pages ask it; with a body,
+    /// posted. Nil when nothing answered.
+    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, answer: Any?)?
     /// Something the Mac app says itself (X-Friday-Client: mac), as its other reports (mac_sync): whether it was taken.
     func tell(_ command: String, _ input: [String: Any]) async -> Bool
 }
@@ -75,6 +78,7 @@ final class PhoneLink {
     static let heartbeat: TimeInterval = 10 * 60
     private var answers: [String: Date] = [:]  // the answers in the zone, by name: when each got there
     private let asked = Questions()
+    private let pages = Questions()  // the pages' own turn: other ways take the planner minutes (26 Dec)
     private(set) var failure: String?  // what kept the last round from going through, in the zone's words
     private(set) var phoneHere = false  // a phone has shown up: the zone it makes when it first opens is there
 
@@ -136,9 +140,13 @@ final class PhoneLink {
         for name in found.deleted { answers[name] = nil }
         let old = replaces(found.records)
         var answered = 0
-        var questions: [LinkRecord] = []
+        var questions: [LinkRecord] = [], pagesAsk: [LinkRecord] = []
         for record in found.records where record.type == "Command" {
             guard [nil, mac, old].contains(LinkZone.mac(of: record.name)) else { continue }
+            if record.fields["name"] == PhonePage.name {
+                pagesAsk.append(record)
+                continue
+            }
             if PhoneLink.questions.contains(record.fields["name"] ?? "") {
                 questions.append(record)
                 continue
@@ -151,6 +159,7 @@ final class PhoneLink {
         token = found.token
         await clear()
         await asked.take(questions, withdrawn: found.deleted) { await self.answer($0) }
+        await pages.take(pagesAsk, withdrawn: found.deleted) { await self.answer($0) }
         return answered
     }
 
@@ -182,7 +191,10 @@ final class PhoneLink {
     static let stale: TimeInterval = 5 * 60
 
     /// Once the questions found so far are answered: for whoever ends after a round (the tests, tools/PhoneLinkRound).
-    func answered() async { await asked.finish() }
+    func answered() async {
+        await asked.finish()
+        await pages.finish()
+    }
 
     /// How often a change that trips the server is asked before it's refused.
     static let tries = 4
@@ -228,7 +240,9 @@ final class PhoneLink {
         if let at = question.at, clock().timeIntervalSince(at) > PhoneLink.stale {  // the Mac was asleep: nobody waits now
             return (try? await store.delete(question.name)) != nil
         }
-        guard let reply = await api.ask(name, PhoneLink.input(of: question)) else { return false }
+        let input = PhoneLink.input(of: question)
+        let asking = name == PhonePage.name ? await PhonePage.answer(input, once: id, api) : await api.ask(name, input)
+        guard let reply = asking else { return false }
         let packed = reply.status == 200 ? reply.answer.flatMap { try? JSONSerialization.data(withJSONObject: $0) }
             .flatMap(LinkZone.packed) : nil
         let message = packed ?? (reply.status >= 500 ? PhoneLink.tripped : PhoneLink.words(of: reply.answer, ok: false, command: name))
@@ -341,6 +355,57 @@ final class PhoneLink {
 
 }
 
+/// What a page behind the phone's eye asks (26 Dec, the user, of Projects, Rules, Insights and Settings: "Behind the eye,
+/// top left"): the Mac's own pages, on the phone. One trip through iCloud carries a change (`do`: a command and its
+/// input), if there is one, and then all that the page shows (`ask`: Friday's questions, by path), answered as the server
+/// answers them here.
+enum PhonePage {
+    static let name = "page"
+    /// The most one answer may weigh, packed: iCloud takes a record of 1 MB, and there are others in it.
+    static let most = 400_000
+
+    static func answer(_ input: [String: Any], once: String, _ api: FridayAPI) async -> (status: Int, answer: Any?)? {
+        var said: [String: Any] = [:]
+        if let change = input["do"] as? [String: Any] {
+            let command = change["name"] as? String ?? ""
+            var did: (status: Int, answer: Any?) = (404, nil)
+            if isName(command) {
+                guard let reply = await api.send(command, change["input"] as? [String: Any] ?? [:], once: once, zone: nil) else { return nil }
+                did = reply
+            }
+            said["did"] = worded(did)
+        }
+        let asks = (input["ask"] as? [[String: Any]] ?? []).map { ($0["path"] as? String ?? "", $0["body"] as? [String: Any]) }
+        let answers = await withTaskGroup(of: (Int, (status: Int, answer: Any?)?).self) { group in
+            for (index, (path, body)) in asks.enumerated() {
+                group.addTask { (index, isQuestion(path) ? await api.look(path, body) : (404, nil)) }
+            }
+            return await group.reduce(into: [Int: (status: Int, answer: Any?)]()) { found, one in found[one.0] = one.1 }
+        }
+        guard answers.count == asks.count else { return nil }  // the server went meanwhile: all of it next round
+        said["answers"] = asks.indices.map { index in
+            let one = worded(answers[index]!)
+            let size = (try? JSONSerialization.data(withJSONObject: one)).flatMap(LinkZone.packed)?.count ?? .max
+            return size <= most ? one : worded((413, ["message": "That's too much to show on your iPhone. Open it in Friday on your Mac."]))
+        }
+        return (200, said)
+    }
+
+    private static func worded(_ reply: (status: Int, answer: Any?)) -> [String: Any] {
+        ["status": reply.status, "body": reply.answer ?? NSNull()]
+    }
+
+    private static func isName(_ word: any StringProtocol) -> Bool {
+        !word.isEmpty && word.allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLowercase || $0.isNumber)) }
+    }
+
+    /// One of Friday's questions ("/api/q/load?weeks=8") and nothing else on this Mac.
+    static func isQuestion(_ path: String) -> Bool {
+        let asks = "/api/q/"
+        return path.hasPrefix(asks) && isName(path.dropFirst(asks.count).prefix { $0 != "?" })
+    }
+}
+
 /// The phone's questions, answered one at a time beside the rounds: the planner takes a minute or two over other ways, and
 /// a round that waited for it made no change and saved no plan meanwhile (23 Dec, the audit). One the server didn't answer
 /// stays for the next round.
@@ -424,6 +489,27 @@ final class LocalFriday: FridayAPI {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, try? JSONSerialization.jsonObject(with: data))
+    }
+
+    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, answer: Any?)? {
+        guard let url = URL(string: path, relativeTo: base) else { return (404, nil) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        request.setValue("phone", forHTTPHeaderField: "X-Friday-Client")
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+            return (status, try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+        } catch URLError.timedOut {
+            return (504, ["message": "Friday on your Mac took too long to work that out. Try again."])
+        } catch {
+            return nil
+        }
     }
 
     func tell(_ command: String, _ input: [String: Any]) async -> Bool {
