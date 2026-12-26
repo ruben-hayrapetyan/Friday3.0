@@ -640,3 +640,73 @@ def test_but_one_google_wouldnt_delete_is_there_to_be_read(app: App) -> None:
     google.calendars_by_id[CAL][0] |= MEANWHILE["moved"]
     read(app, google, 60)
     assert open_ones(app) == [("Dentist", "2026-10-23T09:00")]
+
+
+# 26 Dec: moved to another calendar in Google, then changed in Friday before it had read that: a second one was made on
+# the calendar it had been on, one deleted here stayed there, and one kept only in Friday was on both.
+WHERE = {"read": ["Classes", "Work", "Club"], "trusted": ["Classes", "Work", "Club"]}
+THEN = {
+    "changed": ("edit", {"title": "Dentist (Dr. Lee)"}, {"Work@group": {"Dentist (Dr. Lee)": "2026-10-22T14:00"}}),
+    "deleted": ("drop", {}, {}),
+    "moved on": ("event_calendar", {"calendar": "Club@group"}, {"Club@group": {"Dentist": "2026-10-22T14:00"}}),
+    "moved back": ("event_calendar", {"calendar": "Work@group"}, {"Work@group": {"Dentist": "2026-10-22T14:00"}}),
+    "only in Friday": ("event_calendar", {"calendar": ""}, {}),
+}
+
+
+def in_another(google: FakeGoogle, to: str) -> None:
+    google.calendars_by_id[to].append(google.calendars_by_id[CAL].pop())
+
+
+@pytest.mark.parametrize("read_since", [False, True])
+@pytest.mark.parametrize("then", THEN)
+def test_moved_in_google_and_then_changed_here_its_that_one(app: App, then: str, read_since: bool) -> None:
+    google = google_with(app, "Work", "Club")
+    app.do("settings_set", key="gcal", value=WHERE)
+    sync(app.conn, app.now_utc + 60, google=google)
+    item = dentist(app)["id"]
+    in_another(google, "Work@group")
+    if read_since:
+        sync(app.conn, app.now_utc + 120, google=google)
+    command, change, after = THEN[then]
+    app.do(command, id=item, **change)
+    for minute in range(3):
+        write_events(app.conn, app.now_utc + minute, google=google)
+    sync(app.conn, app.now_utc + 180, google=google)
+    assert {c: there(google, c) for c in google.calendars_by_id if there(google, c)} == after
+    assert [i["id"] for i in app.table("items") if i["status"] == "todo"] == ([] if then == "deleted" else [item])
+    assert failed_writes(app.conn) == []
+    if then != "deleted":
+        assert app.do("item", id=item)["item"]["calendar"] == next((c.split("@")[0] for c in after), None)
+    assert app.do("inbox")["suggestions"] == []
+
+
+def test_moved_to_one_friday_doesnt_read_its_made_again_as_before(app: App) -> None:
+    google = google_with(app, "Work")
+    in_another(google, "Work@group")
+    app.do("edit", id=dentist(app)["id"], title="Dentist (Dr. Lee)")
+    write_events(app.conn, app.now_utc, google=google)
+    assert there(google) == {"Dentist (Dr. Lee)": "2026-10-22T14:00"}
+
+
+def test_and_while_that_one_doesnt_answer_it_waits(app: App) -> None:
+    """Made again meanwhile, it would be there twice."""
+    google = google_with(app, "Work")
+    app.do("settings_set", key="gcal", value={"read": ["Classes", "Work"], "trusted": ["Classes", "Work"]})
+    sync(app.conn, app.now_utc + 60, google=google)
+    in_another(google, "Work@group")
+    app.do("edit", id=dentist(app)["id"], title="Dentist (Dr. Lee)")
+    asked = google.events
+
+    def down() -> Any:
+        events, get = asked(), asked().get
+        events.get = lambda calendarId, eventId: (  # noqa: N803
+            Failing(PASSING["down"]).events().get() if calendarId == "Work@group" else get(calendarId, eventId)
+        )
+        return events
+
+    google.events = down  # type: ignore[method-assign]
+    assert write_events(app.conn, app.now_utc, google=google) == 0
+    google.events = asked  # type: ignore[method-assign]
+    assert write_events(app.conn, app.now_utc + 5, google=google) == 1
+    assert (there(google), there(google, "Work@group")) == ({}, {"Dentist (Dr. Lee)": "2026-10-22T14:00"})

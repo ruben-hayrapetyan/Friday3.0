@@ -1020,7 +1020,7 @@ def as_listed(events: list[dict[str, Any]]) -> list[tuple[str, str, str | None]]
 
 
 @pytest.mark.parametrize("seed", range(int(os.environ.get("FRIDAY_MANY_DEVICES", "12"))))
-@pytest.mark.parametrize("there_too", [False], ids=["in Friday"])
+@pytest.mark.parametrize("there_too", [False, True], ids=["in Friday", "in Google too"])
 def test_google_has_what_friday_has_whatever_you_press_and_whenever_its_heard(
     both: Callable[..., Both], seed: int, there_too: bool
 ) -> None:

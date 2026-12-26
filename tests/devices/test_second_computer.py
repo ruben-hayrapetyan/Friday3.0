@@ -934,7 +934,7 @@ def for_a_while(pressed: OnBoth, presses: int) -> None:
 
 @pytest.mark.parametrize("bring", [True, False])
 @pytest.mark.parametrize("seed", range(int(os.environ.get("FRIDAY_MANY_DEVICES", "12"))))
-@pytest.mark.parametrize("there_too", [False], ids=["in Friday"])
+@pytest.mark.parametrize("there_too", [False, True], ids=["in Friday", "in Google too"])
 def test_whatever_each_did_before_google_and_both_have_the_same(
     pair: tuple[Device, Device], seed: int, bring: bool, there_too: bool
 ) -> None:
