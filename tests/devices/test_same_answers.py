@@ -43,6 +43,7 @@ PARTS_OF_ITS_OWN = re.compile(
     r"|^changes\.rule_totals_before"  # the plan before, as it had it
     r"|^week_review\.moves"  # how often you moved something, on it
     r"|^fit\.later\[\d+\]\.item_id"  # the number it would give what's tried
+    r"|^fit\.seconds$"  # how long it took to plan
 )
 
 
@@ -130,6 +131,12 @@ def ask_both(one: Device, other: Device) -> list[str]:
         for asked in asks.get(name, [{}])
         for said in differences(answer_of(one, name, asked), answer_of(other, name, asked), name)
     ]
+
+
+def test_how_long_a_plan_took_is_no_part_of_the_answer() -> None:
+    """27 Dec: 0.04 seconds on one and 0.05 on the other were two answers, now and then."""
+    assert list(differences({"seconds": 0.04, "late": []}, {"seconds": 0.05, "late": []}, "fit")) == []
+    assert list(differences({"seconds": 0.04, "late": [1]}, {"seconds": 0.05, "late": []}, "fit")) != []
 
 
 def a_full_week(laptop: Device, phone: Device) -> None:
