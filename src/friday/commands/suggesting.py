@@ -198,9 +198,9 @@ def gone(
     event that ended before the window's `since` was only left out by the window, and stays as it is (5 Dec:
     Thursday's "HW13 due", out of a window from Friday, dropped the to-do the user had moved to Sunday); so was one
     that starts at `until` or later, which is looked at once its week is read (24 Dec, the audit: one made here for
-    February and deleted there stayed for good); and so is one you've just said is to be in Friday alone, which
-    hasn't gone from there yet (26 Dec). Each is done with on its own, and only then: Friday quit, or one that fails,
-    leaves the rest to the next reading."""
+    February and deleted there stayed for good). One you've just said is to be in Friday alone, and that hasn't been
+    taken off there yet, is gone from it all the same, but stays in your week (26 Dec). Each is done with on its own,
+    and only then: Friday quit, or one that fails, leaves the rest to the next reading."""
     made = 0
     tz = settings["time"].timezone
     alone = taken_off.off_to_friday(conn, source["id"], user_id)
@@ -208,7 +208,6 @@ def gone(
         r["id"]
         for r in rows(conn, INPUTS, [source["id"]])
         if r["external_id"] not in seen
-        and r["external_id"] not in alone
         and (known is None or known.get(r["id"]) == r["external_id"])
         and (since is None or (ended := input_moment(r["content"], "end", tz)) is None or ended > since)
         and (until is None or (starts := input_moment(r["content"], "start", tz)) is None or starts < until)
@@ -227,7 +226,7 @@ def gone(
             elif moved := [i["id"] for i in items if on_another(conn, user_id, i["id"])]:
                 for item_id in moved:
                     copies.let_go_of(conn, item_id, raw_id)
-            elif drops := ahead_drops(items, now_utc, until):
+            elif (drops := ahead_drops(items, now_utc, until)) and raw_id not in alone:
                 trusted = bool(source["trusted"])
                 made += suggest(conn, settings, now_utc, user_id, raw_id, drops, trusted, source["name"])
         except Exception:
