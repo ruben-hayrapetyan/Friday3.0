@@ -273,6 +273,12 @@ def test_the_mac_app_reports_over_http_and_the_phone_cannot(friday: Friday) -> N
     assert friday.c("phone_link_report", state="failed", said="This Mac isn't online.") == {"message": "Not linked"}
 
 
+def page_said(result: dict) -> dict:
+    """Each answer's body as the page reads it: it comes as the server wrote it, a text of JSON."""
+    said = unpacked(result["message"])
+    return {part: [{**one, "body": json.loads(one["body"])} for one in said[part]] for part in ("did", "answers")}
+
+
 def test_a_page_behind_the_phones_eye_gets_the_macs_own_answers_after_its_change(
     tool: Path, friday: Friday, zone: Kept
 ) -> None:
@@ -282,11 +288,11 @@ def test_a_page_behind_the_phones_eye_gets_the_macs_own_answers_after_its_change
         "name": "settings_set",
         "input": {"key": "daily_cap", "value": dict.fromkeys(friday.q("settings")["daily_cap"], 5.5)},
     }
-    ident = phone_sends(zone, "page", ask=ask, do=change)
+    ident = phone_sends(zone, "page", ask=ask, do=[change])
     a_round(tool, friday, zone)
     result = records(zone)[f"result/{ident}"]["fields"]
-    said = unpacked(result["message"])
-    assert result["ok"] == "true" and said["did"]["status"] == 200 and said["did"]["body"]["command_id"]
+    said = page_said(result)
+    assert result["ok"] == "true" and said["did"][0]["status"] == 200 and said["did"][0]["body"]["command_id"]
     assert [a["status"] for a in said["answers"]] == [200, 200, 200, 404]
     assert [a["body"] for a in said["answers"][:3]] == [
         friday.q("settings"),
@@ -296,8 +302,8 @@ def test_a_page_behind_the_phones_eye_gets_the_macs_own_answers_after_its_change
     assert set(said["answers"][0]["body"]["daily_cap"].values()) == {5.5}
     assert f"command/{ident}" not in records(zone)
 
-    refused = phone_sends(zone, "page", ask=ask[:1], do={"name": "phone_set", "input": {"on": True}})
+    refused = phone_sends(zone, "page", ask=ask[:1], do=[{"name": "phone_set", "input": {"on": True}}])
     a_round(tool, friday, zone)
-    said = unpacked(records(zone)[f"result/{refused}"]["fields"]["message"])
-    assert said["did"]["status"] == 422 and said["answers"][0]["status"] == 200
-    assert "That's done in Friday on your Mac, not on your phone" in said["did"]["body"]["message"]
+    said = page_said(records(zone)[f"result/{refused}"]["fields"])
+    assert said["did"][0]["status"] == 422 and said["answers"][0]["status"] == 200
+    assert "That's done in Friday on your Mac, not on your phone" in said["did"][0]["body"]["message"]

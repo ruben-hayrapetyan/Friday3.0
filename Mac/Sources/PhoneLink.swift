@@ -17,8 +17,8 @@ protocol FridayAPI: AnyObject {
     /// are in when the phone said it (X-Friday-Zone): the server's status and answer, or nil when nothing answered.
     func send(_ command: String, _ input: [String: Any], once: String, zone: String?) async -> (status: Int, answer: Any?)?
     /// What a page of the phone's reads, by its path ("/api/q/load?weeks=8"), as the Mac's own pages ask it; with a body,
-    /// posted. Nil when nothing answered.
-    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, answer: Any?)?
+    /// posted: the status, and the answer as it was written. Nil when nothing answered.
+    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, body: String)?
     /// Something the Mac app says itself (X-Friday-Client: mac), as its other reports (mac_sync): whether it was taken.
     func tell(_ command: String, _ input: [String: Any]) async -> Bool
 }
@@ -356,44 +356,50 @@ final class PhoneLink {
 }
 
 /// What a page behind the phone's eye asks (26 Dec, the user, of Projects, Rules, Insights and Settings: "Behind the eye,
-/// top left"): the Mac's own pages, on the phone. One trip through iCloud carries a change (`do`: a command and its
-/// input), if there is one, and then all that the page shows (`ask`: Friday's questions, by path), answered as the server
-/// answers them here.
+/// top left"): the Mac's own pages, on the phone. One trip through iCloud carries the changes made there (`do`: each a
+/// command and its input), if any, and then all that the page shows (`ask`: Friday's questions, by path). Each answer goes
+/// back as the server here wrote it, a text of JSON: read and written again, its lists by name lost their order.
 enum PhonePage {
     static let name = "page"
-    /// The most one answer may weigh, packed: iCloud takes a record of 1 MB, and there are others in it.
-    static let most = 400_000
+    /// The most the answers of one trip may weigh, packed: iCloud takes a record of 1 MB.
+    static let most = 700_000
 
     static func answer(_ input: [String: Any], once: String, _ api: FridayAPI) async -> (status: Int, answer: Any?)? {
-        var said: [String: Any] = [:]
-        if let change = input["do"] as? [String: Any] {
+        var did: [[String: Any]] = []
+        for (index, change) in (input["do"] as? [[String: Any]] ?? []).enumerated() {  // in the order they were made there
             let command = change["name"] as? String ?? ""
-            var did: (status: Int, answer: Any?) = (404, nil)
-            if isName(command) {
-                guard let reply = await api.send(command, change["input"] as? [String: Any] ?? [:], once: once, zone: nil) else { return nil }
-                did = reply
-            }
-            said["did"] = worded(did)
+            guard isName(command) else { did.append(said(404)); continue }
+            guard let reply = await api.send(command, change["input"] as? [String: Any] ?? [:],
+                                             once: index == 0 ? once : "\(once)+\(index)", zone: nil) else { return nil }
+            did.append(said(reply.status, text(reply.answer)))
         }
         let asks = (input["ask"] as? [[String: Any]] ?? []).map { ($0["path"] as? String ?? "", $0["body"] as? [String: Any]) }
-        let answers = await withTaskGroup(of: (Int, (status: Int, answer: Any?)?).self) { group in
+        let answers = await withTaskGroup(of: (Int, (status: Int, body: String)?).self) { group in
             for (index, (path, body)) in asks.enumerated() {
-                group.addTask { (index, isQuestion(path) ? await api.look(path, body) : (404, nil)) }
+                group.addTask { (index, isQuestion(path) ? await api.look(path, body) : (404, "null")) }
             }
-            return await group.reduce(into: [Int: (status: Int, answer: Any?)]()) { found, one in found[one.0] = one.1 }
+            return await group.reduce(into: [Int: (status: Int, body: String)]()) { found, one in found[one.0] = one.1 }
         }
         guard answers.count == asks.count else { return nil }  // the server went meanwhile: all of it next round
-        said["answers"] = asks.indices.map { index in
-            let one = worded(answers[index]!)
-            let size = (try? JSONSerialization.data(withJSONObject: one)).flatMap(LinkZone.packed)?.count ?? .max
-            return size <= most ? one : worded((413, ["message": "That's too much to show on your iPhone. Open it in Friday on your Mac."]))
+        var weighs = 0
+        let told = asks.indices.map { index -> [String: Any] in
+            let one = answers[index]!
+            let size = LinkZone.packed(Data(one.body.utf8))?.count ?? .max
+            guard size <= most - weighs else { return said(413, text(["message": tooMuch])) }
+            weighs += size
+            return said(one.status, one.body)
         }
-        return (200, said)
+        return (200, ["did": did, "answers": told])
     }
 
-    private static func worded(_ reply: (status: Int, answer: Any?)) -> [String: Any] {
-        ["status": reply.status, "body": reply.answer ?? NSNull()]
+    static let tooMuch = "That's too much to show on your iPhone. Open it in Friday on your Mac."
+
+    static func text(_ answer: Any?) -> String {
+        answer.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+            .map { String(decoding: $0, as: UTF8.self) } ?? "null"
     }
+
+    private static func said(_ status: Int, _ body: String = "null") -> [String: Any] { ["status": status, "body": body] }
 
     private static func isName(_ word: any StringProtocol) -> Bool {
         !word.isEmpty && word.allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLowercase || $0.isNumber)) }
@@ -491,8 +497,8 @@ final class LocalFriday: FridayAPI {
         return (status, try? JSONSerialization.jsonObject(with: data))
     }
 
-    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, answer: Any?)? {
-        guard let url = URL(string: path, relativeTo: base) else { return (404, nil) }
+    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, body: String)? {
+        guard let url = URL(string: path, relativeTo: base) else { return (404, "null") }
         var request = URLRequest(url: url)
         request.timeoutInterval = 60
         request.setValue("phone", forHTTPHeaderField: "X-Friday-Client")
@@ -504,9 +510,9 @@ final class LocalFriday: FridayAPI {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-            return (status, try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+            return (status, String(decoding: data, as: UTF8.self))
         } catch URLError.timedOut {
-            return (504, ["message": "Friday on your Mac took too long to work that out. Try again."])
+            return (504, PhonePage.text(["message": "Friday on your Mac took too long to work that out. Try again."]))
         } catch {
             return nil
         }

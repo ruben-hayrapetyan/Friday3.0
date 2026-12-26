@@ -182,8 +182,15 @@ final class Phone: ObservableObject {
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
-    init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil) {
+    /// What the pages behind the eye show (Pages.swift).
+    private(set) lazy var pages = Pages(keep: keptPages) { [weak self] input in
+        await self?.ask("page", input, within: Pages.patience) ?? .unanswered
+    }
+    private let keptPages: PagesKeep?
+
+    init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil, pages: PagesKeep? = nil) {
         self.store = store
+        keptPages = pages
         self.sample = sample
         self.keep = keep
         guard let kept = keep?.load() else { return }  // the last launch's: shown at once, offline too
@@ -211,6 +218,7 @@ final class Phone: ObservableObject {
             (snapshot, snapshotFields, token, still, unsent, planned) = (nil, nil, nil, nil, nil, nil)
             (sent, saying) = ([], [])
             (looked, newerMac, unreadable) = (false, false, false)
+            pages.forget()
         }
         remember()
         return another
@@ -453,6 +461,12 @@ final class Phone: ObservableObject {
             await withCheckedContinuation { waiting in
                 asking[id] = waiting
                 if Task.isCancelled { giveUp(id) }  // stopped while iCloud took it
+                Task { [weak self] in  // read for while it's waited for, in case iCloud's push is late
+                    while self?.asking[id] != nil {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if self?.asking[id] != nil { await self?.refresh() }
+                    }
+                }
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                     self?.giveUp(id)
@@ -909,8 +923,10 @@ final class Phone: ObservableObject {
         }
         // the Mac saves its plan again every ten minutes, unchanged: that's no other plan
         if read.plan != snapshot?.plan { planned = Clock.now() }
+        let changed = read.generation != snapshot?.generation || read.plan != snapshot?.plan || read.todos != snapshot?.todos
         snapshot = read
         snapshotFields = record.fields
+        if changed { pages.moved(mac: mac) }
         sent.removeAll { ours($0) && $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
         for index in sent.indices where sent[index].answered && ours(sent[index]) { sent[index].seen = true }  // its plan still to come
     }
