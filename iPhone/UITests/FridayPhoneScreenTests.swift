@@ -140,7 +140,8 @@ final class FridayPhoneScreenTests: XCTestCase {
         // a time later than now (11pm, at 2pm) hasn't come yet: said, and not to be saved
         app.pickerWheels.element(boundBy: 0).adjust(toPickerWheelValue: "11")
         XCTAssert(app.staticTexts["fix.note"].waitForExistence(timeout: 3))
-        XCTAssertEqual(app.staticTexts["fix.note"].label, "It's only 2pm. Pick a time before that.")
+        let note = app.staticTexts["fix.note"].label  // 2pm as the day began here, and the minutes since
+        XCTAssertNotNil(note.range(of: "^It's only 2(:[0-9]{2})?pm\\. Pick a time before that\\.$", options: .regularExpression), note)
         XCTAssertFalse(app.buttons["Stop then"].isEnabled || app.buttons["Done then"].isEnabled, "not after now")
         app.buttons["Cancel"].tap()
         XCTAssert(title.waitForExistence(timeout: 5), "the sheet stays")

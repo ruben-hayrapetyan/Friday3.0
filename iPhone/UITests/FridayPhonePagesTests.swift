@@ -82,14 +82,21 @@ final class FridayPhonePagesTests: XCTestCase {
         let box = app.webViews.textFields.firstMatch
         XCTAssert(box.waitForExistence(timeout: 10), "the box a rule is typed in")
         box.tap()
-        box.typeText("no work after 9pm on Fridays")
+        box.typeText("no work after 8pm on Sundays")
         XCTAssert(saying("Friday read this as").waitForExistence(timeout: 60), "your Mac read it")
         shot("9b-rule-read")
         app.webViews.buttons["Add rule"].tap()
         let empty = expectation(for: NSPredicate(format: "NOT (value CONTAINS 'work after')"), evaluatedWith: box)
         wait(for: [empty], timeout: 60)  // added: the box is for the next one
-        XCTAssert(saying("No work after 9pm on Fri").waitForExistence(timeout: 60), "among your rules")
+        XCTAssert(saying("No work after 8pm on Sun").waitForExistence(timeout: 60), "among your rules")
         shot("9b-rule-added")
+        // one you have already: said as it's read, and again if you press Add all the same
+        box.tap()
+        box.typeText("no work after 8pm on Sundays")
+        XCTAssert(saying("You have this one already").waitForExistence(timeout: 60), "your Mac read it")
+        app.webViews.buttons["Add rule"].tap()
+        XCTAssert(saying("Friday already has this rule").waitForExistence(timeout: 60), "your Mac's answer")
+        shot("9b-rule-had")
     }
 
     func test3_theSampleWeekHasNone() {

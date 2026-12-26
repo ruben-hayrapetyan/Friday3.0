@@ -273,7 +273,7 @@ def test_the_macs_own_pages_are_behind_the_phones_eye(world: World, app: tuple[s
     friday_port, *_ = world
     screen_tests(app, world, "FridayPhonePagesTests", shots)
     rules = [r["sentence"] for r in ask(friday_port, "rules")]  # type: ignore[union-attr,index]
-    late = [r for r in rules if "9pm" in r and "Friday" in r]
+    late = [r for r in rules if r == "No work after 8pm on Sun"]
     assert len(late) == 1, rules
     assert {p.stem for p in shots.glob("*.png")} >= {"9-eye", "9-projects", "9-rules", "9-insights", "9-settings",
-                                                     "9b-rule-read", "9b-rule-added"}  # fmt: skip
+                                                     "9b-rule-read", "9b-rule-added", "9b-rule-had"}  # fmt: skip
