@@ -10146,6 +10146,11 @@ export interface components {
              * @default true
              */
             alerts?: boolean;
+            /**
+             * Pages
+             * @default true
+             */
+            pages?: boolean;
             notifications?: components["schemas"]["NotificationsOut"] | null;
             /** Generation */
             generation: number;

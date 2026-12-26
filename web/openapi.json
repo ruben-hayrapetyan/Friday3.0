@@ -32263,6 +32263,11 @@
       "title": "Alerts",
       "default": true
      },
+     "pages": {
+      "type": "boolean",
+      "title": "Pages",
+      "default": true
+     },
      "notifications": {
       "anyOf": [
        {

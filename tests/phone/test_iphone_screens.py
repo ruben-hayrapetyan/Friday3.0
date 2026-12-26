@@ -204,11 +204,11 @@ def test_a_glances_tap_closes_what_covers_it() -> None:
 def test_the_screens_say_what_the_tested_rules_decide() -> None:
     asked = {
         "Sources/MealsSleep.swift": ("s.sleepTap(at: now)", "s.sleepQuiet(at: now)", "s.mealsToday(at: now)"),
-        "Sources/Screens.swift": ("s.inboxWords", "Phone.cloudWords(", "Phone.firstWords(", "s.isOld(at: now)"),
+        "Sources/Screens.swift": ("s.inboxWords", "Phone.cloudWords(", "Phone.firstWords("),
         "Sources/Todo.swift": ("s.todoEmpty(view", "Lists.typed(was, now)"),
         "Sources/OtherWaysView.swift": ("OtherWays.stale(ways.finding",),
         "Sources/Sheets.swift": ("editing.flatMap(s.calendarWords)",),
-        "Sources/Calendar.swift": ("s.calendarWords(event)", "Day.pinnable(", "Day.saves("),
+        "Sources/Calendar.swift": ("s.calendarWords(event)", "Day.pinnable(", "Day.saves(", "phone.saysPlanned("),
         "Sources/Breaks.swift": ("Lists.breakEmpty(v)",),
     }
     for name, rules in asked.items():
