@@ -164,6 +164,17 @@ def test_preview_weights_tries_a_whole_rules_list_and_refuses_a_bad_one(friday: 
     assert said["field"] == "rules" and "weight: Input should be a valid number" in said["message"]
 
 
+@pytest.fixture
+def in_the_week(friday: Friday, week: dict) -> None:
+    """The novel notes planned in the seven days from today. Any day they're due by costs the same, so a plan may put
+    them after the week, with nothing in it to lighten (25 Dec, on GitHub's slower machines, both tests below): due in
+    it first, they stay where they are once they're due later."""
+    for days in (6, 10):
+        friday.c("edit", id=week["notes"], due=at(60 * 24 * days))
+        planned(friday)
+
+
+@pytest.mark.usefixtures("in_the_week")
 def test_lighten_offers_to_start_work_due_later_after_the_week(friday: Friday, week: dict) -> None:
     out = friday.q("lighten", start=today(), days=7)
     (option,) = [o for o in out["options"] if "novel notes" in o["action"]]
@@ -176,6 +187,7 @@ def test_lighten_offers_to_start_work_due_later_after_the_week(friday: Friday, w
     assert not any("essay" in o["action"] for o in out["options"])  # late work isn't put off
 
 
+@pytest.mark.usefixtures("in_the_week")
 def test_applying_a_way_to_lighten_moves_that_work_past_the_week(friday: Friday, week: dict) -> None:
     (option,) = [o for o in friday.q("lighten", start=today(), days=7)["options"] if "novel notes" in o["action"]]
     for step in option["steps"]:
@@ -215,8 +227,12 @@ def test_applying_a_triage_option_makes_the_work_on_time(friday: Friday, week: d
 
 
 def test_what_changed_after_dropping_work_lists_its_blocks_removed(friday: Friday, week: dict) -> None:
-    keys = {b["key"] for b in week_blocks(friday, "essay")}
-    assert keys
+    # A block that begins now is planned from the next quarter hour as time goes on: on a slow machine it had moved by
+    # the drop (25 Dec), so it's counted, and those an hour from now are compared.
+    soon = at(60)
+    ahead = lambda blocks: {b["key"] for b in blocks if b["start"] >= soon}  # noqa: E731
+    before = week_blocks(friday, "essay")
+    assert ahead(before)
     friday.c("drop", id=week["essay"])
     planned(friday)
 
@@ -225,5 +241,6 @@ def test_what_changed_after_dropping_work_lists_its_blocks_removed(friday: Frida
         return out if any(i["command"] == "drop" for i in out["inputs"]) else None
 
     out = friday.until(after_drop)
-    assert {b["key"] for b in out["removed"] if b["item_id"] == week["essay"]} == keys
+    removed = [b for b in out["removed"] if b["item_id"] == week["essay"]]
+    assert ahead(removed) == ahead(before) and len(removed) == len(before)
     assert week_blocks(friday, "essay") == []
