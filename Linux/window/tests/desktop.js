@@ -85,7 +85,7 @@ export async function opened(t, { args = [], answers = {}, commands = {}, serve 
     ran: () => readFileSync(log, "utf8").split("\n").filter(Boolean),
     /** The top bar's menu, a label a line. */
     menu: () => did.menu.filter((i) => i.label).map((i) => i.label),
-    press: (label) => did.menu.find((i) => i.label === label).click(),
+    press: (label, nth = 0) => did.menu.filter((i) => i.label === label)[nth].click(),
     bar: (menu, label) => did.bar.find((m) => m.label === menu).submenu.find((i) => i.label === label).click(),
     /** A look at Friday, as every five seconds; done once it has asked, or given up. */
     look: async () => {
