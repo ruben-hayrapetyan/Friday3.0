@@ -331,14 +331,13 @@ PHONE_COMMANDS = frozenset({
 # the iPhone: "Behind the eye, top left"): the Mac's own pages, so all their buttons send (tests/phone/pages.py holds
 # this to them). What connects the Mac to anything, and what's this computer's own, stays there.
 PAGE_COMMANDS = frozenset({
-    "depend", "log", "ongoing_add", "ongoing_delete", "ongoing_set", "progress", "project_archive",
+    "ongoing_add", "ongoing_delete", "ongoing_set", "project_archive",
     "project_delete", "project_set", "project_unarchive", "reorder", "step_waits", "template_apply", "template_save",
-    "undepend",
-    "ask_claude", "rule_add", "rule_edit", "rule_remove", "rule_set", "rule_win",
-    "learn_apply", "learn_module", "learn_reject", "learn_reset", "week_note",
+    "rule_add", "rule_edit", "rule_remove", "rule_set", "rule_win",
+    "learn_module", "week_note",
     "meal_edit", "meal_log", "meal_remove", "nap_edit", "nap_log", "nap_remove", "sleep_mark_edit", "sleep_mark_remove",
     "area_add", "area_edit", "calendar_set", "category_merge", "events_to_calendar", "kind_add", "kind_remove", "pace",
-    "pace_delete", "pace_save", "repeats_import", "series_edit", "series_resume", "series_spacing", "series_stop",
+    "repeats_import", "series_edit", "series_resume", "series_spacing", "series_stop",
     "settings_set", "vacation_add", "vacation_delete", "vacation_edit",
     "report",  # what went wrong on a page, to the log
 })  # fmt: skip

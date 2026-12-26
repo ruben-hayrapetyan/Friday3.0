@@ -237,7 +237,7 @@ def test_what_the_phones_pages_send_is_what_the_phone_may() -> None:
     "That's done in Friday on your Mac" on the phone, and nothing else would notice."""
     sent = {name for name in commands_of_pages() if name not in PHONE_COMMANDS | PAGE_COMMANDS}
     assert sent == set(), "add each to registry.PAGE_COMMANDS, or leave it out of the phone's pages"
-    assert len(commands_of_pages()) > 40  # it reads them
+    assert PAGE_COMMANDS - set(commands_of_pages()) == {"report"}, "the phone sends no other, so it may not"
 
 
 def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:

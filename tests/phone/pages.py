@@ -5,7 +5,7 @@ import re
 from functools import cache
 from pathlib import Path
 
-from friday.commands.registry import REGISTRY
+from friday.commands.all import REGISTRY
 
 SRC = Path(__file__).parents[2] / "web" / "src"
 PAGES = ("projects-v2/ProjectsV2Page.tsx", "rules/RulesPage.tsx", "insights/InsightsPage.tsx",
@@ -14,11 +14,13 @@ PAGES = ("projects-v2/ProjectsV2Page.tsx", "rules/RulesPage.tsx", "insights/Insi
 NOT_THERE = (
     "api/schema.ts", "api/events.ts", "hooks/useCommand.ts", "hooks/useKeys.ts", "lib/shortcuts.ts", "now/instant.ts",
     "shell/", "plan/", "inbox/", "dialogs/", "updates/", "whatif/", "todo/", "components/todo/", "components/Fit.tsx",
-    "settings/AiConnect.tsx", "settings/Assistants.tsx", "settings/Devices.tsx", "settings/GoogleConnect.tsx",
-    "settings/Integrations.tsx", "settings/LinkIntegration.tsx", "settings/Phone.tsx", "settings/Restore.tsx",
+    "settings/Advanced.tsx", "settings/AiConnect.tsx", "settings/Assistants.tsx", "settings/Devices.tsx",
+    "settings/GoogleConnect.tsx", "settings/Integrations.tsx", "settings/LinkIntegration.tsx", "settings/Phone.tsx",
+    "settings/Restore.tsx",
     "settings/Shortcuts.tsx", "settings/TokenIntegration.tsx", "settings/UpdatesSection.tsx",
 )  # fmt: skip
-ALSO_WORDS = {"repeat", "shove"}  # an icon, and a kind of event: no button there sends either
+# An icon, a kind of event, and what's asked of an AI, which the phone's pages don't offer (host.ts AI_HERE).
+ALSO_WORDS = {"repeat", "shove", "ask_claude"}
 IMPORTED = re.compile(r"""(?:from|import\()\s*["']([@.][^"']+)["']""")
 
 
