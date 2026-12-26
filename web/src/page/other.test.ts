@@ -20,6 +20,9 @@ function here() {
   return { made, answered, gone, planner, solve }
 }
 
+/** What a browser says of a worker that failed (not every Node has ErrorEvent: debian's hasn't). */
+const failed = (message = "") => ({ message }) as ErrorEvent
+
 describe("the worker that makes full plans", () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
@@ -43,7 +46,7 @@ describe("the worker that makes full plans", () => {
     planner.begin()
     expect(made.map((w) => w.ended)).toEqual([true, false])
     made[0].says(1)
-    made[0].onerror?.call(made[0] as unknown as Worker, new ErrorEvent("error"))
+    made[0].onerror?.call(made[0] as unknown as Worker, failed())
     expect(answered).not.toHaveBeenCalled()
     expect(gone).not.toHaveBeenCalled()
     solve(2)
@@ -54,7 +57,7 @@ describe("the worker that makes full plans", () => {
   it("says so when it ends by itself, and there's another for the next plan", () => {
     const { made, solve, gone } = here()
     solve(1)
-    made[0].onerror?.call(made[0] as unknown as Worker, new ErrorEvent("error", { message: "out of memory" }))
+    made[0].onerror?.call(made[0] as unknown as Worker, failed("out of memory"))
     expect(gone.mock.calls).toEqual([["out of memory"]])
     solve(1)
     expect(made).toHaveLength(2)

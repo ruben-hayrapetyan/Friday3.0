@@ -66,7 +66,8 @@ describe("the add line", () => {
       await row("fast one")
       await row("fast two")
       expect(line.value).toBe("fast thr")
-      expect(sent.filter((s) => s.name === "add").map((s) => (s.body as { text: string }).text)).toEqual(["fast one due fri 5pm", "fast two due fri 5pm"])
+      // each once; let go together, either may be there first (27 Dec, on a busy computer)
+      expect(sent.filter((s) => s.name === "add").map((s) => (s.body as { text: string }).text).sort()).toEqual(["fast one due fri 5pm", "fast two due fri 5pm"])
     } finally {
       held.restore()
     }

@@ -517,6 +517,15 @@ describe("changed on two of your devices", () => {
     await waitFor(() => expect(row(essay.title)).toBeUndefined())
   })
 
+  it("leaves as it's answered, before Friday has, and is back if that's refused", async () => {
+    let answer = (_: unknown) => {}
+    const page = await open({ apart: () => ({ asked: [essay] }), apart_say: () => new Promise((go) => (answer = go)) })
+    await page.user.click(screen.getByRole("button", { name: "Friday, 5pm" }))
+    await waitFor(() => expect(row(essay.title)).toBeUndefined())
+    answer(refused("Changed again since"))
+    await waitFor(() => expect(row(essay.title)).toBeTruthy())
+  })
+
   it("shows your notes, each by whose they are", async () => {
     const choices = [{ said: "1:7", label: "Your laptop's", text: "Chapters 1–4" }, { said: "2:8", label: "Your phone's", text: "Due in class" }]
     await open({ apart: { asked: [{ ...essay, title: "Which notes should Essay have?", choices }] } })

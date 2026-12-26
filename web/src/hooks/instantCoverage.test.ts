@@ -18,6 +18,7 @@ const files = (dir: string): string[] =>
 /** Shown at once by the page that sends it, in its own way. */
 const SHOWN_BY_PAGE: Record<string, string> = {
   // the Inbox: the card leaves the moment it's answered (onDone, deal, answer), and is back if Friday refuses
+  apart_say: "the Inbox card leaves",
   ask_later: "the Inbox card leaves",
   break_suggestion: "the Inbox card leaves",
   conflict_resolve: "the Inbox card leaves",

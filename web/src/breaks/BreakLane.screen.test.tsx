@@ -107,6 +107,8 @@ describe("a break day on a phone", () => {
     }
     await user.click(within(list).getByRole("button", { name: "Close" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    // Friday has done both: one still on its way when the break goes is refused, and the next test's list is all done
+    await screen.findByText(/back on the list$/, {}, { timeout: 15_000 })
   })
 
   it("the break's settings open from the list, in its place", async () => {

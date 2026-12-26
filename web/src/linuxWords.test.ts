@@ -14,10 +14,12 @@ const files = import.meta.glob(["./**/*.tsx", "./**/*.ts", "!./**/*.test.ts", "!
 
 const A_MAC = /\b([Tt]his|[Yy]our|[Tt]he) Mac\b|\bMac app\b|\bmacOS\b|\bmenu bar\b|\bSystem Settings\b|[⌘⌥⌃⇧]/
 const SAYS_IT = new Set(["computerWords", "keyWords", "thisComputer"])
-const ASKS = /\b(linux|onLinux|useOnLinux|inMacApp|onMac|onAMac|here)\b/i
+const ASKS = /\b(linux|onLinux|useOnLinux|inMacApp|onMac|onAMac|here|IN_THE_APP)\b/i
 
 // file: the words' beginnings, and why Linux never shows them
 const ONLY_A_MACS: Record<string, [string[], string]> = {
+  "app/Pages.tsx": [["Asking your Mac"], "the iPhone app's pages, whose Friday is on a Mac"],
+  "app/wire.ts": [["That's done in Friday on your Mac"], "the same"],
   "lib/shortcuts.ts": [["⌘", "⌥", "⌃", "⇧", "in Friday's Mac app"], "the caps themselves, which asCaps names; the Go menu's row, which a Linux list leaves out"],
   "settings/AiConnect.tsx": [["Anthropic's. Through Claude Code on this Mac", "On this Mac", "Claude Code on this Mac"], "said through computerWords where they're drawn"],
   "settings/Calendars.tsx": [["These appear once the Mac app runs", ". For Google's, add your account to the Mac in"], "the Mac's calendars, none yet: Linux shows them only once it has some"],

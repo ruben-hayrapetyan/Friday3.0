@@ -74,6 +74,6 @@ test("nothing writes one of them past this: a new one kept the old way would be 
   const files = (dir: string): string[] => readdirSync(dir).flatMap((f) => (f === "node_modules" ? [] : statSync(join(dir, f)).isDirectory() ? files(join(dir, f)) : [join(dir, f)]))
   const writes = files(src).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.endsWith("windowKeeps.ts") && /localStorage\s*\.\s*(set|remove)Item/.test(readFileSync(f, "utf8")))
   // Each of these isn't the window's look: your clock is kept with your settings, the brief is once a day, and so on.
-  const others = ["SettingsPage.tsx", "RepeatImport.tsx", "finding.ts", "todoView.ts", "clock.ts", "setupKept.ts", "Dialogs.tsx"]
+  const others = ["SettingsPage.tsx", "RepeatImport.tsx", "finding.ts", "todoView.ts", "clock.ts", "setupKept.ts", "Dialogs.tsx", "FirstMinute.tsx"]
   expect(writes.map((f) => f.split("/").at(-1)).filter((f) => !others.includes(f as string))).toEqual([])
 })
