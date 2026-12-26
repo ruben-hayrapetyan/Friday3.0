@@ -29,3 +29,9 @@ textarea.fm-box { min-height: 290px; padding: 12px 14px; font-size: 15px; line-h
 }
 .fm-in.fm-join { width: min(460px, 100%); gap: 22px; justify-items: start; }
 .fm-join .dv-col { width: 100%; }
+.fm-steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.fm-steps li { display: flex; gap: 10px; align-items: center; }
+.fm-mac { display: flex; flex-wrap: wrap; gap: 10px 26px; align-items: center; justify-content: space-between; padding: 14px 18px; border-radius: 10px; background: color-mix(in srgb, var(--fr-mark) 14%, transparent); }
+.fm-mac > span:first-child { flex: 1 1 340px; }
+.fm-mac b { font-weight: 600; }
+.fm-mac-go { display: flex; flex-wrap: wrap; gap: 8px; }

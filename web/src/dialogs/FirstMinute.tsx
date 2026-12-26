@@ -18,6 +18,7 @@ import { keepTabInside } from "@/lib/focusTrap"
 import { SLEEP_HOURS } from "@/lib/ampm"
 import { useShell } from "@/shell/ShellContext"
 import { type Day, DayAsked, saidOf } from "./PlateLine"
+import { ForMac, HomeScreenFirst, safariHere } from "./SafariFirst"
 import { useSetup } from "./Setup"
 
 type Line = Schemas["PlateLineOut"]
@@ -72,6 +73,7 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
   const [saving, setSaving] = useState(false)
   const scanned = (useLocation().state as { words?: string } | null)?.words
   const [joining, setJoining] = useState(!!scanned) // this device joins your others instead
+  const [safari, setSafari] = useState(() => (text ? null : safariHere())) // with something written, you've gone on already
   const stage = useRef<HTMLElement>(null)
 
   // Each line is asked about once: typing on asks only about the line you're changing.
@@ -109,6 +111,12 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", key)
   }, [])
 
+  if (safari === "phone")
+    return (
+      <section ref={stage} className="fm" role="dialog" aria-modal="true" aria-labelledby="fm-title">
+        <HomeScreenFirst joining={!!scanned} onGoOn={() => setSafari(null)} />
+      </section>
+    )
   if (joining)
     return (
       <section ref={stage} className="fm" role="dialog" aria-modal="true" aria-label="Join your other device">
@@ -123,6 +131,7 @@ export function FirstMinute({ onClose }: { onClose: () => void }) {
   return (
     <section ref={stage} className="fm" role="dialog" aria-modal="true" aria-labelledby="fm-title">
       <div className="fm-in">
+        {safari === "mac" && <ForMac onGoOn={() => setSafari(null)} />}
         <div className="fm-sides">
           <div className="fm-write">
             <H size={26} id="fm-title">
