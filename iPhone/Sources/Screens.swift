@@ -103,7 +103,7 @@ struct InboxView: View {
                     Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
                 }
                 .onPaper()
-                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
+                .safeAreaInset(edge: .top, spacing: 0) { Banners() }
             }
             .navigationTitle("Inbox")
         }
@@ -312,16 +312,14 @@ struct NoMacView: View {
     }
 }
 
-/// Said only when it matters: iCloud out of reach, a newer Mac, a plan from a while ago. Over the calendar.
+/// Said only when it matters: iCloud out of reach, a newer Mac. Over the calendar. When your Mac planned is said beside the
+/// day for a minute, then only under the eye (26 Dec).
 struct Banners: View {
     @EnvironmentObject var phone: Phone
-    let s: Snapshot
-    let now: String
 
     @EnvironmentObject var samples: SampleSwitch
 
     var body: some View {
-        let old = s.isOld(at: now)
         if phone.sample {  // said plainly, with the way back (the rest is about a Mac: none here)
             if !samples.quiet {
                 HStack(spacing: 10) {
@@ -336,7 +334,7 @@ struct Banners: View {
                 .accessibilityElement(children: .contain)  // its Leave keeps its own name
                 .accessibilityIdentifier("sample.banner")
             }
-        } else if !phone.reachable || phone.newerMac || old || phone.unsent != nil {
+        } else if !phone.reachable || phone.newerMac || phone.unsent != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let words = Phone.cloudWords(iCloud: phone.iCloud, failed: phone.failed, reachable: phone.reachable) {
                     Text(words).accessibilityIdentifier("unreachable")
@@ -345,7 +343,6 @@ struct Banners: View {
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
-                if old { Text("As your Mac planned it at \(s.words.startWhen(s.made, today: Words.calendarDay(now))).") }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

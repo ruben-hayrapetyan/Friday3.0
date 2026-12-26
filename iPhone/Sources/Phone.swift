@@ -128,6 +128,7 @@ final class Phone: ObservableObject {
     @Published private(set) var sent: [Sent] = []
     @Published private var saying: [Said] = []  // what's to be said: refusals first, then what was done last
     @Published private(set) var looked = false  // the zone has been read once: no snapshot then means no Mac yet
+    @Published private(set) var planned: Date?  // when another plan of your Mac's came, since Friday opened (saysPlanned)
     @Published private(set) var reachable = true
     @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
     @Published private(set) var newerMac = false  // the Mac's Friday is newer than this phone's: update the phone
@@ -207,7 +208,7 @@ final class Phone: ObservableObject {
         account = name
         if another {
             accounts += 1
-            (snapshot, snapshotFields, token, still, unsent) = (nil, nil, nil, nil, nil)
+            (snapshot, snapshotFields, token, still, unsent, planned) = (nil, nil, nil, nil, nil, nil)
             (sent, saying) = ([], [])
             (looked, newerMac, unreadable) = (false, false, false)
         }
@@ -239,6 +240,13 @@ final class Phone: ObservableObject {
         keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter, account: account,
                         refused: saying.filter { !$0.ok }.map(\.message)))
     }
+
+    /// Whether the calendar says when your Mac planned: for a minute after another plan comes, and after that only under
+    /// the eye (26 Dec, the user: "don't show the as you rmac planned all of the itme").
+    func saysPlanned(at now: Date) -> Bool {
+        planned.map { (0..<Phone.saysFor).contains(now.timeIntervalSince($0)) } ?? false
+    }
+    nonisolated static let saysFor: TimeInterval = 60
 
     /// What a to-do or event added here says until the Mac has it: in the sample, it stays here.
     var sendingWords: (long: String, short: String) {
@@ -899,6 +907,8 @@ final class Phone: ObservableObject {
             let waiting = sent.filter { ours($0) && !$0.answered }.count
             if waiting > 0 { say(Said(message: Phone.waitingWords(waiting), ok: false, undo: nil)) }
         }
+        // the Mac saves its plan again every ten minutes, unchanged: that's no other plan
+        if read.plan != snapshot?.plan { planned = Clock.now() }
         snapshot = read
         snapshotFields = record.fields
         sent.removeAll { ours($0) && $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now

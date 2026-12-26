@@ -1535,6 +1535,55 @@ await test("phone: the newest snapshot of your Macs shows; a newer Friday's is n
     check(phone.newerMac && phone.snapshot?.made == "2026-10-19T09:00", "version 2: update the phone")
 }
 
+await test("when your Mac planned: on the calendar for a minute after the plan changes (26 Dec, the user)") {
+    // "don't show the as you rmac planned all of the itme, it should show it always under the eye but only when it
+    // updates for 1 minute after on the main screen"
+    let start = Words.date("2026-10-19T09:00", in: "America/New_York")!
+    Clock.hold(start)
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone(), phone = Phone(store: zone)
+    check(!phone.saysPlanned(at: start), "no plan yet")
+    zone.macSaves(fixture)
+    await phone.refresh()
+    check(phone.saysPlanned(at: start), "the first one: just come")
+    check(phone.saysPlanned(at: start.addingTimeInterval(59)), "for a minute")
+    check(!phone.saysPlanned(at: start.addingTimeInterval(60)), "then only under the eye")
+
+    // saved again each ten minutes though nothing changed (PhoneLink.heartbeat): no update
+    let ten = start.addingTimeInterval(600)
+    Clock.hold(ten)
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:10" })
+    await phone.refresh()
+    check(phone.snapshot?.made == "2026-10-19T09:10" && !phone.saysPlanned(at: ten), "the same plan: nothing said")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:11"; $0["badge"] = 3 })
+    await phone.refresh()
+    check(!phone.saysPlanned(at: ten), "something else of it changed: the plan is as it was")
+
+    let moved: (inout [String: Any]) -> Void = {
+        var plan = $0["plan"] as! [String: Any], blocks = plan["blocks"] as! [[String: Any]]
+        blocks.removeLast()
+        plan["blocks"] = blocks
+        $0["plan"] = plan
+    }
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:12"; moved(&$0) })
+    await phone.refresh()
+    check(phone.saysPlanned(at: ten.addingTimeInterval(59)) && !phone.saysPlanned(at: ten.addingTimeInterval(60)),
+          "planned anew: a minute from then")
+
+    // your own change draws a plan of its own meanwhile: that isn't the Mac's
+    let later = ten.addingTimeInterval(300)
+    Clock.hold(later)
+    await phone.pin(phone.shown!.plan.blocks[0], here: true)
+    check(!phone.saysPlanned(at: later), "a change made here: the Mac hasn't planned yet")
+
+    // opened again: what's kept is no news, however lately it was planned
+    let kept = MemoryKeep()
+    let first = Phone(store: zone, keep: kept)
+    await first.refresh()
+    let again = Phone(store: zone, keep: kept)
+    check(again.snapshot != nil && !again.saysPlanned(at: later), "as it was when you closed it")
+}
+
 await test("phone: added shows at once, is sent once, and goes when the Mac's snapshot has it") {
     let (phone, zone) = await linked()
     await phone.add("  Buy milk ~20m due tue  ")

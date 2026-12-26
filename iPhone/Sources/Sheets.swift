@@ -19,8 +19,10 @@ final class ShowStore: ObservableObject {
 /// with a tap. Only this iPhone's calendar changes, never the plan.
 struct ShowSheet: View {
     @EnvironmentObject var store: ShowStore
+    @EnvironmentObject var phone: Phone
     @Environment(\.dismiss) var dismiss
     let s: Snapshot
+    let today: String
 
     var body: some View {
         NavigationStack {
@@ -44,6 +46,11 @@ struct ShowSheet: View {
                     .disabled(!store.showing.plan)
                     if let filter = s.filter {
                         Toggle(filter, isOn: $store.showing.filtered)
+                    }
+                } header: {
+                    if !phone.sample {  // always here; on the calendar only as it changes (26 Dec, the user)
+                        Text("As your Mac planned it at \(s.words.startWhen(s.made, today: today))").font(.footnote).textCase(nil)
+                            .accessibilityIdentifier("show.planned")
                     }
                 } footer: {
                     Text("What the calendar draws. It never changes the plan.")

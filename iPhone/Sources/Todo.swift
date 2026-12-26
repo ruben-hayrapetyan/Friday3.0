@@ -75,7 +75,7 @@ extension TodoView {
         }
         .listStyle(.insetGrouped)
         .onPaper()
-        .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
+        .safeAreaInset(edge: .top, spacing: 0) { Banners() }  // the sample's, iCloud's: on each tab
         .overlay {
             if sections.isEmpty {
                 if query.isEmpty {
