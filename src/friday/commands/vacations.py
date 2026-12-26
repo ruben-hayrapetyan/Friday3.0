@@ -338,6 +338,7 @@ def break_choices(ctx: Ctx, inp: Empty) -> BreakChoicesOut:
     class over since Oct 1 was offered in November)."""
     from friday.commands.series import ends_of
     from friday.core.recurrence import describe
+    from friday.planner.elsewhere import listed
     from friday.planner.hidden import CALENDAR_KINDS
     from friday.planner.snapshot import break_calendars
 
@@ -365,6 +366,7 @@ def break_choices(ctx: Ctx, inp: Empty) -> BreakChoicesOut:
             [ctx.user_id, *CALENDAR_KINDS],
         )
     ]
+    names += [c.name for c in listed(ctx.conn, ctx.user_id) if c.on or c.hidden]  # and another device's
     counts: dict[str, int] = {}
     for s in series:
         counts[s.calendar] = counts.get(s.calendar, 0) + 1

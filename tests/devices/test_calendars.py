@@ -186,6 +186,13 @@ def test_the_questions_name_the_laptops_calendars_too(both: Callable[..., Both])
     assert [c["name"] for c in here["answers"]["calendars"]] == ["Classes", "Work"]
 
 
+def test_a_break_can_pause_the_same_calendars_on_the_phone(both: Callable[..., Both]) -> None:
+    """One with nothing repeating on it yet too (26 Dec: the phone had only those of the repeats)."""
+    b = both(read=("Classes", "Work"))
+    here, there = (d.app.do("break_choices") for d in (b.phone, b.laptop))
+    assert here == there and [c["name"] for c in here["calendars"]] == ["Classes", "Work"]
+
+
 def test_a_calendar_you_hide_is_hidden_on_the_phone(both: Callable[..., Both]) -> None:
     b = both()
     b.phone.do("settings_set", key="calendar_look", value={"toolbar": ["Classes"]})
