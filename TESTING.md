@@ -168,6 +168,22 @@ A fault is cut down to the fewest steps that still cause it and written as a sto
 every check. Run a few hundred people before each release; a new command must be in some life (`tests/stress/steps.py`
 makes its input) or in `LEFT_OUT` there with the reason.
 
+### Several devices of one person
+
+`tests/devices/` has two or more Fridays of one person, apart and in step again, with letters passed by hand
+(`tests/devices/devices.py`) or through a real postbox. Three of its tests are random histories: any changes on each
+device (`test_in_step.py`), a calendar one of them reads (`test_calendars.py`), and a second computer that joins with a
+week of its own, both on one Google account, where things change too (`test_second_computer.py`). The same number is the
+same history. A dozen of each run in every check; before a release, on debian, hundreds:
+
+    FRIDAY_MANY_DEVICES=300 uv run pytest tests/devices
+    FRIDAY_TWO_DEVICES=1 uv run pytest tests/commands tests/sync   # each test again, on a laptop with a phone in step
+
+In a real Chrome, on the page that needs no server (`pnpm --dir web exec vite build --mode page`), with a postbox of
+their own: `node web/e2e/in-page.mjs` (one page: offline, a second tab, a newer version), `node web/e2e/in-step.mjs` (a
+laptop, a phone and a tablet join and stay in step), and `node web/e2e/computers.mjs` (two computers with a server each,
+and a phone).
+
 ### How long a plan may search in a test
 
 Tests of what must hold in any plan search briefly (`QUICK_ENGINE`, tests/commands/helpers.py), and every Python test

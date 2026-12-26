@@ -116,6 +116,16 @@ describe("joining", () => {
     expect(asked.filter(([does]) => does === "/look")).toEqual([["/look", { words: NINE }]])
   })
 
+  it("brings one to-do as one", async () => {
+    answers["/look"] = () => ({ json: { name: "Mac", todos: 1, events: 0 } })
+    await open()
+    await type(NINE)
+    says("There is 1 to-do on this computer already.")
+    screen.getByRole("button", { name: "Join without it" })
+    await press("Join and bring it")
+    expect(asked.at(-1)).toEqual(["/join", { name: expect.any(String), bring: true }])
+  })
+
   it("has nothing to bring on a new device, and asks nothing about it", async () => {
     answers["/look"] = () => ({ json: { name: "Windows computer", todos: 0, events: 0 } })
     await open()

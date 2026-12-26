@@ -29,11 +29,11 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 /** For a question's made-up answer (openChrome's `answer`): it's never answered. */
 export const HELD = Symbol("held")
 
-/** A sample (Alex's lived-in one unless said), served from a folder of its own, terms accepted and Setup answered, as the screen tests do. */
-export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0 } = {}) {
+/** A sample (Alex's lived-in one unless said), served from a folder of its own, terms accepted and Setup answered, as the screen tests do. `more`: of its environment. */
+export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0, more = {} } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), prefix))
   const port = await freePort()
-  const env = { ...sampleEnv(), FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist") }
+  const env = { ...sampleEnv(), FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist"), ...more }
   // in a process group of its own, ended whole: uv runs Python, which runs solver workers, and a signal to uv alone
   // can leave them serving
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", who, ...(ready ? ["--ready"] : []), "--port", String(port), ...(shiftMinutes ? ["--shift-minutes", String(shiftMinutes)] : [])], { cwd: REPO, env, stdio: ["ignore", "ignore", "pipe"], detached: true })

@@ -60,6 +60,7 @@ export function Join({ start = "", onJoined }: { start?: string; onJoined?: () =
       </div>
     )
   const here = found && hereAlready(found)
+  const them = found && found.todos + found.events === 1 ? "it" : "them"
   return (
     <div className="dv-col">
       <label htmlFor={id}>
@@ -74,11 +75,11 @@ export function Join({ start = "", onJoined }: { start?: string; onJoined?: () =
             </span>
             <span className="dv-line">
               <button className="btn btn-primary" disabled={busy} onClick={() => join(true)}>
-                {here ? "Join and bring them" : "Join"}
+                {here ? `Join and bring ${them}` : "Join"}
               </button>
               {here && (
                 <button className="btn btn-secondary" disabled={busy} onClick={() => join(false)}>
-                  Join without them
+                  Join without {them}
                 </button>
               )}
             </span>

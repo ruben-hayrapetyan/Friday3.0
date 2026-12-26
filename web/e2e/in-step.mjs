@@ -7,31 +7,13 @@
 //   node web/e2e/in-step.mjs [--shots DIR]
 //
 // Exit 0: all held; 1: something didn't. Build web/dist-page first.
-import { spawn } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
-import { createServer } from "node:net"
-import { tmpdir } from "node:os"
+import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { REPO, ended, evaluate, openChrome, wait } from "../scripts/browser.mjs"
+import { evaluate, openChrome } from "../scripts/browser.mjs"
+import { invite, onePlan, postbox } from "./devices.mjs"
 import { SIZE, finish, person, picture, serveFiles, step, tenInTheMorning } from "./page.mjs"
 
-const folder = mkdtempSync(path.join(tmpdir(), "friday-postbox-"))
-const port = await new Promise((said) => {
-  const free = createServer().listen(0, "127.0.0.1", () => {
-    const { port } = free.address()
-    free.close(() => said(port))
-  })
-})
-const post = `http://127.0.0.1:${port}`
-let postbox
-async function openPostbox() {
-  postbox = spawn("uv", ["run", "--frozen", "--quiet", "python", "-m", "friday.devices.postbox", "--data", folder, "--port", String(port)], { cwd: REPO, stdio: "inherit", detached: true })
-  for (let end = Date.now() + 20_000; Date.now() < end; await wait(100)) if (await fetch(`${post}/post/letters`).then(() => true, () => false)) return
-  throw new Error("the postbox didn't open")
-}
-process.on("exit", () => (ended(postbox), rmSync(folder, { recursive: true, force: true })))
-await openPostbox()
-
+const { folder, post, openPostbox, closePostbox } = await postbox()
 const { base, asked } = await serveFiles({ post: () => post })
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }
 const browsers = []
@@ -44,36 +26,11 @@ async function device(agent, size = SIZE) {
   await tab.page("Emulation.setDeviceMetricsOverride", size)
   return tab
 }
-/** The week's blocks, each with its times, as the calendar of a wide window has them. */
-async function week(tab) {
-  await tab.page("Emulation.setDeviceMetricsOverride", SIZE)
-  return evaluate(tab.page, `[...document.querySelectorAll("[data-block-key]")].map((b) => b.innerText.replace(/\\s+/g, " ").trim()).sort().join(" | ")`)
-}
-/** All show one plan, and it has all of `words` in it. */
-async function onePlan(tabs, words, ms = 60_000) {
-  for (const tab of tabs) await evaluate(tab.page, `location.hash = "#/"`)
-  let weeks = []
-  for (let end = Date.now() + ms; Date.now() < end; await wait(250)) {
-    weeks = await Promise.all(tabs.map(week))
-    if (new Set(weeks).size === 1 && words.every((w) => weeks[0].includes(w))) return weeks[0]
-  }
-  throw new Error(`no one plan with ${words.join(", ")}:\n      ${weeks.join("\n      ")}`)
-}
-const words = (tab) => evaluate(tab.page, `[...document.querySelectorAll('[aria-label="Nine words"] li')].map((li) => li.textContent).join(" ")`)
 async function begin(tab, at = "/") {
   await tab.open(at)
   await tab.shows("Before you start, read Friday's terms", 5_000)
   await tab.click("Accept")
 }
-async function invite(tab) {
-  await tab.open("/settings/devices")
-  await tab.shows("Add a device")
-  await tab.page("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }) // the morning's brief
-  await tab.click("Add a device")
-  await tab.shows("Good once, for 15 minutes.")
-  return words(tab)
-}
-
 const laptop = await device("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0 Safari/537.36")
 const phone = await device("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X) AppleWebKit/605.1.15 Mobile Safari/604.1", PHONE)
 let nine = ""
@@ -124,7 +81,7 @@ await step("what's added on one is on the other in seconds, in one plan", async 
 })
 if (took) console.log(`          it was there in ${(took / 1000).toFixed(1)}s`)
 await step("changed on both with no internet, both have all of it once there is", async () => {
-  ended(postbox)
+  closePostbox()
   await laptop.open("/todo")
   await phone.open("/todo")
   await laptop.add("call the bank due sunday ~15m")
@@ -151,7 +108,7 @@ await step("a tablet with to-dos of its own joins by the code, and brings them",
   await tablet.open(`/join/${(await invite(phone)).replaceAll(" ", "-")}`)
   await tablet.shows("This joins iPhone. There is 1 to-do on this tablet already.", 20_000)
   if ((await evaluate(tablet.page, "location.href")).includes(nine.split(" ")[0] + "-")) throw new Error("the words stay in the address")
-  await tablet.click("Join and bring them")
+  await tablet.click("Join and bring it")
   await tablet.shows("You're in step")
   await tablet.shows("Windows computer")
   await onePlan([laptop, phone, tablet], ["History essay", "lab report", "buy strings"], 120_000)
