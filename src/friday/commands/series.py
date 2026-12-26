@@ -48,6 +48,7 @@ from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import ITEM_FIELDS, FieldError, Item, amount_units, validate, with_defaults, with_its_most
+from friday.core.numbers import as_read
 from friday.core.recurrence import (
     OWN_DAY,
     counted_on,
@@ -88,7 +89,7 @@ from friday.core.time import (
     to_local,
     to_utc,
 )
-from friday.planner.elsewhere import places
+from friday.planner.elsewhere import ASKED, places
 from friday.planner.hidden import hidden_series
 from friday.planner.store import area_names, event_link, event_links, kv_get, load_item
 
@@ -1418,7 +1419,8 @@ def attach_to_series(ctx: Ctx, item_id: int, batch: str, no_tag: bool = False) -
 
 
 def calendar_rule(ctx: Ctx, batch: str) -> str | None:
-    """A repeating calendar event's own RRULE, as Google gave it with its instances."""
+    """A repeating calendar event's own RRULE, as Google gave it with its instances, or as the device of yours that
+    reads that calendar says (commands/cards.py)."""
     for r in ctx.conn.execute(
         "SELECT r.content FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
         "WHERE s.user_id = ? AND s.batch = ? ORDER BY r.id DESC",
@@ -1427,7 +1429,8 @@ def calendar_rule(ctx: Ctx, batch: str) -> str | None:
         with contextlib.suppress(ValueError):
             if rule := json.loads(r[0]).get("recurrence"):
                 return str(rule)
-    return None
+    told = "SELECT json_extract(origin, '$.rule') AS rule FROM cards WHERE user_id = ? AND batch = ?"
+    return next((r["rule"] for r in rows(ctx.conn, told, [ctx.user_id, batch]) if r["rule"]), None)
 
 
 def keep_calendar_rules(conn: sqlite3.Connection, user_id: int, rules: dict[str, str], now_text: str) -> None:
@@ -1482,7 +1485,7 @@ def mirror(
     repeat), for describing. No tag picked (`no_tag`) is kept as said, a null; one nobody chose isn't there at all."""
     starts = [
         json.loads(r[0]).get("start") or json.loads(r[0]).get("due")
-        for r in ctx.conn.execute("SELECT input FROM suggestions WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
+        for r in ctx.conn.execute(f"SELECT input FROM {ASKED} WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
     if no_tag:
@@ -1490,6 +1493,7 @@ def mirror(
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
         template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
+    ctx.db.read = as_read(ctx.conn, external)  # one repeat, on whichever of your devices it comes in first
     return ctx.db.insert(
         "series",
         {

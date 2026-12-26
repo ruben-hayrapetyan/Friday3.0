@@ -695,12 +695,12 @@ def waiting(ctx: Ctx) -> list[dict[str, Any]]:
     and each read's in date order."""
     found = [
         s | {"text": source_text(s, ctx.tz), "size": kept(s["counted"]).size}
-        for s in read_here(ctx, "pending")
+        for s in read_here(ctx, "pending", repeats=False)
         if s["id"] not in ctx.hidden.suggestions  # a hidden calendar's, or an invitation it has too: out of sight
     ]
     for s in rows(
         ctx.conn,
-        f"SELECT * FROM {ASKED} WHERE user_id = ? AND status = 'pending' AND origin IS NOT NULL",
+        f"SELECT * FROM {ASKED} WHERE user_id = ? AND status = 'pending' AND origin IS NOT NULL AND {NOT_A_REPEATS}",
         [ctx.user_id],
     ):
         found.append(s | json.loads(s["origin"]))
@@ -708,9 +708,12 @@ def waiting(ctx: Ctx) -> list[dict[str, Any]]:
     return sorted(found, key=lambda s: s["created_utc"][:16], reverse=True)
 
 
-def read_here(ctx: Ctx, *status: str) -> list[dict[str, Any]]:
-    """This device's own suggestions with what each was read from; not a repeating event's times, which wait in
-    Settings."""
+# A repeating event's times are asked about as one, all of them (commands/repeats.py)
+NOT_A_REPEATS = "(batch IS NULL OR batch NOT LIKE 'repeat:%')"
+
+
+def read_here(ctx: Ctx, *status: str, repeats: bool) -> list[dict[str, Any]]:
+    """This device's own suggestions with what each was read from; with the times of repeating events, or without."""
     return rows(
         ctx.conn,
         # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
@@ -718,7 +721,7 @@ def read_here(ctx: Ctx, *status: str) -> list[dict[str, Any]]:
         "THEN r.content END AS content, r.media_type, r.counted, src.name AS source, src.kind FROM suggestions s "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         f"WHERE s.user_id = ? AND s.status IN ({', '.join('?' * len(status))}) "
-        "AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%')",
+        f"AND {'1' if repeats else NOT_A_REPEATS}",
         [ctx.user_id, *status],
     )
 
@@ -728,9 +731,9 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
     """Pending suggestions, the newest reads first and each read's in date order, with where each came from; the
     sources and today's AI spend."""
     found = waiting(ctx)
-    repeats = rows(  # waiting to be imported in Settings → Repeating, not here
+    repeats = rows(  # each one message of its own there (calendar_repeats)
         ctx.conn,
-        "SELECT id, batch FROM suggestions WHERE user_id = ? AND status = 'pending' AND batch LIKE 'repeat:%'",
+        f"SELECT id, batch FROM {ASKED} WHERE user_id = ? AND status = 'pending' AND batch LIKE 'repeat:%'",
         [ctx.user_id],
     )
     set_aside = set_aside_of(ctx)

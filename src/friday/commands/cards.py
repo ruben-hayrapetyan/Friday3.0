@@ -16,7 +16,7 @@ from friday.commands.duplicates import set_aside_waiting
 from friday.commands.inbox import read_here, set_aside_of, source_text
 from friday.commands.items import drop, tag_in_waiting
 from friday.commands.registry import Ctx
-from friday.commands.series import series_delete
+from friday.commands.series import calendar_rule, series_delete
 from friday.commands.sizes import kept
 from friday.commands.writer import Writer
 from friday.core import numbers
@@ -41,7 +41,7 @@ def tell_cards(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None
     twins = kv_get(conn, "set_aside_twins", {}, user_id) or {}
     left = copies.leavers(conn, user_id)
     was = {r["id"]: r for r in rows(conn, "SELECT * FROM cards WHERE device = ?", [mine])}
-    here = read_here(ctx, "pending", "superseded")
+    here = read_here(ctx, "pending", "superseded", repeats=True)
     shown = {
         s["id"]: s
         for s in here
@@ -52,12 +52,16 @@ def tell_cards(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None
                   "AND decided_utc >= ?", [user_id, since]):  # fmt: skip
         if s["id"] in was:  # as it was read when you answered it
             shown[s["id"]] = s | {"origin": was[s["id"]]["origin"]}
+    batches = {s["batch"] for s in shown.values() if (s["batch"] or "").startswith("repeat:")}
+    rules = {batch: calendar_rule(ctx, batch) for batch in batches}
     for card in was.keys() - shown.keys():
         conn.execute("DELETE FROM cards WHERE id = ?", [card])
     for s in shown.values():
         origin = s.get("origin")
         if origin is None:
             said = {"source": s["source"], "of": s["of"], "text": source_text(s, ctx.tz)}
+            if s["status"] == "pending" and (s["batch"] or "").startswith("repeat:"):
+                said |= {"rule": rules[s["batch"]]}
             said |= {"twin": str(s["id"]) in twins, "left": s["duplicate_of"] if s["duplicate_of"] in left else None}
             origin = json.dumps(said | {"size": kept(s["counted"]).size} | Origin(ctx, s).told())
         row = {k: s[k] for k in ITS_CARD} | {"device": mine, "origin": origin}

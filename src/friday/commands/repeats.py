@@ -10,6 +10,7 @@ from typing import Any
 from friday.api.commands import Changed, RepeatBatch, RepeatsImportInput
 from friday.api.types import Empty
 from friday.api.views import RepeatFound
+from friday.commands.asked import write_asked
 from friday.commands.inbox import apply
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import calendar_rule, weekdays_rule
@@ -18,17 +19,19 @@ from friday.core.items import FieldError
 from friday.core.recurrence import describe, local_rule
 from friday.core.textnorm import course_tag
 from friday.core.time import clock_time
+from friday.planner.elsewhere import ASKED
 from friday.planner.store import area_names
 
 
 def waiting(ctx: Ctx) -> dict[str, list[dict[str, Any]]]:
-    """Pending instances by repeating event, earliest first; not a hidden calendar's (planner/hidden.py)."""
+    """Pending instances by repeating event, earliest first, whichever of your devices read them; not a hidden
+    calendar's (planner/hidden.py)."""
     away = ctx.hidden.suggestions
     found = rows(
         ctx.conn,
-        "SELECT s.*, src.name AS calendar FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
-        "JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? AND s.status = 'pending' "
-        "AND s.batch LIKE 'repeat:%' ORDER BY s.id",
+        "SELECT s.*, coalesce(src.name, json_extract(s.origin, '$.source')) AS calendar "
+        f"FROM {ASKED} s LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
+        "WHERE s.user_id = ? AND s.status = 'pending' AND s.batch LIKE 'repeat:%' ORDER BY s.id",
         [ctx.user_id],
     )
     out: dict[str, list[dict[str, Any]]] = {}
@@ -100,7 +103,7 @@ def calendar_repeats(ctx: Ctx, inp: Empty) -> list[RepeatFound]:
 @command("repeats_import", affects_plan=True)
 def repeats_import(ctx: Ctx, inp: RepeatsImportInput) -> Changed:
     """Import repeating calendar events, each as one repeat with the tag and kind you pick."""
-    found = waiting(ctx)
+    found, write = waiting(ctx), write_asked(ctx)
     for pick in inp.repeats:
         if pick.batch not in found:
             raise FieldError("repeats", "that repeating event isn't waiting any more; sync and look again")
@@ -112,9 +115,7 @@ def repeats_import(ctx: Ctx, inp: RepeatsImportInput) -> Changed:
             if pick.kind and fields.get("preset") == lead_kind:  # its exam prep stays exam prep
                 fields["preset"] = pick.kind
             item_id = apply(ctx, s, fields)
-            ctx.db.update(
-                "suggestions", {"id": s["id"]}, {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id}
-            )
+            write(s["id"], {"status": "accepted", "decided_utc": ctx.now_text, "item_id": item_id})
     count = len(inp.repeats)
     return Changed(message=f"Imported {count} repeat{'s' if count != 1 else ''}")
 
@@ -125,7 +126,8 @@ def repeats_leave_out(ctx: Ctx, inp: RepeatBatch) -> Changed:
     found = waiting(ctx).get(inp.batch)
     if not found:
         raise FieldError("batch", "that repeating event isn't waiting any more; sync and look again")
+    write = write_asked(ctx)
     for s in found:
-        ctx.db.update("suggestions", {"id": s["id"]}, {"status": "rejected", "decided_utc": ctx.now_text})
+        write(s["id"], {"status": "rejected", "decided_utc": ctx.now_text})
     title = lead(found)["fields"].get("title", "it")
     return Changed(message=f"Left out {title}, its later weeks too")
