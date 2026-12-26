@@ -184,6 +184,9 @@ their own: `node web/e2e/in-page.mjs` (one page: offline, a second tab, a newer 
 laptop, a phone and a tablet join and stay in step), and `node web/e2e/computers.mjs` (two computers with a server each,
 and a phone).
 
+Those are Chrome. Every browser on an iPhone or iPad is Safari's engine, so `FRIDAY_WALK=page uv run pytest tests/walk`
+opens the same page in WebKit: a week planned, kept, opened again with no internet, and two phones in step.
+
 ### How long a plan may search in a test
 
 Tests of what must hold in any plan search briefly (`QUICK_ENGINE`, tests/commands/helpers.py), and every Python test
