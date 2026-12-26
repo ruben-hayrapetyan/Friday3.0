@@ -36,6 +36,7 @@ from friday.commands.places import (
 from friday.commands.registry import bump_generation
 from friday.commands.settings import loosened_too, plan_wanted
 from friday.commands.taken_back import calendars_told, found_again, on_its_way, told_too
+from friday.commands.telling import done_elsewhere, tell_done_elsewhere
 from friday.core import among, numbers
 from friday.core.among import DEVICES
 from friday.core.db import joined, one, rows
@@ -333,11 +334,12 @@ class Link:
         self.keep(conn, born=born)
         for n, sent in letters:
             told: Told = []
+            ticked: list[int] = []
             try:
                 with joined(conn):
                     if sent is None:
                         raise ValueError("it isn't sealed with your devices' key")
-                    self.heard(conn, unpacked(sent), told)
+                    self.heard(conn, unpacked(sent), told, ticked)
                     self.read(conn, n)
             except Newer:
                 raise
@@ -347,6 +349,7 @@ class Link:
                 self.read(conn, n)
             for event, data in told:
                 self.hub.publish(event, data)
+            tell_done_elsewhere(conn, ticked, self.clock_ms() // 60_000, self.user_id)
         return False
 
     def tz(self, conn: sqlite3.Connection) -> str:
@@ -355,8 +358,9 @@ class Link:
     def read(self, conn: sqlite3.Connection, n: int) -> None:
         self.keep(conn, heard=n, letters=self.state(conn)["letters"] + 1)
 
-    def heard(self, conn: sqlite3.Connection, message: dict[str, Any], told: Told) -> None:
-        """What another device said, joined to this week; `told`: what to tell this one's pages once it's saved."""
+    def heard(self, conn: sqlite3.Connection, message: dict[str, Any], told: Told, ticked: list[int]) -> None:
+        """What another device said, joined to this week; `told`: what to tell this one's pages once it's saved, and
+        `ticked`, the to-dos you finished there."""
         step = Step(conn, self.user_id)
         if message["device"] == step.device:
             return
@@ -369,7 +373,7 @@ class Link:
             tell_cards(conn, now, self.user_id)
         places = any(s.tbl == "event_places" for s in said)
         known = events_elsewhere(conn, step.device, self.user_id) if places else {}
-        with calendars_told(conn, said, now, self.user_id):
+        with calendars_told(conn, said, now, self.user_id), done_elsewhere(conn, said, now, self.user_id) as finished:
             changed = step.hear(said, self.clock_ms())
             without_removed(conn, now, self.user_id)
         if places:
@@ -389,6 +393,7 @@ class Link:
                 self.supervisor.request(0 if step.last_by() == step.device else WAIT_S, reason="devices")
         if changed:
             told += [("items.changed", None), ("status.changed", None)]
+        ticked += finished
         if message.get("plan"):
             self.plan_heard(conn, step, message["plan"], told)
 
