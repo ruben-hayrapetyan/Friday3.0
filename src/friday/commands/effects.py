@@ -19,6 +19,7 @@ from friday.core.db import one, rows
 from friday.core.items import FieldError, Item
 from friday.core.rows import item_from_row
 from friday.core.time import format_utc, parse_utc
+from friday.planner.elsewhere import ASKED
 from friday.planner.hidden import CALENDAR_KINDS, event_calendars
 from friday.planner.prepare import build_input
 from friday.planner.service import what_if
@@ -33,7 +34,7 @@ def suggestion_effect(ctx: Ctx, inp: EffectInput) -> EffectOut:
     """For a waiting suggestion of an event (at `start`–`end` when you've edited its time): what accepting it would
     clash with, take the time of, and make later. One that would block nothing (a whole day's label, one marked free, a
     calendar whose events don't count) changes nothing."""
-    found = one(ctx.conn, "SELECT * FROM suggestions WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
+    found = one(ctx.conn, f"SELECT * FROM {ASKED} WHERE user_id = ? AND id = ?", [ctx.user_id, inp.id])
     if found is None or found["status"] != "pending":
         raise FieldError("id", f"no pending suggestion {inp.id}")
     fields: dict[str, Any] = json.loads(found["input"] or "{}")
@@ -104,19 +105,26 @@ def accepted_as(ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any], lo
     else:
         title, blocks, free, going = "Event", True, False, False
         fields = all_day_is_free(fields)
-        marks = ", ".join("?" * len(CALENDAR_KINDS))
-        source = one(
-            ctx.conn,
-            "SELECT s.name FROM raw_inputs r JOIN sources s ON s.id = r.source_id WHERE r.id = ? "
-            f"AND s.kind IN ({marks})",
-            [suggestion["raw_input_id"], *CALENDAR_KINDS],
-        )
-        calendar = source["name"] if source else None
+        calendar = calendar_of(ctx, suggestion)
     said = lambda key, otherwise: otherwise if fields.get(key) is None else fields[key]  # noqa: E731
     event = Item(id=-1, title=str(fields.get("title") or title), preset="Event", when="fixed",
                  start_utc=format_utc(lo), end_utc=format_utc(hi), blocks_time=bool(said("blocks_time", blocks)),
                  free=bool(said("free", free)))  # fmt: skip
     return busy_as_you_count(event, ctx.settings, {-1: calendar} if calendar else {}, {-1} if going else ())
+
+
+def calendar_of(ctx: Ctx, suggestion: dict[str, Any]) -> str | None:
+    """The calendar it was read from, here or on another device of yours; None for one from anywhere else."""
+    if suggestion["origin"] is not None:
+        said = json.loads(suggestion["origin"])
+        return said["source"] if said["kind"] in CALENDAR_KINDS else None
+    source = one(
+        ctx.conn,
+        "SELECT s.name FROM raw_inputs r JOIN sources s ON s.id = r.source_id WHERE r.id = ? "
+        f"AND s.kind IN ({', '.join('?' * len(CALENDAR_KINDS))})",
+        [suggestion["raw_input_id"], *CALENDAR_KINDS],
+    )
+    return source["name"] if source else None
 
 
 def overlaps(item: Item, lo: int, hi: int) -> bool:

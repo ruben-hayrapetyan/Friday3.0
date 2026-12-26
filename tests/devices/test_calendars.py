@@ -186,6 +186,17 @@ def test_the_questions_name_the_laptops_calendars_too(both: Callable[..., Both])
     assert [c["name"] for c in here["answers"]["calendars"]] == ["Classes", "Work"]
 
 
+def test_a_repeats_calendar_is_named_on_the_phone(both: Callable[..., Both]) -> None:
+    """In the list of what repeats it said you had made it (26 Dec)."""
+    b = both(FakeGoogle({CLASSES: [*salsa("2026-10-20", "2026-10-27")], WORK: []}))
+    for title, calendar in (("Gym", ""), ("Run", CLASSES)):
+        b.phone.do("add", title=title, every="wed", when="fixed", start="2026-10-21T07:00",
+                   end="2026-10-21T08:00", calendar=calendar)  # fmt: skip
+    b.writes()
+    here, there = ({s["title"]: s["source"] for s in d.app.do("series_list")} for d in (b.phone, b.laptop))
+    assert here == there == {"Salsa": "Classes", "Gym": "you", "Run": "Classes"}
+
+
 def test_a_break_can_pause_the_same_calendars_on_the_phone(both: Callable[..., Both]) -> None:
     """One with nothing repeating on it yet too (26 Dec: the phone had only those of the repeats)."""
     b = both(read=("Classes", "Work"))

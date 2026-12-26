@@ -107,6 +107,33 @@ def test_the_phone_asks_what_the_laptop_does(two: list[Device], kind: str) -> No
         assert [w["title"] for w in d.app.do("notifications")["waiting"]] == ["Career fair", "PS5"]
 
 
+@pytest.mark.parametrize("kind", ["gmail", "gcal"])
+@pytest.mark.parametrize("counts", [True, False])
+def test_the_phone_says_what_accepting_would_change_too(
+    two: list[Device], kind: str, counts: bool  # noqa: F811
+) -> None:  # fmt: skip
+    """The card on the phone couldn't say (26 Dec): it looked for it among what it read itself. An event of a calendar
+    whose events you said take no time changes nothing there either."""
+    laptop, phone = two
+    if not counts:
+        laptop.do("settings_set", key="busy", value={"calendars": {"Work": False}})
+    laptop.do("add", title="Chess", when="fixed", start="2026-10-20T16:00", end="2026-10-20T18:00")
+    laptop.do("add", title="Essay", due="2026-10-20T23:00", duration_min=600, preset="Assignment")
+    fair = read(laptop, FAIR, kind=kind)
+    settled(two)
+    laptop.makes_its_plan()
+    settled(two)
+    here, there = (d.app.do("suggestion_effect", id=fair) for d in two[::-1])
+    assert here == there and here["event"] is True
+    assert [c["title"] for c in here["clashes"]] == (["Chess"] if counts or kind == "gmail" else [])
+    moved = {"start": "2026-10-20T19:00", "end": "2026-10-20T20:00"}
+    here, there = (d.app.do("suggestion_effect", id=fair, **moved) for d in two[::-1])
+    assert here == there and here["clashes"] == []
+    phone.do("suggestion_reject", id=fair)
+    with pytest.raises(FieldError, match="no pending suggestion"):
+        phone.app.do("suggestion_effect", id=fair)
+
+
 def test_the_phones_open_page_hears_of_it(two: list[Device]) -> None:  # noqa: F811
     """Something new to answer, and one answered on the laptop, without opening the page again; and no new plan."""
     laptop, phone = two

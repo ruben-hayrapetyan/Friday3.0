@@ -1321,6 +1321,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     # weeks into the term it was the class's first day ever). A to-do's is the oldest one still to do.
     areas = area_names(ctx.conn, ctx.user_id)
     unnamed = hidden_series(ctx.conn, ctx.hidden, ctx.now_utc)  # a hidden calendar's aren't listed
+    theirs = {n: at.calendar.name for n, at in places(ctx.conn, ctx.user_id).items() if at.calendar}
     out = []
     for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? ORDER BY id", [ctx.user_id]):
         if row["id"] in unnamed:
@@ -1353,7 +1354,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 next=next_said(ctx, nxt) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),
-                source=source["name"] if source else "you",
+                source=source["name"] if source else theirs.get(nxt["id"] if nxt else 0, "you"),
                 active=bool(row["active"]),
                 external=bool(row["external_id"]),
                 min_gap_days=row["min_gap_days"],
