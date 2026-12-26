@@ -2,15 +2,21 @@
 is, kept by a browser for as long as it's right, and nothing let in from anywhere else."""
 
 import gzip
+import socket
+import subprocess
+import sys
+import time
 from base64 import b64encode
 from collections.abc import Iterator
 from hashlib import sha256
 from pathlib import Path
 
+import httpx
 import pytest
 from starlette.testclient import TestClient
 
 from friday.devices.online import served
+from friday.devices.postbox import NEW_BOXES
 
 LIGHT_OR_DARK = "\n  document.documentElement.dataset.theme = 'dark'\n"
 INDEX = f"""<!doctype html><title>Friday</title><script>{LIGHT_OR_DARK}</script>
@@ -124,6 +130,49 @@ def test_the_postbox_is_beside_it(online: TestClient, tmp_path: Path) -> None:
     assert online.get("/post/letters").status_code in (400, 401), "it asks whose box"
     assert (tmp_path / "letters" / "postbox.db").exists()
     assert "no-store" in online.get("/post/letters").headers["cache-control"]
+
+
+def test_as_its_run_it_counts_by_who_asked_and_not_by_the_tunnel(page: Path, tmp_path: Path) -> None:
+    """All come through a tunnel on the same computer: counted by that, one person's new boxes would be everyone's."""
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    run = [
+        sys.executable,
+        "-m",
+        "friday.devices.online",
+        "--page",
+        page,
+        "--data",
+        tmp_path / "letters",
+        "--port",
+        str(port),
+    ]
+    running = subprocess.Popen(list(map(str, run)), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
+            until = time.monotonic() + 30
+            while True:
+                try:
+                    client.get("/")
+                    break
+                except httpx.TransportError:
+                    assert time.monotonic() < until and running.poll() is None, "it didn't start"
+                    time.sleep(0.05)
+            sent = 0
+
+            def begins(said_from: str) -> int:
+                nonlocal sent
+                sent += 1
+                headers = {"authorization": f"{sent:064x}", "x-forwarded-for": said_from}
+                return client.post("/post/letters", content=b"x", headers=headers).status_code
+
+            assert [begins("198.51.100.7") for _ in range(NEW_BOXES + 1)] == [200] * NEW_BOXES + [429]
+            assert begins("198.51.100.8") == 200, "another person's"
+            assert begins("192.0.2.1, 198.51.100.7") == 429, "what one says of itself comes before what the tunnel adds"
+    finally:
+        running.terminate()
+        said, _ = running.communicate(timeout=20)
+    assert b"198.51" not in said and b"/post/" not in said, "no list of who asked"
 
 
 def test_a_page_not_built_isnt_served(tmp_path: Path) -> None:

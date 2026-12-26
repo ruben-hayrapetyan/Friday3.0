@@ -121,8 +121,10 @@ def main() -> None:
     said.add_argument("--data", type=Path, required=True, help="the folder its letters are kept in")
     said.add_argument("--port", type=int, required=True)
     given = said.parse_args()
-    # no list of who asked for what, nor when
-    uvicorn.run(served(given.page, given.data), host="127.0.0.1", port=given.port, access_log=False)
+    # No list of who asked for what, nor when. Where one asks from is what the tunnel before this says, if it's on this
+    # computer: the postbox counts new boxes by it.
+    uvicorn.run(served(given.page, given.data), host="127.0.0.1", port=given.port, access_log=False,
+                proxy_headers=True, forwarded_allow_ips="127.0.0.1")  # fmt: skip
 
 
 if __name__ == "__main__":

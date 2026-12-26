@@ -17,11 +17,13 @@ import re
 import secrets
 import sqlite3
 import time
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from hashlib import sha256
+from ipaddress import IPv6Address, ip_address
 from pathlib import Path
+from shutil import disk_usage
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -31,9 +33,10 @@ from starlette.routing import Route
 
 DAY, YEAR = 86400, 365 * 86400
 INVITED_S = 15 * 60
-MB = 2**20
+MB, GB = 2**20, 2**30
 LETTER, BOX, INVITATION = 16 * MB, 64 * MB, 4096  # bytes
 NEW_BOXES = 40  # a day from one place: a school's whole network is one
+ROOM = 5 * GB  # left free on the disk whoever sends what: it isn't the postbox's alone
 WAIT_S = 50.0  # the longest one asks to wait: under what's between here and there gives up at
 TABLES = """
 CREATE TABLE IF NOT EXISTS boxes (
@@ -52,7 +55,8 @@ class Postbox:
         for how in ("journal_mode = WAL", "foreign_keys = ON", "secure_delete = ON"):
             self.conn.execute(f"PRAGMA {how}")
         self.conn.executescript(TABLES)
-        self.came: dict[bytes, asyncio.Event] = defaultdict(asyncio.Event)  # by box, for those waiting
+        self.folder = kept.parent
+        self.waiting: dict[bytes, set[asyncio.Event]] = {}  # by box, one for each that waits
         self.day, self.begun = 0, Counter[str]()  # boxes begun today, by where they're asked from
 
     def sweep(self) -> None:
@@ -64,17 +68,22 @@ class Postbox:
             self.conn.execute("DELETE FROM boxes WHERE read_at < ?", [self.clock() - YEAR])
         self.conn.execute("DELETE FROM invitations WHERE until < ?", [self.clock()])
 
+    def room(self) -> None:
+        if disk_usage(self.folder).free < ROOM:
+            raise HTTPException(507, "The postbox has no room just now.")
+
     # ---- letters ----
 
     async def put(self, asked: Request) -> Response:
         box, upto = address(asked), number(asked, "upto")
         sealed = await body(asked, LETTER)
         self.sweep()
+        self.room()
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             there = self.conn.execute("SELECT born, last FROM boxes WHERE box = ?", [box]).fetchone()
             if there is None:
-                there = (self.begin(box, asked.client.host if asked.client else ""), 0)
+                there = (self.begin(box, place(asked)), 0)
             born, n = there[0], there[1] + 1
             self.conn.execute("DELETE FROM letters WHERE box = ? AND n <= ?", [box, upto])
             held = self.conn.execute("SELECT total(length(sealed)) FROM letters WHERE box = ?", [box]).fetchone()[0]
@@ -86,8 +95,8 @@ class Postbox:
             self.conn.execute("ROLLBACK")
             raise
         self.conn.execute("COMMIT")
-        if box in self.came:
-            self.came.pop(box).set()
+        for one in self.waiting.get(box, ()):
+            one.set()
         return JSONResponse({"n": n, "born": born})
 
     def begin(self, box: bytes, place: str) -> str:
@@ -102,11 +111,19 @@ class Postbox:
         """The letters after the last one read, once there's one or the wait is over."""
         box, after = address(asked), number(asked, "after")
         until = time.monotonic() + min(WAIT_S, seconds(asked, "wait"))
-        while not (found := self.letters(box, after)) and (left := until - time.monotonic()) > 0:
-            try:
-                await asyncio.wait_for(self.came[box].wait(), left)
-            except TimeoutError:
-                break
+        came = asyncio.Event()
+        self.waiting.setdefault(box, set()).add(came)
+        try:
+            while not (found := self.letters(box, after)) and (left := until - time.monotonic()) > 0:
+                came.clear()
+                try:
+                    await asyncio.wait_for(came.wait(), left)
+                except TimeoutError:
+                    break
+        finally:
+            self.waiting[box].discard(came)
+            if not self.waiting[box]:
+                del self.waiting[box]
         there = self.conn.execute("UPDATE boxes SET read_at = ? WHERE box = ? RETURNING born",
                                   [self.clock(), box]).fetchall()  # fmt: skip
         return JSONResponse({"born": there[0][0] if there else None, "letters": found})
@@ -120,6 +137,7 @@ class Postbox:
     async def invite(self, asked: Request) -> Response:
         box, sealed = address(asked), await body(asked, INVITATION)
         self.sweep()
+        self.room()
         kept = self.conn.execute("INSERT OR IGNORE INTO invitations VALUES (?, ?, ?)",
                                  [box, sealed, self.clock() + INVITED_S]).rowcount  # fmt: skip
         return JSONResponse({}, 200 if kept else 409)
@@ -139,6 +157,18 @@ def address(asked: Request) -> bytes:
     if not re.fullmatch("[0-9a-f]{64}", said):
         raise HTTPException(401, "No address.")
     return sha256(bytes.fromhex(said)).digest()
+
+
+def place(asked: Request) -> str:
+    """Where one asks from: a home or a school has 2^64 IPv6 addresses of its own to ask from, and is one place."""
+    said = asked.client.host if asked.client else ""
+    try:
+        found = ip_address(said)
+    except ValueError:
+        return said
+    if not isinstance(found, IPv6Address):
+        return said
+    return str(found.ipv4_mapped or IPv6Address(int(found) >> 64 << 64))
 
 
 async def body(asked: Request, most: int) -> bytes:
@@ -176,12 +206,14 @@ def served(kept: Path, clock: Callable[[], float] = time.time) -> Starlette:
         yield
         box.conn.close()
 
-    return Starlette(lifespan=life, routes=[
+    app = Starlette(lifespan=life, routes=[
         Route("/post/letters", box.get, methods=["GET"]),
         Route("/post/letters", box.put, methods=["POST"]),
         Route("/post/invitations", box.invite, methods=["POST"]),
         Route("/post/invitations/open", box.invited, methods=["POST"]),
     ])  # fmt: skip
+    app.state.box = box
+    return app
 
 
 def main() -> None:

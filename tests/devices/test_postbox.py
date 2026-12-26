@@ -181,6 +181,49 @@ def test_one_sender_cant_fill_it(box: Box, monkeypatch: pytest.MonkeyPatch) -> N
     assert box.put(b"one", address=f"{9:064x}").status_code == 200
 
 
+@pytest.mark.parametrize(
+    ("places", "said"),
+    [
+        (["198.51.100.7", "198.51.100.8"], [200, 200]),
+        (["2001:db8:1:2::7", "2001:db8:1:2:aaaa::8"], [200, 429]),  # one home's, and it has 2^64 of them
+        (["2001:db8:1:2::7", "2001:db8:1:3::7"], [200, 200]),
+        (["::ffff:198.51.100.7", "198.51.100.7"], [200, 429]),
+    ],
+)
+def test_one_place_is_one_however_many_addresses_it_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, places: list[str], said: list[int]
+) -> None:
+    monkeypatch.setattr(postbox, "NEW_BOXES", 1)
+    app = served(tmp_path / "postbox.db", Clock())
+    got = []
+    for n, place in enumerate(places):
+        client = TestClient(app, client=(place, 50000))
+        got.append(client.post("/post/letters", content=b"x", headers={"authorization": f"{n:064x}"}).status_code)
+    assert got == said
+
+
+def test_the_computer_its_on_keeps_some_room(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    """However many send, the disk isn't filled: what else runs there goes on."""
+    free = [postbox.ROOM]
+    monkeypatch.setattr(postbox, "disk_usage", lambda at: type("Disk", (), {"free": free[0]}))
+    assert (box.put(b"one").status_code, box.invite(b"come")) == (200, 200)
+    free[0] -= 1
+    assert (box.put(b"two").status_code, box.invite(b"come", YOURS)) == (507, 507)
+    assert box.letters() == [(1, b"one")] and box.invited() == b"come", "what's there is still handed out"
+    free[0] += 1
+    assert box.put(b"two").json()["n"] == 2
+
+
+def test_nothing_is_kept_of_an_address_nobody_writes_to(box: Box) -> None:
+    kept = box.client.app.state.box  # type: ignore[attr-defined]
+    for n in range(20):
+        box.get(address=f"{n:064x}", wait=0.01)
+    assert not kept.waiting
+    box.put(b"one")
+    box.get(after=1, wait=0.01)
+    assert not kept.waiting
+
+
 @pytest.mark.parametrize("asked", [{"after": "x"}, {"after": -1}, {"wait": "long"}, {"wait": "nan"}])
 def test_a_question_that_makes_no_sense_is_refused(box: Box, asked: dict) -> None:
     assert box.client.get("/post/letters", params=asked, headers={"authorization": MINE}).status_code == 400
