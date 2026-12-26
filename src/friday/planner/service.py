@@ -30,7 +30,7 @@ from friday.planner.made import made
 from friday.planner.planned_late import remember as remember_late
 from friday.planner.prepare import awake_all, away, build_input
 from friday.planner.snapshot import PinRow, Snapshot, at_your_weights, due_of, read_snapshot, take_snapshot
-from friday.planner.store import current_plan, generation, kv_get, kv_set, settings_version
+from friday.planner.store import current_plan, generation, kv_get, kv_set, last_command, settings_version
 from friday.planner.timed import is_sitting
 
 MAX_PIN_CHECKS = 10
@@ -173,8 +173,10 @@ def plan_as_sent(conn: sqlite3.Connection, plan: dict[str, Any]) -> dict[str, An
 
 
 def take_plan(conn: sqlite3.Connection, plan: dict[str, Any], generation: int, user_id: int = 1) -> int:
-    """A plan one of your other devices made of this same week, saved as this one's own."""
-    report = json.loads(plan["report"]) | {"settings_version": settings_version(conn, user_id)}
+    """A plan one of your other devices made of this same week, saved as this one's own: made of the settings as they
+    are here, and of all you've done here."""
+    own = {"settings_version": settings_version(conn, user_id), "last_command_id": last_command(conn, user_id)}
+    report = json.loads(plan["report"]) | own
     with in_one_transaction(conn):
         conn.execute("UPDATE plans SET status = 'replaced' WHERE user_id = ? AND status IN ('current', 'waiting')",
                      [user_id])  # fmt: skip

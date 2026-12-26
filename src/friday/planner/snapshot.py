@@ -44,6 +44,7 @@ from friday.planner.store import (
     event_links,
     generation,
     kv_get,
+    last_command,
     load_settings,
     settings_version,
 )
@@ -249,9 +250,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         vacations=breaks.load(conn, user_id, settings["breaks"]),
         finished=finished_today(conn, now_utc, settings, items, progress, plan_blocks),
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
-        last_command_id=int(
-            conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0]
-        ),
+        last_command_id=last_command(conn, user_id),
     )
     return with_what_is_done(conn, read)
 

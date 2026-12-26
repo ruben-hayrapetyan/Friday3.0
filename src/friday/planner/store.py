@@ -29,6 +29,11 @@ def another_ai(conn: sqlite3.Connection, asked: Any, user_id: int = 1) -> bool:
     return load_settings(conn, user_id)["llm"].provider != asked.provider
 
 
+def last_command(conn: sqlite3.Connection, user_id: int = 1) -> int:
+    """The number of the last thing done here (0: nothing yet)."""
+    return int(conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0])
+
+
 def settings_version(conn: sqlite3.Connection, user_id: int = 1) -> int:
     found = one(conn, "SELECT max(version) AS v FROM settings WHERE user_id = ?", [user_id])
     return int(found["v"] or 0) if found else 0

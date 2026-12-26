@@ -282,6 +282,39 @@ def test_the_phones_change_is_planned_by_the_phone(two: list[Device]) -> None:
     assert (laptop.made, phone.made) == (0, 1)
 
 
+def led_to(device: Device) -> list[str]:
+    return [i["command"] for i in device.ask("changes")["inputs"]]
+
+
+@pytest.mark.parametrize("busy", [0, 1], ids=["laptop", "phone"])
+def test_what_led_to_a_plan_is_what_was_done_since_the_one_before_whoever_made_that(
+    two: list[Device], busy: int
+) -> None:
+    """A plan says up to which of your changes it goes, by its maker's own count of them. Taken by another device it
+    was read by that one's count: where it had more, the next plan there said nothing led to it, and didn't learn from
+    a block you moved; where it had fewer, it said days of changes had (26 Dec)."""
+    does, other = two[busy], two[1 - busy]
+    for n in range(12):
+        does.do("add", title=f"Errand {n}", duration_min=30)
+    settled(two)
+    does.do("add", title="Essay", duration_min=60, due="2026-10-22T17:00")
+    settled(two)
+    for d in (other, does, other):
+        essay = next(i["id"] for i in d.app.table("items") if i["title"] == "Essay")
+        learned = len(d.app.table("comparisons"))
+        d.do(
+            "pin",
+            id=essay,
+            start=f"2026-10-2{two.index(d)}T1{len(d.app.table('command_log')) % 8}:00",
+            kind="preferred",
+        )
+        d.makes_its_plan()
+        assert led_to(d) == ["pin"]
+        assert len(d.app.table("comparisons")) == learned + 1, "you moved it: that's how you like it"
+        settled(two)
+        assert led_to(two[0]) == led_to(two[1]) == ["pin"]
+
+
 def test_one_that_hears_no_plan_makes_its_own_and_passes_it_on(two: list[Device]) -> None:
     """The laptop was closed before it had planned."""
     laptop, phone = two
