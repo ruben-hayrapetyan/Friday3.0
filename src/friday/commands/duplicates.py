@@ -312,7 +312,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
         item_id, change = int(fields["id"]), None
         if s["command"] == "edit":
             if fields.get("title") == (last_read(conn, item_id) or {}).get("title"):
-                del fields["title"]  # what it's asked about by, not a new name
+                fields.pop("title", None)  # what it's asked about by, not a new name
             change = real_changes(conn, item_id, fields, settings)
         earlier = asked.setdefault((s["command"], item_id, json.dumps(change, sort_keys=True, default=str)), s["id"])
         if s["elsewhere"]:

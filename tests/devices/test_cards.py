@@ -72,6 +72,20 @@ def as_one(devices: list[Device]) -> None:
         assert d.app.do("status")["suggestions"] == len(asked(d))
 
 
+def test_a_change_that_names_nothing_is_weighed_too(two: list[Device]) -> None:  # noqa: F811
+    """A change asked about, with no name in it, stopped the phone from reading the letter it came in (26 Dec)."""
+    laptop, phone = two
+    laptop.do("add", title="Career fair", when="fixed", start="2026-10-20T15:00", end="2026-10-20T17:00")
+    settled(two)
+    (fair,) = [i["id"] for i in laptop.app.table("items")]
+    read(laptop, {"id": fair, "start": "2026-10-21T15:00", "end": "2026-10-21T17:00"}, "edit", "gcal", "fair")
+    laptop.do("add", text="buy strings due fri ~1h")
+    settled(two)
+    for d in two:
+        assert [s["input"]["id"] for s in d.ask("inbox")["suggestions"]] == [fair]
+        assert "buy strings" in [i["title"] for i in d.app.table("items")]
+
+
 # ---- what it shows ----
 
 

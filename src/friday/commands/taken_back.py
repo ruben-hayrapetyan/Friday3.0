@@ -111,8 +111,11 @@ def as_changed(ctx: Ctx, item_id: int) -> None:
     with where it is, and what they change of it they queue themselves; but changed and changed back, they have nothing
     to send, and what differs then is a change of this device's, sent already (26 Dec). One that another computer reads
     too may be as that one has just read it there. Deleted here, and there too by a device that took it back, it's to
-    be on its calendar still: only this one knows of its own delete."""
+    be on its calendar still: only this one knows of its own delete. Nothing of a to-do goes to the calendar it was
+    read from."""
     item = load_item(ctx.conn, item_id, ctx.user_id)
+    if item is not None and item.when != "fixed":
+        return
     if item is None or (item.status == "todo" and put_back(ctx, item_id)):
         return
     link = link_here(ctx.conn, ctx.user_id, item_id)

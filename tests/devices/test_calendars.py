@@ -154,6 +154,30 @@ def test_only_the_laptop_rings_an_alert_of_yours_its_calendar_never_heard_of(bot
     assert ringing(b.laptop) == ["CS 1110 Lecture", "Chess club"] and ringing(b.phone) == ["Chess club"]
 
 
+HW13 = event("hw", "Math 1920 HW13 due", "2026-10-22T23:00", "2026-10-22T23:59")
+
+
+@pytest.mark.parametrize("command, more", [
+    ("edit", {"due": "2026-10-25T23:59"}), ("edit", {"title": "HW13"}), ("edit", {"notes": "Problems 1 to 9"}),
+    ("done", {}), ("drop", {}), ("pin", {"start": "2026-10-20T15:00"}),
+], ids=["due", "title", "notes", "done", "drop", "pin"])  # fmt: skip
+def test_a_to_do_its_calendar_made_is_changed_on_the_phone(
+    both: Callable[..., Both], command: str, more: dict[str, Any]
+) -> None:
+    """The laptop couldn't read what the phone said then, nor anything said along with it (26 Dec): a to-do, though it
+    came from a calendar, isn't an event of it."""
+    b = both(FakeGoogle({CLASSES: [lecture(), dict(HW13)], WORK: []}))
+    (waits,) = [s for s in b.laptop.app.do("inbox")["suggestions"] if "HW13" in s["input"]["title"]]
+    b.laptop.do("suggestion_accept", id=waits["id"])
+    b.share()
+    (hw,) = [i["id"] for i in b.phone.app.table("items") if "HW13" in i["title"]]
+    b.phone.do("add", text="buy strings due fri ~1h")
+    b.phone.do(command, id=hw, **more)
+    b.as_one()
+    assert "buy strings" in [i["title"] for i in b.laptop.app.table("items")]
+    assert ("Math 1920 HW13 due", "2026-10-22T23:00") in b.there()
+
+
 def test_the_questions_name_the_laptops_calendars_too(both: Callable[..., Both]) -> None:
     b = both(read=("Classes", "Work"))
     here, there = (d.app.do("setup") for d in (b.phone, b.laptop))
