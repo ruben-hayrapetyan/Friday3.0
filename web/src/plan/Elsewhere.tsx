@@ -111,7 +111,8 @@ export function Elsewhere({ block, onMoved }: { block: Block; onMoved: () => voi
               {didWords(e.command)} · {ACTOR[e.actor] ?? e.actor.replace(/^(sync|mcp|agent):/, "")}
             </span>
           ))}
-          {history.data?.length === 0 && <span className="fr-kicker">Nothing yet.</span>}
+          {/* each device keeps its own: your laptop can have done plenty to it */}
+          {history.data?.length === 0 && <span className="fr-kicker">Nothing done here yet.</span>}
         </div>
       )}
     </div>
