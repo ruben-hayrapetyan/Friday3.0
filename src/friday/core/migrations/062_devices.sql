@@ -5,6 +5,7 @@ CREATE TABLE among (
   name TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) STRICT;
+INSERT INTO among (name, value) VALUES ('own', '"' || lower(hex(randomblob(16))) || '"');
 
 -- The last number this device gave a row of each table (core/numbers.py): one of a row that's gone isn't given again.
 -- Beside them, the last moment and the last place given in `in_step`, and one number for all of it (its digest).

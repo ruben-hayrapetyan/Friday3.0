@@ -9,6 +9,7 @@ from typing import Any
 from friday.core.db import one
 
 NUMBER, SECRET, POST = "number", "secret", "post"
+OWN = "own"  # any text, another in each Friday: what it names in Google before it has others is its own
 DEVICES = "devices"  # kv: {number: name}, what each is called on all of them
 
 

@@ -65,6 +65,10 @@ def new_event_ids(conn: sqlite3.Connection, job: dict[str, Any], user_id: int) -
     It has the first that isn't a deleted event's. With other devices it's the event's own, so two computers that each
     put it on your calendar, neither having heard from the other yet, make one (25 Dec, change 1)."""
     its_own = [f"{user_id}:{job['id']}:{job['item_id']}:{job['queued_utc']}"]
+    if (own := among.get(conn, among.OWN)) is not None:
+        # two Fridays on one Google account that don't know of each other number alike: the second one's event was taken
+        # for the first one's, and never made (26 Dec). As it was before, last: one being made as Friday updated.
+        its_own = [f"{own}:{its_own[0]}", *its_own]
     if (secret := among.get(conn, among.SECRET)) is not None:
         its_own = [f"{secret}:{job['item_id']}:{n}" for n in range(TIMES_MADE)] + its_own
     return ["fr" + hashlib.sha256(seed.encode()).hexdigest()[:30] for seed in its_own]

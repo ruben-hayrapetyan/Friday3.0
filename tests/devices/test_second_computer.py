@@ -27,7 +27,7 @@ from tests.devices.test_link import Around, Device, around, join, settled  # noq
 def computer(around: Around) -> Device:  # noqa: F811
     """A Friday on its own, as every computer's is till it has others: it numbers 1, 2, 3."""
     device = around.device()
-    device.conn.execute("DELETE FROM among")
+    device.conn.execute("DELETE FROM among WHERE name <> 'own'")
     device.step = Step(device.conn)  # it has no number yet
     return device
 
@@ -942,6 +942,21 @@ def for_a_while(pressed: OnBoth, presses: int) -> None:
         pressed.press()
         for _ in range(pressed.rng.randint(0, 3)):
             pressed.meanwhile()
+
+
+def test_two_events_made_on_each_in_the_same_minute_are_two_in_google(
+    pair: tuple[Device, Device], google: FakeGoogle
+) -> None:
+    """Before they're joined each names its new events in Google by its own numbers: alike, the second was taken for the
+    first (26 Dec)."""
+    for d, title in zip(pair, ("Party", "Dinner"), strict=True):
+        reads(d, google)
+        d.do("add", **PARTY | {"title": title})
+    for d in pair:
+        sent(d, google)
+    assert sorted(there(google)) == ["CS 1110 Lecture", "Dinner", "Party"]
+    join(*pair)
+    assert in_the_end(pair, google) == ["CS 1110 Lecture", "Dinner", "Party"]
 
 
 @pytest.mark.parametrize("bring", [True, False])
