@@ -65,6 +65,15 @@ describe("the morning's first window", () => {
     })
   }
 
+  // 27 Dec: opened after midnight, it said "Good evening" and "Nothing big today" of the day that's ending
+  it.each([["00:07", []], ["03:59", []], ["04:00", ["Morning brief"]], ["11:59", ["Morning brief"]], ["12:00", []]])("at %s: %s", async (at, opens) => {
+    vi.setSystemTime(new Date(`${TODAY}T${at}:00`))
+    page({ updates: status({}) })
+    if (opens.length) await waitFor(() => expect(windows()).toEqual(opens))
+    await settle()
+    expect(windows()).toEqual(opens)
+  })
+
   it("is held until what the updater says is known, whichever answer comes first", async () => {
     let say!: (s: unknown) => void
     const { user } = page({ updates: () => new Promise((go) => (say = go)) })

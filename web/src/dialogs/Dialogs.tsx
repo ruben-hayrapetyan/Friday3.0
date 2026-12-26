@@ -11,7 +11,7 @@ import { useHorizon, usePaces, useSettings, useStatus } from "@/hooks/queries"
 import { useClock } from "@/hooks/useClock"
 import { ChangeList } from "@/components/ChangeList"
 import { because } from "@/lib/changes"
-import { clockSpan, dur, greeting, lateBy, weekday, when } from "@/lib/format"
+import { clockSpan, dur, greeting, isMorning, lateBy, weekday, when } from "@/lib/format"
 import { hoursSaid, overSentence } from "@/lib/load"
 import { slippingLine, slippingSaid } from "@/lib/slipping"
 import { fromMin } from "@/lib/time"
@@ -284,7 +284,7 @@ export function briefDue(today: string): boolean {
   } catch {
     return false // storage blocked: don't open it on every load
   }
-  return new Date().getHours() < 12
+  return isMorning(new Date().getHours()) // not at 1am either: that's the end of the day before
 }
 
 /** An event you could skip (personal's Going | Skip switch, large): skipping keeps it on your calendar and only stops

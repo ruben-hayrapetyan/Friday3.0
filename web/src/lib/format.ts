@@ -212,9 +212,12 @@ export function zoneNote(zone?: string | null): string {
   return zone ? ` (${placeOf(zone)} time)` : ""
 }
 
+/** Whether it's morning: a day of Friday's begins at 4am. */
+export const isMorning = (hour: number) => hour >= 4 && hour < 12
+
 /** "Good morning", "Good afternoon" or "Good evening", by the time ("2026-12-25T14:05"): the brief can be opened at any
  * hour. Before 4am it's still the evening before. */
 export function greeting(local: string): string {
   const hour = Number(local.slice(11, 13))
-  return hour < 4 || hour >= 17 ? "Good evening" : hour < 12 ? "Good morning" : "Good afternoon"
+  return isMorning(hour) ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening"
 }
