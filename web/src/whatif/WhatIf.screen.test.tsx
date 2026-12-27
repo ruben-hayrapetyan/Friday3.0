@@ -187,7 +187,8 @@ describe("What if, pressed and typed as people do", () => {
     // which of its hours to keep, and clears nothing (25 Dec)
     const planned = () => friday.q<{ provisional: boolean; blocks: { item_id: number }[] }>("plan", { start: `${day}T00:00`, end: `${addDays(day, 1)}T00:00` })
     const report = { provisional: false, blocks: expect.arrayContaining([expect.objectContaining({ item_id: made.result.item.id })]) }
-    await waitFor(async () => expect(await planned()).toMatchObject(report), { timeout: 60_000, interval: 500 })
+    // as long as a fresh server's plans take beside others on a busy machine (GitHub's took over a minute, 25 Dec)
+    await waitFor(async () => expect(await planned()).toMatchObject(report), { timeout: 300_000, interval: 500 })
     const { user } = await startWhatIf()
     const shove = async () => {
       await user.click(await screen.findByRole("button", { name: "Plan" }))
@@ -212,7 +213,7 @@ describe("What if, pressed and typed as people do", () => {
     await waitFor(() => expect(whatIf.get().changes.map((c) => (c.input as { decision: string }).decision)).toEqual(["shove_anyway"]))
     expect(sent.some((s) => s.name === "shove"), "nothing is shoved").toBe(false)
     await friday.c("drop", { id: made.result.item.id })
-  }, 180_000)
+  }, 480_000)
 
   it("Keep pressed twice keeps once, and says it's keeping", async () => {
     lands(async (asked) => {
