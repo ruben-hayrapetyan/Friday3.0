@@ -3,7 +3,7 @@
 down what it got (one JSON object a line, in the file named), and does what's asked of it on its standard input:
 
     menu                 the icon's menu, as its words
-    press WORDS          clicks the menu's item of those words
+    press WORDS          clicks the menu's item of those words; "press 2 WORDS", the second of them
     click                clicks the last notification
     close WINDOW         the X of the window of that number (0x…)
     away                 another app has the keyboard
@@ -181,7 +181,9 @@ def asked(channel, _condition):
             said(menu=[label if on or label == "—" else f"{label} (off)" for _, label, on in entries()[2]])
         elif what == "press":
             name, menu, found = entries()
-            number = next(i for i, label, _ in found if label.replace("_", "") == rest)
+            which, _, words = rest.partition(" ")
+            nth, words = (int(which), words) if which.isdigit() else (1, rest)
+            number = [i for i, label, _ in found if label.replace("_", "") == words][nth - 1]
             call(
                 name,
                 menu,
