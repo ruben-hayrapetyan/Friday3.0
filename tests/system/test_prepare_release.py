@@ -82,8 +82,8 @@ echo "friday: the server stopped: ImportError" >&2; exit "$(cat "{tmp_path}/wont
 '''
     (bin_ / "ssh").write_text(f'#!/bin/sh\n{drops}drops ssh && exit 255\ncd "{laptop}" && sh -c "$2"\n')
     # one cut off leaves the part of the file that arrived
-    (bin_ / "scp").write_text(f'#!/bin/sh\n{drops}shift\ndrops scp && {{ printf half > "{laptop}/${{2#*:}}"; exit 1; }}\n'
-                              f'cp "$1" "{laptop}/${{2#*:}}"\n')  # fmt: skip
+    (bin_ / "scp").write_text(f'#!/bin/sh\n{drops}shift\nto="{laptop}/${{2#*:}}"\n'
+                              'drops scp && { printf half > "$to"; exit 1; }\ncp "$1" "$to"\n')  # fmt: skip
     calls = tmp_path / "apple.txt"  # each call to Apple's tools, one line each, in order
     log = f'echo "$(basename "$0") $*" >> "{calls}"'
     (bin_ / "security").write_text(f'#!/bin/sh\n{log}\n[ -f "{tmp_path}/no-certificate" ] || '
@@ -310,7 +310,8 @@ def test_a_version_apple_wont_notarize_isnt_sent_and_apple_s_reasons_are_shown(s
     assert done.returncode != 0 and "didn't notarize it (Invalid, submission sub-1)" in done.stderr
     assert "not signed with a valid Developer ID" in done.stderr  # notarytool's log of why
     assert not any(c.startswith("xcrun stapler") for c in apple_calls(setup))
-    assert sum(c.startswith("xcrun notarytool submit") for c in apple_calls(setup)) == 1  # an answer, not a dropped line
+    # an answer, not a lost connection: asked for once
+    assert sum(c.startswith("xcrun notarytool submit") for c in apple_calls(setup)) == 1
     assert not (setup["laptop"] / "friday-releases").exists()
 
 
