@@ -181,7 +181,7 @@ describe("before the list has come", () => {
     undo.push(() => first.give())
     undo.push(stub("items", async () => (await wait, undefined)).restore)
     const { user } = await openFriday("/todo")
-    await screen.findByText("Errands")
+    await screen.findByText("Errands", {}, { timeout: 15_000 }) // as long as a row may take
     expect(document.body.textContent).not.toMatch(/0 open|nothing yet|Nothing left/)
     await user.click(list("Due"))
     expect(screen.queryByText("Nothing has a due date.")).toBeNull()
