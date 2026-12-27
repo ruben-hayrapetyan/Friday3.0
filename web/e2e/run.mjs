@@ -129,7 +129,7 @@ function tools(page, base, folder, answer = async () => {}) {
 function shiftToHour(hour) {
   const now = new Date()
   const tuesday = now.getDate() - ((now.getDay() + 6) % 7) + 1 // Monday's date, plus one
-  return Math.round((new Date(now.getFullYear(), now.getMonth(), tuesday, hour, 0).getTime() - now.getTime()) / 60_000)
+  return Math.round((new Date(now.getFullYear(), now.getMonth(), tuesday, Math.floor(hour), Math.round((hour % 1) * 60)).getTime() - now.getTime()) / 60_000)
 }
 
 /** Node's clock, `minutes` on: what the tests read as now is the sample's now. */
@@ -159,7 +159,7 @@ async function main() {
   // read yesterday. 27 Nov: and on this week's Tuesday: Alex's term is laid out around the week (sim/sample.py), and
   // run on a Friday its events and mail were past, the Inbox nearly empty. The sample runs then (--shift-minutes),
   // Node's clock with it, and the page follows Friday's clock (hooks/useClock.ts). Alex lives in New York; --url: the
-  // Friday given, as it is.
+  // Friday given, as it is. FRIDAY_TEST_HOUR=14.7 is 2:42pm: what happens as a planned block begins (27 Dec).
   const shift = given ? 0 : (process.env.TZ = process.env.TZ ?? "America/New_York", shiftToHour(Number(process.env.FRIDAY_TEST_HOUR ?? 14)))
   if (shift) shiftClock(shift)
   const sampleFor = async () =>
