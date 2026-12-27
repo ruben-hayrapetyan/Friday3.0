@@ -472,8 +472,9 @@ describe("between timers", () => {
     }))
     expect(await inDock().findByText("MATH 1910 Lecture")).toBeTruthy()
     expect(inDock().getByText(/^Now, until /)).toBeTruthy()
-    const line = inDock().getByRole("progressbar") // a class: how much of it has gone, 20 minutes of 50
-    expect(line.getAttribute("title")).toMatch(/^2[01]m of 50m gone$/)
+    // a class: how much of it has gone, 20 minutes of 50 (the page's minute may be the one before the server's, or after)
+    const line = inDock().getByRole("progressbar")
+    expect(line.getAttribute("title")).toMatch(/^(19|20|21)m of 50m gone$/)
     expect(inDock().queryByRole("button", { name: "More" })).toBeNull()
   })
 
