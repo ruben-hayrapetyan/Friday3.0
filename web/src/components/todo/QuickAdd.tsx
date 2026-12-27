@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react"
 import { command, errorWords, query, type QueryParams, type Schemas } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
-import { useCommand } from "@/hooks/useCommand"
+import { inTurn, useCommand } from "@/hooks/useCommand"
 import { startWhen } from "@/lib/format"
 import { type AddHint, addedStandIn } from "@/now/instant"
 import { useShell } from "@/shell/ShellContext"
@@ -32,11 +32,19 @@ export function useParsed(text: string, box: Beside = {}): Parsed | null {
 }
 
 /** A line as it reads now, title and all: "pset due today" and a quick Enter has a due, which the reading of a moment ago
- * hadn't. Null when Friday doesn't answer. */
-export async function readLine(text: string): Promise<(Read & { title: string | null }) | null> {
-  const fields = await query("parse", { text }).then((p) => p.fields ?? {}, () => null)
-  return fields && { ...readFields(fields), title: typeof fields.title === "string" ? fields.title : null }
+ * hadn't. Null when Friday doesn't answer. Read in the order they're sent, and gone on with in that order: of two typed
+ * fast, the one read first was added first (27 Dec). */
+export function readLine(text: string): Promise<(Read & { title: string | null }) | null> {
+  return inTurn(LINES, async () => {
+    const fields = await query("parse", { text }).then((p) => p.fields ?? {}, () => null)
+    return fields && { ...readFields(fields), title: typeof fields.title === "string" ? fields.title : null }
+  })
 }
+
+/** One that needs no reading, once those sent before it are read. */
+export const afterLinesBefore = (): Promise<null> => inTurn(LINES, async () => null)
+
+const LINES = "lines being read"
 
 const A_REPEAT = "a repeat Friday knows"
 const A_DAY = "a day Friday knows"

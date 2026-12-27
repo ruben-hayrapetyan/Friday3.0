@@ -3,7 +3,7 @@
 // field, Escape, the Long term list and the AI fallback for a line the grammar can't read.
 import { configure, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
-import { friday, holdCommand, openFriday, sent, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, sent, slowQuery, waitForSent } from "@/test/friday"
 import { DEFAULT_VIEW } from "./todoView"
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
@@ -69,6 +69,26 @@ describe("the add line", () => {
       expect(sent.filter((s) => s.name === "add").map((s) => (s.body as { text: string }).text)).toEqual(["fast one due fri 5pm", "fast two due fri 5pm"])
     } finally {
       held.restore()
+    }
+  })
+
+  it("adds lines in the order you typed them, however long one takes to be read (27 Dec)", async () => {
+    const { user } = await todo()
+    const line = screen.getByLabelText("Add an assignment…") as HTMLInputElement
+    const restore = slowQuery("parse", "slow one", 1200)
+    try {
+      for (const words of ["slow one", "quick two", "quick three"]) await user.type(line, `${words} due fri 5pm{Enter}`)
+      for (const title of ["slow one", "quick two", "quick three"]) await row(title)
+      expect(sent.filter((s) => s.name === "add").map((s) => (s.body as { text: string }).text)).toEqual(["slow one", "quick two", "quick three"].map((w) => `${w} due fri 5pm`))
+      const ids = await waitFor(async () => {
+        const items = await friday.q<{ id: number; title: string }[]>("items")
+        const found = ["slow one", "quick two", "quick three"].map((title) => items.find((i) => i.title === title)?.id ?? 0)
+        expect(Math.min(...found)).toBeGreaterThan(0)
+        return found
+      })
+      expect(ids).toEqual([...ids].sort((a, b) => a - b)) // and Friday has them in that order
+    } finally {
+      restore()
     }
   })
 
