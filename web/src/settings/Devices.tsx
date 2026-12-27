@@ -12,7 +12,7 @@ import { DeviceCard, OwnCard } from "./DeviceCard"
 import { QrCode } from "./Phone"
 import { SectionHead } from "./SettingsPage"
 
-const OFTEN = 2_000 // while the words are shown: the other device is in your hand
+const OFTEN = 2_000 // while the words are shown (the other device is in your hand), or nothing is known of the others yet
 
 export function Devices() {
   const { name, kind } = thisDevice()
@@ -21,7 +21,7 @@ export function Devices() {
   const [said, setSaid] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const [opened, setOpened] = useState<string | null>(null) // the device whose card is open, by its number
-  const devices = useQuery({ queryKey: ["devices"], queryFn: yourDevices, refetchInterval: shown ? OFTEN : 10_000 }).data
+  const devices = useQuery({ queryKey: ["devices"], queryFn: yourDevices, refetchInterval: ({ state: { data } }) => (shown || (data?.others.length && data.reached === null) ? OFTEN : 10_000) }).data
   const others = devices?.others ?? []
   const [joined, setJoined] = useState(false) // from here just now: what it says of that stays
 

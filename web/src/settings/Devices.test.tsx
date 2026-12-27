@@ -200,6 +200,26 @@ describe("your devices, by name", () => {
     ])
   })
 
+  it("says when they were last heard from as soon as Friday knows it, and asks no oftener once it does, or with no others", async () => {
+    // 27 Dec: opened just after Friday started, it said nothing for up to ten seconds more
+    let asks = 0
+    answers[""] = () => (asks++, { json: now() })
+    ;[others, reached] = [[named("iPhone", { ago_s: null, in_step: false })], null]
+    await open()
+    ;[others, reached] = [[named("iPhone")], true]
+    await later(2_100)
+    says("In step, just now")
+    asks = 0
+    await later(9_000)
+    expect(asks).toBeLessThanOrEqual(1)
+    cleanup()
+    ;[others, reached] = [[], null]
+    await open()
+    asks = 0
+    await later(9_000)
+    expect(asks).toBe(0) // on its own there's nobody to hear from
+  })
+
   it("says nothing of them until Friday has asked, just after it opens", async () => {
     ;[others, reached] = [[named("iPhone", { ago_s: null, in_step: false })], null]
     await open()
