@@ -69,7 +69,9 @@ def test_whats_named_by_what_is_in_it_is_kept_and_the_rest_asked_about_again(onl
     assert online.get("/assets/index-Ab12.js").headers["cache-control"] == "public, max-age=31536000, immutable"
     for path in ("/", "/sw.js", "/pyodide/pyodide.asm.wasm"):
         said = online.get(path)
-        assert said.headers["cache-control"] == "no-cache"
+        # 27 Dec, online for the first time: Cloudflare, between here and there, put its own script in the page and told
+        # browsers to keep the rest for 4 hours. It may do neither to what's private and not to be changed.
+        assert said.headers["cache-control"] == "private, no-cache, no-transform"
         again = online.get(path, headers={"if-none-match": said.headers["etag"]})
         assert (again.status_code, again.content) == (304, b"")
         assert again.headers["etag"] == said.headers["etag"]

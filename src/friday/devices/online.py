@@ -61,7 +61,10 @@ def read(file: Path, name: str) -> File:
     kind = KINDS.get(file.suffix) or mimetypes.guess_type(file.name)[0] or "application/octet-stream"
     small = gzip.compress(whole, 9, mtime=0) if kind.startswith(SMALLER) and len(whole) > 1000 else None
     # a file in assets/ has a digest of itself in its name: that name is never anything else
-    kept = "public, max-age=31536000, immutable" if name.startswith("assets/") else "no-cache"
+    # and the rest is asked about each time, by the browser itself: what's between here and there may neither keep it (it
+    # has browsers do so too, for hours) nor put anything in it (27 Dec: Cloudflare did both)
+    kept = ("public, max-age=31536000, immutable" if name.startswith("assets/")
+            else "private, no-cache, no-transform")  # fmt: skip
     return File(whole, small, {
         "content-type": f"{kind}; charset=utf-8" if kind.startswith("text/") else kind,
         "cache-control": kept, "etag": f'W/"{sha256(whole).hexdigest()[:32]}"', "vary": "Accept-Encoding",
