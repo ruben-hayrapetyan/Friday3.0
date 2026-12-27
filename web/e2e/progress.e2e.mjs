@@ -31,7 +31,9 @@ export default [
       expect(!(await q("status")).timer, "something is being timed already")
       await evaluate(`document.querySelector('[data-block-key="${b.key}"]').click()`)
       await has(b.title, ".fr-block-card")
-      await click("Start|Resume")
+      // the card's own: a planned block that begins meanwhile has a Start in the bar below (27 Dec: run across 2:45pm,
+      // that one was pressed, and what it's for was timed)
+      await click("Start|Resume", { within: ".fr-block-card" })
       await settle(async () => (await q("status")).timer?.item_id === b.item_id, `${b.title} timed on the server`)
       await until(`[...document.querySelectorAll(".fr-block-card button")].some((x) => x.innerText.startsWith("Pause"))`, 10_000, "Pause on the card")
       await click("More")
