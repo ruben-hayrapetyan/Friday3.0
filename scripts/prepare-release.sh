@@ -43,6 +43,16 @@ RELEASE_ENV="${FRIDAY_RELEASE_ENV:-$HOME/.config/friday/release.env}"
 [ -f "$RELEASE_ENV" ] && . "$RELEASE_ENV"
 HOST="${FRIDAY_RELEASE_HOST:-}"
 die() { echo "Not prepared: $1" >&2; exit 1; }
+BETWEEN="${FRIDAY_PREPARE_BETWEEN:-30}"  # seconds
+again() {  # WHAT COMMAND...: a step over the internet, tried for about five minutes (27 Dec: one lost connection, as
+  local what="$1" try  # Apple's ticket was fetched, threw away a version built, tried and notarized)
+  shift
+  for try in {1..10}; do
+    ! "$@" || return 0
+    [ "$try" = 10 ] || { echo "    $what didn't go through: trying again" >&2; sleep "$BETWEEN"; }
+  done
+  return 1
+}
 [ -n "$HOST" ] || die "say where the hub is: FRIDAY_RELEASE_HOST in $RELEASE_ENV"
 
 # Four numbers (16 Dec, the owner): the last says whose line it is, .0 everyone's (prepared on main) and .1 test users'
@@ -261,15 +271,16 @@ $STARTS || die "this Friday doesn't start on this Mac, so it wouldn't on theirs 
 
 echo "==> Notarizing (Apple checks it; usually a few minutes)"
 # notarytool says Accepted or Invalid and exits 0 either way: the status is read, and Apple's reasons shown if not
-xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json" \
-  || die "notarytool couldn't send it: $(cat "$WORK/notary.json")"
+notarize() { xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$WORK/notary.json"; }
+again "Sending it to Apple" notarize || die "notarytool couldn't send it: $(cat "$WORK/notary.json")"
 read -r NOTARY_ID NOTARY_STATUS < <(python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1]))
 print(d.get("id", "?"), d.get("status", "?"))' "$WORK/notary.json")
 if [ "$NOTARY_STATUS" != Accepted ]; then
   xcrun notarytool log "$NOTARY_ID" --keychain-profile "$PROFILE" >&2 || true
   die "Apple didn't notarize it ($NOTARY_STATUS, submission $NOTARY_ID): its reasons are above"
 fi
-xcrun stapler staple -q "$DMG" || die "the ticket couldn't be stapled to the disk image"
+staple() { xcrun stapler staple "$DMG" > "$WORK/staple.txt" 2>&1; }  # it asks Apple for the ticket
+again "Apple's ticket" staple || die "the ticket couldn't be stapled to the disk image: $(tail -3 "$WORK/staple.txt")"
 spctl --assess --type open --context context:primary-signature "$DMG" \
   || die "Gatekeeper doesn't accept the disk image"
 SHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
@@ -329,10 +340,13 @@ PY
 
 echo "==> Uploading to the laptop ($HOST)"
 # candidate.json goes last: the hub shows a version only once all of it has arrived
-ssh "$HOST" "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json"
-scp -q "$DMG" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME.dmg"
+upload() { again "$2" scp -q "$1" "$HOST:friday-releases/candidates/$VERSION/$2" || die "$2 couldn't be sent to the laptop"; }
+again "The laptop" ssh "$HOST" \
+  "mkdir -p friday-releases/candidates/$VERSION && rm -f friday-releases/candidates/$VERSION/candidate.json" \
+  || die "the laptop couldn't be reached"
+upload "$DMG" "$FILE_NAME.dmg"
 for each in ${LINUX_FILES[@]+"${LINUX_FILES[@]}"}; do  # named as the hub names them
-  scp -q "${each#* }" "$HOST:friday-releases/candidates/$VERSION/$FILE_NAME-linux-x86_64.${each%% *}"
+  upload "${each#* }" "$FILE_NAME-linux-x86_64.${each%% *}"
 done
-scp -q "$WORK/candidate.json" "$HOST:friday-releases/candidates/$VERSION/candidate.json"
+upload "$WORK/candidate.json" candidate.json
 echo "Friday $VERSION waits in the hub${FRIDAY_HUB_URL:+: $FRIDAY_HUB_URL}"
