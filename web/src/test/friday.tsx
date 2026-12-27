@@ -74,6 +74,25 @@ export function holdCommand(name: string) {
   }
 }
 
+/** The query `name` asked with `words` in it answers `ms` later than it would: another asked after it is answered first.
+ * `restore()` puts fetch back; call it in a finally. */
+export function slowQuery(name: string, words: string, ms: number) {
+  const real = globalThis.fetch
+  const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    const asked = `${decodeURIComponent(url.replaceAll("+", " "))} ${typeof init?.body === "string" ? init.body : ""}`
+    const answer = await real(input, init)
+    if (url.includes(`/api/q/${name}`) && asked.includes(words)) await new Promise((r) => setTimeout(r, ms))
+    return answer
+  }) as typeof fetch
+  globalThis.fetch = slow
+  window.fetch = slow
+  return () => {
+    globalThis.fetch = real
+    window.fetch = real
+  }
+}
+
 /** The server's answers say a repeat's times are a calendar's own, on a calendar Friday saves changes to (the sample's
  * calendars are read only): every object of the repeat `seriesId` they hold. `restore()` puts fetch back; call it in a
  * finally. (6 Dec: Delete asks whether such a repeat goes from the calendar too.) */

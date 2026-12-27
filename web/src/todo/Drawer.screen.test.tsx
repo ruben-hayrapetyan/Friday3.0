@@ -4,7 +4,7 @@
 import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { Item } from "@/api/client"
-import { friday, holdCommand, openFriday, waitForSent } from "@/test/friday"
+import { friday, holdCommand, openFriday, slowQuery, waitForSent } from "@/test/friday"
 
 // A real server, replanning after each change: a moment longer than the default second to answer.
 configure({ asyncUtilTimeout: 5000 })
@@ -86,6 +86,24 @@ describe("the to-do drawer", () => {
       expect((line as HTMLInputElement).value).toBe("and th")
     } finally {
       held.restore()
+    }
+  })
+
+  it("adds lines in the order you typed them, however long one takes to be read (27 Dec)", async () => {
+    const { user, line } = await drawer()
+    const restore = slowQuery("parse", "slow drawer one", 1200)
+    const titles = ["slow drawer one", "quick after two", "quick after three"]
+    try {
+      for (const title of titles) await user.type(line, `${title} due fri{Enter}`)
+      const ids = await waitFor(async () => {
+        const items = await friday.q<Item[]>("items", { status: "all" })
+        const found = titles.map((title) => items.find((i) => i.title === title)?.id ?? 0)
+        expect(Math.min(...found)).toBeGreaterThan(0)
+        return found
+      }, { timeout: 20_000 })
+      expect(ids).toEqual([...ids].sort((a, b) => a - b))
+    } finally {
+      restore()
     }
   })
 

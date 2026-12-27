@@ -15,7 +15,7 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { FitLine } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
+import { afterLinesBefore, before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
 import { startWhen, when } from "@/lib/format"
 import { NoAi, useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
@@ -144,7 +144,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due, and "ch 4
     // #chem" in Psych's section a tag of its own (24 Dec, the audit: sent as Psych's, over the one you typed).
     const again = !fields && (asks || (!!fill.area && !("area" in manual)))
-    const said: Read & { title?: string | null } = (again ? await readLine(sent) : null) ?? parsed
+    const said: Read & { title?: string | null } = (await (again ? readLine(sent) : afterLinesBefore())) ?? parsed
     hint.current = { title: said.title, due: "due" in manual ? null : said.due, start: said.start }
     // No due: back in the box to ask, unless you've gone on to the next line or left the page (it's added as it is, not
     // lost: 24 Dec, the audit, a line sent just before you went to the plan). A time of its own needs none: it's on your
