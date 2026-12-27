@@ -8,7 +8,7 @@ import { beforeEach, expect, it, onTestFinished, vi } from "vitest"
 import { FROM_THE_BUILD } from "@/api/wire"
 import { Toasts } from "@/components/Toasts"
 import { ShellProvider } from "@/shell/ShellContext"
-import { friday } from "@/test/friday"
+import { friday, slowQuery } from "@/test/friday"
 import { FirstMinute } from "./FirstMinute"
 
 beforeEach(() => localStorage.clear())
@@ -53,7 +53,7 @@ it("asks which day when nothing says it, and waits for the answer", async () => 
   expect(plan().textContent).toBe("One question first")
   expect(plan().disabled).toBe(true)
   await user.click(screen.getByRole("button", { name: "Tuesday" }))
-  expect((await group("On a day")).textContent).toContain("Study groupTuesday, 7–9pm")
+  await waitFor(async () => expect((await group("On a day")).textContent).toContain("Study groupTuesday, 7–9pm"))
   await waitFor(() => expect(plan().textContent).toBe("Plan my week"))
 })
 
@@ -87,11 +87,13 @@ it("can be skipped, keeping Friday's guesses", async () => {
 it("keeps what you've written, answers and all, when the page is closed part way", async () => {
   const first = await opened()
   await first.user.type(first.box, "Study group 7-9{Enter}Haircut 3pm")
-  await first.user.click((await screen.findAllByRole("button", { name: "Tuesday" }))[0])
+  const asked = (await screen.findByText("Which day is Study group?")).parentElement as HTMLElement
+  await first.user.click(within(asked).getByRole("button", { name: "Tuesday" }))
   cleanup()
+  onTestFinished(slowQuery("plate_line", "Study group", 700)) // and whichever line is read first
   const { box, plan } = await opened()
   expect((box as HTMLTextAreaElement).value).toBe("Study group 7-9\nHaircut 3pm")
-  expect((await group("On a day")).textContent).toContain("Study groupTuesday, 7–9pm")
+  await waitFor(async () => expect((await group("On a day")).textContent).toContain("Study groupTuesday, 7–9pm"))
   await waitFor(() => expect(plan().textContent).toBe("One question first")) // the haircut's
 })
 
