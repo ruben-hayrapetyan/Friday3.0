@@ -231,20 +231,25 @@ await check("bar", "Friday only busy: the menu keeps what it said, Pause and Don
   await until("the menu back to what's next", async () => (await ask("menu")).menu[0].startsWith("Next:"))
 })
 
-await check("bar", "with two timed, Pause and Done are for the one the menu names, and it says there's another", async () => {
-  // 23 Dec, the audit: Done stopped whichever was started last, one begun on your phone since the menu was read too
-  const timing = (id, ...beside) => (friday.answers.status = { ...friday.answers.status, timer: id && { item_id: id, elapsed_s: 1800 }, alongside: beside.map((b) => ({ item_id: b, elapsed_s: 60 })) })
+await check("bar", "with two timed, each is in the menu by its name and time, with a Pause and a Done of its own", async () => {
+  // 23 Dec, the audit: Done stopped whichever was started last, one begun on your phone since the menu was read too.
+  // 27 Dec, a user: "you should be able to choose which task to "pause" or check off "done""
+  const timing = (id, ...beside) => (friday.answers.status = { ...friday.answers.status, timer: id && { item_id: id, elapsed_s: 1800 }, alongside: beside.map((b) => ({ item_id: b, title: "Reading", elapsed_s: 60 })) })
   const pressed = async (label) => {
     const before = friday.sent.length
     await ask(`press ${label}`)
     return until(`${label} sent`, () => friday.sent[before])
   }
   timing(4, 8)
-  await until("the other said", async () => (await ask("menu")).menu[0] === "Essay · 30m +1 (off)")
+  await until("the other there too", async () => (await ask("menu")).menu.includes("Reading · 1m (off)"))
+  assert.deepEqual((await ask("menu")).menu.slice(0, 8), ["Essay · 30m (off)", "Pause", "Done", "—", "Reading · 1m (off)", "Pause", "Done", "—"])
   assert.deepEqual(await pressed("Done"), ["stop", { id: 4, done: true }])
   assert.deepEqual(await pressed("Pause"), ["stop", { id: 4 }])
+  assert.deepEqual(await pressed("2 Done"), ["stop", { id: 8, done: true }])
+  assert.deepEqual(await pressed("2 Pause"), ["stop", { id: 8 }])
   timing(4)
-  await until("alone again", async () => (await ask("menu")).menu[0] === "Essay · 30m (off)")
+  await until("alone again", async () => !(await ask("menu")).menu.includes("Reading · 1m (off)"))
+  assert.deepEqual((await ask("menu")).menu.slice(0, 5), ["Essay · 30m (off)", "—", "Pause", "Done", "—"], "one alone is as it was")
   timing(5) // another of the same name, timed as long: the menu reads the same, and is for this one now
   await until("Done is for the new one", async () => (await pressed("Done"))[1].id === 5)
   timing(null)
