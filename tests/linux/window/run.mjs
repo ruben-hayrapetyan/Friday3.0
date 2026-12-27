@@ -146,6 +146,9 @@ async function seen() {
   return (await Promise.all(ids.map(async (id) => ({ id, is: await xprop("-id", id, "WM_CLASS", "_NET_WM_NAME") })))).filter((w) => /friday/i.test(w.is))
 }
 
+/** The app's own processes, whichever version they're of: a window opened by another start isn't `app`. */
+const running = () => new Promise((r) => { let o = ""; const c = spawn("pgrep", ["-f", `${ROOT}/(current|versions/[0-9]+)/window/friday-window`]); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o.split("\n").filter(Boolean))) })
+
 /** Closed by its X, as a person does: a page closing itself (window.close()) may take the answer to this with it. */
 const closeIt = async () => ask(`close ${(await seen())[0].id}`)
 
@@ -484,14 +487,15 @@ await check("staying", "a new version: the window starts again as it, still ther
   await new Promise((r) => copy.once("exit", r))
   spawn("ln", ["-sfn", "versions/2", path.join(ROOT, "current")])
   await wait(200)
+  // counted before it: on a busy disk the old one's end is only seen once the new window has gone to its page (27 Dec)
+  const heard = friday.heard.length
   friday.answers.status = { ...friday.answers.status, server_build: "two" }
   await app.ended
-  const heard = friday.heard.length
   const icons = lines().filter((l) => l.icon).length
   await until("the new one's icon", () => lines().filter((l) => l.icon).length > icons || lines().filter((l) => l.icon).length >= 2, 20_000)
   await until("its window", async () => (await seen()).length === 1, 20_000)
-  const said = await new Promise((r) => { let o = ""; const c = spawn("pgrep", ["-f", `${ROOT}/current/window/friday-window|versions/2/window/friday-window`]); c.stdout.on("data", (d) => (o += d)); c.on("close", () => r(o)) })
-  assert.ok(said.trim() && !said.split("\n").includes(String(before)), said)
+  const now = await running()
+  assert.ok(now.length && !now.includes(String(before)), now.join(" "))
   assert.doesNotMatch(ran(), /systemctl/, "the server isn't stopped for it")
   await until("on To-do", () => went("/todo", heard))
 })
@@ -514,6 +518,9 @@ await check("staying", "Quit Friday stops its service and the app", async () => 
   await ask("press Quit Friday")
   await until("the service stopped", () => ran().includes("systemctl --user stop friday.service"))
   await until("the window gone", async () => (await seen()).length === 0)
+  // and the app: the next check opened it again while this one still held the port the test looks in by (27 Dec, on a
+  // busy debian: "Address already in use", and the new window couldn't be read)
+  await until("the app gone", async () => !(await running()).length)
 })
 
 await check("staying", "Friday not running: opening it starts the service; one that can't start says why, and Try again", async () => {
