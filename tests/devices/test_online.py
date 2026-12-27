@@ -112,6 +112,12 @@ def test_only_whats_its_own_is_run_or_asked(online: TestClient) -> None:
     assert online.get("/").headers["referrer-policy"] == "no-referrer"
 
 
+def test_no_search_lists_it_until_its_announced(online: TestClient) -> None:
+    """27 Dec: it's online, and nobody is told of it yet."""
+    for path in ("/", "/sw.js", "/assets/index-Ab12.js"):
+        assert online.get(path).headers["x-robots-tag"] == "noindex"
+
+
 @pytest.mark.parametrize(
     "path", ["/nothing.js", "/assets/", "/assets", "/../secret.txt", "/%2e%2e/secret.txt",
              "/assets/..%2f..%2fsecret.txt", "/api/q/plan", "/friday.db"])  # fmt: skip

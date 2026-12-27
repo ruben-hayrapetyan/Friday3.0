@@ -46,6 +46,7 @@ SAID_OF_ALL = {
     "referrer-policy": "no-referrer",
     "cross-origin-opener-policy": "same-origin",
     "strict-transport-security": "max-age=31536000",
+    "x-robots-tag": "noindex",  # until it's announced (27 Dec)
 }
 
 
