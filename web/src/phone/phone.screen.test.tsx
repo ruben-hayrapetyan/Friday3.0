@@ -198,7 +198,8 @@ describe("Meals & sleep", () => {
     expect(within(card).queryByRole("button", { name: "Lunch" })).toBeNull() // one meal at a time
     await user.click(within(card).getByRole("button", { name: "Done eating" }))
     expect(await within(card).findByRole("button", { name: "Lunch" })).toBeTruthy()
-    expect((await friday.q<{ days: { meals: { kind: string }[] }[] }>("meals")).days.flatMap((d) => d.meals.map((m) => m.kind))).toContain("snack")
+    const eaten = async () => (await friday.q<{ days: { meals: { kind: string }[] }[] }>("meals")).days.flatMap((d) => d.meals.map((m) => m.kind))
+    await waitFor(async () => expect(await eaten()).toContain("snack")) // shown at once, and Friday's a moment later
     expect(await screen.findByRole("region", { name: "Sleep" })).toBeTruthy()
     await track(false, false)
   })
