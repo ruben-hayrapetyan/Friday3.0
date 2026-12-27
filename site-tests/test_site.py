@@ -526,6 +526,17 @@ def said_on(page: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", (SITE / page).read_text())).split()).replace(" ,", ",")
 
 
+def test_privacy_says_what_friday_reads_of_an_assignments_instructions() -> None:
+    """24 Dec, change 7: Friday reads them in Canvas, and in a school's calendar link, to count the work they ask for.
+    tests/integrations/test_instructions_stay_here.py checks that they go nowhere, as the page says."""
+    page = said_on("privacy.html")
+    for said in ("to count how much work it is", "with no AI, and only the count is kept",
+                 "aren't saved, or sent to your AI, to us or to anyone else"):  # fmt: skip
+        assert said in page, said
+    assert 'href="/privacy.html#instructions"' in (SITE / "help.html").read_text()
+    assert 'id="instructions"' in (SITE / "privacy.html").read_text()
+
+
 # Every place Friday asks an AI, and the page's words for it. A new one belongs on the page first.
 ASKS = {
     "commands/suggesting.py": "To sort your events",

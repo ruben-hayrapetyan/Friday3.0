@@ -331,11 +331,41 @@ def test_status_names_what_will_be_late_and_nothing_when_all_fits(planned: dict[
 
 
 def test_late_work_is_still_done_in_sittings_not_slivers(planned: dict[str, Planned]) -> None:
+    """M15: with work late, three assignments took turns by the half hour all evening. A half hour in a gap between
+    classes is no sliver (24 Dec, change 6: just as little late, and the lunches and dinners stay)."""
     v = planned["riley"].verdict()
-    items = {i["id"]: i for i in planned["riley"].ask("items")}
-    for item_id, found in v.sittings.items():
-        if items.get(item_id, {}).get("title") in v.late:
-            assert sum(s.minutes < 60 for s in found) <= 2, [(s.start, s.minutes) for s in found]
+    titles = {i["id"]: i["title"] for i in planned["riley"].ask("items")}
+    late = {k: found for k, found in v.sittings.items() if titles.get(k) in v.late}
+    assert len(late) == 2
+    for found in late.values():
+        assert sum(s.minutes for s in found if s.minutes >= 60) > sum(s.minutes for s in found) / 2, found
+    assert taking_turns({k: found for k, found in v.sittings.items() if titles.get(k) not in ("Lunch", "Dinner")}) == []
+
+
+def taking_turns(sittings: dict[int, list[Sitting]]) -> list[tuple[int, datetime]]:
+    """Work left for other work and come back to with nothing but work in between: which, and when it came back."""
+    pieces = sorted((s.start, s.end, k) for k, found in sittings.items() for s in found)
+    out, stretch = [], []
+    for start, end, k in pieces:
+        if stretch and stretch[-1][1] != start:
+            stretch = []
+        if any(k == before for _, _, before in stretch[:-1]):
+            out.append((k, start))
+        stretch.append((start, end, k))
+    return out
+
+
+def test_work_that_takes_turns_is_seen() -> None:
+    at = datetime(2026, 10, 19, 19, 0)
+
+    def sat(*halves: int) -> list[Sitting]:
+        starts = [at + timedelta(minutes=30 * h) for h in halves]
+        return [Sitting(s, s + timedelta(minutes=30), 0, "") for s in starts]
+
+    assert taking_turns({1: sat(0, 3), 2: sat(1, 4), 3: sat(2, 5)}) == [(1, at + timedelta(minutes=90)),
+                                                                       (2, at + timedelta(minutes=120)),
+                                                                       (3, at + timedelta(minutes=150))]  # fmt: skip
+    assert taking_turns({1: sat(0, 3), 2: sat(1)}) == []  # a break in between
 
 
 def test_day_headers_flag_deadlines_not_where_a_chores_week_ends(planned: dict[str, Planned]) -> None:

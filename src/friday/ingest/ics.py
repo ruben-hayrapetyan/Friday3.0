@@ -22,6 +22,7 @@ from icalendar import Calendar
 from friday.core.guess import HANDED_IN
 from friday.core.recurrence import local_rule
 from friday.core.time import UNIT_MIN
+from friday.estimate.instructions import work_in
 
 
 @dataclass
@@ -76,6 +77,9 @@ class Found:
     proposals: list[Proposed]
     event: Event | None = None
     read: "Reading | None" = None
+    # How much work a link's event says it is, from its description, which isn't kept (24 Dec, change 7): {} where it
+    # doesn't say; None: not a link's. It's a to-do's length when that's what is made of it (commands/sizes.py)
+    size: dict[str, float] | None = None
 
     def as_kind(self, kind: str, title: str) -> list[Proposed]:
         """Its proposals were it `kind`, titled `title` (the rules' reading otherwise)."""
@@ -134,6 +138,30 @@ def content_hash(raw: str, moved: Iterable[date] = ()) -> str:
     return hashlib.sha256((STAMPS.sub("", unfolded) + left).encode()).hexdigest()
 
 
+SITTING = re.compile(r"\b(?:quiz(?:zes)?|exams?|midterms?|prelims?|tests?)\b", re.IGNORECASE)
+TOLD_IN = ("DESCRIPTION", "X-ALT-DESC")  # an event's text, plain and as a web page
+
+
+def size_said(component: Any, title: str) -> dict[str, float]:
+    """How much work an assignment's description says it is: its web page's part where it has one (Canvas's), as what's
+    struck out there is plain in its text. A repeat's says nothing of each of its times."""
+    page, text = (str(component.get(name) or "") for name in reversed(TOLD_IN))
+    return work_in(page or text, title, quiz=bool(SITTING.search(title))) if component.get("RRULE") is None else {}
+
+
+def without_description(component: Any) -> str:
+    """An event's lines as they're kept: all but its description, which only its size is read from (24 Dec, change 7: an
+    assignment's instructions aren't kept)."""
+    for name in TOLD_IN:
+        component.pop(name, None)
+    return component.to_ical().decode("utf-8", "replace")
+
+
+def told(text: str) -> int:
+    """How many descriptions an event's lines hold, an alarm's own among them."""
+    return sum(text.count(name) for name in TOLD_IN)
+
+
 def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
     calendar = Calendar.from_ical(text)
     # One time of a repeat moved (or changed) comes as its own VEVENT, the repeat's UID and the time it replaces as
@@ -157,7 +185,8 @@ def parse_feed(text: str, tz: str, read: Reading) -> list[Found]:
         proposals = from_facts(facts, read) if facts else todo(component, tz) if component.name == "VTODO" else []
         summary = str(component.get("SUMMARY", "")).strip()
         elsewhere = moved.get(uid, ()) if component.get("RRULE") is not None else ()
-        out.append(Found(external, content_hash(raw, elsewhere), summary, raw, proposals, facts, read))
+        size, kept = size_said(component, summary), without_description(component)
+        out.append(Found(external, content_hash(raw, elsewhere), summary, kept, proposals, facts, read, size))
     return out
 
 

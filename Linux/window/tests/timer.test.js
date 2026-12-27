@@ -1,7 +1,7 @@
 // The tray: the same cases as the Mac's menu bar (Mac/Tests/main.swift, MenuBarTimer).
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { estimate, firstLine, fraction, iconPixels, long, short, timed, timerActs, waitingCount } from "../timer.js"
+import { estimate, firstLine, fraction, iconPixels, long, short, timed, timers, waitingCount } from "../timer.js"
 
 test("how long, in whole minutes, as the approved menu has it", () => {
   assert.equal(long(0), "just started")
@@ -52,29 +52,39 @@ test("what's next a week or more away has its date: a weekday would be this week
 
 test("what's timed, for what Friday answered: an item it didn't answer about keeps its name and ring", () => {
   // 24 Dec, the audit: with only that question late, the menu said "Timing" and the ring fell to empty
-  const status = { timer: { item_id: 4, title: "Essay", elapsed_s: 1800 }, alongside: [{ item_id: 8 }] }
+  const status = { timer: { item_id: 4, title: "Essay", elapsed_s: 1800 }, alongside: [] }
   const item = { title: "Essay", amount: "estimate", done_min: 30, remaining_min: 60 }
   const first = timed(status, item, null)
-  assert.deepEqual(first, { id: 4, title: "Essay", seconds: 1800, more: 1, done: 30, length: 90 })
-  assert.deepEqual(timed({ timer: { ...status.timer, elapsed_s: 1805 } }, null, first), { ...first, seconds: 1805, more: 0 })
-  assert.deepEqual(timed({ timer: { item_id: 5, title: "Reading", elapsed_s: 5 } }, null, first), { id: 5, title: "Reading", seconds: 5, more: 0, done: 0, length: null }, "another's: not the first one's ring")
+  assert.deepEqual(first, { id: 4, title: "Essay", seconds: 1800, others: [], done: 30, length: 90 })
+  assert.deepEqual(timed({ timer: { ...status.timer, elapsed_s: 1805 } }, null, first), { ...first, seconds: 1805 })
+  assert.deepEqual(timed({ timer: { item_id: 5, title: "Reading", elapsed_s: 5 } }, null, first), { id: 5, title: "Reading", seconds: 5, others: [], done: 0, length: null }, "another's: not the first one's ring")
   assert.equal(timed({ timer: { item_id: 4, elapsed_s: 5 } }, null, first).title, "Essay")
   assert.equal(timed({ timer: { item_id: 4, elapsed_s: 5 } }, null, null).title, "Timing")
   assert.equal(timed({ timer: null }, null, first), null, "stopped")
   assert.equal(timed({ timer: { item_id: 4, title: "Essay", elapsed_s: 5 } }, { ...item, amount: "open" }, first).length, null, "made open-ended since: no ring")
 })
 
-test("the first line says when more is timed beside it, as the page's pill and the Mac's menu bar do (23 Dec, the audit)", () => {
-  assert.equal(firstLine({ timing: { title: "Essay", seconds: 62, more: 1 } }), "Essay · 1m +1")
-  assert.equal(firstLine({ timing: { title: "x".repeat(41), seconds: 0, more: 2 } }), `${"x".repeat(39)}… · just started +2`, "a long title is cut, never this")
-  assert.equal(firstLine({ timing: { title: "Essay", seconds: 62, more: 0 } }), "Essay · 1m", "alone: as before")
-})
-
 test("Pause and Done are for the timer the menu names, not whichever was started last (23 Dec, the audit)", () => {
   // you switch to Reading on your phone; for five seconds the menu still says Essay, and its Done marked Reading done
-  assert.deepEqual(timerActs({ id: 7, title: "Essay", seconds: 62 }), [{ label: "Pause", send: { id: 7 } }, { label: "Done", send: { id: 7, done: true } }])
-  assert.deepEqual(timerActs(null), [], "nothing timed: neither is there")
-  assert.notDeepEqual(timerActs({ id: 7, title: "Essay", seconds: 62 }), timerActs({ id: 8, title: "Essay", seconds: 62 }), "another of the same name, as long: the menu is built again")
+  assert.deepEqual(timers({ id: 7, title: "Essay", seconds: 62 }), [{ name: "Essay · 1m", acts: [{ label: "Pause", send: { id: 7 } }, { label: "Done", send: { id: 7, done: true } }] }])
+  assert.deepEqual(timers(null), [], "nothing timed: neither is there")
+  assert.notDeepEqual(timers({ id: 7, title: "Essay", seconds: 62 }), timers({ id: 8, title: "Essay", seconds: 62 }), "another of the same name, as long: the menu is built again")
+})
+
+test("several timed at once: each by its name, with a Pause and a Done of its own, the one started last first", () => {
+  // 27 Dec, a user: "you should be able to choose which task to "pause" or check off "done" for when timing multiple at once"
+  const alongside = [{ item_id: 9, title: "Listen to the lecture", elapsed_s: 3737 }, { item_id: 8, title: "Laundry", elapsed_s: 1482 }] // as Friday says them: in the order started
+  const timing = timed({ timer: { item_id: 7, title: "Problem set 4", elapsed_s: 737 }, alongside }, null, null)
+  const all = timers(timing)
+  assert.deepEqual(all.map(({ name }) => name), ["Problem set 4 · 12m", "Laundry · 24m", "Listen to the lecture · 1h 2m"])
+  assert.deepEqual(all.map(({ acts }) => acts.map(({ send }) => send)), [7, 8, 9].map((id) => [{ id }, { id, done: true }]))
+  assert.equal(timers({ ...timing, others: [{ id: 8, title: "x".repeat(41), seconds: 0 }] })[1].name, `${"x".repeat(39)}… · just started`)
+})
+
+test("their minutes turn together: a menu built again closes under your pointer", () => {
+  const at = (s) => timers({ id: 7, title: "Essay", seconds: 600 + s, others: [{ id: 8, title: "Laundry", seconds: 1230 + s }, { id: 9, title: "Wash", seconds: 45 + s }] }).map(({ name }) => name).join()
+  const turns = Array.from({ length: 180 }, (_, s) => s).filter((s) => s && at(s) !== at(s - 1))
+  assert.deepEqual(turns, [60, 120])
 })
 
 const at = (px, size, x, y) => [...px.subarray((y * size + x) * 4, (y * size + x) * 4 + 4)]

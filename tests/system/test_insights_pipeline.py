@@ -115,3 +115,15 @@ def test_8_work_opened_again_leaves_the_numbers(friday: Friday) -> None:
     out = friday.q("insights")
     assert (out["done"], out["hours"]) == (before["done"] - 1, round(before["hours"] - 3, 1))
     assert "Assignment" not in {k["kind"] for k in out["by_kind"]}
+
+
+def test_9_how_well_fridays_lengths_do_once_enough_is_timed(friday: Friday) -> None:
+    """24 Dec, change 7: each to-do guessed only from the ones timed before it, beside the lengths you typed."""
+    before = friday.q("insights")["lengths"]
+    assert before["timed"] < before["need"] and before["friday_off"] is None and before["you_off"] is None
+    for n in range(before["need"] - before["timed"]):
+        friday.c("done", id=add(friday, f"Drill sheet {n}", preset="Task", duration_min=60), actual_min=90)
+    out = friday.q("insights")["lengths"]
+    assert out["timed"] == out["need"] and 0 < out["judged"] <= out["timed"]
+    assert out["friday_off"] < out["you_off"] == 1.5  # an hour typed each time, and an hour and a half each time
+    assert 0 <= out["inside"] <= 1 and out["typed"] == out["judged"]

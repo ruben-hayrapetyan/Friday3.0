@@ -1,28 +1,35 @@
 """The Metropolis chain over the kernel (DESIGN §11.8): propose, check walls, accept or undo.
 
-Numba keeps this file's compiled code until this file changes, and it builds in the kernel's `item_violations`: a
-change to that check in kernel.py needs a change here too, or the cached chain keeps the old one (16 Nov: a target's
-most a day, an ongoing project's rhythm, was counted by the kernel but not by a chain compiled before it, and plans
-broke the wall). Kernel wall checks as of: open items and rhythm targets count units a day; a day's most work leaves
-out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're timing may be shorter than the shortest
-piece, to `held_least` (24 Dec). The same holds for the
-moves it builds in from moves.py; moves as of: an insert that doesn't fit whole opens as much as fits, a half hour
-less at a time down to its least, and a one-sitting item is inserted a unit over when only a coarse slot fits it (17
-Nov).
+Numba keeps this file's compiled code until this file's text changes (a new date alone won't do), and it builds in the
+kernel's `item_violations`: a change to that check in kernel.py needs a change here too, or the cached chain keeps the
+old one (16 Nov: a target's most a day, an ongoing project's rhythm, was counted by the kernel but not by a chain
+compiled before it, and plans broke the wall). Kernel wall checks as of: open items and rhythm targets count units a
+day; a day's most work leaves out what isn't `capped`, a meal or a break's repeat (23 Dec); the piece you're timing may
+be shorter than the shortest piece, to `held_least` (24 Dec). The same holds for the moves it builds in from moves.py;
+moves as of: an insert that doesn't fit whole opens as much as fits, a half hour less at a time down to its least, and
+a one-sitting item is inserted a unit over when only a coarse slot fits it (17 Nov); the big move, remake.py, as of
+small stretches oftener than big ones, and a chain that ends once it has `enough` and puts a big move back in one go
+(24 Dec).
 """
 
 import numpy as np
 
 from friday.engine.kernel import (
     CANCEL_EVERY,
+    REMAKE,
     copy_into,
     day_violations,
     item_violations,
+    keep,
     kernel,
+    put_back_kept,
     total_violations,
     undo,
 )
-from friday.engine.moves import add_dependents, propose
+from friday.engine.moves import add_dependents
+from friday.engine.remake import propose
+
+TO_THE_END = -1e300
 
 
 @kernel
@@ -91,6 +98,7 @@ def run_chain(
     stats,
     best_info,
     cancel,
+    enough,
 ):
     """A Metropolis chain with a geometric schedule from T0 to T1.
 
@@ -99,7 +107,8 @@ def run_chain(
     cap[k] ≥ 0 rejects any move raising stage k above it, cap[3] what isn't lateness in the deadlines stage (the
     lexpolish polish phase).
     stats[move] = (proposed, accepted, rejected by a wall); best_info = (best energy, its step, violations).
-    cancel[0] ≠ 0, checked every 50k steps, stops the chain early.
+    cancel[0] ≠ 0, checked every 50k steps, stops the chain early; so does a best of `enough` or less, which nothing
+    could better (engine/least.py; TO_THE_END: use every try).
     """
     np.random.seed(seed)
     e_current = weighted(st.stage_value, weights) + penalty * total_violations(M, st)
@@ -111,7 +120,7 @@ def run_chain(
         best_info[1] = 0
     ratio = (T1 / T0) if T0 > 0 else 1.0
     for step in range(n_steps):
-        if step % CANCEL_EVERY == 0 and cancel[0] != 0:
+        if best_e <= enough or (step % CANCEL_EVERY == 0 and cancel[0] != 0):
             break
         T = T0 * ratio ** (step / n_steps) if T0 > 0 else 0.0
         move = pick_move(cumulative)
@@ -121,6 +130,8 @@ def run_chain(
         old1 = st.stage_value[1]
         old2 = st.stage_value[2]
         old_item_total = st.counters[1]
+        if move == REMAKE:
+            keep(st)
         n = propose(M, st, protected, move, touched)
         if n == 0:
             st.counters[0] = 0
@@ -159,7 +170,10 @@ def run_chain(
                         best_info[1] = step
                 st.counters[0] = 0
                 continue
-        undo(M, st)
+        if move == REMAKE:
+            put_back_kept(st)
+        else:
+            undo(M, st)
         st.stage_value[0] = old0
         st.stage_value[1] = old1
         st.stage_value[2] = old2

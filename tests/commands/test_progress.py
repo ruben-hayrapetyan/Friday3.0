@@ -53,7 +53,8 @@ def test_a_review_names_a_block_by_its_item_and_start(app: App) -> None:
 
 def test_a_review_of_a_closed_day_replaces_what_was_assumed_and_adds_what_happened(app: App) -> None:
     essay = placed(app, "essay due wed ~4h", "09:00", "10:00")
-    reading = app.do("add", title="Reading", duration_min=60)["item"]["id"]
+    # nothing of it planned on Monday, so all of it is what you say happened
+    reading = app.do("add", title="Reading", duration_min=60, release="2026-10-21T09:00")["item"]["id"]
     replan(app.conn, app.now_utc)
     app.at("2026-10-20T12:00").do("close_day")
     assert [(p["item_id"], p["source"]) for p in app.table("progress")] == [(essay, "assumed")]

@@ -275,6 +275,7 @@ def read_out(ctx: Ctx, reading: Reading, strength: str, editing: str = "") -> Ru
         effect=effect,
         holds=holds(ctx, reading),
         conflicts=conflicts,
+        have=reading.kind not in SAID_ELSEWHERE and bool(already(ctx, new, editing)),
         starts_over=old is not None and not same_kind(old.model_dump(), mine.get(old.name), new, reading),
         replaces="” and “".join(dict.fromkeys(said[r.name] for r in ([old] if old is not None else []) + focus)),
     )
@@ -342,14 +343,19 @@ def events_ahead(ctx: Ctx) -> list[tuple[str, str | None]]:
 def rule_add(ctx: Ctx, inp: RuleAddInput) -> Changed:
     """Add a rule in your words; Friday plans with it from now. A sentence that says several stretches of the day, or
     keeps two whens free ("keep evenings and weekends free"), adds a rule for each, in one command, so one Undo takes
-    them all back."""
+    them all back; of two rules, the one you don't have, and it says which you do (25 Dec, the user's yes)."""
     chain = chained(inp.text) if not inp.overrides else []
     if len(chain) > 1:
         owned_by_file(ctx)
-        for reading in chain:
+        each = [(r, already(ctx, made(ctx, checked(r), inp.strength, ""))) for r in chain]
+        new, have = [r for r, twin in each if not twin], " and ".join(twin for _, twin in each if twin)
+        if not new:
+            raise FieldError("text", f"Friday already has these rules: {have}")
+        for reading in new:
             add_reading(ctx, reading, inp.text, inp.strength)
-        said = [made(ctx, r, inp.strength, "")["reason"] for r in chain]
-        return Changed(message=f"Added {len(chain)} rules: " + "; ".join(said))
+        said = "; ".join(made(ctx, r, inp.strength, "")["reason"] for r in new)
+        count = f" {len(new)} rules" if len(new) > 1 else ""
+        return Changed(message=f"Added{count}: {said}" + (f". You already have {have}" if have else ""))
     return added(ctx, inp.text, inp.strength, inp.overrides)
 
 
@@ -391,9 +397,17 @@ def add_reading(ctx: Ctx, reading: Reading, text: str, strength: str) -> Changed
 def not_a_twin(ctx: Ctx, new: dict[str, Any]) -> None:
     """Refuses a rule you already have (30 Nov: "two of the same rule"), added or made of another by an edit (23 Dec,
     the audit: "No work after 11pm" reworded to 10pm left two of that)."""
-    if twin := next((r for r in ctx.settings["rules"] if r.name != new["name"] and twins(r, new)), None):
-        off = "" if twin.enabled else ", switched off: switch it on in your rules"
-        raise FieldError("text", f"Friday already has this rule: “{words(twin, readings(ctx), ctx)}”{off}")
+    if twin := already(ctx, new):
+        raise FieldError("text", f"Friday already has this rule: {twin}")
+
+
+def already(ctx: Ctx, new: dict[str, Any], editing: str = "") -> str:
+    """The rule you have that says the same as a new one, in its words, and that it's off when it is; "" for none."""
+    twin = next((r for r in ctx.settings["rules"] if r.name not in (new["name"], editing) and twins(r, new)), None)
+    if twin is None:
+        return ""
+    off = "" if twin.enabled else ", switched off: switch it on in your rules"
+    return f"“{words(twin, readings(ctx), ctx)}”{off}"
 
 
 def exam_focus_added(ctx: Ctx, rules: list[dict[str, Any]], reading: Reading, text: str) -> Changed:

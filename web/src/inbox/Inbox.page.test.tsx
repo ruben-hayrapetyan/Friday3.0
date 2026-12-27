@@ -632,3 +632,27 @@ describe("the tags it offers", () => {
     }
   })
 })
+
+describe("how long a to-do is, asked when it decides whether something is late (24 Dec, change 7)", () => {
+  const lab = {
+    key: "length:7", kind: "length", title: "How long is Lab 6?", detail: "Anywhere from 2h to 7h. At 7h it isn't done by Fri, Nov 13, 5pm.", item_id: 7, items: [],
+    options: [["120", "About 2h"], ["240", "About 4h"], ["420", "About 7h"], ["unsure", "Not sure"]].map(([id, label]) => ({ id, label, detail: "", recommended: false })),
+  }
+  const answers = ["About 2h", "About 4h", "About 7h", "Not sure"]
+
+  it("shows the question, its range, and each answer, none of them Friday's pick", async () => {
+    await open({ status: { decisions: [lab], timer: null, alongside: [] } })
+    expect(row("How long is Lab 6?").textContent).toContain("Anywhere from 2h to 7h")
+    expect(screen.getByText(/To decide/).textContent).toBe("To decide · A length, when it matters")
+    expect(screen.getAllByText(/At 7h it isn't done by Fri, Nov 13, 5pm\./).length).toBeGreaterThan(0)
+    for (const name of answers) expect(screen.getByRole("button", { name }).className).not.toContain("btn-primary")
+    expect(screen.getByText("Leave it and Friday plans the most likely length.")).toBeTruthy()
+  })
+
+  it.each([["About 7h", "420"], ["Not sure", "unsure"]])("sends %s and leaves the list at once", async (name, option) => {
+    const page = await open({ status: { decisions: [lab], timer: null, alongside: [] }, conflict_resolve: never })
+    await page.user.click(screen.getByRole("button", { name }))
+    await waitFor(() => expect(sent(page, "conflict_resolve")).toMatchObject([{ key: "length:7", option }]))
+    expect(row("How long is Lab 6?")).toBeUndefined()
+  })
+})

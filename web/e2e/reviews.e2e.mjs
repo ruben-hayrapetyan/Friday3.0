@@ -52,7 +52,7 @@ export default [
       await open("/")
       await click("Plan…")
       await click("Morning brief")
-      await has("Good morning", "[role=dialog]")
+      await has("What matters today", "[role=dialog]")
       if (brief.summary) await has(brief.summary, "[role=dialog]")
       for (const r of brief.rocks.slice(0, 3)) await has(r.title, "[role=dialog]")
     },

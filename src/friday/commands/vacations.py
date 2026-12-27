@@ -310,9 +310,11 @@ def whose_part(ctx: Ctx, day: date) -> str:
 def covers_it(ctx: Ctx, item: Item, minutes: int) -> bool:
     """Whether `minutes` more finish an item, with what's done of it as the plan counts it. 24 Dec, the audit: the one
     part planned so far of a six-hour essay, its rest past the plan's days, finished it when ticked."""
+    read = read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id)
+    item = next((i for i in read.items if i.id == item.id), item)  # as long as it looks now, as the plan has it
     lengths = {"fixed": item.duration_units, "elastic": item.min_units, "target": item.target_units}
     needs = lengths.get(item.amount)  # none for open work: the plan's last part of it is all there is
-    so_far = progress_minutes(read_snapshot(ctx.conn, ctx.now_utc, ctx.user_id))[0].get(item.id or 0, 0)
+    so_far = progress_minutes(read)[0].get(item.id or 0, 0)
     return needs is None or so_far + minutes >= needs * UNIT_MIN
 
 

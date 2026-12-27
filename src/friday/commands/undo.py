@@ -10,6 +10,7 @@ from friday.api.commands import Changed, UndoInput
 from friday.commands.calendars import read_as_undone
 from friday.commands.eventwrites import queue_event_write
 from friday.commands.items import back_to_its_app
+from friday.commands.lastread import ITS_CALENDARS
 from friday.commands.moving import move
 from friday.commands.registry import Ctx, command
 from friday.commands.series import end_in_calendar, ends_of, reread_repeat, template_title, written_before_linked
@@ -166,19 +167,16 @@ def on_a_calendar(ctx: Ctx, changes: list[dict[str, Any]]) -> set[int]:
 
 
 def made_with_it(ctx: Ctx, logged: dict[str, Any], changes: list[dict[str, Any]]) -> list[int]:
-    """The events the undone change was made to while they waited to be made on their calendar: made there with it, so
-    it queued no write of its own to undo (24 Dec, the audit: Friday said 3pm again, and Google kept 5pm for good). A
-    change that came from the calendar, or that you accepted from it, is the calendar's: it's asked about again."""
+    """The events the undone change was made to before they were on their calendar: made there with it, so it queued no
+    write of its own to undo (24 Dec, the audit: Friday said 3pm again, and Google kept 5pm for good). A change that
+    came from the calendar, or that you accepted from it, is the calendar's: it's asked about again."""
     if logged["actor"].startswith("sync:") or any(c["table"] == "suggestions" for c in changes):
         return []
     wrote = {c["after"]["item_id"] for c in changes if c["table"] == "event_writes" and c["op"] == "insert"}
-    changed = {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"}
-    made = (
-        "SELECT 1 FROM event_writes WHERE item_id = ? AND op = 'save' AND calendar_id IS NOT NULL "
-        "AND queued_utc <= ? AND done_utc >= ? LIMIT 1"
-    )
-    at = logged["at_utc"]
-    return [i for i in sorted(changed - wrote) if one(ctx.conn, made, [i, at, at]) is not None]
+    changed = {c["key"]["id"] for c in changes if c["table"] == "items" and c["op"] == "update"
+               and any(c["before"].get(k) != c["after"].get(k) for k in ITS_CALENDARS)}  # fmt: skip
+    made = "SELECT 1 FROM event_writes WHERE item_id = ? AND op = 'save' AND calendar_id > '' AND done_utc IS NOT NULL"
+    return [i for i in sorted(changed - wrote) if one(ctx.conn, made, [i]) is not None]
 
 
 def tell_calendars(ctx: Ctx, changes: list[dict[str, Any]], sent: list[dict[str, Any]], made_with: list[int]) -> None:

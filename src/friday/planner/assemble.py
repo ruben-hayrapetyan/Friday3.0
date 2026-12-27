@@ -27,6 +27,7 @@ from friday.engine.rules import RULE_TYPES, Rule, Scope
 from friday.engine.rules.prices import BeforeEvent, Skippable, titled
 from friday.planner import graph
 from friday.planner.build import PLANNER_RULES, WAITS_ADDED, id_of, key_of, readable
+from friday.planner.range_matters import range_matters
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.solve import Solved
 from friday.planner.spacing import Closer, LastDone, closer, closer_words
@@ -176,6 +177,7 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "even_cut": problem.even_cut.report() if problem.even_cut is not None else None,  # planner/even_cut.py
         "overflow_hours": {id_of(k): v * UNIT_MIN / 60 for k, v in evaluation.over_units.items() if v},
         "late_hours": late_hours(problem, result.plan, evaluation.over_units),
+        "no_less_late": result.no_less_late,  # proven that no plan is less late: What gives says so
         "notices": notices(problem, result.demoted_locks, held_by(snapshot))
         + clashes(problem, snapshot.settings["time"].timezone)
         + given_way(problem, blocks, snapshot.settings["time"].timezone, snapshot.now_utc)
@@ -222,6 +224,8 @@ def assembled(snapshot: Snapshot, solved: Solved) -> AssembledPlan:
         "goal_done_min": goal_done(snapshot, problem),
         "wait_loops": [[id_of(k) for k in loop] for loop in held.loops],
         "slack_minutes": {id_of(k): s.minutes for k, s in slack(solved.executor).items()},
+        # the to-dos whose length the Inbox asks for (24 Dec)
+        "range_matters": [r.saved() for r in range_matters(problem, solved.executor)],
         "pace": pace_days(snapshot, problem),
         "pace_notices": pace_notices(snapshot, problem, blocks),
         "last_command_id": snapshot.last_command_id,

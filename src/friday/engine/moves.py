@@ -1,4 +1,4 @@
-"""The 11 moves (DESIGN §11.7), built from `set_owner` so every total stays exact.
+"""The 11 small moves (DESIGN §11.7; remake.py has the big one), built from `set_owner` so every total stays exact.
 
 Moves only use slots an item may take (W2, and W9 for protected items) and never move a locked slot (W3).
 Whether a move breaks W4–W8 is decided after it is applied, by re-counting the touched items' violations.
@@ -148,7 +148,7 @@ def relocate(M, st, protected, i, a, b, c, touched):
 
 
 @kernel
-def propose(M, st, protected, move, touched):
+def one_move(M, st, protected, move, touched):
     """Apply one random move of the given kind. Returns how many items it touched (0 = nothing proposed).
 
     Moves only ever use slots an item may take (W2, W9) and never move a locked slot (W3). Whether a move

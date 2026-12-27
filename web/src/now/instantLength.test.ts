@@ -51,3 +51,20 @@ describe("a length picked, before the server answers", () => {
     expect(both(goal)[0].duration_min).toBeNull()
   })
 })
+
+// 24 Dec, change 7: a length of Friday's under way is as long as it looks now, with its range; one you type is yours
+describe("a length under way, before the server answers", () => {
+  const under = { ...ITEM, status: "todo", amount: "fixed", length_by: "friday", guess_min: 240, duration_min: 270, done_min: 150, timed_min: 150, remaining_min: 120, share: 0.5, length_range: [200, 400], left_after: [120, 110] } as unknown as Item
+
+  it("typed: what's left is that less what's done, and Friday's range goes", () => {
+    const c = client(under)
+    itemEdited(c, { id: 7, duration_min: 300 })
+    for (const i of both(c)) expect(i).toMatchObject({ duration_min: 300, remaining_min: 150, share: 0.5, length_range: null, left_after: null })
+  })
+
+  it("given back to Friday: as much done as you said, of the length it says", () => {
+    const c = client({ ...under, length_by: "you", duration_min: 600, done_min: 300, timed_min: 0, remaining_min: 300, length_range: null, left_after: null } as Item, { minutes: 240, detail: { range: [180, 315] } })
+    itemEdited(c, { id: 7, duration_min: null })
+    for (const i of both(c)) expect(i).toMatchObject({ length_by: "friday", duration_min: 240, done_min: 120, remaining_min: 120, share: 0.5, length_range: [180, 315] })
+  })
+})

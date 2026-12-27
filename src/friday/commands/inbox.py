@@ -40,6 +40,7 @@ from friday.commands.items import add, drop, edit, find_item, guessed_minutes
 from friday.commands.lastread import last_read
 from friday.commands.registry import Ctx, command, query
 from friday.commands.series import attach_to_series, imported_fields, load_series, repeat, series_stop
+from friday.commands.sizes import kept
 from friday.core.dates import day_words, moment_words
 from friday.core.db import joined, one, rows
 from friday.core.html_text import html_text, looks_like_html
@@ -359,6 +360,12 @@ def with_end(fields: dict[str, Any], presets: dict[str, Any]) -> dict[str, Any]:
     return fields | {"end": (start + timedelta(minutes=EVENT_MIN)).isoformat(timespec="minutes")}
 
 
+def said_there(ctx: Ctx, raw_id: int | None) -> dict[str, float] | None:
+    """The size the instructions of what was brought say (commands/sizes.py)."""
+    found = one(ctx.conn, "SELECT counted FROM raw_inputs WHERE id = ?", [raw_id]) if raw_id else None
+    return kept(found["counted"]).size if found else None
+
+
 def apply(
     ctx: Ctx, suggestion: dict[str, Any], fields: dict[str, Any], yours: dict[str, Any] | None = None
 ) -> int | None:
@@ -428,7 +435,7 @@ def apply(
         fields["calendar"] = ""  # (audit, 8 Nov: a Canvas repeat's times were copied into Google every night)
     fields |= {k: began[k] for k in ("start", "end", "due", "every") if "first" in fields and began.get(k)}
     given = AddInput(**{k: v for k, v in fields.items() if k in AddInput.model_fields})
-    made = add(ctx, given, zone=fields.get("zone"))
+    made = add(ctx, given, zone=fields.get("zone"), instructions=said_there(ctx, suggestion["raw_input_id"]))
     if made.item and repeating:
         attach_to_series(ctx, made.item.id, suggestion["batch"], no_tag=no_tag)
     if made.item is None and made.series_id is not None:  # a repeat: tied to its first time, so a later reading finds
@@ -732,7 +739,7 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
         ctx.conn,
         # only what's shown: a scan of 10 MB was read once a date it holds, a second at every look (24 Dec, the audit)
         "SELECT s.*, r.title AS origin, CASE WHEN r.media_type LIKE 'text/%' OR src.kind IN ('ics', 'gcal', 'mac') "
-        "THEN r.content END AS content, r.media_type, src.name AS source, src.kind FROM suggestions s "
+        "THEN r.content END AS content, r.media_type, r.counted, src.name AS source, src.kind FROM suggestions s "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         "WHERE s.user_id = ? AND s.status = 'pending' AND (s.batch IS NULL OR s.batch NOT LIKE 'repeat:%') "
         "ORDER BY substr(s.created_utc, 1, 16) DESC, "
@@ -762,7 +769,9 @@ def inbox(ctx: Ctx, inp: Empty) -> InboxOut:
             repeat=repeat_words(json.loads(s["input"]).get("every")),
             source_kind=s["kind"] or "",
             source_text=source_text(s, ctx.tz),
-            guess_min=guessed_minutes(ctx, json.loads(s["input"])) if s["command"] == "add" else None,
+            guess_min=guessed_minutes(ctx, json.loads(s["input"]), kept(s["counted"]).size)
+            if s["command"] == "add"
+            else None,
         )
         for s in found
     ]

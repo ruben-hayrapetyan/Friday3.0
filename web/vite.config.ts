@@ -6,7 +6,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-// Two cores for each worker, four at most: a screen worker's Friday plans on threads of its own (FRIDAY_CHAINS=3), so
+// Two cores for each worker, four at most: a screen worker's Friday plans on threads of its own (up to 4), so
 // four of them on a four-core machine (GitHub's, debian pinned to four) planned slowly enough that six screen tests ran
 // past their limit (6 Dec), and passed alone. availableParallelism counts only the cores this process may use.
 const WORKERS = Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2)));

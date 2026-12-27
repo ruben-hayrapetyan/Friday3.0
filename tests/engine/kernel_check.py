@@ -8,8 +8,9 @@ from friday.engine.checker import check
 from friday.engine.compile import Compiled
 from friday.engine.evaluate import evaluate
 from friday.engine.kernel import N_MOVES, State, item_violations, seed_rng, total_violations
-from friday.engine.moves import add_dependents, propose
+from friday.engine.moves import add_dependents, touched_items
 from friday.engine.problem import STAGES
+from friday.engine.remake import propose
 
 
 def assert_kernel_matches(c: Compiled, st: State) -> None:
@@ -28,7 +29,7 @@ def random_moves(c: Compiled, st: State, steps: int, seed: int, check_every: int
                  moves: tuple[int, ...] = tuple(range(N_MOVES))) -> np.ndarray:  # fmt: skip
     """Apply moves without walls, keeping every count exact, and compare with the evaluator as it goes."""
     seed_rng(seed)
-    touched = np.zeros(64, dtype=np.int64)
+    touched = touched_items(c.m)
     fired = np.zeros(N_MOVES, dtype=int)
     unprotected = np.zeros(c.m.I, dtype=bool)
     for step in range(steps):

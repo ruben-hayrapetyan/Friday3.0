@@ -43,10 +43,17 @@ def test_a_rule_of_yours_that_only_looks_like_a_part_stays_itself() -> None:
 
 
 def test_the_planners_own_prices_are_in_words() -> None:
-    made = {"pin_hold": 1, "meal_window": 2, "project_pace": 3, "break_days:School+Lab": 4, "break_days:X": 5}
+    made = {
+        "pin_hold": 1,
+        "meal_window": 2,
+        "project_pace": 3,
+        "room_to_run_over": 6,
+        "break_days:School+Lab": 4,
+        "break_days:X": 5,
+    }
     own = by_rule(made, RULES)
     assert all("_" not in name and ":" not in name and name[0].isupper() for name in own)
-    assert sorted(own.values()) == [1, 2, 3, 9]  # two breaks' tags are one line
+    assert sorted(own.values()) == [1, 2, 3, 6, 9]  # two breaks' tags are one line
 
 
 def test_moving_an_undated_task_costs_by_the_rule_you_know(app: App) -> None:

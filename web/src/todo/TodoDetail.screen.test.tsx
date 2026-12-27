@@ -221,9 +221,10 @@ describe("a task's detail", () => {
     await friday.c("add", { title: "Rocket glue run", preset: "Errand", duration_min: 30 })
     sent.length = 0 // those were the test's, not the page's
     const { user, aside, item } = await detailOf("Rocket glue run")
-    const would = (await friday.q<{ guess: { minutes: number } }>("item", { id: String(item.id) })).guess.minutes
+    const { minutes: would, detail } = (await friday.q<{ guess: { minutes: number; detail: { range: [number, number] } } }>("item", { id: String(item.id) })).guess
     expect(would).not.toBe(30)
-    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${dur(would)}.`)
+    const range = `${dur(detail.range[0])} to ${dur(detail.range[1])}, most likely ${dur(would)}` // 24 Dec, change 7: how sure
+    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${range}.`)
     await user.click(within(aside).getByRole("button", { name: "Set" }))
     const decides = within(aside).getByRole("button", { name: "Friday decides" })
     expect(decides.getAttribute("aria-pressed")).toBe("false")
@@ -231,7 +232,7 @@ describe("a task's detail", () => {
     try {
       await user.click(decides)
       // before the server has answered: the new length, whose it is, and the button lit
-      expect(lengthLine(aside).textContent).toBe("Friday’s guess, from 3 like it: 1h 45m each.")
+      expect(lengthLine(aside).textContent).toContain(`${range}: 3 like it took you 1h 45m each`)
       expect(within(aside).getByRole("button", { name: `Less: ${dur(would - 15)}` })).toBeTruthy()
       expect(within(aside).getByRole("button", { name: "Friday decides" }).getAttribute("aria-pressed")).toBe("true")
     } finally {
@@ -246,7 +247,7 @@ describe("a task's detail", () => {
     expect(within(aside).getByRole("button", { name: "Friday decides" })).toBeTruthy() // the panel stays open
     // a size of yours again: the button goes out, and it says what Friday would
     await user.click(within(aside).getByRole("button", { name: "30m" }))
-    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${dur(would)}.`)
+    expect(lengthLine(aside).textContent).toBe(`Your length. Friday would say ${range}.`)
     expect(within(aside).getByRole("button", { name: "Friday decides" }).getAttribute("aria-pressed")).toBe("false")
     await waitFor(async () => expect((await itemNamed("Rocket glue run")).length_by).toBe("you"))
   })
@@ -257,7 +258,7 @@ describe("a task's detail", () => {
     const { user, aside } = await detailOf("Zeppelin varnish")
     await user.click(within(aside).getByRole("button", { name: "Set" }))
     await user.click(within(aside).getByRole("button", { name: "Friday decides" }))
-    expect(lengthLine(aside).textContent).toMatch(/^Friday’s guess: nothing like it yet, so (what a Chore usually takes you|a Chore’s usual length)\. If you know better, pick a length\.$/)
+    expect(lengthLine(aside).textContent).toMatch(/^[\dhm ]+ to [\dhm ]+, most likely [\dhm ]+: nothing like it yet, so (what a Chore usually takes you|a Chore’s usual length(, and not sure)?)\.$/)
     await waitFor(async () => expect((await itemNamed("Zeppelin varnish")).length_by).toBe("friday"))
     expect((await itemNamed("Zeppelin varnish")).duration_min).toBeLessThan(240)
   })
@@ -266,7 +267,7 @@ describe("a task's detail", () => {
     await friday.c("add", { title: "Zeppelin polish", preset: "Chore" })
     sent.length = 0 // that was the test's, not the page's
     const { user, aside, item } = await detailOf("Zeppelin polish")
-    expect(lengthLine(aside).textContent).toMatch(/^Friday’s guess/)
+    expect(lengthLine(aside).textContent).toMatch(/^[\dhm ]+ to [\dhm ]+, most likely /)
     await user.click(within(aside).getByRole("button", { name: /^More: / }))
     const saved = await waitForSent("edit")
     expect(saved.body).toEqual({ id: item.id, duration_min: (item.duration_min as number) + 15 })
@@ -291,8 +292,8 @@ describe("a task's detail", () => {
     await friday.c("progress", { id: task.id, share: 0.3125 })
     sent.length = 0 // those were the test's, not the page's
     const { user, aside, item } = await detailOf(task.title)
-    expect(within(aside).getByText("1h 15m of 4h")).toBeTruthy()
-    expect(within(aside).getByText("2h 45m left · 1h 15m done")).toBeTruthy()
+    expect(within(aside).getByText("Done so far: 31%")).toBeTruthy() // as you said it (24 Dec, change 7)
+    expect(within(aside).getByText("2h 45m left.")).toBeTruthy() // of 4 hours of yours: no "about"
     expect(within(aside).getByRole("button", { name: /Resume/ })).toBeTruthy()
     const slider = within(aside).getByRole("slider", { name: "How much is done" })
     slider.focus()

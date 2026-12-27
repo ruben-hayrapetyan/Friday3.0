@@ -78,6 +78,7 @@ class EngineItem:
     max_chunk: int | None = None
     chunk_cost: float = 0.0
     size_hours: float = 0.0
+    spare: int = 0  # fixed: how much longer than `need` it may well take, units; 0 for a length that's known
     tentative: bool = False
     allowed: tuple[int, ...] = ()
     locked: frozenset[int] = frozenset()
@@ -101,6 +102,10 @@ class EngineItem:
     travel_after: int = 0  # and after it: getting back to somewhere you can work
     runs_units: int = 0  # it runs by itself this long after its first quarter hour (laundry), units
     meal_window: tuple[int, int] | None = None  # a meal's own window (UTC minutes); its allowed window reaches past it
+    # Late whatever the plan, beside work that can still be on time (engine/late_anyway.py): what its lateness counts of
+    # theirs, and the minutes late that no longer count.
+    late_share: float = 1.0
+    late_past: int = 0
     course: str | None = None  # its subject ("math"), read from the titles by the planner; None for none (same_course)
 
     def __post_init__(self) -> None:

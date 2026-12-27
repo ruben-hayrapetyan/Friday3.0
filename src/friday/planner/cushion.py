@@ -16,6 +16,7 @@ from friday.core.time import format_utc
 from friday.core.vacations import on_a_break
 
 LEARNED_SOURCES = ("timer", "review", "retro")
+PICKED = "picked"  # in `estimate_detail`: the length, in units, you picked from Friday's range
 
 
 def cushion(conn: sqlite3.Connection, area: str | None, preset: str | None, now_utc: int, settings: dict[str, Any],
@@ -40,8 +41,18 @@ def cushion(conn: sqlite3.Connection, area: str | None, preset: str | None, now_
     return memo[key]
 
 
+def your_guess(item: Item) -> bool:
+    """Whether its length is a guess of yours, which the cushion is for. Not one you picked from Friday's own range
+    (commands/length_question.py): that's from what your work took, and with the cushion on it "About 4h 15m", the
+    longest there, was planned as 6h (25 Dec)."""
+    if item.when == "fixed" or item.duration_source != "you":
+        return False
+    picked = (item.estimate_detail or {}).get(PICKED)
+    return picked is None or picked != item.your_estimate_units
+
+
 def cushioned(item: Item, factor: float) -> Item:
     """The item as planned: your estimate times the cushion, when you gave one and it runs over."""
-    if factor <= 1 or item.amount != "fixed" or item.duration_source != "you" or not item.your_estimate_units:
+    if factor <= 1 or item.amount != "fixed" or not your_guess(item) or not item.your_estimate_units:
         return item
     return replace(item, duration_units=max(item.duration_units or 0, math.ceil(item.your_estimate_units * factor)))

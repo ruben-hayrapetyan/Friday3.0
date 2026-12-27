@@ -33,6 +33,9 @@ class ItemDetail(Model):
     depends_on: list[dict[str, Any]]
     note: str | None = None  # with no time: why, in the plan's words ("No room before its due", "Waits for …")
     cut: str | None = None  # exam prep your rule cut with every exam's: "Cut to 27 h of 60 h: your rule cuts …"
+    # A length of Friday's under way: the minutes left if you said now that so much is done, for each twentieth of it
+    # (`progress`), as the bar shows while you move it. None: one of yours, which counts down from what you typed.
+    left_if: list[int] | None = None
     # What an event's calendar has of it that another service's can't take along ("Its 3 guests and video call stay
     # behind"), and the calendars it goes to whole (24 Dec: commands/moving.stays_behind)
     stays_behind: str | None = None
@@ -43,6 +46,7 @@ class ParseOutput(Model):
     fields: dict[str, Any]
     spans: list[dict[str, Any]]
     warnings: list[str]
+    guess: GuessOut | None = None  # the length it gets when you say none, as adding it decides
 
 
 class Swap(Model):
@@ -120,7 +124,7 @@ class Decision(Model):
     symbol"): a lock that makes work late (`resolve`), or work that will be late (the options, or `late_accept`)."""
 
     key: str  # "lock:-1509", "late", "learned:sleep:mon,tue"
-    kind: Literal["lock", "late", "learned", "break"]
+    kind: Literal["lock", "late", "learned", "break", "length"]  # length: how long a to-do is, when it matters
     title: str
     detail: str
     pin_id: int | None = None  # a lock: the pin (an event's hold is the event's id, negative)
@@ -130,8 +134,8 @@ class Decision(Model):
     name: str | None = None  # a break: what it would be called
     hours: float = 0  # how much later the work it's about is
     items: list[LateItem] = []  # late work: what will be late
-    # learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers, and which side
-    # Friday would change: the rule, or what it learned
+    # length: its answers. learned: what Friday learned against a rule of yours (commands/conflicts.py), its answers,
+    # and which side Friday would change: the rule, or what it learned
     options: list["DecisionOption"] = []
     update: Literal["rule", "learned"] | None = None
     # where it comes from, as an email shows what it answers (23 Nov): "Your rule", "What Friday saw"
@@ -212,6 +216,18 @@ class KindAccuracy(Model):
     high: float
 
 
+class LengthsJudged(Model):
+    """How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."""
+
+    timed: int  # finished and timed, the latest 200 at most
+    need: int  # how many it takes to say anything
+    judged: int = 0  # of `timed`, those guessed: the first ones are only learned from
+    friday_off: float | None = None  # how many times too long or too short it typically was; 1.0 is spot on
+    inside: float | None = None  # the share of them that took a time within the range it gave
+    typed: int = 0  # of those judged, the ones you typed a length for yourself
+    you_off: float | None = None  # and how far off yours typically was; None: too few to say
+
+
 class InsightsOut(Model):
     weeks: int
     done: int
@@ -224,6 +240,7 @@ class InsightsOut(Model):
         range(8, 24)
     )  # each column's hour: 8 to 23, and earlier or past midnight if you work then
     best_hours: str | None  # when you get the most done, in words
+    lengths: LengthsJudged | None = None  # None: "Adjust new estimates" is off, so there's no guess from your own work
 
 
 class StatsOut(Model):
@@ -779,6 +796,7 @@ class RuleReadOut(Model):
     holds: dict[str, str] = {}
     conflicts: list["RuleConflict"] = []  # the switched-on rules it would contradict or overlap
     also: list["RuleReadOut"] = []  # the sentence's other rules, when it says more than one (`read_all`)
+    have: bool = False  # whether one of your rules says the same already: with others beside it, only they are added
     # Editing a rule: whether this reads as another kind of rule than the one it replaces, so it would be a new rule
     # whose kept history starts over, and that rule's sentence.
     starts_over: bool = False

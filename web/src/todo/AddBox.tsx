@@ -15,12 +15,13 @@ import { useAreas, useSettings } from "@/hooks/queries"
 import { FitLine } from "@/components/Fit"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
-import { before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
-import { dur, startWhen, when } from "@/lib/format"
+import { afterLinesBefore, before, notAdded, type Read, readFields, readLine, unknownIn, useAdd, useAsk, useParsed } from "@/components/todo/QuickAdd"
+import { startWhen, when } from "@/lib/format"
 import { NoAi, useAi } from "@/settings/AiConnect"
 import { useLook } from "@/theme/LookProvider"
 import { useShell } from "@/shell/ShellContext"
 import { ADD_BOX } from "./focusAdd"
+import { lengthChip } from "./lengthWords"
 import { DuePicker, LengthPicker, ListPicker, type Repeat, RepeatPicker, repeatLabel } from "./Pickers"
 import type { AddHint } from "@/now/instant"
 
@@ -67,7 +68,12 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
   const mine = useRef<Manual>({})
   const line = useRef<HTMLInputElement | null>(null)
   const sending = useRef(false)
-  const reading = useParsed(text)
+  const reading = useParsed(text, {
+    ...(manual.preset || fill.preset ? { preset: ("preset" in manual ? manual.preset : null) ?? fill.preset } : {}),
+    ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked
+    ...(fill.area ? { section_area: fill.area } : {}),
+    ...("duration_min" in manual && !manual.duration_min ? { friday_decides: true } : {}), // over a length in the line
+  })
   const ai = useAsk(text)
   const { none } = useAi()
   const [unasked, setUnasked] = useState<string | null>(null) // the line asked about with no AI chosen: where to choose one
@@ -111,7 +117,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
       ...(fill.preset ? { preset: fill.preset } : {}),
       ...(fill.area && said.area == null ? { area: fill.area } : {}),
       ...("preset" in manual ? { preset: manual.preset } : {}),
-      ...("area" in manual ? { area: manual.area } : {}),
+      ...("area" in manual ? { area: manual.area ?? "" } : {}), // "": No tag, picked, whatever the line names (null isn't said)
       ...("due" in manual ? { due: manual.due } : {}),
       ...("duration_min" in manual ? { duration_min: manual.duration_min } : {}),
       ...(manual.repeat ? { every: manual.repeat.every, per_window: manual.repeat.perWindow } : {}),
@@ -138,7 +144,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     // The line as read now, not the reading of a moment ago: "pset due today" and a quick Enter has a due, and "ch 4
     // #chem" in Psych's section a tag of its own (24 Dec, the audit: sent as Psych's, over the one you typed).
     const again = !fields && (asks || (!!fill.area && !("area" in manual)))
-    const said: Read & { title?: string | null } = (again ? await readLine(sent) : null) ?? parsed
+    const said: Read & { title?: string | null } = (await (again ? readLine(sent) : afterLinesBefore())) ?? parsed
     hint.current = { title: said.title, due: "due" in manual ? null : said.due, start: said.start }
     // No due: back in the box to ask, unless you've gone on to the next line or left the page (it's added as it is, not
     // lost: 24 Dec, the audit, a line sent just before you went to the plan). A time of its own needs none: it's on your
@@ -170,7 +176,7 @@ export function AddBox({ onAdded, inputRef, longTerm = false, compact = false, p
     { field: "preset", icon: "shapes", text: preset ?? "Kind", tip: "What sort of work", manual: "preset" in manual },
     { field: "area", swatch: area ? color(area) : undefined, icon: area ? undefined : "tag", text: area ?? "No tag", tip: "What it belongs to", manual: "area" in manual },
     { field: "due", icon: !due && parsed.start ? "calendar-blank" : "flag", text: due ? `Due ${when(due, today)}` : parsed.start ? `${startWhen(parsed.start, today)}, on your calendar` : "No due date", tip: "When it's due", manual: "due" in manual },
-    { field: "length", icon: "clock", text: length ? dur(length) : "Length: Friday guesses", tip: "How long it takes", manual: "duration_min" in manual },
+    { field: "length", icon: "clock", text: lengthChip(length, ai.fields || !text.trim() ? null : reading?.guess), tip: "How long it takes", manual: "duration_min" in manual },
     { field: "repeat", icon: "repeat", text: repeatLabel(repeat), tip: "How often it comes back", manual: !!manual.repeat },
   ]
   const field = (

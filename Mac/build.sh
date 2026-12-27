@@ -206,7 +206,9 @@ if $INSTALL; then
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" 2>/dev/null || true
   # Quitting stops its server first, which can take a while; opening while it's still going fails (30 Oct: error -600)
   for _ in {1..150}; do
-    pgrep -f "/Applications/$APP_NAME.app/" >/dev/null || break
+    # 1 says there's none; an error isn't an answer. In C, as another program's bytes that aren't text are one (25 Dec)
+    said=0; LC_ALL=C pgrep -f "/Applications/$APP_NAME.app/" >/dev/null || said=$?
+    [ "$said" = 1 ] && break
     sleep 0.1
   done
   [ -d "/Applications/$APP_NAME.app" ] && rm -r "/Applications/$APP_NAME.app"

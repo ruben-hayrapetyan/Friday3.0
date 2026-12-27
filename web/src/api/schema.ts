@@ -302,7 +302,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes. */
+        /** Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the answer names, and it isn't asked again until what it's about changes. */
         post: operations["conflict_resolve"];
         delete?: never;
         options?: never;
@@ -5796,7 +5796,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "lock" | "late" | "learned" | "break";
+            kind: "lock" | "late" | "learned" | "break" | "length";
             /** Title */
             title: string;
             /** Detail */
@@ -7159,6 +7159,7 @@ export interface components {
             heat_hours?: number[];
             /** Best Hours */
             best_hours: string | null;
+            lengths?: components["schemas"]["LengthsJudged"] | null;
         };
         /** IntegrationConnectResult */
         IntegrationConnectResult: {
@@ -7283,6 +7284,8 @@ export interface components {
             note?: string | null;
             /** Cut */
             cut?: string | null;
+            /** Left If */
+            left_if?: number[] | null;
             /** Stays Behind */
             stays_behind?: string | null;
             /**
@@ -7441,6 +7444,17 @@ export interface components {
             done_min: number;
             /** Remaining Min */
             remaining_min: number | null;
+            /** Share */
+            share?: number | null;
+            /**
+             * Timed Min
+             * @default 0
+             */
+            timed_min?: number;
+            /** Length Range */
+            length_range?: number[] | null;
+            /** Left After */
+            left_after?: number[] | null;
             /** Estimate */
             estimate?: {
                 [key: string]: unknown;
@@ -7781,6 +7795,32 @@ export interface components {
                     [key: string]: number;
                 };
             };
+        };
+        /**
+         * LengthsJudged
+         * @description How well Friday's lengths did on your own finished work, each guessed only from what was timed before it.
+         */
+        LengthsJudged: {
+            /** Timed */
+            timed: number;
+            /** Need */
+            need: number;
+            /**
+             * Judged
+             * @default 0
+             */
+            judged?: number;
+            /** Friday Off */
+            friday_off?: number | null;
+            /** Inside */
+            inside?: number | null;
+            /**
+             * Typed
+             * @default 0
+             */
+            typed?: number;
+            /** You Off */
+            you_off?: number | null;
         };
         /** LightenOption */
         LightenOption: {
@@ -9700,6 +9740,7 @@ export interface components {
             }[];
             /** Warnings */
             warnings: string[];
+            guess?: components["schemas"]["GuessOut"] | null;
         };
         /**
          * PauseIn
@@ -11406,6 +11447,11 @@ export interface components {
              * @default []
              */
             also?: components["schemas"]["RuleReadOut"][];
+            /**
+             * Have
+             * @default false
+             */
+            have?: boolean;
             /**
              * Starts Over
              * @default false
@@ -13626,6 +13672,11 @@ export interface components {
              * @default []
              */
             late_items?: components["schemas"]["LateItem"][];
+            /**
+             * No Less Late
+             * @default false
+             */
+            no_less_late?: boolean;
             /**
              * Slipping
              * @default []
@@ -22524,6 +22575,10 @@ export interface operations {
         parameters: {
             query: {
                 text: string;
+                preset?: string | null;
+                area?: string | null;
+                section_area?: string | null;
+                friday_decides?: boolean;
             };
             header?: never;
             path?: never;

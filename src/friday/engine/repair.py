@@ -6,7 +6,7 @@ is less late than the start.
 
 import numpy as np
 
-from friday.engine.chain import run_chain
+from friday.engine.chain import TO_THE_END, run_chain
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state
 from friday.engine.moves import touched_items
@@ -38,7 +38,7 @@ def repair(
     weights: np.ndarray = DEADLINES_ONLY,
 ) -> np.ndarray:
     late = deadline_value(c, owner)
-    if late == 0:
+    if late == 0 or late <= c.least:  # nothing could be less late, whatever's searched
         return owner
     st = new_state(c.m)
     init_state(c.m, st, owner)
@@ -66,6 +66,7 @@ def repair(
         stats,
         best_info,
         cancel,
+        float(c.least) if weights is DEADLINES_ONLY else TO_THE_END,
     )
     if np.isfinite(best_info[0]) and deadline_value(c, best) < late:
         return best

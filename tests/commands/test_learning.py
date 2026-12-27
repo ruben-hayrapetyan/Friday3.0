@@ -142,8 +142,22 @@ def test_a_rule_is_proposed_only_once_its_week_comes(app: App) -> None:
 
 
 def test_enough_answers_from_the_proposal_week_propose_the_best_rule(app: App) -> None:
+    """Forty-five evenings of the same two versions of a day, as good as each other by every rule there is: one works in
+    the afternoon, the other in the morning or the evening, and you never pick the afternoon."""
     app.do("settings_set", key="learn", value={"proposal_from_week": 0, "proposal_every_weeks": 1})
-    many_answers(app)
+    prepare_questions(app.conn, app.now_utc)
+    (first, *_) = app.table("comparisons")
+    app.conn.execute("DELETE FROM comparisons")
+    for n in range(45):
+        rules = [{"rules": {"chunk_cost": cost}} for cost in ((1.0, 2.0) if n % 3 else (2.0, 1.0))]
+        yours = rules[0] | {"templates": {f"weekdays:{('morning', 'evening')[n % 2]}:any": 2.0}}
+        other = rules[1] | {"templates": {"weekdays:afternoon:any": 2.0}}
+        a, b, answer = (yours, other, "a") if n % 5 else (other, yours, "b")
+        row = first | {"id": n + 1, "features_a": json.dumps(a), "features_b": json.dumps(b), "answer": answer,
+                       "answered_utc": first["asked_utc"]}  # fmt: skip
+        app.conn.execute(
+            f"INSERT INTO comparisons ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values())
+        )
     app.at("2026-10-19T21:00").do("review_submit")
     assert app.do("learning")["proposals"]["pending"] == "weekdays:afternoon:any"
     assert app.do("questions")["proposal"]["name"] == "weekdays:afternoon:any"

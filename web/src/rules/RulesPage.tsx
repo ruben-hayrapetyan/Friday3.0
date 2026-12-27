@@ -6,7 +6,7 @@
 
 import { CHOOSE_AI, useAi } from "@/settings/AiConnect"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { useNavigate, useSearchParams } from "react-router"
 import { command, type CommandInput, errorWords, type Output, query, type Schemas } from "@/api/client"
 import { Box, H, Icon, Seg, Switch } from "@/components/fr/controls"
@@ -263,6 +263,8 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   // One that still lacks a part (days, with none picked) comes with no sentence, and what's missing as its effect (23 Dec,
   // the audit)
   const lacks = all.find((r) => !r.sentence)?.effect
+  // Of a sentence's rules, the ones you have stay as they are and the rest are added (25 Dec, the user's yes)
+  const toAdd = all.filter((r) => !r.have).length
   // Asking the AI: what Friday couldn't read, or what it read and you'd rather the AI read (8 Nov: "the deterministic
   // interpretation might be wrong").
   const asking = unread || !!claude
@@ -326,7 +328,7 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
   }
   const unanswered = failed ?? (readingQuery.error ? errorWords(readingQuery.error) : null)
   if (editing && !yours) return <BuiltInEdit key={editing.opened} rule={editing.rule} onDone={() => onDone(editing.opened)} />
-  const label = yours ? "Save" : !asking || !ai ? (all.length > 1 ? `Add ${all.length} rules` : "Add rule") : claude?.busy ? `Asking ${aiName}…` : claude?.answer?.actions.length ? `Add ${claude.kept.length > 1 ? `${claude.kept.length} rules` : "rule"}` : claude?.answer ? "Ask again" : `Ask ${aiName}`
+  const label = yours ? "Save" : !asking || !ai ? (toAdd > 1 ? `Add ${toAdd} rules` : "Add rule") : claude?.busy ? `Asking ${aiName}…` : claude?.answer?.actions.length ? `Add ${claude.kept.length > 1 ? `${claude.kept.length} rules` : "rule"}` : claude?.answer ? "Ask again" : `Ask ${aiName}`
   const blocked = half || (lacks !== undefined && !claude) ? true : yours ? !reading || all.length > 1 : (unread && !ai) || !!claude?.busy || (!!claude?.answer && !claude.kept.length && !!claude.answer.actions.length)
   return (
     <div ref={box} data-tour="rule-new" data-editing={yours ? yours.name : undefined} style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, borderRadius: "var(--radius-lg)", background: "var(--color-bg)", boxShadow: yours ? "inset 0 0 0 1px var(--color-accent-300)" : undefined }}>
@@ -403,9 +405,10 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
                 {lacks ? `${lacks}.` : all.length > 1 ? `Friday read this as ${all.length} rules` : "Friday read this as"}
               </span>
               {all.filter((r) => r.sentence).map((r) => (
-                <H key={r.sentence} size={16}>
-                  {r.sentence}
-                </H>
+                <Fragment key={r.sentence}>
+                  <H size={16}>{r.sentence}</H>
+                  {r.have && <span className="fr-kicker">You have this one already.</span>}
+                </Fragment>
               ))}
               {!yours && preview.replaces && (
                 // 19 Nov: a new exam focus took the place of the one you had without a word; it says so first now

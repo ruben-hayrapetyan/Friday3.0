@@ -8,6 +8,7 @@ any(group). The kernel keeps every value up to date as slots change owner.
 """
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
@@ -20,6 +21,7 @@ from friday.engine.rules import BuildContext, Rule, price_row
 AMOUNT_KIND = {"fixed": 0, "elastic": 1, "target": 2, "open": 3}
 LATENESS = frozenset({"late_work", "late_tasks"})  # the deadlines rules that count how late work is
 NO_LIMIT = 10**6
+STAGE_WEIGHTS = np.array([1e6, 1000.0, 1.0])
 
 
 class Model(NamedTuple):
@@ -48,6 +50,7 @@ class Model(NamedTuple):
     held: np.ndarray  # [I, S+1] bool: what you're timing, now
     on_time: np.ndarray  # [I, S+1] bool: allowed and, for hard items due in the horizon, ending by the due (W9)
     hard_due: np.ndarray  # [I] bool: a hard fixed-amount item due inside the horizon
+    due_slot: np.ndarray  # [I] the last slot item i is on time in; its last allowed one when it has no such due
     capped: np.ndarray  # [I] bool: its units count toward the day's most (W5); a meal's don't
     dep_ptr: np.ndarray  # [I+1] CSR over the waiting item
     dep_source: np.ndarray
@@ -57,6 +60,7 @@ class Model(NamedTuple):
     dependents: np.ndarray
     price: np.ndarray  # [4, I, S+1] per stage, and the deadlines stage's that isn't lateness (LATENESS)
     over_cost: np.ndarray  # [4, I] per unplaced unit
+    slot_cost: np.ndarray  # [I, S+1] the stages' prices as one, by STAGE_WEIGHTS: where a big move looks first
     m_stage: np.ndarray  # [M]
     m_besides_late: np.ndarray  # [M] bool: in the deadlines stage, and not lateness
     m_const: np.ndarray  # [M]
@@ -100,6 +104,14 @@ class Compiled:
     keys: tuple[str, ...]
     rule_names: tuple[str, ...]
 
+    @cached_property
+    def least(self) -> int:
+        """The least lateness any plan could have (least.py): at it, nothing is left to search for. Worked out once,
+        when first asked for: a week with nothing late never needs it."""
+        from friday.engine import least  # it reads this module's Model
+
+        return least.least_lateness(self)
+
     def owner_from_plan(self, plan: Plan) -> np.ndarray:
         owner = np.full(self.m.S, -1, dtype=np.int16)
         index = {k: i for i, k in enumerate(self.keys)}
@@ -129,6 +141,7 @@ def compile_problem(problem: Problem) -> Compiled:
         len(keys), grid.S, grid.n_days, measures["M"], measures["G"],
         grid.units.astype(np.int64), grid.day.astype(np.int64), np.array(problem.day_caps, dtype=np.int64),
         *items, *deps, prices["price"], prices["over_cost"],
+        np.tensordot(STAGE_WEIGHTS, prices["price"][:3].astype(np.float64), axes=1),
         *(measures[k] for k in ("m_stage", "m_besides_late", "m_const", "h_ptr", "h_dir", "h_theta", "h_coef",
                                 "x_ptr", "x_m", "x_c", "st_ptr", "st_m", "st_c", "ov_ptr", "ov_m", "ov_c",
                                 "ag_ptr", "ag_g", "any_ptr", "any_m", "any_c")),
@@ -157,6 +170,7 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
     held = np.zeros((n, width), dtype=bool)
     on_time = np.zeros((n, width), dtype=bool)
     hard_due = np.zeros(n, dtype=bool)
+    due_slot = np.zeros(n, dtype=np.int64)
     capped = np.ones(n, dtype=bool)
     for i, key in enumerate(keys):
         it = problem.items[key]
@@ -185,8 +199,10 @@ def item_arrays(problem: Problem, keys: tuple[str, ...]) -> tuple[np.ndarray, ..
             for s in it.allowed:
                 if int(grid.end[s]) > it.due_utc and s not in it.locked:  # a lock is never moved
                     on_time[i, s] = False
+        good = np.flatnonzero(on_time[i])
+        due_slot[i] = good[-1] if len(good) else first_slot[i]
     return (kind, need, amount_cap, one_sitting, insert_units, min_chunk, held_least, max_chunk, ceiling_day0, ceiling,
-            first_slot, last_slot, allowed, locked, held, on_time, hard_due, capped)  # fmt: skip
+            first_slot, last_slot, allowed, locked, held, on_time, hard_due, due_slot, capped)  # fmt: skip
 
 
 def first_chunk_units(it) -> int:  # noqa: ANN001

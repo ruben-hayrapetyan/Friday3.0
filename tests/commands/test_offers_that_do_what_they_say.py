@@ -85,7 +85,8 @@ def test_a_projects_step_isnt_saved_by_dropping_its_project(app: App) -> None:
 
 def test_dropping_a_plain_to_do_is_offered_as_before(app: App) -> None:
     add(app, "Report", 22 * 60, "2026-10-20T18:00", firmness="hard", importance=5)
-    add(app, "Lab", 360, "2026-10-20T17:00", firmness="hard")
+    lab = add(app, "Lab", 360, "2026-10-20T17:00", firmness="hard")
+    app.do("pin", id=lab, start="2026-10-19T09:00", end="2026-10-19T15:00", kind="locked")  # in the report's way
     replan(app.conn, app.now_utc)
     offered = options(app)["Drop Lab"]
     assert [s["command"] for s in offered["steps"]] == ["drop"]
@@ -159,6 +160,24 @@ def test_an_event_holding_a_to_do_is_offered_at_its_own_time(app: App) -> None:
     said = app.do("triage")
     assert not [o for o in said["options"] if "Poker" in o["action"]]
     assert not [e for e in said["events"] if e["title"] == "Poker club"]
+
+
+# --- nothing less late (25 Dec) ---------------------------------------------------------------------------------------
+
+
+def test_what_gives_says_when_no_plan_is_less_late_and_not_of_a_plan_gone_by(app: App) -> None:
+    add(app, "Report", 180, "2026-10-19T10:00", firmness="hard")
+    replan(app.conn, app.now_utc)
+    said = app.do("triage")
+    assert said["late"] and said["no_less_late"]
+    add(app, "Errand", 30, "2026-10-19T12:00")  # changed since, and not planned again yet
+    assert app.do("triage")["no_less_late"] is False
+
+
+def test_what_gives_says_nothing_of_it_with_nothing_late(app: App) -> None:
+    add(app, "Report", 60, "2026-10-23T10:00", firmness="hard")
+    replan(app.conn, app.now_utc)
+    assert app.do("triage")["no_less_late"] is False
 
 
 # --- a night moved the other way -------------------------------------------------------------------------------------

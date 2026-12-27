@@ -126,6 +126,7 @@ export function laneOf(input: unknown): string | null {
 // event were sent at once, and the first to finish last won, as with the hours on 16 Nov). The timer is one thing:
 // Start, then Space, would otherwise find nothing to stop.
 const NAMED: Record<string, (input: Record<string, unknown>) => string | string[]> = {
+  add: () => "add", // to-dos are added in the order you typed them, as steps are; each shows in its list at once (27 Dec)
   start: () => "timer",
   stop: () => "timer",
   started_at: () => "timer",

@@ -16,9 +16,10 @@ from friday.core.time import UNIT_MIN, format_local, format_utc, parse_utc, to_l
 from friday.engine.construct import prepare_start
 from friday.engine.evaluate import evaluate
 from friday.engine.executor import provisional_plan
+from friday.engine.late_anyway import count_in_full
 from friday.engine.problem import Problem
-from friday.engine.repair import deadline_value, repair
-from friday.engine.scheduler import deadline_fallback
+from friday.engine.repair import repair
+from friday.engine.scheduler import could_be_less_late, deadline_fallback
 from friday.planner.assemble import AssembledPlan, PlannedBlock, assemble, late_hours, planned_blocks
 from friday.planner.build import BuildInput, build_problem, key_of, scheduler_config
 from friday.planner.build import held as slots_of
@@ -239,15 +240,19 @@ def timed(snapshot: Snapshot, block: PlannedBlock) -> bool:
 
 def quick_late(inp: BuildInput, with_fallback: bool) -> tuple[int, dict[int, float]]:
     """The deadlines value and late hours per hard item after construction, repair and (if asked and lateness is
-    left) the fallback. Milliseconds without the fallback."""
+    left) the fallback. Milliseconds without the fallback. In the value each late hour counts in full: a lock can be
+    what makes work late whatever the plan, and its hours counted less for that (engine/late_anyway.py) would say the
+    lock costs nothing (25 Dec)."""
     problem = build_problem(inp)
     start = prepare_start(problem)
     config = scheduler_config(inp.settings)
-    owner = repair(start.c, start.owner, config.repair_steps, config.sampler.seed, config.sampler.move_weights)
-    if with_fallback and deadline_value(start.c, owner) > 0:
+    owner = repair(start.c, start.owner, config.repair_steps, config.sampler.seed, config.mending)
+    if with_fallback and could_be_less_late(start.c, owner):
         owner, _ = deadline_fallback(start.c, owner, config, np.zeros(1, dtype=np.int64), "what_if", warm=True)
     plan = start.c.plan_from_owner(owner)
-    return deadline_value(start.c, owner), late_hours(problem, plan, evaluate(problem, plan).over_units)
+    count_in_full(problem)
+    evaluation = evaluate(problem, plan)
+    return evaluation.stage_values["deadlines"], late_hours(problem, plan, evaluation.over_units)
 
 
 def what_if(

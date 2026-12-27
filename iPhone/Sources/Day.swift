@@ -428,6 +428,15 @@ enum Day {
         if todo.amount == "open" { return Line(share: 0, words: "Fills free time: no length to fill") }
         let total = (todo.doneMin ?? 0) + (todo.remainingMin ?? 0)
         guard total > 0 else { return Line(share: 0, words: "No length yet") }
+        if todo.fridays {  // its length grows with the work; what you said is done is how full it is (24 Dec, change 7)
+            let now = todo.underWay(max(0, runningMin)), left = now.remainingMin ?? 0, done = now.doneMin ?? 0
+            if done > 0 {
+                let part = (now.share ?? Double(done) / Double(max(1, done + left)))
+                let pct = min(100, (part * 100).rounded(.toNearestOrAwayFromZero))
+                return Line(share: pct / 100, words: now.share == nil ? "\(Words.dur(done)) of \(Words.dur(done + left)) done"
+                                : "\(Int(pct))% done, about \(Words.dur(left)) left")
+            }
+        }
         let done = (todo.doneMin ?? 0) + max(0, runningMin)
         let pct = min(100, (Double(done) / Double(total) * 100).rounded(.toNearestOrAwayFromZero))
         return Line(share: pct / 100, words: "\(Words.dur(done)) of \(Words.dur(total)) done")

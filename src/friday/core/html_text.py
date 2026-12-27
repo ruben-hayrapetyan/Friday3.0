@@ -12,6 +12,7 @@ BLOCK = {
     "footer", "main", "ul", "ol", "dl", "dt", "dd", "blockquote", "pre", "hr", "caption", "thead", "tbody", "aside",
 }  # fmt: skip
 CELL = {"td", "th"}
+STRUCK = {"s", "del", "strike", "span"}  # a span too: Canvas's editor strikes out with one's style
 
 
 # A cell this long is the page's layout, not a table's cell: its paragraphs keep their own lines.
@@ -19,8 +20,10 @@ CELL_TEXT = 300
 
 
 class Reader(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, struck_out: bool = True) -> None:
         super().__init__(convert_charrefs=True)
+        self.struck_out = struck_out  # whether text struck out is read
+        self.strikes: list[tuple[str, bool]] = []  # the open tags that may strike out, and whether each does
         self.parts: list[str] = []
         self.skipping = 0
         self.in_head = False
@@ -49,6 +52,10 @@ class Reader(HTMLParser):
             self.in_pre = self.in_pre or tag == "pre"
         elif tag == "li":
             self.parts.append("\n- ")
+        elif tag in STRUCK and not self.struck_out:
+            struck = tag != "span" or "line-through" in (dict(attrs).get("style") or "")
+            self.strikes.append((tag, struck))
+            self.skipping += struck
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "head":
@@ -62,6 +69,8 @@ class Reader(HTMLParser):
                 self.close_cell()
             self.parts.append("\n")
             self.in_pre = self.in_pre and tag != "pre"
+        elif self.strikes and self.strikes[-1][0] == tag:
+            self.skipping = max(0, self.skipping - self.strikes.pop()[1])
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in ("br", "hr"):
@@ -85,8 +94,9 @@ class Reader(HTMLParser):
         self.cell_from = None
 
 
-def html_text(html: str) -> str:
-    reader = Reader()
+def html_text(html: str, struck_out: bool = True) -> str:
+    """The page's text; without what's struck out when `struck_out` is off."""
+    reader = Reader(struck_out)
     reader.feed(html)
     reader.close()
     lines = (re.sub(r"[ \t\r\f\v ]+", " ", line).strip(" |") for line in "".join(reader.parts).split("\n"))

@@ -14,16 +14,17 @@ import numpy as np
 
 from friday.core.time import UNIT_MIN
 from friday.engine.checker import check
-from friday.engine.compile import Compiled
+from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import construct, fewest_late_order, prepare_start
 from friday.engine.cpsat_deadlines import DeadlineModel, FallbackResult
 from friday.engine.evaluate import Evaluation, evaluate
 from friday.engine.executor import remaining_minutes
 from friday.engine.gaps import closed_gaps
 from friday.engine.kernel import init_state, new_state, protected_items, total_violations
+from friday.engine.late_anyway import count_in_full, weigh_late_anyway
 from friday.engine.problem import STAGES, Problem
 from friday.engine.repair import MEALS_KEPT, deadline_value, repair
-from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal
+from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal, least_late, rank
 
 CANCEL_POLL_S = 0.05
 
@@ -44,7 +45,7 @@ class SchedulerConfig:
     sampler: SamplerConfig
     step_budgets: tuple[StepBudget, ...]
     warm_t0: float = 0.01
-    repair_steps: int = 400_000
+    repair_steps: int = 50_000
     fallback_threshold: int = 60
     fallback_s: float = 5.0
     fallback_overload_s: float = 15.0
@@ -54,7 +55,20 @@ class SchedulerConfig:
     use_fallback: bool = True
     # A plan made afresh starts from this many repaired starts, the chains shared among them, and keeps the best (C91):
     # on a packed week the start decided how many meals were cut and what went unplanned, the chain count barely did.
-    starts: int = 3
+    starts: int = 4
+    rounds: int = 8  # of searching, at most: each from the best plans of the last, while one betters the plan
+    # The moves' weights while a late start is repaired, where they differ from the search's.
+    repair_weights: dict[str, float] | None = None
+    # and while the rest of a plan settles round one-sitting work given a space (`sittings_placed`).
+    settling_weights: dict[str, float] | None = None
+
+    @property
+    def mending(self) -> dict[str, float]:
+        return self.repair_weights or self.sampler.move_weights
+
+    @property
+    def settling(self) -> dict[str, float]:
+        return self.settling_weights or self.sampler.move_weights
 
 
 @dataclass
@@ -70,6 +84,8 @@ class Schedule:
     seconds: dict[str, float] = field(default_factory=dict)
     deadlines_after: dict[str, int] = field(default_factory=dict)  # the deadlines value after each step
     cancelled: bool = False
+    least: int = 0  # the least lateness any plan could have (least.py), worked out when some was late
+    no_less_late: bool = False  # some work is late, and no plan could make it less late: proven, else False
 
     @property
     def stage_values(self) -> dict[str, int]:
@@ -108,16 +124,28 @@ def schedule(
     start = prepare_start(problem, current_owner(problem) if warm else None)
     c, owner = start.c, start.owner
     trace = {"construct": deadline_value(c, owner)}
+    least = c.least if trace["construct"] else 0  # before the starts, which share it
     seconds["construct"], clock = time.perf_counter() - clock, time.perf_counter()
-    # Cold: several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the
-    # plan you have is the one start.
-    count = 1 if warm else max(1, min(config.starts, config.sampler.chains))
-    seeds = [config.sampler.seed + START_SEED_STEP * k for k in range(count)]
-    if count == 1:
+    # Several starts, each repaired with its own seed (in parallel: the kernel runs without the GIL). Warm: the plan you
+    # have is the one start; with work late in it, every start of a plan made afresh is tried beside it, and searched
+    # from where it's less late: from a poor plan alone a replan stayed about as late as it was (24 Dec).
+    seeds = [
+        config.sampler.seed + START_SEED_STEP * k for k in range(max(1, min(config.starts, config.sampler.chains)))
+    ]
+    begin = [(owner, warm, seeds[0])]
+    if not warm:
+        begin = [(owner, False, seed) for seed in seeds]
+    elif could_be_less_late(c, owner):
+        afresh = construct(c)
+        begin += [(afresh, False, seed) for seed in seeds]
+    if len(begin) == 1:
         begun = [started(c, owner, config, cancel, warm, seeds[0])]
     else:
-        with ThreadPoolExecutor(count) as pool:
-            begun = list(pool.map(lambda seed: started(c, owner, config, cancel, warm, seed), seeds))
+        with ThreadPoolExecutor(len(begin)) as pool:
+            begun = list(pool.map(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin))
+    if warm:
+        yours = deadline_value(c, begun[0][0])
+        begun = [begun[0], *(b for b in begun[1:] if deadline_value(c, b[0]) < yours)]
     owners = [o for o, _ in begun]
     extra: list[np.ndarray] = []
     if warm and (have := plan_you_have(c)) is not None and stage_values(c, have) < stage_values(c, owners[0]):
@@ -130,14 +158,14 @@ def schedule(
         trace["kept"] = deadline_value(c, have)
     if (on := with_what_youre_on(c, owners[0])) is not None:
         extra.append(on)
-    first = min(range(count), key=lambda k: deadline_value(c, owners[k]))  # the least late start, the fallback's
+    first = min(range(len(owners)), key=lambda k: deadline_value(c, owners[k]))  # the least late start, the fallback's
     trace |= begun[first][1]
     owner = owners[first]
     seconds["repair"], clock = time.perf_counter() - clock, time.perf_counter()
     steps = step_budget(config, len(problem.items), warm)
     small = len(problem.items) <= config.fallback_threshold
     fallback = "none"
-    if small and deadline_value(c, owner) > 0:
+    if small and could_be_less_late(c, owner):
         owner, fallback = deadline_fallback(c, owner, config, cancel, "first", warm, overloaded)
         trace["fallback"] = deadline_value(c, owner)
         owners[first] = owner
@@ -147,7 +175,7 @@ def schedule(
     owner = outcomes[0].owner
     trace["anneal"] = deadline_value(c, owner)
     seconds["anneal"] = time.perf_counter() - clock
-    if not small and deadline_value(c, owner) > 0:
+    if not small and could_be_less_late(c, owner):
         clock = time.perf_counter()
         candidate, fallback = deadline_fallback(c, owner, config, cancel, "after", warm, overloaded)
         trace["fallback"] = deadline_value(c, candidate)
@@ -163,9 +191,34 @@ def schedule(
     owner = closed_gaps(c, owner, cancel)
     result = verified(c, owner, protected, fallback, start.demoted, seconds, config, steps)
     result.cancelled = bool(cancel[0])
+    result.least = least
+    result.no_less_late = no_less_late(c, owner)
     result.deadlines_after = trace | {"final": result.stage_values["deadlines"]}
     seconds["total"] = time.perf_counter() - began
     return result
+
+
+def could_be_less_late(c: Compiled, owner: np.ndarray) -> bool:
+    """Some work is late, and more so than it need be as far as is known (Compiled.least)."""
+    late = deadline_value(c, owner)
+    return late > 0 and late > c.least
+
+
+def no_less_late(c: Compiled, owner: np.ndarray) -> bool:
+    """Some work is late, and it's proven that no plan is less late: every late hour counted in full, those of work
+    late whatever the plan too (engine/late_anyway.py)."""
+    if deadline_value(c, owner) == 0:
+        return False
+    problem, plan = c.problem, c.plan_from_owner(owner)
+    if any(i.late_share < 1 for i in problem.items.values()):
+        count_in_full(problem)
+        c = compile_problem(problem)
+        proven = no_less_late(c, c.owner_from_plan(plan))
+        weigh_late_anyway(problem)
+        return proven
+    st = new_state(c.m)
+    init_state(c.m, st, owner)
+    return 0 < int(st.stage_value[0] - st.besides_late[0]) <= c.least
 
 
 def due_order(c: Compiled, owner: np.ndarray, config: SchedulerConfig, cancel: np.ndarray) -> np.ndarray | None:
@@ -189,7 +242,7 @@ def due_order(c: Compiled, owner: np.ndarray, config: SchedulerConfig, cancel: n
         if base[s] >= 0 and c.keys[base[s]] in moving and not M.locked[base[s], s]:
             base[s] = -1
     other = construct(c, base, only=moving, order=fewest_late_order(c))
-    other = repair(c, other, config.repair_steps, config.sampler.seed, config.sampler.move_weights, cancel)
+    other = repair(c, other, config.repair_steps, config.sampler.seed, config.mending, cancel)
     if not valid(c, other) or deadline_value(c, other) >= deadline_value(c, owner):
         return None
     return other
@@ -261,7 +314,7 @@ def meals_first(
             base[s] = -1
     other = construct(c, base, only=moved, order=fewest_late_order(c))
     seed = config.sampler.seed if seed is None else seed  # each start its own (C92): one seed's repair dropped meals
-    other = repair(c, other, config.repair_steps, seed, config.sampler.move_weights, cancel, MEALS_KEPT)
+    other = repair(c, other, config.repair_steps, seed, config.mending, cancel, MEALS_KEPT)
     if not valid(c, other) or stage_values(c, other) >= stage_values(c, owner):
         return None
     return other
@@ -312,7 +365,7 @@ def sittings_placed(
         if not starts:
             continue
         best = sorted(range(len(starts)), key=lambda n: stage_values(c, starts[n]))[: config.sampler.chains]
-        sampler = replace(config.sampler, chains=len(best))
+        sampler = replace(config.sampler, chains=len(best), move_weights=config.settling)
         settled = anneal(c, [starts[n] for n in best], [guards[n] for n in best], sampler, steps, True, config.warm_t0,
                          cancel)[0].owner  # fmt: skip
         fruitless += 1
@@ -490,28 +543,53 @@ def with_what_youre_on(c: Compiled, owner: np.ndarray) -> np.ndarray | None:
 
 
 START_SEED_STEP = 100_003  # each start's repair seed apart from the next, so no start repeats another's moves
+ROUND_SEED_STEP = 7_001  # and each round's
 
 
 def started(
     c: Compiled, built: np.ndarray, config: SchedulerConfig, cancel: np.ndarray, warm: bool, seed: int
 ) -> tuple[np.ndarray, dict[str, int]]:
-    """One start from the built plan, repaired with `seed`: late work placed again by due (warm), meals first when work
-    is late, and personal's overload start when that ends less late; with the deadlines value after each step."""
-    owner = repair(c, built.copy(), config.repair_steps, seed, config.sampler.move_weights, cancel)
-    trace = {"repair": deadline_value(c, owner)}
-    if warm and trace["repair"] > 0 and (reordered := due_order(c, owner, config, cancel)) is not None:
-        owner = reordered
-        trace["due_order"] = deadline_value(c, owner)
+    """One start from the built plan, repaired with `seed`: late work placed again by due (warm), or the other
+    beginning when that ends less late (cold), then its meals put right; with the deadlines value after each step."""
+    if warm:
+        owner = repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
+        trace = {"repair": deadline_value(c, owner)}
+        if could_be_less_late(c, owner) and (reordered := due_order(c, owner, config, cancel)) is not None:
+            owner = reordered
+            trace["due_order"] = deadline_value(c, owner)
+    else:
+        owner, trace = less_late_beginning(c, built, config, cancel, seed)
     if (fed := meals_first(c, owner, config, cancel, seed)) is not None:
         owner = fed
         trace["meals_first"] = deadline_value(c, owner)
-    if not warm and trace["repair"] > 0:
-        # personal's overload start: as many tasks on time as can be, kept only if it ends less late.
+    return owner, trace
+
+
+def less_late_beginning(
+    c: Compiled, built: np.ndarray, config: SchedulerConfig, cancel: np.ndarray, seed: int
+) -> tuple[np.ndarray, dict[str, int]]:
+    """The built plan repaired, or personal's overload start (as many tasks on time as can be) when that ends less
+    late. Side by side where there's a thread for it; the same one either way: when the first can't be bettered the
+    second isn't less late."""
+
+    def as_built() -> np.ndarray:
+        return repair(c, built.copy(), config.repair_steps, seed, config.mending, cancel)
+
+    def fewest_late() -> np.ndarray:
         other = construct(c, order=fewest_late_order(c))
-        other = repair(c, other, config.repair_steps, seed, config.sampler.move_weights, cancel)
-        if valid(c, other) and deadline_value(c, other) < trace["repair"]:
-            owner = other
-            trace["fewest_late"] = deadline_value(c, owner)
+        return repair(c, other, config.repair_steps, seed, config.mending, cancel)
+
+    if config.sampler.threads > 1 and could_be_less_late(c, built):
+        with ThreadPoolExecutor(1) as pool:
+            second = pool.submit(fewest_late)
+            owner, other = as_built(), second.result()
+    else:
+        owner = as_built()
+        other = fewest_late() if could_be_less_late(c, owner) else owner
+    trace = {"repair": deadline_value(c, owner)}
+    if deadline_value(c, other) < trace["repair"] and valid(c, other):
+        owner = other
+        trace["fewest_late"] = deadline_value(c, owner)
     return owner, trace
 
 
@@ -526,8 +604,32 @@ def sample_from(
 ) -> tuple[list[ChainOutcome], list[str]]:
     """Anneal from each start, the chains taking them in turn, and one more chain from each `extra` start, with W9
     protecting every item that is complete and on time where its chain starts; the protected items are the winning
-    chain's start's."""
-    extra = extra or []
+    chain's start's. Then again from the best plans found, a round at a time, until one betters nothing: a student's
+    first week of 460 to-dos has use for ten times the tries of a packed one of 40 (24 Dec)."""
+    outcomes, protected = a_round(c, owners, config, steps, warm, cancel, extra or [])
+    least = least_late(outcomes)  # of every round: a little later for a better week is measured from it, never added up
+    for n in range(1, config.rounds):
+        if cancel[0] or not any(outcomes[0].stage_values):
+            break
+        starts = list({o.owner.tobytes(): o.owner for o in outcomes}.values())[: config.starts]  # each plan once
+        again = replace(config, sampler=replace(config.sampler, seed=config.sampler.seed + ROUND_SEED_STEP * n))
+        found, guards = a_round(c, starts, again, steps, True, cancel, [])
+        least = least_late([least, *found])
+        if rank(found[0], least) >= rank(outcomes[0], least):
+            break
+        outcomes, protected = found, guards
+    return outcomes, protected
+
+
+def a_round(
+    c: Compiled,
+    owners: list[np.ndarray],
+    config: SchedulerConfig,
+    steps: int,
+    warm: bool,
+    cancel: np.ndarray,
+    extra: list[np.ndarray],
+) -> tuple[list[ChainOutcome], list[str]]:
     protected = [protected_items(c.m, owner) for owner in owners]
     guards = [protected_items(c.m, owner) for owner in extra]
     outcomes = anneal(c, owners, protected, config.sampler, steps, warm, config.warm_t0, cancel,

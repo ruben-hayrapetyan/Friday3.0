@@ -10,7 +10,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
-from friday.commands import changed_there, copies, duplicates, feeds
+from friday.commands import changed_there, copies, duplicates, feeds, sizes, taken_off
 from friday.commands.inbox import record_spend, spend, with_end
 from friday.commands.lastread import (
     input_moment,
@@ -28,7 +28,7 @@ from friday.core.plain import kept, plain
 from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_local, parse_utc, planning_date, to_utc
 from friday.ingest import llm, sort
-from friday.ingest.ics import Found, Proposed, content_hash
+from friday.ingest.ics import Found, Proposed, content_hash, told
 from friday.planner.store import another_ai, load_settings
 
 log = logging.getLogger("friday.sync")
@@ -71,8 +71,9 @@ def take(
         [format_utc(now_utc), source["id"]],
     )
     keep_alerts(conn, source["id"], found)
-    made = 0
-    fresh = [(raw_id, f) for f in found if (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]
+    made, deleted = 0, taken_off.on_their_way_out(conn, source["id"], user_id)
+    fresh = [(raw_id, f) for f in found if f.external_id not in deleted
+             and (raw_id := store(conn, source["id"], f, now_utc, user_id)) is not None]  # fmt: skip
     sorted_by = sort_fresh(conn, source, [f for _, f in fresh], settings, now_utc, user_id, client)
     trusted, name = bool(source["trusted"]), source["name"]
     for raw_id, f in fresh:
@@ -192,10 +193,13 @@ def gone(
     Gone means missing from what was read: an event that ended before the window's `since` was only left out by
     the window, and stays as it is (5 Dec: Thursday's "HW13 due", out of a window from Friday, dropped the to-do
     the user had moved to Sunday); so was one that starts at `until` or later, which is looked at once its week is read
-    (24 Dec, the audit: one made here for February and deleted there stayed for good). Each is done with on its own, and
-    only then: Friday quit, or one that fails, leaves the rest to the next reading."""
+    (24 Dec, the audit: one made here for February and deleted there stayed for good). One you've just said is to be in
+    Friday alone, and that hasn't been taken off there yet, is gone from it all the same, but stays in your week
+    (26 Dec). Each is done with on its own, and only then: Friday quit, or one that fails, leaves the rest to the next
+    reading."""
     made = 0
     tz = settings["time"].timezone
+    alone = taken_off.off_to_friday(conn, source["id"], user_id)
     missing = [
         r["id"]
         for r in rows(conn, INPUTS, [source["id"]])
@@ -215,7 +219,7 @@ def gone(
             copy = next((c for i in items if (c := copies.other_copy(conn, i["id"], gone=missing))), None)
             if copy is not None:
                 made += hand_over(conn, settings, now_utc, user_id, raw_id, [i["id"] for i in items], copy)
-            elif drops := ahead_drops(items, now_utc, until):
+            elif (drops := ahead_drops(items, now_utc, until)) and raw_id not in alone:
                 trusted = bool(source["trusted"])
                 made += suggest(conn, settings, now_utc, user_id, raw_id, drops, trusted, source["name"])
         except Exception:
@@ -375,20 +379,27 @@ def same_kind(made: list[dict[str, Any]], fields: dict[str, Any]) -> dict[str, A
 
 
 def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user_id: int) -> int | None:
-    """Keep a raw input; returns its id when it is new or changed, None when it was seen as it is. One kept but not yet
-    read (Friday quit in the middle, or its write failed) is still to read, and keeps when it came (23 Dec, the audit:
-    quit during a new calendar's first reading, the rest of its events never came in)."""
+    """Keep a raw input, and the size a link's description says (24 Dec, change 7); returns its id when it is new or
+    changed, None when it was seen as it is. One kept but not yet read (Friday quit in the middle, or its write failed)
+    is still to read, and keeps when it came (23 Dec, the audit: quit during a new calendar's first reading, the rest of
+    its events never came in)."""
     seen = one(
         conn,
-        "SELECT id, content_hash, content, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
+        "SELECT id, content_hash, content, counted, status FROM raw_inputs WHERE source_id = ? AND external_id = ?",
         [source_id, f.external_id],
     )
+    if seen and f.size is not None and f.size != (sizes.kept(seen["counted"]).size or {}):
+        sizes.keep_size(conn, seen["id"], f.size)
     if seen and f.event is not None:
         keep_what_it_has(conn, seen, f.text)
     if seen and seen["content_hash"] == f.content_hash and seen["status"] != "ignored":
+        if f.size is not None and told(seen["content"]) > told(f.text):  # kept before 24 Dec, with its description
+            conn.execute("UPDATE raw_inputs SET content = ? WHERE id = ?", [f.text, seen["id"]])
         return int(seen["id"]) if seen["status"] == "new" else None
     if seen and seen["status"] == "extracted" and only_restamped(conn, seen, f):
-        conn.execute("UPDATE raw_inputs SET content_hash = ? WHERE id = ?", [f.content_hash, seen["id"]])
+        conn.execute(
+            "UPDATE raw_inputs SET content = ?, content_hash = ? WHERE id = ?", [f.text, f.content_hash, seen["id"]]
+        )
         return None
     # written another way; one whose hash was emptied is to be read again though it says the same
     if seen and seen["status"] == "extracted" and seen["content_hash"] and same_event(seen["content"], f.text):
@@ -409,7 +420,10 @@ def store(conn: sqlite3.Connection, source_id: int, f: Found, now_utc: int, user
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
         [user_id, source_id, f.external_id, format_utc(now_utc), f.content_hash, f.title, f.text],
     )
-    return int(cursor.lastrowid or 0)
+    raw_id = int(cursor.lastrowid or 0)
+    if f.size:
+        sizes.keep_size(conn, raw_id, f.size)
+    return raw_id
 
 
 def only_restamped(conn: sqlite3.Connection, seen: dict[str, Any], f: Found) -> bool:
@@ -442,9 +456,11 @@ def suggest(
     """Suggestions from one input: a change to what an earlier one made is an edit; a likely duplicate is marked;
     a trusted source's fixed events are accepted at once. `late_ok_min`: how long overdue a new to-do may be and
     still come in (a to-do app's open task is still yours to do; a feed's missed deadline isn't)."""
-    made_before = made_items(conn, raw_id, now_utc)
     tz = settings["time"].timezone
     calendar = copies.is_calendar(conn, raw_id)
+    if calendar:
+        copies.back_on_it(conn, raw_id)
+    made_before = made_items(conn, raw_id, now_utc)
     conn.execute("UPDATE suggestions SET status = 'superseded' WHERE raw_input_id = ? AND status = 'pending'", [raw_id])
     found: list[duplicates.Candidate] | None = None
     refused: list[duplicates.Candidate] | None = None

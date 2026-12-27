@@ -118,6 +118,7 @@ DEFAULT_MOVE_WEIGHTS = {
     "insert": 1.0,
     "drop": 0.3,
     "eject": 0.5,
+    "remake": 0.3,
 }
 
 
@@ -126,17 +127,15 @@ class EngineSettings(Model):
     weighted_ratio: float = Field(1000, gt=0)
     stage_weights: tuple[int, int, int] = (1_000_000, 1000, 1)
     seed: int = 0
-    chains: int | None = Field(None, ge=1)  # None: performance cores − 1, detected at run time
-    step_budgets: tuple[StepBudget, ...] = (
-        StepBudget(max_items=20, cold=300_000, warm=150_000),
-        StepBudget(max_items=60, cold=800_000, warm=300_000),
-        StepBudget(max_items=150, cold=2_000_000, warm=600_000),
-    )
+    chains: int | None = Field(None, ge=1)  # None: engine/sampler.CHAINS, the same on every computer
+    # Each search's tries. As many however long the list (change 6, 24 Dec): with the big move, 100,000 do what two
+    # million small ones did.
+    step_budgets: tuple[StepBudget, ...] = (StepBudget(max_items=1000, cold=100_000, warm=100_000),)
     warm_t0: float = 0.01
     t0: float = 0.1
     t1: float = 0.003
     tabu_after_steps: int = 2_500_000
-    repair_steps: int = 400_000
+    repair_steps: int = 50_000
     fallback_threshold: int = 60
     fallback_s: float = 5
     fallback_overload_s: float = 15
@@ -151,9 +150,9 @@ class EngineSettings(Model):
     @field_validator("move_weights")
     @classmethod
     def check_moves(cls, value: dict[str, float]) -> dict[str, float]:
-        if set(value) != set(DEFAULT_MOVE_WEIGHTS) or min(value.values()) < 0:
+        if not set(value) <= set(DEFAULT_MOVE_WEIGHTS) or min(value.values(), default=0) < 0:
             raise ValueError(f"needs a weight ≥ 0 for each of {', '.join(DEFAULT_MOVE_WEIGHTS)}")
-        return value
+        return DEFAULT_MOVE_WEIGHTS | value  # weights saved before a move was added go on standing
 
 
 class PlannerSettings(Model):

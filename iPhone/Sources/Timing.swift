@@ -15,6 +15,15 @@ struct Timed: Equatable {
     let preset: String?
     let area: String?
     let due: String?
+    var said: Double? = nil  // how much of it is done as you said, moved on by this sitting: a length of Friday's only
+
+    /// How much of it is done, 0 to 1, as its ring draws it and the Mac's Now bar says it.
+    var part: Double { said ?? lengthMin.map { min(1, Double(doneMin) / Double(max(1, $0))) } ?? 0 }
+    /// "50% done", or "54m of 1h 30m done".
+    var progressWords: String {
+        if let said { return "\(Int((said * 100).rounded(.toNearestOrAwayFromZero)))% done" }
+        return lengthMin.map { "\(Words.dur(doneMin)) of \(Words.dur($0)) done" } ?? "\(Words.dur(doneMin)) done"
+    }
 
     var ranMin: Int { Int(ranSeconds / 60) }
     var leftMin: Int? { lengthMin.map { max(0, $0 - doneMin) } }
@@ -23,6 +32,42 @@ struct Timed: Equatable {
     func ends(now: String) -> String { Words.shifted(now, by: leftMin ?? 0) }
     /// Where its length runs out in this sitting: its start, and what was left of it when it began.
     var lengthAt: String? { lengthMin.map { Words.shifted(started, by: max(0, $0 - (doneMin - ranMin))) } }
+}
+
+extension Snapshot.Todo {
+    /// Whether how long it takes is Friday's to say, so what's done moves it (web/src/lib/whatsLeft.ts fridays).
+    var fridays: Bool {
+        lengthBy == "friday" && (amount ?? "fixed") == "fixed" && (status ?? "todo") == "todo" && !(background ?? false)
+    }
+
+    static func quarters(_ minutes: Double) -> Int { Int((minutes / 15 + 0.5).rounded(.down)) * 15 }
+
+    /// It with `running` minutes more done, and as much less left as that makes, as the Mac's pages count them
+    /// (web/src/lib/whatsLeft.ts underWay): one of yours counts down to nothing, and past a guess of Friday's there's still
+    /// some left, as its plan has it (24 Dec, change 7: "4m over" beside a plan with half an hour of it ahead).
+    func underWay(_ running: Int) -> Snapshot.Todo {
+        guard running > 0 else { return self }
+        var now = self
+        now.doneMin = (doneMin ?? 0) + running
+        guard let remaining = remainingMin else { return now }
+        guard fridays else {
+            now.remainingMin = max(0, remaining - running)
+            return now
+        }
+        if let share, share >= 1 { return now }  // all of it, you said
+        let left: Double
+        if let said = leftAfter, !said.isEmpty {
+            let at = min(Double(running) / 15, Double(said.count - 1)), from = Int(at)
+            left = said[from] + (said[min(from + 1, said.count - 1)] - said[from]) * (at - Double(from))
+        } else {
+            left = Double(max(15, remaining - running))
+        }
+        now.remainingMin = Snapshot.Todo.quarters(left)
+        now.durationMin = Snapshot.Todo.quarters(Double((now.doneMin ?? 0) + (now.remainingMin ?? 0)))
+        let first = leftAfter?.first ?? Double(remaining)
+        if let share, first > 0 { now.share = min(1, max(share, 1 - (1 - share) * left / first)) }
+        return now
+    }
 }
 
 /// How the sheet lays out what's timed: the whole sheet for one, two columns for two, three rows for three (three
@@ -48,12 +93,14 @@ extension Snapshot {
             let ran = since.map { max(0, moment.timeIntervalSince($0)) } ?? Double(t.elapsedS ?? 0)
             let total = todo.flatMap { todo -> Int? in
                 guard todo.amount != "open" else { return nil }
-                let length = (todo.doneMin ?? 0) + (todo.remainingMin ?? 0)
+                let now = todo.fridays ? todo.underWay(Int(ran / 60)) : todo
+                let length = (now.doneMin ?? 0) + (now.remainingMin ?? 0)
                 return length > 0 ? length : nil
             }
             let timed = Timed(itemId: id, title: t.title ?? todo?.title ?? "", started: started, since: since, ranSeconds: ran,
                               doneMin: (todo?.doneMin ?? 0) + Int(ran / 60), lengthMin: total, preset: todo?.preset,
-                              area: todo?.area, due: todo?.due)
+                              area: todo?.area, due: todo?.due,
+                              said: todo.flatMap { $0.fridays && total != nil ? $0.underWay(Int(ran / 60)).share : nil })
             return (timed, index)
         }
         return made.sorted { a, b in a.0.started == b.0.started ? a.1 < b.1 : a.0.started < b.0.started }.map(\.0)

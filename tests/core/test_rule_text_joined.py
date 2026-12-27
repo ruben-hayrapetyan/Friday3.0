@@ -130,3 +130,73 @@ def test_other_joined_whens_are_still_asked_about(text: str) -> None:
 )
 def test_one_rule_is_still_one(text: str, want: list[str]) -> None:
     assert rules(text) == want
+
+
+# 25 Dec, the user's yes: "evenings off" said alone is understood, as it is beside "and weekends" (above).
+EVENINGS = "Keep every day 5pm–10pm free"
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("evenings off", EVENINGS),
+        ("Evenings off, please", EVENINGS),
+        ("my evenings off", EVENINGS),
+        ("take evenings off", EVENINGS),
+        ("take my evenings off", EVENINGS),
+        ("I want evenings off", EVENINGS),
+        ("I'd like to have my evenings off", EVENINGS),
+        ("keep evenings off", EVENINGS),
+        ("evenings are off", EVENINGS),
+        ("evenings off from work", EVENINGS),
+        ("evenings off work", EVENINGS),
+        ("evenings off, I have rehearsal", EVENINGS),
+        ("mornings off", "Keep every day 8am–12pm free"),
+        ("nights off", "Keep every day 10pm–2am free"),
+        ("friday evenings off", "Keep Fri 5pm–10pm free"),
+        ("take friday evening off", "Keep Fri 5pm–10pm free"),
+        ("every evening off", EVENINGS),
+        ("take every friday evening off", "Keep Fri 5pm–10pm free"),
+        ("weekday evenings off", "Keep weekdays 5pm–10pm free"),
+        ("evenings off on weekdays", "Keep weekdays 5pm–10pm free"),
+        ("evenings off on fridays", "Keep Fri 5pm–10pm free"),
+        ("friday and saturday evenings off", "Keep Fri, Sat 5pm–10pm free"),  # it kept all of Friday free
+        ("evenings off after 7pm", "No work after 7pm"),  # as it was: the time said is the evening's
+    ],
+)
+def test_a_part_of_the_day_off_is_kept_free(text: str, want: str) -> None:
+    assert rules(text) == [want]
+
+
+@pytest.mark.parametrize("text", ["always take evenings off", "evenings off, no exceptions"])
+def test_and_as_firmly_as_it_is_said(text: str) -> None:
+    assert (rules(text), read_all(text)[1]) == ([EVENINGS], "Always")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no evenings off",  # it read as no work in the evenings, the other way round
+        "no friday evenings off",
+        "no weekends off",
+        "no sundays off",
+        "never take sundays off",
+        "never take evenings off",
+        "I don't want evenings off",
+        "the evening off",  # one evening, and which isn't said
+        "take the evening off",
+        "an evening off",
+        "one evening off a week",
+        "two evenings off a week",
+        "tomorrow evening off",
+        "half my evenings off",
+        "some evenings off",
+        "evenings off from homework",  # not of all work
+        "evenings off homework",
+        "evenings off when I have rehearsal",
+        "evenings off except when an exam is near",
+        "switch evenings off",
+    ],
+)
+def test_what_only_some_evenings_or_some_work_is_said_of_is_asked_about(text: str) -> None:
+    assert rules(text) == []

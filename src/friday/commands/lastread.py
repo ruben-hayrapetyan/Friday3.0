@@ -18,6 +18,7 @@ from friday.core.time import UNIT_MIN, parse_local, to_local, to_utc
 from friday.ingest.ics import whole_days
 
 FIELDS = ("title", "location", "alert_min")
+ITS_CALENDARS = (*FIELDS, "start_utc", "end_utc")  # what an event's calendar has of it
 
 
 def accepted(conn: sqlite3.Connection, item_id: int) -> list[tuple[int, str, dict[str, Any]]]:
@@ -30,6 +31,19 @@ def accepted(conn: sqlite3.Connection, item_id: int) -> list[tuple[int, str, dic
     return [(r["id"], r["command"], json.loads(r["input"] or "{}")) for r in found]
 
 
+def set_aside(conn: sqlite3.Connection, item_id: int) -> list[tuple[str, dict[str, Any]]]:
+    """What its calendar first said of an event you'd written in Friday already, set aside then as the one you had,
+    once a change there was taken for it (26 Dec: that change says only what changed)."""
+    found = rows(
+        conn,
+        "SELECT DISTINCT s.id, s.command, s.input FROM suggestions a JOIN suggestions s ON s.raw_input_id = "
+        "a.raw_input_id AND s.duplicate_of = a.item_id AND s.status = 'superseded' WHERE a.item_id = ? "
+        "AND a.status = 'accepted' ORDER BY s.id",
+        [item_id],
+    )
+    return [(r["command"], json.loads(r["input"] or "{}")) for r in found]
+
+
 def last_read(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None:
     """The event's title (as Friday tidied it), place and alert as last read or saved, each from the latest that says
     it; one never kept is missing (an alert, before alerts were read). None for one Friday made and keeps itself."""
@@ -37,7 +51,7 @@ def last_read(conn: sqlite3.Connection, item_id: int) -> dict[str, Any] | None:
     if not said:
         return None
     known: dict[str, Any] = {}
-    for command, read in reversed(said):
+    for command, read in [*set_aside(conn, item_id), *reversed(said)]:
         if read.get("title"):
             known["title"] = read["title"]
         # none said, before places were read, is no place; a change that doesn't say one leaves it (24 Dec)

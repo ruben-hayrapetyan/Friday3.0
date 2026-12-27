@@ -2,37 +2,49 @@
 // (§22.7). The add box (todo/AddBox.tsx) and the drawer draw them.
 
 import { useEffect, useState } from "react"
-import { command, errorWords, query, type Schemas } from "@/api/client"
+import { command, errorWords, query, type QueryParams, type Schemas } from "@/api/client"
 import type { Toast } from "@/components/Toasts"
-import { useCommand } from "@/hooks/useCommand"
+import { inTurn, useCommand } from "@/hooks/useCommand"
 import { startWhen } from "@/lib/format"
 import { type AddHint, addedStandIn } from "@/now/instant"
 import { useShell } from "@/shell/ShellContext"
 
 type Parsed = Schemas["ParseOutput"]
+/** What the box has beside the line, for the length Friday would give it (24 Dec, change 7): in the same answer as the
+ * rest of the line, so it's there as you type, and never a second wait. */
+type Beside = Omit<QueryParams<"parse">, "text">
 
 /** How a quick-add line reads, asked of the server 120 ms after typing stops. An answer that comes once the line has
  * changed is dropped (the audit, 12 Nov: "essay fri"'s came after the box was emptied, and showed its due on nothing). */
-export function useParsed(text: string): Parsed | null {
+export function useParsed(text: string, box: Beside = {}): Parsed | null {
   const [parsed, setParsed] = useState<Parsed | null>(null)
+  const beside = JSON.stringify(box)
   useEffect(() => {
     if (!text.trim()) return setParsed(null)
     let gone = false
-    const timer = setTimeout(() => query("parse", { text }).then((p) => gone || setParsed(p), () => gone || setParsed(null)), 120)
+    const timer = setTimeout(() => query("parse", { text, ...(JSON.parse(beside) as Beside) }).then((p) => gone || setParsed(p), () => gone || setParsed(null)), 120)
     return () => {
       gone = true
       clearTimeout(timer)
     }
-  }, [text])
+  }, [text, beside])
   return parsed
 }
 
 /** A line as it reads now, title and all: "pset due today" and a quick Enter has a due, which the reading of a moment ago
- * hadn't. Null when Friday doesn't answer. */
-export async function readLine(text: string): Promise<(Read & { title: string | null }) | null> {
-  const fields = await query("parse", { text }).then((p) => p.fields ?? {}, () => null)
-  return fields && { ...readFields(fields), title: typeof fields.title === "string" ? fields.title : null }
+ * hadn't. Null when Friday doesn't answer. Read in the order they're sent, and gone on with in that order: of two typed
+ * fast, the one read first was added first (27 Dec). */
+export function readLine(text: string): Promise<(Read & { title: string | null }) | null> {
+  return inTurn(LINES, async () => {
+    const fields = await query("parse", { text }).then((p) => p.fields ?? {}, () => null)
+    return fields && { ...readFields(fields), title: typeof fields.title === "string" ? fields.title : null }
+  })
 }
+
+/** One that needs no reading, once those sent before it are read. */
+export const afterLinesBefore = (): Promise<null> => inTurn(LINES, async () => null)
+
+const LINES = "lines being read"
 
 const A_REPEAT = "a repeat Friday knows"
 const A_DAY = "a day Friday knows"

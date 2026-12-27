@@ -86,4 +86,19 @@ describe("two times kept free in one sentence", () => {
     expect((await waitForSent("rule_add")).body).toMatchObject({ text: "Keep evenings and weekends free" })
     await waitFor(async () => expect((await friday.q<Rule[]>("rules")).map((r) => r.sentence)).toEqual(expect.arrayContaining(both)))
   })
+
+  // 25 Dec, the user's yes: with one of the two there already, it adds the other; the sentence was refused whole
+  it("adds the one you don't have, and says which you do", async () => {
+    await friday.c("rule_add", { text: "keep sundays free" })
+    const { user } = await openFriday("/rules")
+    await user.type(await screen.findByRole("textbox", { name: "New rule" }), "Keep mornings and sundays free")
+    expect(await screen.findByText("Friday read this as 2 rules")).toBeTruthy()
+    expect(screen.getAllByText("You have this one already.")).toHaveLength(1)
+    await user.click(screen.getByRole("button", { name: "Add rule" }))
+    await waitForSent("rule_add")
+    await waitFor(async () => {
+      const now = (await friday.q<Rule[]>("rules")).map((r) => r.sentence)
+      expect(["Keep every day 8am–12pm free", "Keep Sun free"].map((rule) => now.filter((s) => s === rule).length)).toEqual([1, 1])
+    })
+  })
 })

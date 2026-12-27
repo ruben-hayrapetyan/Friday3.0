@@ -21,9 +21,8 @@ const OWN_KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "FRIDAY_AI_KEY", "GEMIN
 export function sampleEnv(from = process.env) {
   const env = {
     ...from,
-    // planned the same way however busy the machine is: a fixed number of search chains (as the Python tests), and the
-    // deadline fallback on one thread with a fixed effort rather than seconds (engine/cpsat_deadlines.py, 13 Nov)
-    FRIDAY_CHAINS: "3",
+    // planned the same way however busy the machine is: the deadline fallback on one thread with a fixed effort
+    // rather than seconds (engine/cpsat_deadlines.py, 13 Nov)
     FRIDAY_FIXED_EFFORT: "1",
     ...Object.fromEntries(Object.entries(KEYS).map(([k, v]) => [`FRIDAY_${k}`, v])),
     // the AI as on a Mac with Claude Code and nothing else, whatever is installed here (as tests/conftest.py does

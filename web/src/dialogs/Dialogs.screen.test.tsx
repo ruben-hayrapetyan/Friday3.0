@@ -5,6 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
 
+const HELLO = /^Good (morning|afternoon|evening)$/ // by the hour it is (lib/format.test.ts)
 type User = Awaited<ReturnType<typeof openFriday>>["user"]
 
 /** A row of the Plan page's Plan menu. */
@@ -23,7 +24,7 @@ describe("the morning brief", () => {
   it("shows what matters today, what's fixed and what's pressing", async () => {
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Morning brief/)
-    expect(await screen.findByText("Good morning")).toBeTruthy()
+    expect(await screen.findByText(HELLO)).toBeTruthy()
     const brief = await friday.q<{ summary: string; rocks: { title: string }[]; fixed: unknown[]; alerts: unknown[] }>("brief")
     const dialog = screen.getByRole("dialog")
     expect(await within(dialog).findByText("What matters today")).toBeTruthy() // with the brief, not before it (23 Dec)
@@ -54,7 +55,7 @@ describe("the morning brief", () => {
   it("sets today's pace, and remembers whether to show itself each morning", async () => {
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Morning brief/)
-    await screen.findByText("Good morning")
+    await screen.findByText(HELLO)
     const paces = await friday.q<{ paces: Record<string, unknown>; now_label: string }>("paces")
     const other = Object.keys(paces.paces).find((p) => p !== paces.now_label)!
     await user.click(await screen.findByRole("button", { name: other }))
@@ -72,31 +73,31 @@ describe("the morning brief", () => {
       await friday.c("settings_set", { key: "notify", value: { ...notify, morning_brief: was } })
     }
     await user.click(screen.getByRole("button", { name: "See the plan" }))
-    await waitFor(() => expect(screen.queryByText("Good morning")).toBeNull())
+    await waitFor(() => expect(screen.queryByText(HELLO)).toBeNull())
   })
 
   it("starts the first thing planned today, when there is one", async () => {
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Morning brief/)
-    await screen.findByText("Good morning")
+    await screen.findByText(HELLO)
     const start = await screen.findByRole("button", { name: /^Start / }, { timeout: 3000 }).catch(() => null)
     if (!start) return // nothing of today's left to start at this hour
     await user.click(start)
     expect((await waitForSent("start")).body).toHaveProperty("id")
-    await waitFor(() => expect(screen.queryByText("Good morning")).toBeNull())
+    await waitFor(() => expect(screen.queryByText(HELLO)).toBeNull())
   })
 
   it("closes with its × and with Escape", async () => {
     const { user } = await openFriday("/")
     await fromPlanMenu(user, /^Morning brief/)
-    await screen.findByText("Good morning")
+    await screen.findByText(HELLO)
     // named, as a dialog must be for a screen reader (the audit, 12 Nov: the brief, what changed and triage had none)
     await user.click(within(screen.getByRole("dialog", { name: "Morning brief" })).getByRole("button", { name: "Close" }))
-    await waitFor(() => expect(screen.queryByText("Good morning")).toBeNull())
+    await waitFor(() => expect(screen.queryByText(HELLO)).toBeNull())
     await fromPlanMenu(user, /^Morning brief/)
-    await screen.findByText("Good morning")
+    await screen.findByText(HELLO)
     await user.keyboard("{Escape}")
-    await waitFor(() => expect(screen.queryByText("Good morning")).toBeNull())
+    await waitFor(() => expect(screen.queryByText(HELLO)).toBeNull())
   })
 })
 

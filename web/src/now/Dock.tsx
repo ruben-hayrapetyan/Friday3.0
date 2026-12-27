@@ -19,7 +19,7 @@
 
 import { type KeyboardEvent, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import type { Block, Schemas } from "@/api/client"
+import type { Block, Item, Schemas } from "@/api/client"
 import { Icon } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { nowMin, sittingOf, useClock, useElapsed } from "@/hooks/useClock"
@@ -29,6 +29,7 @@ import { spanOn } from "@/lib/ampm"
 import { useItem, useMeals, useNow, useSleep, useStatus } from "@/hooks/queries"
 import { clock, dur, hms, span, startWhen as when } from "@/lib/format"
 import { fromMin, toMin } from "@/lib/time"
+import { fridays, underWay } from "@/lib/whatsLeft"
 import { useLook } from "@/theme/LookProvider"
 import { useBreakDay } from "@/breaks/BreakDay"
 import { BREAK_ICON, things } from "@/breaks/words"
@@ -382,7 +383,7 @@ function Timing({ cur, timer, next, nextAt, thenSame, dot, menu, onMenu, onFold 
   // work's (25 Dec: "0:36 left · then Dinner" over "about 1h left").
   const item = useItem(thenSame ? cur.item_id : null).data?.item
   const task = useItem(cur.item_id).data?.item // the line: how much of it is done, the timer's minutes in
-  const allLeft = item && item.amount === "fixed" && item.duration_min != null ? item.duration_min - item.done_min - Math.floor(seconds / 60) : null
+  const allLeft = leftOf(item, seconds)
   const past = (allLeft ?? toMin(cur.end) - nowMin) <= 0
   const [forgot, setForgot] = useState(false)
   const [began, setBegan] = useState(false) // "Wrong start time?": when you really started (8 Dec)
@@ -833,6 +834,14 @@ function SideBySide({ timers, next, menu, menuFor, onMenu, onFold }: { timers: S
   )
 }
 
+/** The minutes left of a task with a length, its timer's in: a length of yours can run out, one of Friday's never does
+ * while you're on it (lib/whatsLeft.ts). */
+function leftOf(task: Item | null | undefined, seconds: number): number | null {
+  if (!task || task.amount !== "fixed" || task.duration_min == null) return null
+  const ran = Math.floor(seconds / 60)
+  return fridays(task) ? (underWay(task, ran).remaining_min ?? null) : task.duration_min - task.done_min - ran
+}
+
 /** One of several things timed at once: its line, since when, its name and clock, its expected time, Done, Pause,
  * Switch and More, and "Wrong start time?" and "Forgot to stop?" for it, as the card of a single timer has them. */
 function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas["TimerOut"]; first: boolean; few: number; menu: Menu; onMenu: (m: Exclude<Menu, null>) => void; onFold?: () => void }) {
@@ -846,7 +855,7 @@ function TimerCard({ timer, first, few, menu, onMenu, onFold }: { timer: Schemas
   const task = useItem(id).data?.item
   const pause = useCommand("stop", { label: (o) => o.result.message ?? "Paused" })
   const finish = useCommand("stop", { label: (o) => o.result.message ?? "Done" })
-  const left = task && task.amount === "fixed" && task.duration_min != null ? task.duration_min - task.done_min - Math.floor(seconds / 60) : null
+  const left = leftOf(task, seconds)
   const dot = task ? color(task.area, task.preset) : "var(--color-neutral-400)"
   const [forgot, setForgot] = useState(false)
   const [began, setBegan] = useState(false)

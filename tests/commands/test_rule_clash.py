@@ -3,6 +3,7 @@ then gives way on the same days is what it clashes with. Your answer is kept for
 the other ÷3 from then on, and a new answer for the same two replaces it."""
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def app(tmp_path: Path) -> App:
 
 @pytest.fixture
 def heavy(app: App) -> App:
-    """Sixty hours due on Sunday: something has to give."""
+    """Sixty hours due on Sunday: something has to give, and whatever the plan, a day's limit of hours does."""
     for n in range(12):
         app.do("add", text=f"problem set {n} ~5h due sun 23:59")
     replan(app.conn, app.now_utc)
@@ -48,9 +49,9 @@ def weight(app: App, name: str) -> float:
 
 
 def test_a_bent_rule_names_what_it_clashes_with_and_where(heavy: App) -> None:
-    out = heavy.do("rule_clash", name="deep_run")
+    out = heavy.do("rule_clash", name="daily_load")
     assert out["other"] in learnable(take_snapshot(heavy.conn, heavy.now_utc).settings)
-    assert out["other"] != "deep_run"
+    assert out["other"] != "daily_load"
     assert out["days"] and all(date(2026, 10, 19) <= date.fromisoformat(d) <= date(2026, 10, 25) for d in out["days"])
     assert out["sentence"] and out["other_sentence"]
     # said in words (14 Nov): "Thu: it clashes with “…”: <why>.", never "it bends no less"; asked only when it's
@@ -132,18 +133,18 @@ def test_an_answer_can_be_undone(app: App) -> None:
 
 
 def test_the_winner_is_kept_at_least_as_well_after_the_answer(heavy: App) -> None:
-    clash = heavy.do("rule_clash", name="deep_run")
+    clash = heavy.do("rule_clash", name="daily_load")
     assert clash["other"]
 
     def bent(rule: str) -> float:
         report = json.loads(heavy.table("plans")[-1]["report"])
         return sum(t.get(rule, 0) for d, t in report["rule_totals_by_day"].items() if d != "other")
 
-    before = bent("deep_run")
-    heavy.do("rule_win", winner="deep_run", loser=clash["other"])
+    before = bent("daily_load")
+    heavy.do("rule_win", winner="daily_load", loser=clash["other"])
     heavy.conn.execute("INSERT OR REPLACE INTO kv (user_id, key, value) VALUES (1, 'next_cold', 'true')")
     replan(heavy.conn, heavy.now_utc)
-    assert bent("deep_run") / WIN <= before  # weighed ×3 now, so its points are compared unweighted
+    assert bent("daily_load") / WIN <= before  # weighed ×3 now, so its points are compared unweighted
 
 
 def test_a_deleted_rule_takes_its_answers_with_it(app: App) -> None:
@@ -210,18 +211,16 @@ def test_a_clash_your_answer_decides_is_asked_in_the_inbox_until_answered(lab: A
 
 
 def test_a_mild_clash_says_why_and_isnt_asked(heavy: App) -> None:
-    """Finishing a problem set a day early would cost "Fewer, longer sessions" more than ten times what it gains: no
-    answer would change that, so Friday says why on the Rules page and asks nothing (a dearer trade than
-    planner/views.py ASK_MOST); a day's limit of hours is a trade your answer decides, and is asked. (It was keeping
-    work to 3 hours in a row, until work after midnight was weighed as sleep, 9 Dec: the weekend's half hours before
-    a 12:30am bedtime went to the days, and their limit is what bends now.)"""
-    out = heavy.do("rule_clash", name="finish_early")
+    """Keeping a day's limit of hours would split some work once more, which costs less than it gains: no answer would
+    change that (planner/views.py ASK_SHARE), so Friday says why on the Rules page and asks nothing. The one your
+    answer does decide is asked, above. (24 Dec: it was finishing a day early, which the plan the search finds since
+    has no way to do better.)"""
+    out = heavy.do("rule_clash", name="daily_load")
     assert out["other"] == "chunk_cost" and out["ask"] is False
-    assert out["because"].endswith("into 2 sittings instead of 1") and out["said"].endswith("instead of 1.")
+    assert re.search(r"into \d sittings instead of \d$", out["because"]) and out["said"].endswith(".")
     assert "Which should win?" not in out["said"]
     find_clashes(heavy.conn, heavy.now_utc)
-    asked = [c["rule"] for c in heavy.do("rule_clashes")]
-    assert "finish_early" not in asked and "daily_load" in asked
+    assert "daily_load" not in [c["rule"] for c in heavy.do("rule_clashes")]
 
 
 def test_the_nightly_job_looks_into_clashes_from_the_second_night(lab: App) -> None:

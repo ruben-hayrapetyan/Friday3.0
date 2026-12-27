@@ -772,6 +772,13 @@ class WeekNoteInput(Model):
 
 class ParseInput(Model):
     text: str
+    # What the add box has beside the line, for the length Friday would give it (`guess`): the kind and tag you picked,
+    # over the line's (a tag of "" is No tag, picked); its section's tag, under it; and "Friday decides" picked, over a
+    # length in the line.
+    preset: str | None = None
+    area: str | None = None
+    section_area: str | None = None
+    friday_decides: bool = False
 
 
 class BlockRef(Model):
@@ -837,6 +844,7 @@ class TriageOut(Model):
     options: list[TriageOption]
     late_ids: list[int] = []  # the late work, for "Leave it late" (late_accept)
     late_items: list[LateItem] = []  # the same work, each with its id and due, as status has it
+    no_less_late: bool = False  # proven that no plan is less late (engine/least.py); False when it can't be told
     # Work the plan plans after its due or has no room for without calling it late (soft dues, and work steps wait
     # behind): the Plan page and the Inbox send you here about it too, so it's named here, never "Everything fits".
     slipping: list[LateItem] = []

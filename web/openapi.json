@@ -1228,7 +1228,7 @@
   },
   "/api/c/conflict_resolve": {
    "post": {
-    "summary": "Answer a disagreement between what Friday learned and a rule: the change the answer names, and it isn't asked again until what it's about changes.",
+    "summary": "Answer a question of Friday's in the Inbox (what it learned against a rule, how long a to-do is): the change the answer names, and it isn't asked again until what it's about changes.",
     "operationId": "conflict_resolve",
     "parameters": [
      {
@@ -14458,6 +14458,64 @@
        "type": "string",
        "title": "Text"
       }
+     },
+     {
+      "name": "preset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Preset"
+      }
+     },
+     {
+      "name": "area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Area"
+      }
+     },
+     {
+      "name": "section_area",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Section Area"
+      }
+     },
+     {
+      "name": "friday_decides",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Friday Decides"
+      }
      }
     ],
     "responses": {
@@ -19449,7 +19507,8 @@
        "lock",
        "late",
        "learned",
-       "break"
+       "break",
+       "length"
       ],
       "title": "Kind"
      },
@@ -23429,6 +23488,16 @@
        }
       ],
       "title": "Best Hours"
+     },
+     "lengths": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LengthsJudged"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -23853,6 +23922,20 @@
        }
       ],
       "title": "Cut"
+     },
+     "left_if": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left If"
      },
      "stays_behind": {
       "anyOf": [
@@ -24348,6 +24431,50 @@
        }
       ],
       "title": "Remaining Min"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "timed_min": {
+      "type": "integer",
+      "title": "Timed Min",
+      "default": 0
+     },
+     "length_range": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Length Range"
+     },
+     "left_after": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "number"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Left After"
      },
      "estimate": {
       "anyOf": [
@@ -25418,6 +25545,69 @@
      "digest"
     ],
     "title": "LearningOut"
+   },
+   "LengthsJudged": {
+    "properties": {
+     "timed": {
+      "type": "integer",
+      "title": "Timed"
+     },
+     "need": {
+      "type": "integer",
+      "title": "Need"
+     },
+     "judged": {
+      "type": "integer",
+      "title": "Judged",
+      "default": 0
+     },
+     "friday_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Friday Off"
+     },
+     "inside": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Inside"
+     },
+     "typed": {
+      "type": "integer",
+      "title": "Typed",
+      "default": 0
+     },
+     "you_off": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "You Off"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "timed",
+     "need"
+    ],
+    "title": "LengthsJudged",
+    "description": "How well Friday's lengths did on your own finished work, each guessed only from what was timed before it."
    },
    "LightenOption": {
     "properties": {
@@ -30961,6 +31151,16 @@
       },
       "type": "array",
       "title": "Warnings"
+     },
+     "guess": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GuessOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -35601,6 +35801,11 @@
       "type": "array",
       "title": "Also",
       "default": []
+     },
+     "have": {
+      "type": "boolean",
+      "title": "Have",
+      "default": false
      },
      "starts_over": {
       "type": "boolean",
@@ -42541,6 +42746,11 @@
       "type": "array",
       "title": "Late Items",
       "default": []
+     },
+     "no_less_late": {
+      "type": "boolean",
+      "title": "No Less Late",
+      "default": false
      },
      "slipping": {
       "items": {

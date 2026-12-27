@@ -4,6 +4,7 @@ and one had not run since versions got their fourth number)."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -369,3 +370,23 @@ def test_a_hub_that_cant_be_asked_stops_a_version_that_goes_with_everyones(anywh
     done = prepare(anywhere, "0.3.1.1", more=("--with", "0.2.1.0"))
     assert done.returncode != 0 and "the hub couldn't be asked" in done.stderr
     assert git(anywhere["repo"], "log", "-1", "--format=%s") == "signing is a stand-in"
+
+
+def test_installing_waits_for_friday_to_quit_whatever_else_is_running(tmp_path: Path) -> None:
+    """25 Dec: pgrep gave an error, not an answer (a program's command line had bytes that aren't text), and it was
+    taken for "Friday has quit": the app was replaced under the running server, whose planner then failed 67 times."""
+    script = (REPO / "Mac" / "build.sh").read_text()
+    wait = re.search(r"^  for _ in \{1\.\.150\}; do\n.*?^  done\n", script, re.M | re.S)
+    assert wait and "pgrep" in wait[0]
+    asked = tmp_path / "asked"
+    fake = (
+        tmp_path / "pgrep"
+    )  # an error, then Friday there twice, then gone; bytes that aren't text only trip a UTF-8 one
+    fake.write_text(
+        f'#!/bin/bash\necho "$LC_ALL" >> "{asked}"\n'
+        f'case $(wc -l < "{asked}" | tr -d " ") in 1) exit 3;; 2|3) exit 0;; esac\nexit 1\n'
+    )
+    fake.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "LC_ALL": "en_US.UTF-8", "APP_NAME": "Friday"}
+    subprocess.run(["bash", "-euo", "pipefail", "-c", wait[0]], env=env, check=True, timeout=30)
+    assert asked.read_text().split() == ["C"] * 4

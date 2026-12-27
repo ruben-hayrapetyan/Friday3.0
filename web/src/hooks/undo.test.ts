@@ -252,6 +252,7 @@ describe("two quick changes to one thing known by another name than its id", () 
     ["pace_save", { name: "sprint", capacity: 0.9 }, { name: "sprint", capacity: 0.8 }],
     ["week_note", { week: "2026-11-09", feel: "good" }, { week: "2026-11-09", feel: "heavy" }],
     ["rule_win", { winner: "R1", loser: "R2" }, { winner: "R2", loser: "R1" }],
+    ["add", { text: "essay due fri" }, { text: "lab report due fri" }], // to-dos are in the order you typed them (27 Dec)
   ] as const)("%s: the second waits for the first's answer", async (name, one, two) => {
     const { client, toast } = page()
     const s = server(300)
@@ -308,6 +309,7 @@ describe("two quick changes to one thing known by another name than its id", () 
     expect(lanesOf("stop", {})).toEqual(["timer"])
     expect(lanesOf("started_at", { at: "2026-10-19T10:00" })).toEqual(["timer"])
     expect(lanesOf("rule_set", { name: "R1" })).not.toEqual(lanesOf("rule_set", { name: "R2" }))
-    expect(lanesOf("add", { title: "New" })).toEqual([])
+    expect(lanesOf("add", { title: "New" })).toEqual(["add"])
+    expect(lanesOf("sync", {})).toEqual([]) // nothing of yours it changes: no waiting
   })
 })

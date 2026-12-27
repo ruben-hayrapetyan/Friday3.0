@@ -63,7 +63,7 @@ from friday.core.vacations import load as load_breaks
 from friday.core.vacations import on as on_break
 from friday.learn.order import KEPT
 from friday.planner.prepare import block_key
-from friday.planner.progress import minutes_by_item, slid_since
+from friday.planner.progress import done_by_item, slid_since
 from friday.planner.store import current_plan, kv_get
 from friday.planner.timed import IS_SITTING, OTHER, background_ids, sittings_between, timed_over, uncovered
 
@@ -89,7 +89,7 @@ def progress(ctx: Ctx, inp: ProgressInput) -> ItemResult:
     minutes = round(inp.share * amount_minutes(item))
     count_so_far(ctx, inp.id)
     write_progress(ctx, inp.id, minutes, "slider")
-    return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+    return ItemResult(item=item_out(ctx, item, done_by_item(ctx.conn, ctx.user_id)[inp.id]))
 
 
 @command("start")  # no replan: the timer is an overlay on the plan, and a replan on every Start split it into pieces
@@ -284,7 +284,7 @@ def sitting_edit(ctx: Ctx, inp: SittingEditInput) -> ItemResult:
     end = max([end, *(parse_utc(r["end_utc"]) for r in over)])
     retime(ctx, inp.id, timed + over, start, end)
     item = require_item(ctx, inp.id)
-    return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+    return ItemResult(item=item_out(ctx, item, done_by_item(ctx.conn, ctx.user_id)[inp.id]))
 
 
 def retime(ctx: Ctx, item_id: int, found: list[dict[str, Any]], start: int, end: int) -> None:
@@ -333,7 +333,7 @@ def log(ctx: Ctx, inp: LogInput) -> ItemResult:
         item = require_item(ctx, inp.id)
         if not record_work(ctx, inp.id, start, end, "retro"):
             raise FieldError("start", f"you already recorded that time on {item.title}")
-        return ItemResult(item=item_out(ctx, item, minutes_by_item(ctx.conn, ctx.user_id).get(inp.id, 0)))
+        return ItemResult(item=item_out(ctx, item, done_by_item(ctx.conn, ctx.user_id)[inp.id]))
     if not inp.title:
         raise FieldError("title", "give an item id, or a title for something that happened")
     event = new_item(

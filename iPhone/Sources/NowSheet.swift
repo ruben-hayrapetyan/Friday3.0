@@ -318,17 +318,17 @@ struct NowSheet: View {
 
     /// "54m of 1h 30m done · 36m left", in the Mac Now bar's words for how much of it is done.
     private func totals(_ t: Timed) -> String {
-        guard let length = t.lengthMin else { return "\(Words.dur(t.doneMin)) done · no set length" }
-        let base = "\(Words.dur(t.doneMin)) of \(Words.dur(length)) done"
+        guard t.lengthMin != nil else { return "\(t.progressWords) · no set length" }
+        let base = t.progressWords
         return t.overMin > 0 ? "\(base) · \(Words.dur(t.overMin)) over" : "\(base) · \(Words.dur(t.leftMin ?? 0)) left"
     }
 
     private func doneOf(_ t: Timed) -> String {
-        t.lengthMin.map { "\(Words.dur(t.doneMin)) of \(Words.dur($0)) done" } ?? "\(Words.dur(t.doneMin)) done"
+        t.progressWords
     }
 
     private func share(_ t: Timed) -> Double {
-        t.lengthMin.map { min(1, Double(t.doneMin) / Double(max(1, $0))) } ?? 0
+        t.part
     }
 
     private func paint(_ t: Timed) -> Color { Paint.color(s.shade(area: t.area, preset: t.preset)) }

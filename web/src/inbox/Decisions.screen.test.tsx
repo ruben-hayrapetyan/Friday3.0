@@ -84,12 +84,16 @@ describe("planned time Friday can't account for", () => {
   })
 })
 
+// The report is late by itself or beside what the plan leaves late with it (25 Dec: the sample's homework due Friday, with
+// the new planner): one message, which names it either way.
+const REPORT = /Huge report will be late|things will be late.*Huge report/
+
 describe("what only you can decide", () => {
   it("says what will be late, and offers what can be done", { timeout: 90_000 }, async () => {
     await friday.c("add", { title: "Huge report", preset: "Assignment", duration_min: 1500, due: `${day(1)}T09:00` })
     await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late")).toBe(true), { timeout: 60_000, interval: 500 })
     const { user } = await openInbox()
-    const late = await findRow("Huge report will be late")
+    const late = await findRow(REPORT)
     expect(late.textContent).toContain("Decide")
     // what only you can decide comes first
     expect(rows()[0]).toBe(late)
@@ -102,17 +106,20 @@ describe("what only you can decide", () => {
 
   it("leaves late work late", async () => {
     const { user } = await openInbox()
-    await user.click(await findRow("Huge report will be late"))
+    const asked = (await decisions()).find((d) => d.kind === "late")?.items?.map((i) => i.item_id)
+    expect(asked?.length).toBeGreaterThan(0)
+    await user.click(await findRow(REPORT))
     await user.click(await screen.findByRole("button", { name: "Leave it late" }))
     const sent = await waitForSent("late_accept")
-    expect((sent.body as { item_ids: number[] }).item_ids).toHaveLength(1)
-    await gone("Huge report will be late")
+    expect((sent.body as { item_ids: number[] }).item_ids).toEqual(asked) // each it names, no other
+    await gone(REPORT)
     await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late")).toBe(false))
   })
 
   it("opens a late task from its decision", { timeout: 90_000 }, async () => {
-    await friday.c("add", { title: "Another huge report", preset: "Assignment", duration_min: 1800, due: `${day(1)}T10:00` })
-    await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late")).toBe(true), { timeout: 60_000, interval: 500 })
+    const made = await friday.c<{ result: { item: { id: number } } }>("add", { title: "Another huge report", preset: "Assignment", duration_min: 1800, due: `${day(1)}T10:00` })
+    const { id } = made.result.item // its own lateness, whatever else is late already
+    await waitFor(async () => expect((await decisions()).some((d) => d.kind === "late" && d.items?.some((i) => i.item_id === id))).toBe(true), { timeout: 60_000, interval: 500 })
     const { user } = await openInbox()
     await user.click(await findRow(/will be late/))
     const inIt = () => screen.queryAllByRole("button", { name: /Another huge report/ }).find((b) => !rows().includes(b)) // its row may name it too

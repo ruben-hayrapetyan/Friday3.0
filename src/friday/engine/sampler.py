@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from friday.engine.chain import run_chain, sample_deltas, tabu
+from friday.engine.chain import TO_THE_END, run_chain, sample_deltas, tabu
 from friday.engine.compile import Compiled
 from friday.engine.kernel import N_MOVES, init_state, move_cumulative, new_state, protected_items
 from friday.engine.moves import touched_items
@@ -29,6 +29,9 @@ CALIBRATION_MOVES = 1500
 TABU_SHARE, TABU_CANDIDATES, TABU_TENURE = 0.2, 25, 8
 STRICT_WELLBEING_SHARE = 0.35  # the research's split for strictly tiered annealing
 LEXPOLISH_SEARCH_SHARE = 0.6
+# Searches side by side for a plan, best kept: the same on every computer, so its cores decide how long a plan takes and
+# never what it is (change 6; it was the cores less one).
+CHAINS = 8
 
 
 @dataclass(frozen=True)
@@ -75,11 +78,8 @@ def performance_cores() -> int:
     return os.cpu_count() or 1
 
 
-def default_chains() -> int:
-    """Performance cores − 1, so a plan depends on the Mac (C90: GitHub's 2-CPU machines ran 1 chain and planned
-    worse than any Mac would). FRIDAY_CHAINS fixes the number: the tests set 3, the fewest an Apple-silicon Mac gets."""
-    if fixed := os.environ.get("FRIDAY_CHAINS", "").strip():
-        return max(1, int(fixed))
+def threads_free() -> int:
+    """How many searches run at once: one performance core stays free for the rest of the computer."""
     return max(1, performance_cores() - 1)
 
 
@@ -166,6 +166,7 @@ def run_one_chain(
             stats,
             best_info,
             cancel,
+            TO_THE_END,
         )
         if tabu_steps and not cancel[0]:
             tabu(
@@ -236,8 +237,21 @@ def anneal(
             outcomes = list(pool.map(run, range(total)))
     else:
         outcomes = [run(index) for index in range(total)]
-    least = min(outcomes, key=lambda o: (o.stage_values[0], o.besides_late))
-    return sorted(outcomes, key=lambda o: (not as_little_late(o, least), o.stage_values[1:], o.stage_values, o.index))
+    return best_first(outcomes)
+
+
+def best_first(outcomes: list[ChainOutcome]) -> list[ChainOutcome]:
+    least = least_late(outcomes)
+    return sorted(outcomes, key=lambda o: (rank(o, least), o.index))
+
+
+def least_late(outcomes: list[ChainOutcome]) -> ChainOutcome:
+    return min(outcomes, key=lambda o: (o.stage_values[0], o.besides_late))
+
+
+def rank(o: ChainOutcome, least: ChainOutcome) -> tuple[bool, tuple[int, ...], tuple[int, ...]]:
+    """How good a chain's plan is, lower better, beside the least late there is."""
+    return not as_little_late(o, least), o.stage_values[1:], o.stage_values
 
 
 def as_little_late(o: ChainOutcome, least: ChainOutcome) -> bool:
@@ -274,6 +288,23 @@ def sample(
     best, stats, info = start.copy(), np.zeros((N_MOVES, 3), dtype=np.int64), np.full(3, np.inf)
     cap, cancel = np.full(3, -1, dtype=np.int64), np.zeros(1, dtype=np.int64)
     run_chain(
-        c.m, st, protected, SAMPLE_WEIGHTS, cap, cumulative, *work, steps, t, t, 1, 0.0, seed, best, stats, info, cancel
+        c.m,
+        st,
+        protected,
+        SAMPLE_WEIGHTS,
+        cap,
+        cumulative,
+        *work,
+        steps,
+        t,
+        t,
+        1,
+        0.0,
+        seed,
+        best,
+        stats,
+        info,
+        cancel,
+        TO_THE_END,
     )
     return st.owner.copy()

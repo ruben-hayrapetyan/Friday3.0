@@ -95,7 +95,7 @@ class Sample:
         self.base = f"http://127.0.0.1:{port}"
         dist = os.environ.get("FRIDAY_WEB_DIST", str(REPO / "web/dist"))
         env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-        env |= {"FRIDAY_CHAINS": "3", "FRIDAY_FIXED_EFFORT": "1", "FRIDAY_WEB_DIST": dist}
+        env |= {"FRIDAY_FIXED_EFFORT": "1", "FRIDAY_WEB_DIST": dist}
         cmd = ["uv", "run", "--quiet", "fridayd", "--data-dir", self.folder, "demo"]
         cmd += ["--case", self.case, "--port", str(port)]
         if self.lived:

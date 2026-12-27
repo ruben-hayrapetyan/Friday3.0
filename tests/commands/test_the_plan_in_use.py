@@ -317,6 +317,20 @@ def test_the_lock_behind_late_work_is_found_among_many(app: App) -> None:
     assert [c["title"] for c in plan.get("conflicts", [])] == ["Reading day"]
 
 
+def test_a_lock_that_makes_work_late_whatever_the_plan_is_still_asked_about(app: App) -> None:
+    """Work late whatever the plan counts a tenth beside work that needn't be (25 Dec). With the lock both of these are;
+    without it only one is late, by less, at its whole price: weighed so, letting go looked worse than the lock."""
+    first = add(app, "Lab report", 5 * 60, due="2026-10-19T20:00", firmness="hard", shape="split")
+    second = add(app, "Problem set", 5 * 60, due="2026-10-19T20:00", firmness="hard", shape="split")
+    add(app, "Worksheet", 60, due="2026-10-23T20:00", firmness="hard")
+    reading = add(app, "Reading day", 9 * 60, due="2026-10-30T17:00", shape="split")
+    app.do("pin", id=reading, start="2026-10-19T10:00", end="2026-10-19T19:00", kind="locked")
+    replan(app.conn, app.now_utc)
+    plan = json.loads(current_plan(app.conn)["report"])
+    assert plan["late_hours"].keys() == {str(first), str(second)}
+    assert [c["title"] for c in plan.get("conflicts", [])] == ["Reading day"]
+
+
 # --- before Friday is set up -----------------------------------------------------------------------------------------
 
 

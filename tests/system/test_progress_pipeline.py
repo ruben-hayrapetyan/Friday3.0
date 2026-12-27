@@ -162,6 +162,28 @@ def test_progress_said_again_replaces_what_was_said_and_all_of_it_leaves_nothing
     assert item(friday, task["id"])["done_min"] == 0
 
 
+def test_a_length_of_fridays_grows_with_the_work_and_the_plan_holds_whats_left(friday: Friday) -> None:
+    """24 Dec, change 7: past Friday's guess the plan held nothing more of it, though it wasn't done."""
+    due = local(now() + timedelta(days=10))
+    typed = friday.q("parse", text="microeconomics problem set 7")["guess"]
+    task = friday.c("add", text="microeconomics problem set 7", due=due)["item"]
+    assert (task["length_by"], task["duration_min"]) == ("friday", typed["minutes"])  # as it said while you typed
+    assert task["length_range"] == typed["detail"]["range"]
+    begun = at(12)
+    friday.c("log", id=task["id"], start=local(begun), end=local(begun + timedelta(minutes=typed["minutes"])))
+    past = item(friday, task["id"])
+    assert past["timed_min"] == past["done_min"] == typed["minutes"] and past["remaining_min"] >= 15
+    assert past["duration_min"] == past["done_min"] + past["remaining_min"]
+    assert friday.until(lambda: planned_ahead(friday, task["id"]) == past["remaining_min"])
+    friday.c("progress", id=task["id"], share=0.5)
+    half = item(friday, task["id"])
+    assert half["share"] == 0.5
+    # half of it took the whole guess, so about as much again is left
+    assert 0.5 * typed["minutes"] <= half["remaining_min"] <= 1.5 * typed["minutes"]
+    assert half["duration_min"] == half["done_min"] + half["remaining_min"]
+    assert friday.until(lambda: planned_ahead(friday, task["id"]) == half["remaining_min"])
+
+
 def test_progress_outside_nothing_to_all_or_of_nothing_is_refused(friday: Friday) -> None:
     task = friday.c("add", title="Budget sheet", duration_min=60, due=local(now() + timedelta(days=10)))["item"]
     for share in (-0.1, 1.5):

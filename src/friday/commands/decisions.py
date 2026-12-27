@@ -65,6 +65,19 @@ def decisions(ctx: Ctx, report: dict, late: list[LateItem]) -> list[Decision]:
                 hours=c["extra_late_hours"],
             )
         )
+    from friday.commands.length_question import length_question  # noqa: PLC0415 (it builds on conflicts, as below)
+
+    for c in length_question(ctx, report):
+        out.append(
+            Decision(
+                key=c.key,
+                kind="length",
+                title=c.title,
+                detail=c.detail,
+                item_id=int(c.key.removeprefix("length:")),
+                options=[DecisionOption(id=o.id, label=o.label, detail=o.detail) for o in c.options],
+            )
+        )
     from friday.commands.vacations import break_decisions  # noqa: PLC0415 (vacations reads the plan's days)
 
     out.extend(break_decisions(ctx))

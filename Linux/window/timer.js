@@ -23,14 +23,14 @@ export function estimate(item) {
 /** What you're timing, for what Friday answered (`was`: before that), as the Mac's MenuBarTimer.look; null for nothing.
  * Its item not answered, its estimate is as before (24 Dec, the audit: the menu said "Timing", the ring fell to empty). */
 export function timed(status, item, was) {
-  const { timer, alongside } = status
+  const { timer, alongside = [] } = status
   if (!timer) return null
   const same = was?.id === timer.item_id ? was : null
   return {
     id: timer.item_id,
     title: timer.title ?? item?.title ?? same?.title ?? "Timing",
     seconds: timer.elapsed_s,
-    more: alongside?.length ?? 0,
+    others: alongside.map((t) => ({ id: t.item_id, title: t.title ?? "Timing", seconds: t.elapsed_s })).reverse(), // the one started last first
     done: item ? item.done_min ?? 0 : same?.done ?? 0,
     length: item ? estimate(item) : same?.length ?? null,
   }
@@ -39,18 +39,27 @@ export function timed(status, item, was) {
 /** How far along: what was done before and this sitting, over the estimate; past 1, over it. */
 export const fraction = (before, seconds, length) => (length ? (before * 60 + Math.max(0, seconds)) / (length * 60) : null)
 
+const named = ({ title, seconds }) => `${short(title)} · ${long(seconds)}`
+
 /** The menu's first line: what you're timing, else what's on now, else what's next (`today` is the local date). */
 export function firstLine({ timing, now, next, clock = "12h", today = "", off = false }) {
   if (off) return "Friday isn't running"
-  if (timing) return `${short(timing.title)} · ${long(timing.seconds)}${timing.more ? ` +${timing.more}` : ""}` // more timed beside it, as the page's pill
+  if (timing) return named(timing)
   if (now) return `Now: ${short(now.title)} · until ${time(now.end, clock)}`
   if (!next) return "Nothing planned next"
   return `Next: ${short(next.title)} · ${timeFrom(today, next.start, clock)}`
 }
 
-/** What the menu can do to the timer, and what each asks of the server: for the one the menu names, not whichever was
- * started last (23 Dec, the audit: one started on your phone moments before was stopped and marked done instead). */
-export const timerActs = (timing) => (timing ? [{ label: "Pause", send: { id: timing.id } }, { label: "Done", send: { id: timing.id, done: true } }] : [])
+/** All that's timed, the menu's first line first: what each is called there, what can be done to it, and what that asks of
+ * the server. For the one it's under, not whichever was started last (23 Dec, the audit: one started on your phone moments
+ * before was stopped and marked done instead; 27 Dec, a user, timing several at once: "you should be able to choose").
+ * Their minutes turn as the first's does: the menu is built again then, which closes it under your pointer. */
+export function timers(timing) {
+  if (!timing) return []
+  const into = Math.max(0, timing.seconds) % 60
+  const others = (timing.others ?? []).map((t) => ({ ...t, seconds: t.seconds - into }))
+  return [timing, ...others].map((t) => ({ name: named(t), acts: [{ label: "Pause", send: { id: t.id } }, { label: "Done", send: { id: t.id, done: true } }] }))
+}
 
 /** What waits in the Inbox, as the notifications tell it (the `notifications` query): so the dot is there whenever
  * something was told, and gone once it's answered. */

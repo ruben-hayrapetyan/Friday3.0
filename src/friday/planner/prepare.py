@@ -10,7 +10,7 @@ from friday.core.pace import DayScales, dials_on, scales
 from friday.core.settings import minutes_of
 from friday.core.time import UNIT_MIN, WEEKDAYS, format_utc, parse_utc, planning_date, planning_day_start_utc, to_local
 from friday.planner.build import BuildInput, Dependency, Pin, Spacing, cap_hours_on, night_times
-from friday.planner.progress import recorded_minutes, remaining_minutes, slid_since
+from friday.planner.progress import NOTHING, done_of, fridays, left_of, recorded_minutes, remaining_minutes, slid_since
 from friday.planner.snapshot import BlockRow, Snapshot
 from friday.planner.spacing import LastDone, brought_closer, let_go_of, over_of, spaced, still_late
 from friday.planner.timed import is_sitting, recorded_spans, timed_over, uncovered, with_running
@@ -126,6 +126,42 @@ def assumed_blocks(snapshot: Snapshot) -> list[BlockRow]:
     return out
 
 
+def not_recorded(snapshot: Snapshot) -> list[tuple[int, int, bool, bool]]:
+    """What counts as done of an item beside its progress rows: its minutes, whether it was today's (an earlier day's
+    assumed block counts in all, not toward today's work), and whether it's being timed or only taken as done."""
+    this_day = today(snapshot)
+    extra = [
+        (b.item_id, b.end_utc - b.start_utc, day_of(snapshot, b.start_utc) == this_day, False)
+        for b in assumed_blocks(snapshot)
+    ]
+    for item_id, since in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])):
+        # alongside too: its time is being done; what of it is recorded already counts once, as when it stops. One on
+        # since the evening before is that day's (24 Dec, the audit: left on overnight, at 8am it had used up the day's
+        # limit)
+        ran = uncovered(since, snapshot.now_utc, recorded_spans(snapshot.progress.get(item_id, ())))
+        extra.append((item_id, sum(hi - lo for lo, hi in ran), day_of(snapshot, since) == this_day, True))
+    return extra
+
+
+def as_it_stands(snapshot: Snapshot) -> Snapshot:
+    """The snapshot with each length of Friday's under way as long as it looks now, from the time so far and how much
+    is done (`progress.stand`): the plan gives it what its details say is left, and past its guess it's still planned
+    (24 Dec, change 7: it left the plan with the work still open). The rest of the planner takes what's done off it."""
+    done = {item_id: done_of(found) for item_id, found in snapshot.progress.items()}
+    for item_id, minutes, _, timed in not_recorded(snapshot):
+        so_far = done.get(item_id, NOTHING)
+        done[item_id] = so_far.worked(minutes) if timed else so_far.taken_as_done(minutes)
+
+    def now(item: Item) -> Item:
+        so_far = done.get(item.id or 0)
+        if so_far is None or so_far.minutes == so_far.timed == 0 or not fridays(item):
+            return item
+        left = left_of(item, so_far) or 0
+        return dataclasses.replace(item, duration_units=left // UNIT_MIN + so_far.minutes // UNIT_MIN)
+
+    return dataclasses.replace(snapshot, items=tuple(now(i) for i in snapshot.items))
+
+
 def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]]:
     """Minutes done per item, in all and today: recorded rows, assumed blocks and the running timers."""
     total = {item_id: recorded_minutes(list(found)) for item_id, found in snapshot.progress.items()}
@@ -134,18 +170,7 @@ def progress_minutes(snapshot: Snapshot) -> tuple[dict[int, int], dict[int, int]
     for item_id, found in snapshot.progress.items():
         today_rows = [r for r in found if r["start_utc"] and day_of(snapshot, parse_utc(r["start_utc"])) == this_day]
         on_today[item_id] = sum(r["minutes"] for r in today_rows)
-    # Each with whether it was today's: an earlier day's assumed block counts in all, not toward today's work.
-    extra = [
-        (b.item_id, b.end_utc - b.start_utc, day_of(snapshot, b.start_utc) == this_day)
-        for b in assumed_blocks(snapshot)
-    ]
-    for item_id, since in (*snapshot.alongside, *([snapshot.timer] if snapshot.timer else [])):
-        # alongside too: its time is being done; what of it is recorded already counts once, as when it stops. One on
-        # since the evening before is that day's (24 Dec, the audit: left on overnight, at 8am it had used up the day's
-        # limit)
-        ran = uncovered(since, snapshot.now_utc, recorded_spans(snapshot.progress.get(item_id, ())))
-        extra.append((item_id, sum(hi - lo for lo, hi in ran), day_of(snapshot, since) == this_day))
-    for item_id, minutes, todays in extra:
+    for item_id, minutes, todays, _ in not_recorded(snapshot):
         total[item_id] = total.get(item_id, 0) + minutes
         if todays:
             on_today[item_id] = on_today.get(item_id, 0) + minutes

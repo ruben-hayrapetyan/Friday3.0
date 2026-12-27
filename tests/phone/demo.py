@@ -42,7 +42,7 @@ TEST_KEYS = {"MICROSOFT_CLIENT_ID": "test-microsoft-id", "SLACK_CLIENT_ID": "tes
 
 def sample_env() -> dict[str, str]:
     """The screen tests' environment (web/scripts/sample-env.mjs): the same Friday on any machine, none of yours."""
-    env = {**os.environ, "FRIDAY_CHAINS": "3", "FRIDAY_FIXED_EFFORT": "1", "FRIDAY_CODEX": "none",
+    env = {**os.environ, "FRIDAY_FIXED_EFFORT": "1", "FRIDAY_CODEX": "none",
            "FRIDAY_GEMINI": "none", "OLLAMA_HOST": "127.0.0.1:9",
            "FRIDAY_CLAUDE": str(ROOT / "web" / "scripts" / "stand-in" / "claude"),
            **{f"FRIDAY_{k}": v for k, v in TEST_KEYS.items()}}  # fmt: skip

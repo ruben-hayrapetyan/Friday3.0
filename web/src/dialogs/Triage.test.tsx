@@ -71,6 +71,25 @@ describe("how late, in the words the rest of Friday uses", () => {
   })
 })
 
+describe("whether any plan could do better", () => {
+  const PROVEN = "No plan can make this less late. Something has to give."
+
+  it("says so once it's proven", async () => {
+    await open({ triage: triage({ "Lab report": 5 }, [option("Move Club", 3)], { no_less_late: true }) })
+    expect(await screen.findByText(PROVEN)).toBeTruthy()
+  })
+
+  it("says nothing when it can't be told, or with nothing late", async () => {
+    await open({ triage: triage({ "Lab report": 5 }, [option("Move Club", 3)]) })
+    await screen.findByText("Lab report won’t make it")
+    expect(dialog().queryByText(/No plan can/)).toBeNull()
+    cleanup()
+    await open({ triage: triage({}, [], { no_less_late: true }) })
+    await screen.findByText("Everything fits")
+    expect(dialog().queryByText(/No plan can/)).toBeNull()
+  })
+})
+
 describe("everything late is there, and nothing fits that doesn't", () => {
   it("two of one title are two things", async () => {
     await open({ triage: triage({ Reading: 5 }, [option("Move Club", 3)], { late_ids: [1, 2], late_items: [item(1, "Reading", 2), item(2, "Reading", 3)] }) })

@@ -60,7 +60,7 @@ def test_reference_rules_match_the_design() -> None:
         ("time", {"timezone": "Mars/Olympus"}, "time.timezone"),
         ("time", {"horizon": 14}, "time.horizon"),
         ("engine", {"stage_policy": "fastest"}, "engine.stage_policy"),
-        ("engine", {"move_weights": {"shift": 1}}, "engine.move_weights"),
+        ("engine", {"move_weights": {"sprint": 1}}, "engine.move_weights"),
         ("daily_cap", {"mon": 10}, "daily_cap"),
         ("energy_map", [[0] * 48] * 6, "energy_map"),
         ("rules", [{"type": "quota", "name": "q", "weight": -1}], "rules.0.weight"),

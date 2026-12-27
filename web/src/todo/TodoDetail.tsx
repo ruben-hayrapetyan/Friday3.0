@@ -20,7 +20,8 @@ import { usePresets } from "./AddBox"
 import { useHowFar } from "./HowFar"
 import { progress } from "./groups"
 import { fadingSaid, whyLate } from "./fading"
-import { lengthWords } from "./lengthWords"
+import { LengthTrack } from "./LengthTrack"
+import { howFar as farAlong, lengthRange, lengthWords } from "./lengthWords"
 import { LogWork } from "./LogWork"
 import { DuePicker, LengthPicker, LengthStepper, ListPicker } from "./Pickers"
 import { dockRoom } from "@/now/dockRoom"
@@ -152,8 +153,10 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
   const timedNow = status?.timer?.item_id === id || !!status?.alongside?.some((t) => t.item_id === id)
   const starting = startWords(other, !!item.done_min, "Start now")
   const toggle = (k: typeof pick) => setPick(pick === k ? null : k)
-  const length = item.duration_min
-  const whose = lengthWords(item, detail.guess)
+  const length = shown.duration_min // with the sitting under way, as the mark, the words and what's left have it
+  const whose = lengthWords(shown, detail.guess)
+  const track = lengthRange(shown, detail.guess)
+  const far = farAlong(shown)
   // The same each way here; an item given different times before and after shows neither chip.
   const travel = (item.buffer_before_min ?? 0) === (item.buffer_after_min ?? 0) ? item.buffer_before_min ?? 0 : null
   const button = (k: typeof pick, content: React.ReactNode) => (
@@ -186,10 +189,11 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
         <Close onClose={onClose} />
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        <div className="tnum" style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-          <span style={{ color: "var(--color-neutral-300)" }}>{p.text}</span>
-          <span style={{ display: "flex", gap: 8, color: "var(--color-neutral-500)" }}>
-            {shown.remaining_min != null ? `${dur(shown.remaining_min)} left${shown.done_min ? ` · ${dur(shown.done_min)} done` : ""}` : ""}
+        {/* two lines where they don't fit on one, never a piece broken in two (25 Dec) */}
+        <div className="tnum" style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: "2px 8px", fontSize: 12 }}>
+          <span style={{ whiteSpace: "nowrap", color: "var(--color-neutral-300)" }}>{far?.done ?? p.text}</span>
+          <span style={{ display: "flex", gap: 8, whiteSpace: "nowrap", color: "var(--color-neutral-500)" }}>
+            {far ? far.timed : shown.remaining_min != null ? `${dur(shown.remaining_min)} left${shown.done_min ? ` · ${dur(shown.done_min)} done` : ""}` : ""}
             {!isDone && (
               <button className="fr-link" onClick={() => setLogging(!logging)} title="Time you worked on it without the timer" style={{ fontSize: 12 }}>
                 Log time
@@ -231,6 +235,11 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
             <div style={{ height: "100%", width: `${p.pct}%`, background: color(item.area, item.preset) }} />
           </div>
         </div>
+        {far && (
+          <span className="tnum" data-left style={{ fontSize: 12, color: "var(--color-neutral-300)", textWrap: "pretty" }}>
+            {far.left}
+          </span>
+        )}
         {logging && <LogWork itemId={item.id} title={item.title} today={today} now={fromMin(minute)} onDone={() => setLogging(false)} />}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "96px minmax(0,1fr)", gap: "12px 14px", alignItems: "center" }}>
@@ -314,7 +323,8 @@ export function TodoDetail({ id, onClose }: { id: number; onClose: () => void })
           </button>
         </div>
         {length && whose.length > 0 && (
-          <span className="fr-kicker" data-length-by={item.length_by} style={{ gridColumn: "2" }}>
+          <span className="fr-kicker" data-length-by={item.length_by} style={{ gridColumn: "2", lineHeight: 1.45 }}>
+            {track && <LengthTrack {...track} />}
             <b style={{ fontWeight: 600, color: "var(--color-neutral-300)" }}>{whose[0]}</b>
             {whose.slice(1).map((sentence) => ` ${sentence}`)}
           </span>

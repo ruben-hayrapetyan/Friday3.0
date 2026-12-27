@@ -6,6 +6,7 @@ import type { Block, Item } from "@/api/client"
 import { dur } from "@/lib/format"
 import { nextBlocks, nextOccurrences, SECTIONS, sectionOf, stepsTogether } from "@/lib/todo"
 import { toMin } from "@/lib/time"
+import { fridays } from "@/lib/whatsLeft"
 
 export type GroupBy = "When" | "Tag" | "Kind"
 export type SortBy = "Next up" | "Due date" | "Length" | "Title"
@@ -75,6 +76,8 @@ export function progress(item: Item): { pct: number; text: string } {
   const total = done + (item.remaining_min ?? 0)
   if (!total) return { pct: 0, text: "No length yet" }
   if (!done) return { pct: 0, text: `${dur(total)} to do` }
+  // as much as you said, whatever the time so far is of the time in all (24 Dec, change 7: half done, drawn 56%)
+  if (item.share != null && fridays(item)) return { pct: Math.round(item.share * 100), text: `${Math.round(item.share * 100)}% done` }
   return { pct: Math.round((done / total) * 100), text: `${dur(done)} of ${dur(total)}` }
 }
 

@@ -21,7 +21,7 @@ from friday.api.commands import (
     WhyOut,
 )
 from friday.api.types import ChangeOut, Empty
-from friday.commands.decisions import asked_late
+from friday.commands.decisions import asked_late, spoken
 from friday.commands.fields import require_item
 from friday.commands.owners import hours_by_name, shown
 from friday.commands.progress import parse_block_key
@@ -31,14 +31,16 @@ from friday.commands.rules import readings, words
 from friday.commands.timer import running
 from friday.core.dates import moment_words
 from friday.core.db import one, rows
-from friday.core.items import FieldError
+from friday.core.items import FieldError, Item
 from friday.core.settings import validate_value
-from friday.core.time import clock_time, format_utc, parse_utc, planning_date, to_local
+from friday.core.time import UNIT_MIN, clock_time, format_utc, parse_utc, planning_date, to_local
 from friday.engine.rules import RULE_TYPES, build_rules
+from friday.planner.build import spare_of
 from friday.planner.holds import all_given
+from friday.planner.progress import minutes_by_item
 from friday.planner.snapshot import gone_to_titles, take_snapshot
 from friday.planner.spacing import Closer, closer_words
-from friday.planner.store import current_plan, kv_get, load_item
+from friday.planner.store import current_plan, generation, kv_get, load_item
 from friday.planner.views import UnderWay, change_list, help_until, why_not_view
 from friday.planner.views import lighten as run_lighten
 from friday.planner.views import preview_weights as run_preview
@@ -84,6 +86,7 @@ ITS_OWN = {
     "pin_hold": "Keeping work where you pinned it",
     "meal_window": "Keeping meals near their usual times",
     "project_pace": "Keeping to a project's pace",
+    "room_to_run_over": "Room before its deadline, in case it takes longer",
     "break_days": "Keeping a break free of what it pauses",
 }
 
@@ -115,6 +118,8 @@ def sentence(ctx: Ctx, block: dict[str, Any], costs: dict[str, int]) -> str:
             parts.append(f"{due}; the plan finishes it about {late_by(late)} after it's due")
         else:
             parts.append(f"{due}; {room(slack)}" if slack is not None else due)
+            if item.firmness == "hard" and (longer := may_take_longer(ctx, item, block["plan_id"])):
+                parts.append(longer)
     start, end = block["start_utc"], block["end_utc"]
     pinned = one(
         ctx.conn, "SELECT kind FROM pins WHERE item_id = ? AND start_utc < ? AND end_utc > ?", [item.id, end, start]
@@ -152,6 +157,18 @@ def late_by(hours: float) -> str:
     m = max(15, round(hours * 60 / 15) * 15)
     h, r = divmod(m, 60)
     return f"{h}h {r}m" if h and r else f"{h}h" if h else f"{r}m"
+
+
+def may_take_longer(ctx: Ctx, item: Item, plan_id: int) -> str | None:
+    """When the plan has it done, and how much longer it may well take (24 Dec, change 7): why it's planned early."""
+    more = spare_of(item, minutes_by_item(ctx.conn, ctx.user_id).get(item.id or 0, 0) // UNIT_MIN)
+    last = one(
+        ctx.conn, "SELECT max(end_utc) AS done FROM blocks WHERE plan_id = ? AND item_id = ?", [plan_id, item.id]
+    )
+    if not more or last is None:
+        return None
+    done = moment_words(to_local(parse_utc(last["done"]), ctx.tz))
+    return f"Planned to be done by {done}: it could take {spoken(more * UNIT_MIN / 60)} more"
 
 
 def room(slack_min: int) -> str:
@@ -296,7 +313,8 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
     # late now is the plan's, as the Plan page says it; each option is still tried on a quick copy (24 Nov, the
     # agreement check: Triage's own quick plan listed work late the plan didn't)
     saved = current_plan(ctx.conn, ctx.user_id)
-    items, slipped = late_work(ctx, saved, json.loads(saved["report"]) if saved else {})
+    report = json.loads(saved["report"]) if saved else {}
+    items, slipped = late_work(ctx, saved, report)
     late = {i.item_id: i.hours for i in items}
     # Also what sends you here without being late itself (23 Dec, the audit: "See options" on a reading with no room
     # before its due opened "Everything fits. Nothing is going late."): the Plan page's note, the Inbox's question.
@@ -306,6 +324,9 @@ def triage(ctx: Ctx, inp: Empty) -> TriageOut:
         late=hours_by_name(ctx, late),
         late_ids=list(late),
         late_items=items,
+        # of the plan as things stand: with something changed since, another plan may be less late
+        no_less_late=bool(items and saved and report.get("no_less_late"))
+        and saved["generation"] == generation(ctx.conn, ctx.user_id),
         slipping=[*slipped, *held_up],
         events=pickable_events(ctx, snapshot, late),
         options=[

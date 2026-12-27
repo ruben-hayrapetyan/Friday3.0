@@ -205,11 +205,16 @@ export async function press(page, combo) {
 
 let loads = 0
 
+/** In the page: Friday says something where it goes (index.html's #root), past the empty screen of its first question. */
+export const DRAWN = `!!document.getElementById("root")?.textContent.trim()`
+
 /** A fresh load of `route`, with nothing kept from the last state (a hash alone wouldn't reload the page). */
 export async function go(page, base, route) {
   await load(page, "about:blank") // the last page's questions to the server stop here, not left running
   await page("Storage.clearDataForOrigin", { origin: base, storageTypes: "local_storage,session_storage" })
   await load(page, `${base}/?look=${++loads}#${route}`)
+  // Loaded isn't drawn: on a busy machine nothing heard the first key pressed, its first question to the server not answered yet (25 Dec)
+  if (!(await until(page, DRAWN))) throw new Error(`${base}${route} was never drawn`)
   await evaluate(page, SETTLE)
 }
 

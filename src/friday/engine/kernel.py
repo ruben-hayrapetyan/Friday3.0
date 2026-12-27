@@ -1,6 +1,7 @@
 """The numba kernel: plan state, exact incremental energy and wall checks (DESIGN §11.3–11.5).
 
-The 11 moves live in `moves.py` and the chain that proposes and accepts them in `chain.py`.
+The 11 small moves live in `moves.py`, the big one in `remake.py`, and the chain that proposes and accepts them in
+`chain.py`.
 
 State, all arrays mutated in place:
   owner[s]              item index or −1 (W1 holds by construction)
@@ -13,6 +14,8 @@ State, all arrays mutated in place:
   item_violations[i]    cached wall-violation count of item i, the same count `check()` gives
   log_slot, log_owner   every owner change of the current move, so it can be undone
   counters              [0] log length, [1] sum of item_violations
+  scratch               remake.py's: which items a big move has taken out
+  kept                  the plan and its totals before a big move, to put back in one go when it isn't taken
 
 This is flat array code for speed: the one place functions run long. Every move is built from `set_owner`
 calls, which keep all totals exact, and a move that breaks a wall is undone by the chain.
@@ -32,7 +35,7 @@ from friday.engine.compile import Model
 # Without numba's reference-counting runtime, helper calls are 10–15× cheaper (research report §5).
 kernel = njit(cache=True, nogil=True, _nrt=False)
 
-SHIFT, SWAP, GROW, SHRINK, TRANSFER, SPLIT, MERGE, FAR_SHIFT, INSERT, DROP, EJECT = range(11)
+SHIFT, SWAP, GROW, SHRINK, TRANSFER, SPLIT, MERGE, FAR_SHIFT, INSERT, DROP, EJECT, REMAKE = range(12)
 MOVE_NAMES = (
     "shift",
     "swap",
@@ -45,11 +48,21 @@ MOVE_NAMES = (
     "insert",
     "drop",
     "eject",
+    "remake",
 )
 N_MOVES = len(MOVE_NAMES)
 BESIDES_LATE = 3  # the row of `price` and `over_cost` after the three stages (compile.py)
 LOG_SIZE = 4096
 CANCEL_EVERY = 50_000
+
+
+class Kept(NamedTuple):
+    owner: np.ndarray
+    placed: np.ndarray
+    measure_value: np.ndarray
+    group_count: np.ndarray
+    besides_late: np.ndarray
+    day_units: np.ndarray
 
 
 class State(NamedTuple):
@@ -64,6 +77,8 @@ class State(NamedTuple):
     log_slot: np.ndarray
     log_owner: np.ndarray
     counters: np.ndarray
+    scratch: np.ndarray
+    kept: Kept
 
 
 def new_state(M: Model) -> State:
@@ -76,9 +91,18 @@ def new_state(M: Model) -> State:
         np.zeros(1, dtype=np.int64),
         np.zeros(M.D, dtype=np.int64),
         np.zeros(M.I, dtype=np.int64),
-        np.zeros(LOG_SIZE, dtype=np.int64),
-        np.zeros(LOG_SIZE, dtype=np.int64),
+        np.zeros(max(LOG_SIZE, 4 * M.S), dtype=np.int64),  # a big move may clear and fill every slot
+        np.zeros(max(LOG_SIZE, 4 * M.S), dtype=np.int64),
         np.zeros(4, dtype=np.int64),
+        np.zeros((2, M.I + 2), dtype=np.int64),
+        Kept(
+            np.full(M.S, -1, dtype=np.int16),
+            np.zeros(M.I, dtype=np.int64),
+            np.zeros(M.M, dtype=np.int64),
+            np.zeros(M.G, dtype=np.int64),
+            np.zeros(1, dtype=np.int64),
+            np.zeros(M.D, dtype=np.int64),
+        ),
     )
 
 
@@ -242,6 +266,28 @@ def undo(M, st):
         set_owner(M, st, st.log_slot[n], st.log_owner[n])
         st.counters[0] = n
     st.counters[0] = 0
+
+
+@kernel
+def keep(st):
+    """Copy the plan and its totals before a big move, which sets a hundred slots: undoing them one at a time took a
+    hundred times as long as copying them all back (24 Dec). The stage values are the chain's to put back."""
+    copy_into(st.kept.owner, st.owner)
+    copy_into(st.kept.placed, st.placed)
+    copy_into(st.kept.measure_value, st.measure_value)
+    copy_into(st.kept.group_count, st.group_count)
+    copy_into(st.kept.besides_late, st.besides_late)
+    copy_into(st.kept.day_units, st.day_units)
+
+
+@kernel
+def put_back_kept(st):
+    copy_into(st.owner, st.kept.owner)
+    copy_into(st.placed, st.kept.placed)
+    copy_into(st.measure_value, st.kept.measure_value)
+    copy_into(st.group_count, st.kept.group_count)
+    copy_into(st.besides_late, st.kept.besides_late)
+    copy_into(st.day_units, st.kept.day_units)
 
 
 @kernel

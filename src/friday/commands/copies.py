@@ -98,6 +98,17 @@ def of_event(conn: sqlite3.Connection, raw_id: int) -> dict[int, int]:
     return {r["item_id"]: r["last"] for r in found if r["item_id"] is not None}
 
 
+def back_on_it(conn: sqlite3.Connection, raw_id: int) -> None:
+    """An event you opened again after it had gone from its calendar, there again now: it's read from it as before."""
+    tied = f"SELECT s.item_id FROM {ON_CALENDARS} WHERE s.status = 'accepted' AND s.item_id IS NOT NULL"
+    conn.execute(
+        "UPDATE suggestions SET status = 'accepted' WHERE raw_input_id = ? AND status = 'superseded' "
+        "AND command <> 'drop' AND item_id IN (SELECT id FROM items WHERE status = 'todo') "
+        f"AND item_id NOT IN ({tied})",
+        [raw_id],
+    )
+
+
 def escaped(text: str) -> str:
     """As LIKE takes it for itself: a Google time's id has a `_`."""
     return re.sub(r"([\\%_])", r"\\\1", text)

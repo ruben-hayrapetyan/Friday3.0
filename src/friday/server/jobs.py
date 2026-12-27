@@ -42,6 +42,7 @@ from friday.commands.refit import prepare_questions
 from friday.commands.registry import run
 from friday.commands.rules import find_clashes
 from friday.commands.series import DAY_START_MOVED
+from friday.commands.sizes import decide_again
 from friday.commands.unsent import NEEDS_OK, QUIET_MIN, failed_writes, waiting_writes, why_waiting
 from friday.core.db import connect, one
 from friday.core.items import FieldError
@@ -50,6 +51,7 @@ from friday.core.plain import SIGN_IN_GONE, kept, passing
 from friday.core.settings import VIEW_ONLY, minutes_of
 from friday.core.time import device_zone, format_utc, local_midnight, parse_utc, to_local, to_utc
 from friday.integrations import sync as integrations
+from friday.integrations.instructions import read_instructions
 from friday.planner.store import current_plan, kv_get, kv_set, load_settings
 from friday.server.config import apply_config
 from friday.server.events import Hub
@@ -336,6 +338,7 @@ def sync_sources(
     made = sync(conn, now_utc, user_id, folder=backups.parent, **SAMPLE_APIS)
     if made:
         log.info("sync: %d suggestions", made)
+    made += decide_again(conn, now_utc, user_id)  # a link's assignments whose descriptions say another size now
     away = [(c, mac, False) for c, mac in gone_calendars(conn, user_id)]  # gone from its account: no longer read
     back = [(c, mac, True) for c, mac in returned_calendars(conn, user_id)]  # and back in it: read again
     for calendar, mac, on in [*away, *back]:  # said in the history
@@ -375,6 +378,12 @@ def sync_integrations(
             supervisor.request(settings["planner"].debounce_s, reason="integrations")
     elif asked or read_shows(conn, user_id) != before:  # as sync_sources
         hub.publish("items.changed")
+    # What was read is in and told; then how much work it is, from its instructions, which may take its time (24 Dec)
+    said = read_instructions(conn, now_utc, user_id)
+    if decide_again(conn, now_utc, user_id) + said:
+        hub.publish("items.changed")
+        if supervisor is not None:
+            supervisor.request(settings["planner"].debounce_s, reason="integrations")
 
 
 def google_problem(conn: sqlite3.Connection, settings: dict[str, Any], folder: Path) -> str | None:

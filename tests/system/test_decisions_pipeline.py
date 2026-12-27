@@ -101,10 +101,14 @@ def test_left_late_stays_answered_when_more_is_added(friday: Friday, late: list[
 
 
 def test_one_answer_left_late_is_kept_and_new_late_work_is_asked_about(friday: Friday, late: list[int]) -> None:
+    answered = {i["item_id"] for i in friday.q("status")["late_items"]}
     slides = friday.c("add", title="slides", duration_min=90, firmness="hard", due=at(15))["item"]["id"]
     friday.until(lambda: slides in late_ids(friday))
-    assert late_ids(friday) == {slides}  # only the new one: the others were answered
-    friday.c("late_accept", item_ids=[slides])
+    # What's asked is what's newly late: the slides, and the draft or the report if theirs is the time the slides took
+    # (24 Dec: they need the same hours by the same time, so which of them was late before is the planner's to say).
+    asked_now = late_ids(friday)
+    assert not asked_now & answered and asked_now <= {slides, *late}
+    friday.c("late_accept", item_ids=sorted(asked_now))
     assert asked(friday, "late") == []
 
 
