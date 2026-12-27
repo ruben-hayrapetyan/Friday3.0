@@ -74,8 +74,16 @@ echo "friday: the server stopped: ImportError" >&2; exit "$(cat "{tmp_path}/wont
     laptop.mkdir()
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    (bin_ / "ssh").write_text(f'#!/bin/sh\ncd "{laptop}" && sh -c "$2"\n')
-    (bin_ / "scp").write_text(f'#!/bin/sh\nshift\ncp "$1" "{laptop}/${{2#*:}}"\n')
+    # a bad connection: a step named in drops-STEP fails that many times before it goes through
+    drops = f'''drops() {{
+  n="$(cat "{tmp_path}/drops-$1" 2>/dev/null || echo 0)"
+  [ "$n" -gt 0 ] && echo $((n - 1)) > "{tmp_path}/drops-$1"
+}}
+'''
+    (bin_ / "ssh").write_text(f'#!/bin/sh\n{drops}drops ssh && exit 255\ncd "{laptop}" && sh -c "$2"\n')
+    # one cut off leaves the part of the file that arrived
+    (bin_ / "scp").write_text(f'#!/bin/sh\n{drops}shift\nto="{laptop}/${{2#*:}}"\n'
+                              'drops scp && { printf half > "$to"; exit 1; }\ncp "$1" "$to"\n')  # fmt: skip
     calls = tmp_path / "apple.txt"  # each call to Apple's tools, one line each, in order
     log = f'echo "$(basename "$0") $*" >> "{calls}"'
     (bin_ / "security").write_text(f'#!/bin/sh\n{log}\n[ -f "{tmp_path}/no-certificate" ] || '
@@ -85,9 +93,11 @@ echo "friday: the server stopped: ImportError" >&2; exit "$(cat "{tmp_path}/wont
     # notarytool: a stored profile unless no-profile is there; Apple's verdict is the file verdict (Accepted)
     (bin_ / "xcrun").write_text(f"""#!/bin/sh
 {log}
-case "$1 $2" in
+{drops}case "$1 $2" in
   "notarytool history") [ ! -f "{tmp_path}/no-profile" ] ;;
-  "notarytool submit") v="$(cat "{tmp_path}/verdict" 2>/dev/null || echo Accepted)"
+  "stapler staple") drops staple && {{ echo "CloudKit query for the ticket failed: timed out."; exit 68; }}; true ;;
+  "notarytool submit") drops submit && {{ echo '{{"message": "The network connection was lost."}}'; exit 1; }}
+    v="$(cat "{tmp_path}/verdict" 2>/dev/null || echo Accepted)"
     printf '{{"id": "sub-1", "status": "%s"}}\\n' "$v" ;;
   "notarytool log") echo "The binary is not signed with a valid Developer ID certificate." ;;
 esac
@@ -141,7 +151,8 @@ def prepare(
     more: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess:
     env = {"PATH": f"{setup['bin']}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(setup["laptop"]),
-           "FRIDAY_PREPARE_APP": str(setup["app"]), "FRIDAY_RELEASE_HOST": "laptop"} | (extra or {})  # fmt: skip
+           "FRIDAY_PREPARE_APP": str(setup["app"]), "FRIDAY_RELEASE_HOST": "laptop",
+           "FRIDAY_PREPARE_BETWEEN": "0"} | (extra or {})  # fmt: skip
     script = str(setup["repo"] / "scripts" / "prepare-release.sh")
     return subprocess.run([script, version, str(notes or setup["notes"]), *more], env=env, capture_output=True,
                           text=True, timeout=300)  # fmt: skip
@@ -299,7 +310,39 @@ def test_a_version_apple_wont_notarize_isnt_sent_and_apple_s_reasons_are_shown(s
     assert done.returncode != 0 and "didn't notarize it (Invalid, submission sub-1)" in done.stderr
     assert "not signed with a valid Developer ID" in done.stderr  # notarytool's log of why
     assert not any(c.startswith("xcrun stapler") for c in apple_calls(setup))
+    # an answer, not a lost connection: asked for once
+    assert sum(c.startswith("xcrun notarytool submit") for c in apple_calls(setup)) == 1
     assert not (setup["laptop"] / "friday-releases").exists()
+
+
+# 27 Dec: 0.9.1.0 was built, had started here and was accepted by Apple when one lost connection, as the ticket was
+# fetched, threw all of it away, 25 minutes in.
+
+
+@pytest.mark.parametrize("step", ["submit", "staple", "ssh", "scp"])
+def test_a_step_over_a_bad_connection_is_tried_again(setup: dict[str, Path], step: str) -> None:
+    (setup["tmp"] / f"drops-{step}").write_text("2")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode == 0, done.stderr
+    assert done.stderr.count("trying again") == 2, done.stderr
+    folder = setup["laptop"] / "friday-releases" / "candidates" / "0.2.0.0"
+    waiting = json.loads((folder / "candidate.json").read_text())
+    assert waiting["sha256"] == hashlib.sha256((folder / "Friday-0.2.0.dmg").read_bytes()).hexdigest()
+    assert waiting["version"] == "0.2.0.0" and waiting["linux"]["sha256"]
+
+
+@pytest.mark.parametrize(("step", "said"), [
+    ("submit", "notarytool couldn't send it: {\"message\": \"The network connection was lost.\"}"),
+    ("staple", "the ticket couldn't be stapled to the disk image: CloudKit query for the ticket failed: timed out."),
+    ("ssh", "the laptop couldn't be reached"),
+    ("scp", "Friday-0.2.0.dmg couldn't be sent to the laptop"),
+])  # fmt: skip
+def test_one_that_never_goes_through_stops_it_and_says_why(setup: dict[str, Path], step: str, said: str) -> None:
+    (setup["tmp"] / f"drops-{step}").write_text("99")
+    done = prepare(setup, "0.2.0.0")
+    assert done.returncode != 0 and f"Not prepared: {said}" in done.stderr, done.stderr
+    assert (setup["tmp"] / f"drops-{step}").read_text().strip() == "89"  # ten tries
+    assert not list(setup["laptop"].rglob("candidate.json")), "the hub shows nothing of it"
 
 
 def test_a_named_certificate_and_profile_are_used_as_given(setup: dict[str, Path]) -> None:
