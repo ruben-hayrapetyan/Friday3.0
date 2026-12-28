@@ -30,12 +30,11 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
   const calendars = (mac ? onMac : google) ?? []
   const linux = useOnLinux()
   const [open, setOpen] = useState(false)
+  if (!calendars.length && IN_THE_APP) return <span className="fr-kicker">These appear once Friday on your Mac may read its calendars.</span>
   if (!calendars.length)
     return (
       <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-        {IN_THE_APP ? (
-          "These appear once Friday on your Mac may read its calendars."
-        ) : mac ? (
+        {mac ? (
           <>
             These appear once the Mac app runs and may read your calendars:{" "}
             <a className="fr-link" href={PRIVACY}>
