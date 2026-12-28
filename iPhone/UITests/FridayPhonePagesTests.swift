@@ -1,8 +1,7 @@
 import XCTest
 
-/// Projects & exams, Rules, Insights and Settings behind the eye (26 Dec, the user: "Behind the eye, top left. don't show
-/// this without a mac"): the Mac's own pages in the app, against the screen tests' Friday through the stand-in for iCloud
-/// and the Mac app's link. Run by tests/system/test_iphone_app.py, which checks afterwards that Friday on the Mac has
+/// Settings behind the eye (26 Dec, the user: "Behind the eye, top left. don't show this without a mac"): the Mac's own
+/// page in the app, against the screen tests' Friday through the stand-in for iCloud and the Mac app's link. Run by tests/system/test_iphone_app.py, which checks afterwards that Friday on the Mac has
 /// what was changed here.
 final class FridayPhonePagesTests: XCTestCase {
     let given = ProcessInfo.processInfo.environment
@@ -58,51 +57,35 @@ final class FridayPhonePagesTests: XCTestCase {
         XCTAssert(app.switches.firstMatch.waitForExistence(timeout: 10), "back at the eye")
     }
 
-    func test1_eachPageIsBehindTheEyeAsOnYourMac() {
+    func test1_settingsIsBehindTheEyeAsOnYourMac() {
         open()
         XCTAssert(app.staticTexts["show.planned"].label.hasPrefix("As your Mac planned it at"), "when it's from, always here")
+        XCTAssert(row("settings").waitForExistence(timeout: 10), "Settings behind the eye")
+        // 28 Dec, the user: "why are projects rles and insights even on phone ot begin with?"
+        for page in ["projects", "rules", "insights"] { XCTAssert(!row(page).exists, "\(page) is on the Mac") }
         shot("9-eye")
-        opened("projects", says: "PHYS 1112 Prelim 2")
-        shot("9-projects")
-        back()
-        opened("rules", says: "Rules and notes")
-        shot("9-rules")
-        back()
-        opened("insights", says: "Trends")
-        shot("9-insights")
-        back()
         opened("settings", says: "Appearance")
         XCTAssert(!saying("Integrations").firstMatch.exists || saying("in Friday on your Mac").exists, "what connects your Mac is there")
         shot("9-settings")
+        back()
     }
 
-    func test2_aRuleAddedHereIsYourMacs() {
+    func test2_aSettingChangedHereIsYourMacs() {
         open()
-        opened("rules", says: "Rules and notes")
-        let box = app.webViews.textFields.firstMatch
-        XCTAssert(box.waitForExistence(timeout: 10), "the box a rule is typed in")
-        box.tap()
-        box.typeText("no work after 8pm on Sundays")
-        XCTAssert(saying("Friday read this as").waitForExistence(timeout: 60), "your Mac read it")
-        shot("9b-rule-read")
-        app.webViews.buttons["Add rule"].tap()
-        let empty = expectation(for: NSPredicate(format: "NOT (value CONTAINS 'work after')"), evaluatedWith: box)
-        wait(for: [empty], timeout: 60)  // added: the box is for the next one
-        XCTAssert(saying("No work after 8pm on Sun").waitForExistence(timeout: 60), "among your rules")
-        shot("9b-rule-added")
-        // one you have already: said as it's read, and again if you press Add all the same
-        box.tap()
-        box.typeText("no work after 8pm on Sundays")
-        XCTAssert(saying("You have this one already").waitForExistence(timeout: 60), "your Mac read it")
-        app.webViews.buttons["Add rule"].tap()
-        XCTAssert(saying("Friday already has this rule").waitForExistence(timeout: 60), "your Mac's answer")
-        shot("9b-rule-had")
+        opened("settings", says: "Appearance")
+        // by its name: one that stays pressed isn't a button to iOS
+        let clock = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "24-hour")).firstMatch
+        XCTAssert(clock.waitForExistence(timeout: 60), "the clock's choices")
+        for _ in 0..<8 where !(app.frame.contains(CGPoint(x: clock.frame.midX, y: clock.frame.midY)) && clock.isHittable) { app.swipeUp() }
+        clock.tap()
+        XCTAssert(saying("Clock saved").waitForExistence(timeout: 60), "your Mac's answer")
+        shot("9b-clock")
     }
 
     func test3_theSampleWeekHasNone() {
         open(sample: true)
         XCTAssert(app.staticTexts["Calendars"].waitForExistence(timeout: 10))
-        XCTAssert(!row("projects").exists && !app.staticTexts["Elsewhere in Friday"].exists, "no Mac, no pages")
+        XCTAssert(!row("settings").exists, "no Mac, no Settings")
         XCTAssert(!app.staticTexts["show.planned"].exists, "nor a Mac's plan's time")
     }
 }

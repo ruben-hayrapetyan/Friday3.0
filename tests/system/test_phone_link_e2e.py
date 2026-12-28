@@ -282,7 +282,7 @@ def page_said(result: dict) -> dict:
 def test_a_page_behind_the_phones_eye_gets_the_macs_own_answers_after_its_change(
     tool: Path, friday: Friday, zone: Kept
 ) -> None:
-    """26 Dec: Projects, Rules, Insights and Settings on the iPhone are the Mac's own pages, asked through iCloud."""
+    """26 Dec: Settings on the iPhone is the Mac's own page, asked through iCloud."""
     ask = [{"path": f"/api/q/{path}"} for path in ("settings", "load?weeks=8", "rules", "nothing_like_it")]
     change = {
         "name": "settings_set",

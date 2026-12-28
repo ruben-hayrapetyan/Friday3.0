@@ -1,6 +1,6 @@
 #!/bin/bash
-# Friday's own pages for the iPhone app (26 Dec: Projects, Rules, Insights and Settings behind the eye), built from web/ into
-# Generated/Pages, which the app carries (project.yml). Run by build.sh, and before any archive.
+# Settings for the iPhone app (26 Dec: behind the eye), built from web/ into Generated/Pages, which the app carries
+# (project.yml). Run by build.sh, and before any archive.
 #
 #   iPhone/pages.sh           builds them
 #   iPhone/pages.sh --check   says whether they're web/'s as it is now: Xcode asks before every build (project.yml), so an

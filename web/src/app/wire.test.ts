@@ -1,4 +1,4 @@
-// The iPhone app's pages (26 Dec): what they ask of the app, and what they make of its answers.
+// Settings in the iPhone app (26 Dec): what it asks of the app, and what it makes of its answers.
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { command, query } from "@/api/client"
@@ -23,15 +23,7 @@ afterEach(() => {
 test("a question goes to the app by its path, and its answer is the page's", async () => {
   expect(await query("settings")).toEqual({ clock: "12h" })
   await query("load", { weeks: 8 } as never)
-  expect(said).toEqual([
-    { ask: "/api/q/settings", kept: true },
-    { ask: "/api/q/load?weeks=8", kept: true },
-  ])
-})
-
-test("a rule read as it's typed isn't kept, nor asked again with every change", async () => {
-  await query("rule_read", { text: "no work after 9pm", overrides: "{}", editing: "" } as never)
-  expect(said).toEqual([{ ask: "/api/q/rule_read?text=no+work+after+9pm&overrides=%7B%7D&editing=", kept: false }])
+  expect(said).toEqual([{ ask: "/api/q/settings" }, { ask: "/api/q/load?weeks=8" }])
 })
 
 test("a change goes by its command, and its refusal is said in your Mac's words", async () => {

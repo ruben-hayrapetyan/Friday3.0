@@ -47,7 +47,7 @@ struct Snapshot: Decodable, Equatable {
     // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
     // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
     var look: LookOut? = nil
-    var pages: Bool? = nil  // your Mac answers the pages behind the eye (26 Dec); none from an older Friday
+    var pages: Bool? = nil  // your Mac answers Settings behind the eye (26 Dec); none from an older Friday
     var weekStart: String? = nil
     // Each day's sleep and break, from pastFrom to the end of the plan's weeks, and the deadlines a year ahead, as the
     // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac

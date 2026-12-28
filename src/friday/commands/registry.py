@@ -327,15 +327,10 @@ PHONE_COMMANDS = frozenset({
 })  # fmt: skip
 
 
-# What the pages behind the phone's eye change besides (26 Dec, the user, of Projects, Rules, Insights and Settings on
-# the iPhone: "Behind the eye, top left"): the Mac's own pages, so all their buttons send (tests/phone/pages.py holds
-# this to them). What connects the Mac to anything, and what's this computer's own, stays there.
+# What Settings behind the phone's eye changes besides (26 Dec, the user: "Behind the eye, top left"): the Mac's own
+# page, so this is all its buttons send (tests/phone/pages.py holds this to it). What connects the Mac to anything, and
+# what's this computer's own, stays there; so do Projects, Rules and Insights (28 Dec).
 PAGE_COMMANDS = frozenset({
-    "ongoing_add", "ongoing_delete", "ongoing_set", "project_archive",
-    "project_delete", "project_set", "project_unarchive", "reorder", "step_waits", "template_apply", "template_save",
-    "rule_add", "rule_edit", "rule_remove", "rule_set", "rule_win",
-    "learn_module", "week_note",
-    "meal_edit", "meal_log", "meal_remove", "nap_edit", "nap_log", "nap_remove", "sleep_mark_edit", "sleep_mark_remove",
     "area_add", "area_edit", "calendar_set", "category_merge", "events_to_calendar", "kind_add", "kind_remove", "pace",
     "repeats_import", "series_edit", "series_resume", "series_spacing", "series_stop",
     "settings_set", "vacation_add", "vacation_delete", "vacation_edit",

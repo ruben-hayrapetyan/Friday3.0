@@ -23,14 +23,13 @@ struct ShowSheet: View {
     @Environment(\.dismiss) var dismiss
     let s: Snapshot
     let today: String
-    @State private var opened: [EyePage] = []
     @State private var height = PresentationDetent.medium
 
-    /// Friday's pages (26 Dec, the user: "don't show this without a mac"): with a Mac whose Friday answers them.
+    /// Settings (26 Dec, the user: "don't show this without a mac"): with a Mac whose Friday answers it.
     private var pages: Bool { !phone.sample && s.pages == true }
 
     var body: some View {
-        NavigationStack(path: $opened) {
+        NavigationStack {
             List {
                 Section {
                     Toggle(isOn: $store.showing.plan) {
@@ -62,19 +61,17 @@ struct ShowSheet: View {
                 }
                 if pages {
                     Section {
-                        ForEach(EyePage.allCases) { page in
-                            NavigationLink(value: page) {
-                                Label {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(page.title).foregroundStyle(Look.ink)
-                                        Text(page.note).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                } icon: { Image(systemName: page.icon).foregroundStyle(Look.accent) }
-                            }
-                            .accessibilityIdentifier("eye.\(page.rawValue)")
+                        NavigationLink {
+                            PagesView(pages: phone.pages, today: today).onAppear { height = .large }
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Settings").foregroundStyle(Look.ink)
+                                    Text("Look, calendars, hours").font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: { Image(systemName: "gearshape").foregroundStyle(Look.accent) }
                         }
-                    } header: {
-                        Text("Elsewhere in Friday").font(Look.head(.subheadline)).textCase(nil)
+                        .accessibilityIdentifier("eye.settings")
                     }
                 }
                 Section {
@@ -107,10 +104,8 @@ struct ShowSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
-            .navigationDestination(for: EyePage.self) { PagesView(page: $0, pages: phone.pages, today: today) }
         }
         .presentationDetents([.medium, .large], selection: $height)
-        .onChange(of: opened) { if !opened.isEmpty { height = .large } }
         .onAppear { if pages { phone.warmPages(today: today) } }
     }
 

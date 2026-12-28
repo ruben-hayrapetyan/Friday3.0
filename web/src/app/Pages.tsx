@@ -1,10 +1,10 @@
-// Projects & exams, Rules, Insights and Settings in Friday's iPhone app (26 Dec, the user: "Behind the eye, top left.
-// don't show this without a mac"): the same pages as on your Mac, laid out for a phone, with none of the shell round
-// them. The calendar, To-do, the Inbox and the timer are the app's own.
+// Settings in Friday's iPhone app (26 Dec, the user: "Behind the eye, top left. don't show this without a mac"): the same
+// page as on your Mac, laid out for a phone, with none of the shell round it. The calendar, To-do, the Inbox and the
+// timer are the app's own; Projects, Rules and Insights are for sitting down at the Mac (28 Dec).
 
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { useEffect } from "react"
-import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router"
+import { HashRouter, Route, Routes, useLocation, useNavigate } from "react-router"
 import { errorWords } from "@/api/client"
 import { useServerEvents } from "@/api/events"
 import { BreakDialog } from "@/breaks/BreakDialog"
@@ -13,9 +13,6 @@ import { Notice } from "@/components/Notice"
 import { Toasts } from "@/components/Toasts"
 import { useClockSetting, useDayStart, useToday } from "@/hooks/following"
 import { useSettings } from "@/hooks/queries"
-import { InsightsPage } from "@/insights/InsightsPage"
-import { ProjectsV2Page } from "@/projects-v2/ProjectsV2Page"
-import { RulesPage } from "@/rules/RulesPage"
 import { SettingsPage } from "@/settings/SettingsPage"
 import { ShellProvider, useShell } from "@/shell/ShellContext"
 import { LookProvider } from "@/theme/LookProvider"
@@ -81,10 +78,6 @@ function Frame() {
         <main>
           <ErrorBoundary resetKey={location.pathname}>
             <Routes>
-              <Route path="/projects" element={<ProjectsV2Page />} />
-              <Route path="/exams" element={<Navigate to="/projects" replace />} />
-              <Route path="/rules" element={<RulesPage />} />
-              <Route path="/insights" element={<InsightsPage />} />
               <Route path="/settings/:section?" element={<SettingsPage />} />
               <Route path="*" element={<Elsewhere />} />
             </Routes>

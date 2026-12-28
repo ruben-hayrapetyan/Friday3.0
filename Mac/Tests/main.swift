@@ -1533,8 +1533,7 @@ func pageSaid(_ store: MemoryStore, _ id: String) -> (did: [[String: Any]], answ
 }
 
 test("phone link: a page behind the phone's eye asks all it shows at once (26 Dec)") {
-    // Projects, Rules, Insights and Settings on the iPhone are the Mac's own pages: what each asks of Friday comes here,
-    // all of it in one trip through iCloud
+    // Settings on the iPhone is the Mac's own page: what it asks of Friday comes here, all of it in one trip through iCloud
     let (link, store, friday) = linked()
     friday.pages["/api/q/exams"] = (200, [["title": "Prelim"]])
     friday.pages["/api/q/gone"] = (404, ["detail": "Not Found"])

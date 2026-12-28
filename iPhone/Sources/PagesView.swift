@@ -1,40 +1,10 @@
 import SwiftUI
 import WebKit
 
-/// The pages behind the eye (26 Dec, the user: "Projects, rules, insights and settings: Behind the eye, top left").
-enum EyePage: String, CaseIterable, Identifiable {
-    case projects, rules, insights, settings
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .projects: "Projects & exams"
-        case .rules: "Rules"
-        case .insights: "Insights"
-        case .settings: "Settings"
-        }
-    }
-    var note: String {
-        switch self {
-        case .projects: "What each still needs, step by step"
-        case .rules: "How your week is planned"
-        case .insights: "Where your time goes"
-        case .settings: "Look, calendars, hours"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .projects: "flag"
-        case .rules: "slider.horizontal.3"
-        case .insights: "chart.bar"
-        case .settings: "gearshape"
-        }
-    }
-}
-
-/// One of them: the Mac's own page, drawn here from the app's files, answered by your Mac (Pages.swift). It shows once it
-/// has something to look at.
+/// Settings behind the eye (26 Dec, the user: "Behind the eye, top left"): the Mac's own page, drawn here from the app's
+/// files, answered by your Mac (Pages.swift). It shows once it has something to look at. Projects, Rules and Insights
+/// were here with it until 28 Dec ("why are [they] even on phone"): they're for sitting down at the Mac.
 struct PagesView: View {
-    let page: EyePage
     @ObservedObject var pages: Pages
     let today: String
     @EnvironmentObject var phone: Phone
@@ -50,20 +20,19 @@ struct PagesView: View {
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .accessibilityIdentifier("page.asOf")
             }
-            PagesWeb(page: page, pages: pages, drawn: { drawn = true }, go: { link in place.go(to: link, phone.shown, today: today) })
+            PagesWeb(pages: pages, drawn: { drawn = true }, go: { link in place.go(to: link, phone.shown, today: today) })
                 .opacity(drawn ? 1 : 0)
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         .background(Look.desk.ignoresSafeArea())
-        .navigationTitle(page.title)
+        .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("page.\(page.rawValue)")
+        .accessibilityIdentifier("page.settings")
     }
 }
 
 /// The page itself, in a web view that reaches nothing but the app: its files are the app's, what it asks goes to `pages`.
 private struct PagesWeb: UIViewRepresentable {
-    let page: EyePage
     let pages: Pages
     let drawn: () -> Void
     let go: (String) -> Void
@@ -92,7 +61,7 @@ private struct PagesWeb: UIViewRepresentable {
         (host.drawn, host.go) = (drawn, go)
         pages.opened()
         pages.heard = { [weak web] in web?.evaluateJavaScript("window.dispatchEvent(new Event('friday:changed'))") }
-        web.load(URLRequest(url: PagesHost.address(page)))
+        web.load(URLRequest(url: PagesHost.address))
         return web
     }
 
@@ -108,7 +77,7 @@ private struct PagesWeb: UIViewRepresentable {
 @MainActor
 final class PagesHost: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     static let scheme = "friday-pages"
-    static func address(_ page: EyePage) -> URL { URL(string: "\(scheme)://app/phone.html#/\(page.rawValue)")! }
+    static let address = URL(string: "\(scheme)://app/phone.html#/settings")!
 
     let pages: Pages
     var drawn: () -> Void = {}
@@ -135,7 +104,7 @@ final class PagesHost: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithR
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
         guard let said = message.body as? [String: Any] else { return (nil, nil) }
         if let path = said["ask"] as? String {
-            return (Self.reply(await pages.look(path, keeping: said["kept"] as? Bool ?? true)), nil)
+            return (Self.reply(await pages.look(path)), nil)
         }
         if let command = said["do"] as? String {
             return (Self.reply(await pages.change(command, said["input"] as? [String: Any] ?? [:])), nil)

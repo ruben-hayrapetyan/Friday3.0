@@ -1,5 +1,5 @@
-"""The commands the pages behind the iPhone's eye can send (26 Dec): Projects, Rules, Insights and Settings are the
-Mac's own pages (web/src), so their buttons are read from their source, following what each imports."""
+"""The commands the page behind the iPhone's eye can send (26 Dec): Settings is the Mac's own (web/src), so its buttons
+are read from its source, following what it imports."""
 
 import re
 from functools import cache
@@ -8,8 +8,7 @@ from pathlib import Path
 from friday.commands.all import REGISTRY
 
 SRC = Path(__file__).parents[2] / "web" / "src"
-PAGES = ("projects-v2/ProjectsV2Page.tsx", "rules/RulesPage.tsx", "insights/InsightsPage.tsx",
-         "settings/SettingsPage.tsx", "breaks/BreakDialog.tsx")  # fmt: skip
+PAGES = ("settings/SettingsPage.tsx", "breaks/BreakDialog.tsx")
 # Imported for a word or a shape, not shown there; and the parts of Settings that stay on the Mac (web/src/host.ts).
 NOT_THERE = (
     "api/schema.ts", "api/events.ts", "hooks/useCommand.ts", "hooks/useKeys.ts", "lib/shortcuts.ts", "now/instant.ts",
@@ -31,7 +30,7 @@ def imported(by: Path, name: str) -> Path | None:
 
 @cache
 def commands_of_pages() -> dict[str, str]:
-    """Each command one of them names, and a file that does."""
+    """Each command it names, and a file that does."""
     commands = {name for name, spec in REGISTRY.items() if spec.mutates}
     found, seen, waiting = {}, set(), [SRC / page for page in PAGES]
     while waiting:

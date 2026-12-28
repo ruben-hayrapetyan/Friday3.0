@@ -184,13 +184,13 @@ final class Phone: ObservableObject {
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
-    /// What the pages behind the eye show (Pages.swift).
+    /// What Settings behind the eye shows (Pages.swift).
     private(set) lazy var pages = Pages(keep: keptPages) { [weak self] input in
         await self?.ask("page", input, within: Pages.patience) ?? .unanswered
     }
     private let keptPages: PagesKeep?
 
-    /// The eye opened: its pages asked for before one is opened.
+    /// The eye opened: Settings asked for before it's opened.
     func warmPages(today: String) { pages.warm(for: mac, today: today) }
 
     init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil, pages: PagesKeep? = nil) {

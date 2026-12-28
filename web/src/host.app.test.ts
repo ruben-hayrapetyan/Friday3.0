@@ -1,5 +1,5 @@
-// The same words in Friday's iPhone app (26 Dec: "Projects, rules, insights and settings: Behind the eye"): its pages are
-// your Mac's, so they say "your Mac", and hold only what the phone may do there.
+// The same words in Friday's iPhone app (26 Dec: Settings "Behind the eye"): it's your Mac's, so it says "your Mac", and
+// holds only what the phone may do there.
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const inTheApp = async (app = true) => {

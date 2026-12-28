@@ -16,7 +16,6 @@ import { waiting } from "@/dialogs/asking"
 import { asOne, runCommand, takeBack, undoAll, useCommand } from "@/hooks/useCommand"
 import { useStatus } from "@/hooks/queries"
 import { AI_HERE, PRESS } from "@/host"
-import { IN_THE_APP } from "@/api/wire"
 import { useInbox } from "@/inbox/InboxPage"
 import { spoken } from "@/lib/aiName"
 import { Fields, type Reading, type TypedIn } from "./Fields"
@@ -373,7 +372,6 @@ function NewRule({ editing, start, onDone }: { editing: Editing; start: string; 
           </button>
         </span>
       )}
-      {IN_THE_APP && text.trim() && !preview && !unanswered && <span className="fr-kicker" style={{ marginLeft: 28 }}>Your Mac is reading it…</span>}
       {text.trim() && preview ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "12px 14px", marginLeft: 28, borderRadius: "var(--radius-md)", background: "var(--color-surface)" }}>
           {claude ? (

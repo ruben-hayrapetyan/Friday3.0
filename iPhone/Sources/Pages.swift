@@ -44,11 +44,11 @@ final class PagesFile: PagesKeep {
     }
 }
 
-/// Projects, Rules, Insights and Settings behind the eye (26 Dec, the user: "Behind the eye, top left. don't show this
-/// without a mac"): the Mac's own pages, drawn here (PagesView), their questions and changes answered by Friday on your
-/// Mac (PhoneLink.swift PhonePage). What it said last is kept, so a page shows at once, and is asked again. One trip
-/// through iCloud at a time: all a page asks together goes in one, and what's asked or changed meanwhile goes in the
-/// next, the changes first and in the order they were made, so what comes back is always as it is after them.
+/// Settings behind the eye (26 Dec, the user: "Behind the eye, top left. don't show this without a mac"): the Mac's own
+/// page, drawn here (PagesView), its questions and changes answered by Friday on your Mac (PhoneLink.swift PhonePage).
+/// What it said last is kept, so it shows at once, and is asked again. One trip through iCloud at a time: all it asks
+/// together goes in one, and what's asked or changed meanwhile goes in the next, the changes first and in the order they
+/// were made, so what comes back is always as it is after them.
 @MainActor
 final class Pages: ObservableObject {
     /// How long a trip is waited for, seconds: the Mac looks every 15, and iCloud's push may be late both ways.
@@ -59,15 +59,12 @@ final class Pages: ObservableObject {
     /// How long what no page asks for any more is kept.
     private static let lately: TimeInterval = 3 * 86400
 
-    /// What the four pages open with, asked as the eye opens (web/src/app/Pages.screen.test.tsx holds it to them).
+    /// What Settings opens with, each section of it, asked as the eye opens (web/src/app/Pages.screen.test.tsx holds it to
+    /// them).
     static func first(today: String) -> [String] {
-        ["settings", "status", "areas", "items", "plan", "now", "calendar?start=\(today)&days=1",
-         "projects", "exams", "ongoing_projects", "projects_finished", "project_options",
-         "rules", "rule_clashes", "paces", "inbox",
-         "insights?weeks=4", "beat_plan", "load?weeks=8", "learning", "questions", "asks_later", "apart",
-         "meals?weeks=2", "sleep?weeks=2",
-         "google_calendars", "mac_calendars", "calendar_targets", "calendars_elsewhere", "break_choices", "vacations",
-         "series_list"].map { "/api/q/\($0)" }
+        ["settings", "status", "areas", "calendar?start=\(today)&days=1",
+         "google_calendars", "mac_calendars", "calendar_targets", "calendars_elsewhere", "google_connect_status",
+         "week_review", "paces", "series_list", "calendar_repeats", "vacations", "break_choices", "inbox"].map { "/api/q/\($0)" }
     }
 
     /// When what shows is from, while your Mac doesn't answer; none while it does.
@@ -87,7 +84,6 @@ final class Pages: ObservableObject {
     private var said: [String: Date] = [:]  // when each was answered, with nothing since that could have changed it
     private var showing: Set<String> = []  // all the page open has asked for
     private var open = false
-    private var passing: Set<String> = []  // asked for once: answered and not kept
     private var asks: [String] = []  // for the next trip
     private var changes: [Change] = []  // for the next trip
     private var under: Set<String> = []  // asked by the trip under way
@@ -101,10 +97,9 @@ final class Pages: ObservableObject {
         kept = keep?.load() ?? KeptPages()
     }
 
-    /// A page's question: what your Mac said last, at once, and asked again unless that still stands; else its answer. Not
-    /// `keeping`: of the words being typed, which nothing shows once they're others.
-    func look(_ path: String, keeping: Bool = true) async -> PageAnswer {
-        if keeping { showing.insert(path) } else { passing.insert(path) }
+    /// A page's question: what your Mac said last, at once, and asked again unless that still stands; else its answer.
+    func look(_ path: String) async -> PageAnswer {
+        showing.insert(path)
         if let last = kept.answers[path] {
             kept.answers[path]?.wanted = Clock.now()
             if !stands(path) { ask(path) }
@@ -211,9 +206,7 @@ final class Pages: ObservableObject {
         var another = false
         for (path, answer) in zip(paths, answers) {
             let was = kept.answers[path]
-            if passing.remove(path) != nil {
-                // answered below, and gone
-            } else if answer.status == 200 {
+            if answer.status == 200 {
                 kept.answers[path] = .init(body: answer.body, at: now, wanted: was?.wanted ?? now)
                 said[path] = now
             } else {

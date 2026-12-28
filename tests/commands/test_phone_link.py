@@ -219,17 +219,15 @@ def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
 # black box: driven as the phone drives it
 
 
-def test_the_pages_behind_the_phones_eye_change_what_the_macs_do(app: App) -> None:
-    """26 Dec, the user, of Projects, Rules, Insights and Settings on the iPhone: "Behind the eye, top left". They're
-    the Mac's own pages, so what they change is the phone's to change, and to undo."""
+def test_settings_behind_the_phones_eye_changes_what_the_macs_does(app: App) -> None:
+    """26 Dec, the user, of Settings on the iPhone: "Behind the eye, top left". It's the Mac's own page, so what it
+    changes is the phone's to change, and to undo."""
     phone = as_phone(app)
     phone.do("settings_set", key="clock", value="24h")
     assert app.do("settings")["clock"] == "24h"
-    made = phone.do("rule_add", text="no work after 10pm")
-    assert made
-    [rule] = [r for r in app.table("command_log") if r["command"] == "rule_add"]
-    assert rule["actor"] == PHONE
-    phone.do("undo", command_id=rule["id"])
+    [saved] = [r for r in app.table("command_log") if r["command"] == "settings_set" and r["actor"] == PHONE]
+    phone.do("undo", command_id=saved["id"])
+    assert app.do("settings")["clock"] == "12h"
 
 
 def test_what_the_phones_pages_send_is_what_the_phone_may() -> None:
@@ -256,6 +254,11 @@ def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:
         ("update_install", {}),
         ("ai_key_set", {"provider": "openai", "key": "x"}),
         ("replan", {}),
+        # Projects, Rules and Insights are for sitting down at the Mac (28 Dec, the user)
+        ("rule_add", {"text": "no work after 10pm"}),
+        ("project_set", {"id": 1, "pacing": "front"}),
+        ("week_note", {"week": "2026-10-19", "notes": "x"}),
+        ("meal_edit", {"id": 1}),
         # what connects the Mac to anything, or is this computer's own
         ("settings_set", {"key": "llm", "value": {"base_url": "https://example.com"}}),
         ("settings_set", {"key": "webhooks", "value": []}),

@@ -4,8 +4,8 @@ import SwiftUI
 import UserNotifications
 
 /// Friday on your iPhone (C94, C142–C145): what Friday on your Mac plans, and the few changes made on the go: add a
-/// to-do or an event, the timer, done, skip, the Inbox's answers; and, behind the eye, its projects, rules, insights and
-/// settings (Pages.swift). Planning stays on the Mac.
+/// to-do or an event, the timer, done, skip, the Inbox's answers; and, behind the eye, its settings (Pages.swift).
+/// Planning stays on the Mac.
 ///
 /// It reads the zone your Mac shares through your iCloud (CloudZone.swift), woken by iCloud's silent push when the Mac
 /// saves something, and every 20 seconds while open in case a push is late. Tests name the stand-in for iCloud

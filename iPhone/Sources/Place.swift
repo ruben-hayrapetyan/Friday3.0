@@ -52,7 +52,7 @@ final class Place: ObservableObject {
         }
     }
 
-    /// A link of the pages behind the eye to a place of the app's own ("/?day=2026-12-28", "/todo?item=5"): there, with the
+    /// A link in Settings behind the eye to a place of the app's own ("/?day=2026-12-28", "/todo?item=5"): there, with the
     /// eye closed. A to-do's card comes once that has gone, `after` it: iOS shows one sheet at a time.
     func go(to link: String, _ s: Snapshot?, today: String, after: Double = 0.6) {
         uncover()

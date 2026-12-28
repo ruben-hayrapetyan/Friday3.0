@@ -14,7 +14,7 @@ const WORKERS = Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2
 
 // Friday with no server, running inside the page (change 1): `vite build --mode page`, to a folder of its own.
 const IN_PAGE = "page";
-// Projects, Rules, Insights and Settings in the iPhone app (26 Dec): `vite build --mode phone`, run by iPhone/pages.sh,
+// Settings in the iPhone app (26 Dec): `vite build --mode phone`, run by iPhone/pages.sh,
 // from a start of its own (phone.html).
 const IN_THE_APP = "phone";
 

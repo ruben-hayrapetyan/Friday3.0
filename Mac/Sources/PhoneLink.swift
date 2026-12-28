@@ -355,8 +355,8 @@ final class PhoneLink {
 
 }
 
-/// What a page behind the phone's eye asks (26 Dec, the user, of Projects, Rules, Insights and Settings: "Behind the eye,
-/// top left"): the Mac's own pages, on the phone. One trip through iCloud carries the changes made there (`do`: each a
+/// What Settings behind the phone's eye asks (26 Dec, the user: "Behind the eye, top left"): the Mac's own page, on the
+/// phone. One trip through iCloud carries the changes made there (`do`: each a
 /// command and its input), if any, and then all that the page shows (`ask`: Friday's questions, by path). Each answer goes
 /// back as the server here wrote it, a text of JSON: read and written again, its lists by name lost their order.
 enum PhonePage {
