@@ -58,10 +58,14 @@ final class FridayPhoneUITests: XCTestCase {
 
     /// Scrolls until `element` shows, as you'd look for it.
     func scrolled(to element: XCUIElement, tries: Int = 12) -> Bool {
-        for _ in 0..<tries where !(element.exists && element.isHittable) {
-            app.swipeUp()
-        }
-        return element.exists && element.isHittable
+        for _ in 0..<tries where !shows(element) { app.swipeUp() }
+        return shows(element)
+    }
+
+    /// Its middle is on the screen and nothing's over it. Asked of a row only its edge of which has come up, iOS doesn't
+    /// say no: it fails the test ("Activation point invalid", 28 Dec).
+    private func shows(_ element: XCUIElement) -> Bool {
+        element.exists && app.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) && element.isHittable
     }
 
     func test1_theCalendarShowsYourMacsDayAndWhatsOnNow() {
