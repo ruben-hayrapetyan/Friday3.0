@@ -5,8 +5,8 @@
 # home folder and opens it, and Friday updates itself from there. Written by release/make-install.sh for each version.
 set -euo pipefail
 
-VERSION="0.9.0"
-SHA256="811da41d8ef670ce1b798c4a4ab161af5e9cb787e887718dbb4e0f641c48232f"
+VERSION="0.9.1"
+SHA256="ae979e6e0038465d8c8e6bcb4a2b55b6c7b521e12ec95c1302e82771907c1a39"
 URL="https://friday-scheduler.com/get/Friday-$VERSION-linux-x86_64.tar.gz?via=terminal"
 
 fail() {
@@ -23,7 +23,7 @@ install_friday() {
   local near="${XDG_CACHE_HOME:-$HOME/.cache}"
   mkdir -p "$near" && work="$(mktemp -d "$near/friday.XXXXXX")" || fail "it needs a folder in $near to unpack in."
   trap 'rm -rf "$work"' EXIT
-  printf 'Downloading Friday %s for Linux (about 358 MB)...\n' "$VERSION"
+  printf 'Downloading Friday %s for Linux (about 360 MB)...\n' "$VERSION"
   if command -v curl >/dev/null; then
     curl -fL --progress-bar -o "$work/friday.tar.gz" "$URL" || fail "the download didn't finish. Try again."
   elif command -v wget >/dev/null; then
