@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Settings' own page (24 Dec, the audit): in a half-screen window a setting's controls had about 170px beside its name,
 // too little to read a time in, so there they go under it, as on a phone; and "Back to plan" keeps its name there.
-import { cleanup, screen } from "@testing-library/react"
+import { cleanup, fireEvent, screen } from "@testing-library/react"
 import { Navigate, Route, Routes } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { layoutFor } from "@/shell/layout"
@@ -42,6 +42,28 @@ describe("a setting's controls", () => {
     resize(1440)
     page()
     expect((await screen.findByText("Make a token", { selector: "span" })).closest("[data-stacked]")).toBeNull()
+  })
+})
+
+// 28 Dec: a section opened as far down as the last one was scrolled, so its first settings weren't seen
+describe.each([["wide", 1440], ["narrow", 390]])("a section, in a %s window", (_, width) => {
+  const shown = () => document.querySelector<HTMLElement>(".fr-gutter")!
+  const link = (name: string) => screen.getByRole("link", { name })
+
+  it("opens at its top, whatever the last one was scrolled to, and stays put when it's pressed again", async () => {
+    resize(width)
+    page()
+    await screen.findByText("Make a token", { selector: "span" })
+    shown().scrollTop = 400
+    fireEvent.click(link("Tokens")) // the one that's open: nothing moves
+    expect(shown().scrollTop).toBe(400)
+    fireEvent.click(link("Shortcuts"))
+    await vi.waitFor(() => expect(link("Shortcuts").getAttribute("aria-current")).toBe("page"))
+    expect(shown().scrollTop).toBe(0)
+    shown().scrollTop = 250
+    fireEvent.click(link("Tokens"))
+    await screen.findByText("Make a token", { selector: "span" })
+    expect(shown().scrollTop).toBe(0)
   })
 })
 

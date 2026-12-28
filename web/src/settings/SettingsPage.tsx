@@ -143,7 +143,8 @@ export function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="fr-gutter" data-stacked={!besideNames(layout) || undefined} style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
+        {/* each section its own, so it opens at its top (28 Dec: it opened as far down as the last one was scrolled) */}
+        <div key={known.id} className="fr-gutter" data-stacked={!besideNames(layout) || undefined} style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
           <div style={{ maxWidth: 780, display: "flex", flexDirection: "column" }}>
             {owned.length > 0 && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", marginBottom: 18, borderRadius: "var(--radius-md)", background: "var(--color-bg)", fontSize: 12, color: "var(--color-neutral-300)" }}>
