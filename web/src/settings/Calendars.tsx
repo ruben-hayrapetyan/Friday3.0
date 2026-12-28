@@ -6,6 +6,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Fragment, useState } from "react"
 import { query } from "@/api/client"
+import { IN_THE_APP } from "@/api/wire"
 import { Icon, Menu, Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { when } from "@/lib/format"
@@ -32,7 +33,9 @@ export function Calendars({ mac = false }: { mac?: boolean }) {
   if (!calendars.length)
     return (
       <span className="fr-kicker" style={{ textWrap: "pretty" }}>
-        {mac ? (
+        {IN_THE_APP ? (
+          "These appear once Friday on your Mac may read its calendars."
+        ) : mac ? (
           <>
             These appear once the Mac app runs and may read your calendars:{" "}
             <a className="fr-link" href={PRIVACY}>

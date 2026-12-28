@@ -86,6 +86,24 @@ test("Settings has what the phone can change, and says where the rest is", async
   expect(screen.queryByRole("button", { name: "Back to plan" })).toBeNull() // the app's own back button
 })
 
+// 28 Dec, seen in the mock-up made for the user: Calendars named a keyboard shortcut, and a tab opened as far down as the
+// last one was scrolled
+test("no section names a key, or leads to a section that's only on your Mac; each opens at its top", async () => {
+  const user = openPage("/settings/appearance")
+  await screen.findByRole("link", { name: "Appearance" }, { timeout: 20_000 })
+  const shown = () => document.querySelector<HTMLElement>(".fr-gutter")!
+  for (const section of [...SECTIONS.slice(1), SECTIONS[0]]) {
+    shown().scrollTop = 400
+    await user.click(screen.getByRole("link", { name: section }))
+    await waitFor(() => expect(screen.getByRole("link", { name: section }).getAttribute("aria-current")).toBe("page"))
+    expect(shown().scrollTop, `${section} opens at its top`).toBe(0)
+    await new Promise((r) => setTimeout(r, 500)) // its answers are in
+    expect(shown().textContent, section).not.toMatch(/[⌘⌥⌃⇧]|Ctrl|Settings → Integrations/)
+  }
+  await user.click(screen.getByRole("link", { name: "Calendars" }))
+  expect(await screen.findByText(/Behind the eye, you can still show a hidden one on this iPhone\.$/)).toBeTruthy()
+})
+
 test("Insights is on your Mac: with your sleep and meals tracked, Settings says so, and has no way there that ends nowhere", async () => {
   // 28 Dec, the user: "why are projects rles and insights even on phone ot begin with?"
   const tracked = (on: boolean) => Promise.all(["sleep_tracking", "meal_tracking"].map((key) => friday.c("settings_set", { key, value: { on } })))

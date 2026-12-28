@@ -17,7 +17,7 @@ import { CalendarChoice, saying } from "./calendarChoice"
 import { useAi } from "./AiConnect"
 import { Calendars, useCalendarTargets, useCalendars, useCalendarsElsewhere, useMacCalendars } from "./Calendars"
 import { accountName, useGoogleAccess } from "./GoogleConnect"
-import { IN_PAGE } from "@/api/wire"
+import { IN_PAGE, IN_THE_APP } from "@/api/wire"
 import { computerWords, keyWords, leftOut, useOnLinux } from "@/host"
 import { Field, SectionHead } from "./SettingsPage"
 
@@ -134,9 +134,9 @@ export function CalendarsSection() {
         <Toggle on={busy.count_filtered} onToggle={() => setBusy({ count_filtered: !busy.count_filtered })} label={filter ? `${filter.label}` : "Events the filter hides"} hint={filter ? "What the categories’ filter hides" : "Set a filter under Categories"} />
       </Field>
       {around}
-      <Field name="Your calendars" note={keyWords("Plan around each calendar, just show it (work may go over it), or hide it. Hidden ones come back under Show (⌥⌘1–9).", linux)}>
+      <Field name="Your calendars" note={`Plan around each calendar, just show it (work may go over it), or hide it. ${IN_THE_APP ? "Behind the eye, you can still show a hidden one on this iPhone." : keyWords("Hidden ones come back under Show (⌥⌘1–9).", linux)}`}>
         {reading.length + elsewhere.length === 0 ? (
-          <span className="fr-kicker">{linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
+          <span className="fr-kicker">{IN_THE_APP ? "Your calendars appear here once they’re connected in Friday on your Mac." : linux ? "Google’s calendars and this computer’s are listed here once connected (Settings → Integrations). Everything in a calendar link is planned around." : "Your calendars appear here once the Mac app or Google is connected (Settings → Integrations)."}</span>
         ) : (
           groups.map(([label, list]) => (
             <Fragment key={label ?? "all"}>
