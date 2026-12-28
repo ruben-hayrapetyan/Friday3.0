@@ -1,6 +1,52 @@
 {
-  "current": "0.9.0.0",
+  "current": "0.9.1.0",
   "versions": [
+    {
+      "version": "0.9.1.0",
+      "released": "2026-12-28",
+      "url": "https://friday-scheduler.com/get/Friday-0.9.1.dmg?via=update",
+      "sha256": "5ec66ea6e7aded580d6e0d6e45a877384aaf6906fa57ef40ed541cdd5ceb549e",
+      "bytes": 258672489,
+      "minimum_macos": "14.0",
+      "notes": {
+        "summary": "Friday makes better plans in much less time, and its guesses of how long things take start from the work itself. Events you change in Friday and in Google Calendar no longer come apart.",
+        "new": [
+          "Friday's guess of how long a to-do takes starts from what it says: “problems 1-16”, “pp. 40-72”, a chapter. It says the range it expects, and the add box shows it as you type.",
+          "A Canvas assignment's length starts from its instructions: Friday counts the problems, pages and words on your computer, keeps only the count, and sends nothing to anyone. A calendar link's descriptions count the same way.",
+          "A to-do's details say how sure Friday is of its length and why, and how much is left once you've begun.",
+          "When Friday isn't sure how long a to-do takes, and that decides whether something will be late, it asks you once in the Inbox.",
+          "Insights shows how close Friday's guesses are on your own finished work, beside the lengths you typed, once you've timed 30 to-dos.",
+          "“Evenings off”, “mornings off” or “take Friday evening off” is a rule Friday reads by itself.",
+          "Timing several things at once, the menu bar lists each by its name and time, with a Pause and a Done of its own. On Linux too."
+        ],
+        "changed": [
+          "Plans take a few seconds where a full week took about 17, leave less late, and come out the same on every computer.",
+          "Work that can still be on time stays on time when something else is hopelessly late anyway.",
+          "Work Friday isn't sure of is planned early enough for a slow one, and never makes anything else late for that.",
+          "What gives says “No plan can make this less late” when that's certain.",
+          "“CHEM problems 1-8” goes under CHEM 2090 when no other tag starts with CHEM.",
+          "“Thesis 10h Mon 3pm” is ten hours of work due then, not an event into the night.",
+          "“Keep evenings and weekends free” adds the one you don't have when you already have the other."
+        ],
+        "fixed": [
+          "An event moved to another calendar in Google and then changed in Friday could be made a second time.",
+          "An event you deleted with no connection could come back as a new one if it was changed in Google first.",
+          "Undoing a change to an event undoes it in Google too.",
+          "An event opened again in Friday after Google lost it said it was still on that calendar.",
+          "A place or an alert you added to an event you'd written in Friday first now reaches Google.",
+          "An event kept in Friday alone stays in your week when Google deletes it at that moment.",
+          "The morning's summary no longer opens by itself after midnight, and it greets you by the hour.",
+          "“No evenings off” had been read as keeping them free.",
+          "With No tag picked, a to-do could still get the tag its title names.",
+          "To-dos you type quickly one after another are always added in the order you typed them."
+        ]
+      },
+      "linux": {
+        "url": "https://friday-scheduler.com/get/Friday-0.9.1-linux-x86_64.tar.gz?via=update",
+        "sha256": "ae979e6e0038465d8c8e6bcb4a2b55b6c7b521e12ec95c1302e82771907c1a39",
+        "bytes": 360341663
+      }
+    },
     {
       "version": "0.9.0.0",
       "released": "2026-12-25",
