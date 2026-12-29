@@ -32,16 +32,16 @@ struct RootView: View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
-                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted() }
+                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted().asCard() }
                 .sheet(item: $place.breakOpen) { open in
-                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted()
+                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted().asCard()
                 }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {
                     case .todo:
                         // as tall as it needs: large type clipped a fixed one (13 Dec, the review)
-                        AddSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                        AddSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible).asCard()
                     case .event(let day, let at):
                         EventSheet(s: shown, draft: at.map(EventDraft.at)
                                    ?? EventDraft.on(day, now: Words.localNow(shown.timezone, at: Clock.now())))

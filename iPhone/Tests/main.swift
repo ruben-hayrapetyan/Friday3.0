@@ -2419,6 +2419,49 @@ await test("choosing a look behind the eye keeps Settings open: what's beneath i
     check(place.drawn(in: .standard) == .standard, "closed by a tap elsewhere: the same")
 }
 
+// 29 Dec, the user, of UI/iphone-own-look: "don't add the minimal bar for iphone. other then that its all good"
+await test("Glow, Floating panels and To-do rows are the phone's own: told to Settings, chosen there, shown and kept (29 Dec)") {
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(changed { $0["look"] = lightOnTheMac })
+    let phone = await Phone(store: zone, keep: keep)
+    await phone.refresh()
+    check(phone.shown?.look?.shines == .off && phone.shown?.look?.panel == .glass, "as it was before there was a choice")
+    let answer = await phone.pages.change("settings_set", ["key": "look", "value":
+        darkOnTheMac.merging(["glow": "More", "panels": "Outline"]) { $1 }])
+    let said = ((try? JSONSerialization.jsonObject(with: Data(answer.body.utf8))) as? [String: Any])?["result"] as? [String: Any]
+    let value = said?["value"] as? [String: Any]
+    check(answer.status == 200 && value?["glow"] as? String == "More" && value?["panels"] as? String == "Outline", "answered: \(answer)")
+    check(phone.shown?.look?.shines == .more && phone.shown?.look?.panel == .outline && phone.shown?.look?.todoRows == "Detailed", "shown at once")
+    zone.macSaves(changed { $0["look"] = lightOnTheMac; $0["made"] = "2026-10-19T09:05" })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:05" && phone.shown?.look?.shines == .more && phone.shown?.look?.panel == .outline, "a new plan leaves them")
+    let later = await Phone(store: MemoryZone(), keep: keep)
+    check(later.shown?.look?.shines == .more && later.shown?.look?.panel == .outline, "kept between launches")
+    check(phone.sent.isEmpty && zone.commands.isEmpty, "nothing goes to your Mac")
+}
+
+await test("Settings is always told a glow and a panel, so its choices are never both unpicked (29 Dec)") {
+    let told = Snapshot.LookOut.standard.asSettings as? [String: Any]
+    check(told?["glow"] as? String == "Off" && told?["panels"] as? String == "Glass", "a look from before there was a choice: \(told ?? [:])")
+    var mine = Snapshot.LookOut.standard
+    (mine.glow, mine.panels) = ("Today", "Flat")
+    let same = mine.asSettings as? [String: Any]
+    check(same?["glow"] as? String == "Today" && same?["panels"] as? String == "Flat", "and what's chosen as it is: \(same ?? [:])")
+    check((mine.asSettings as? [String: Any]).flatMap { Snapshot.LookOut(settings: $0) } == mine, "read back the same")
+}
+
+await test("what each glow lights: today's date, then the red line and the timer's ring too; nothing it can't read (29 Dec)") {
+    var look = Snapshot.LookOut.standard
+    for (glow, today, more) in [(nil, false, false), ("Off", false, false), ("Today", true, false), ("More", true, true), ("Neon", false, false)] as [(String?, Bool, Bool)] {
+        look.glow = glow
+        check(look.lights(.today) == today && look.lights(.now) == more && look.lights(.ring) == more, "\(glow ?? "none")")
+    }
+    for (panels, panel) in [(nil, .glass), ("Glass", .glass), ("Flat", .flat), ("Outline", .outline), ("Tonal", .glass)] as [(String?, Snapshot.LookOut.Panel)] {
+        look.panels = panels
+        check(look.panel == panel, "\(panels ?? "none")")
+    }
+}
+
 await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
     // the user: "does the app copy over display settings from the real friday or not. if not it should"
     let sent = changed { json in

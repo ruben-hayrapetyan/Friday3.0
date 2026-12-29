@@ -31,67 +31,69 @@ struct ShowSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Toggle(isOn: $store.showing.plan) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Friday's plan")
-                                Text("The time Friday gave your to-dos").font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: { FridayRing(size: 18) }
-                    }
-                    Toggle(isOn: Binding(get: { store.showing.pastPlan ?? s.showPastPlan ?? true },
-                                         set: { store.showing.pastPlan = $0 })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Friday's past plan")
-                            Text("Off: only when you worked").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(!store.showing.plan)
-                    if let filter = s.filter {
-                        Toggle(filter, isOn: $store.showing.filtered)
-                    }
-                } header: {
-                    if !phone.sample {  // always here; on the calendar only as it changes (26 Dec, the user)
-                        Text("As your Mac planned it at \(s.words.startWhen(s.made, today: today))").font(.footnote).textCase(nil)
-                            .accessibilityIdentifier("show.planned")
-                    }
-                } footer: {
-                    Text("What the calendar draws. It never changes the plan.")
-                }
-                if pages {
+                Group {
                     Section {
-                        NavigationLink {
-                            PagesView(pages: phone.pages, today: today).onAppear { height = .large }
-                        } label: {
+                        Toggle(isOn: $store.showing.plan) {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Settings").foregroundStyle(Look.ink)
-                                    Text("Look, calendars, hours").font(.caption).foregroundStyle(.secondary)
+                                    Text("Friday's plan")
+                                    Text("The time Friday gave your to-dos").font(.caption).foregroundStyle(.secondary)
                                 }
-                            } icon: { Image(systemName: "gearshape").foregroundStyle(Look.accent) }
+                            } icon: { FridayRing(size: 18) }
                         }
-                        .accessibilityIdentifier("eye.settings")
+                        Toggle(isOn: Binding(get: { store.showing.pastPlan ?? s.showPastPlan ?? true },
+                                             set: { store.showing.pastPlan = $0 })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Friday's past plan")
+                                Text("Off: only when you worked").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(!store.showing.plan)
+                        if let filter = s.filter {
+                            Toggle(filter, isOn: $store.showing.filtered)
+                        }
+                    } header: {
+                        if !phone.sample {  // always here; on the calendar only as it changes (26 Dec, the user)
+                            Text("As your Mac planned it at \(s.words.startWhen(s.made, today: today))").font(.footnote).textCase(nil)
+                                .accessibilityIdentifier("show.planned")
+                        }
+                    } footer: {
+                        Text("What the calendar draws. It never changes the plan.")
+                    }
+                    if pages {
+                        Section {
+                            NavigationLink {
+                                PagesView(pages: phone.pages, today: today).onAppear { height = .large }
+                            } label: {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Settings").foregroundStyle(Look.ink)
+                                        Text("Look, calendars, hours").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                } icon: { Image(systemName: "gearshape").foregroundStyle(Look.accent) }
+                            }
+                            .accessibilityIdentifier("eye.settings")
+                        }
+                    }
+                    Section {
+                        calendarRow(name: "Only Friday", paint: nil, hint: "Events not saved to a calendar",
+                                    on: store.showing.onlyFriday) { store.showing.calendars[""] = !store.showing.onlyFriday }
+                        ForEach(s.calendars ?? []) { calendar in
+                            let on = store.showing.isOn(calendar)
+                            calendarRow(name: calendar.name, paint: calendar.color,
+                                        hint: calendar.hidden == true ? "Hidden on your Mac" : nil, on: on) {
+                                store.showing.calendars[calendar.name] = !on
+                            }
+                        }
+                    } header: {
+                        Text("Calendars").font(Look.head(.subheadline)).textCase(nil)
+                    } footer: {
+                        Text("Only on this iPhone: Friday on your Mac keeps its own Show.")
                     }
                 }
-                Section {
-                    calendarRow(name: "Only Friday", paint: nil, hint: "Events not saved to a calendar",
-                                on: store.showing.onlyFriday) { store.showing.calendars[""] = !store.showing.onlyFriday }
-                    ForEach(s.calendars ?? []) { calendar in
-                        let on = store.showing.isOn(calendar)
-                        calendarRow(name: calendar.name, paint: calendar.color,
-                                    hint: calendar.hidden == true ? "Hidden on your Mac" : nil, on: on) {
-                            store.showing.calendars[calendar.name] = !on
-                        }
-                    }
-                } header: {
-                    Text("Calendars").font(Look.head(.subheadline)).textCase(nil)
-                } footer: {
-                    Text("Only on this iPhone: Friday on your Mac keeps its own Show.")
-                }
+                .listRowBackground(Look.rows)
             }
-            .onPaper()
-            .listRowBackground(Look.leaf)
+            .onPaper(Look.card)
             .navigationTitle("Show")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -106,6 +108,7 @@ struct ShowSheet: View {
             }
         }
         .presentationDetents([.medium, .large], selection: $height)
+        .asCard(Look.desk)
         .onAppear { if pages { phone.warmPages(today: today) } }
     }
 
@@ -146,53 +149,56 @@ struct EventSheet: View {
         let zone = TimeZone(identifier: s.timezone) ?? .current
         NavigationStack {
             Form {
-                Section {
-                    TextField("Title", text: $draft.title).focused($titled).accessibilityIdentifier("event.title")
-                    TextField("Location", text: $draft.location)
-                }
-                Section {
-                    Toggle("All-day", isOn: Binding(get: { draft.allDay }, set: { draft.setAllDay($0) }))
-                    DatePicker("Starts", selection: moment(\.start, zone: zone, moves: true),
-                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-                    DatePicker("Ends", selection: moment(\.end, zone: zone, moves: false),
-                               displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
-                    if let wrong = draft.wrongTimes {
-                        Text(wrong).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("event.wrong")
+                Group {
+                    Section {
+                        TextField("Title", text: $draft.title).focused($titled).accessibilityIdentifier("event.title")
+                        TextField("Location", text: $draft.location)
                     }
-                    if s.alerts == true {  // its alert, as Calendar's row (21 Dec, approved: UI/goals-4-2/notifications.html)
-                        Picker("Alert", selection: $draft.alert) {
-                            ForEach(EventDraft.alertChoices(draft.alert, allDay: draft.allDay), id: \.self) { minutes in
-                                Text(s.words.alert(minutes, allDay: draft.allDay)).tag(minutes)
+                    Section {
+                        Toggle("All-day", isOn: Binding(get: { draft.allDay }, set: { draft.setAllDay($0) }))
+                        DatePicker("Starts", selection: moment(\.start, zone: zone, moves: true),
+                                   displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                        DatePicker("Ends", selection: moment(\.end, zone: zone, moves: false),
+                                   displayedComponents: draft.allDay ? [.date] : [.date, .hourAndMinute])
+                        if let wrong = draft.wrongTimes {
+                            Text(wrong).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("event.wrong")
+                        }
+                        if s.alerts == true {  // its alert, as Calendar's row (21 Dec, approved: UI/goals-4-2/notifications.html)
+                            Picker("Alert", selection: $draft.alert) {
+                                ForEach(EventDraft.alertChoices(draft.alert, allDay: draft.allDay), id: \.self) { minutes in
+                                    Text(s.words.alert(minutes, allDay: draft.allDay)).tag(minutes)
+                                }
+                            }
+                            .accessibilityIdentifier("event.alert")
+                        }
+                    }
+                    .environment(\.timeZone, zone)
+                    Section {  // where it's saved, as Calendar's New Event asks (the Mac's "New events go to" unless you pick)
+                        if let words = editing.flatMap(s.calendarWords) {  // it can't be moved here: where it is, as its card says
+                            LabeledContent("Calendar", value: words)
+                        } else {
+                            NavigationLink {
+                                CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
+                            } label: {
+                                CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
+                            }
+                            .accessibilityIdentifier("calendar.row")
+                        }
+                    }
+                    if editing == nil {  // a new one's repeat; an event's own is changed on your Mac
+                        Section {
+                            Picker("Repeat", selection: $draft.every) {
+                                ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }
                             }
                         }
-                        .accessibilityIdentifier("event.alert")
                     }
-                }
-                .environment(\.timeZone, zone)
-                Section {  // where it's saved, as Calendar's New Event asks (the Mac's "New events go to" unless you pick)
-                    if let words = editing.flatMap(s.calendarWords) {  // it can't be moved here: where it is, as its card says
-                        LabeledContent("Calendar", value: words)
-                    } else {
-                        NavigationLink {
-                            CalendarPicker(s: s, current: draft.calendar ?? s.newEventsTo ?? "") { draft.calendar = $0 }
-                        } label: {
-                            CalendarRow(s: s, current: draft.calendar ?? s.newEventsTo ?? "")
-                        }
-                        .accessibilityIdentifier("calendar.row")
-                    }
-                }
-                if editing == nil {  // a new one's repeat; an event's own is changed on your Mac
                     Section {
-                        Picker("Repeat", selection: $draft.every) {
-                            ForEach(draft.repeatChoices, id: \.value) { Text($0.label).tag($0.value) }
-                        }
+                        TextField("Notes", text: $draft.notes, axis: .vertical).lineLimit(3...8)
                     }
                 }
-                Section {
-                    TextField("Notes", text: $draft.notes, axis: .vertical).lineLimit(3...8)
-                }
+                .listRowBackground(Look.rows)
             }
-            .onPaper()
+            .onPaper(Look.card)
             .navigationTitle(editing == nil ? "New event" : "Edit event")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -214,6 +220,7 @@ struct EventSheet: View {
             }
             .onAppear { titled = editing == nil }
         }
+        .asCard()
     }
 
     /// A date picker's moment for one of the draft's times: all day, the day it covers (the end is the day before the

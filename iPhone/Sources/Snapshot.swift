@@ -121,6 +121,10 @@ struct Snapshot: Decodable, Equatable {
         var hours: String
         var deadlines: String
         var todoRows: String
+        // This phone's alone, never in what your Mac sends (its windows each have their own, of the Mac's): none is Off and
+        // Glass, as the app was before there was a choice (29 Dec)
+        var glow: String? = nil  // "Off", "Today" or "More"
+        var panels: String? = nil  // "Glass", "Flat" or "Outline"
 
         static let standard = LookOut(theme: "Match system", accentHue: 255, blocks: "Soft", headFont: "Serif",
                                       headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact")
@@ -771,10 +775,24 @@ extension Snapshot.LookOut {
         self = read
     }
 
-    /// As Friday's settings keep it.
+    /// As Friday's settings keep it, the phone's own two always said: Settings shows one of each picked.
     var asSettings: Any? {
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
-        return (try? encoder.encode(self)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        var whole = self
+        (whole.glow, whole.panels) = (glow ?? "Off", panels ?? "Glass")
+        return (try? encoder.encode(whole)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
     }
+
+    /// Settings → Appearance → Glow on this phone: a soft light in the dark theme (29 Dec, drawn in UI/iphone-own-look).
+    enum Shines { case off, today, more }
+    var shines: Shines { glow == "Today" ? .today : glow == "More" ? .more : .off }
+
+    /// What a glow can light: today's date, the red line at now, the timer's ring.
+    enum Lit { case today, now, ring }
+    func lights(_ what: Lit) -> Bool { shines == .more || (shines == .today && what == .today) }
+
+    /// And Floating panels: how the Now bar and the cards that slide up are painted. Glass is iOS's own.
+    enum Panel { case glass, flat, outline }
+    var panel: Panel { panels == "Flat" ? .flat : panels == "Outline" ? .outline : .glass }
 }

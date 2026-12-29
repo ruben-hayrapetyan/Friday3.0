@@ -68,7 +68,7 @@ struct TryElsewhere: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Look.onCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     /// Asked of the Mac: a planner run, a few seconds on a big week; given up on after a minute and a half.

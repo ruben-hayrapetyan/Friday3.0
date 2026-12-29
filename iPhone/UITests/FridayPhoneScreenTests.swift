@@ -149,6 +149,7 @@ final class FridayPhoneScreenTests: XCTestCase {
 
     /// The screen's pixels as drawn, read at points: red, green and blue, 0 to 1.
     struct Pixels {
+        typealias RGB = (r: Double, g: Double, b: Double)
         let data: [UInt8], width: Int, height: Int, scale: CGFloat
 
         init() {
@@ -205,6 +206,94 @@ final class FridayPhoneScreenTests: XCTestCase {
         XCTAssert(Pixels.luminance(fill) > 0.15, "solid: filled with its paint, \(fill)")
         let ink = screen.ink(in: app.buttons["Show"].frame)
         XCTAssert(ink.r > ink.b + 0.1, "the Mac's red-brown ink, not Friday's navy: \(ink)")
+    }
+
+    /// The sample, opened again in a look: `more`, its glow and panels.
+    private func wearing(_ theme: String, _ more: String) {
+        app.terminate()
+        app.launchEnvironment["FRIDAY_SAMPLE_LOOK"] = """
+        {"theme": "\(theme)", "accent_hue": 255, "blocks": "Soft", "head_font": "Serif", "head_weight": "Bold", "hours": "Waking", \
+        "deadlines": "Chips", "todo_rows": "Compact"\(more)}
+        """
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        XCTAssert(app.staticTexts["now.title"].waitForExistence(timeout: 10))
+        sleep(1)
+    }
+
+    private struct Around { var today, beside, under, line, ring, bar: Pixels.RGB }
+    /// Just outside today's circle, 9 points off its side and its foot, just under the red line, just outside the timer's ring, and the Now bar's own paint.
+    private func around() -> Around {
+        let screen = Pixels()
+        let today = app.buttons["Thursday, Nov 12, today"].firstMatch.frame, line = app.otherElements["now.line"].firstMatch.frame
+        let ring = app.descendants(matching: .any)["now.ring"].firstMatch.frame, title = app.staticTexts["now.title"].frame
+        return Around(today: screen.at(today.midX + 20, today.maxY - 17), beside: screen.at(today.midX + 26, today.maxY - 17),
+                      under: screen.at(today.midX, today.maxY + 9), line: screen.at(line.maxX - 6, line.midY + 4),
+                      ring: screen.at(ring.maxX + 3, ring.midY), bar: screen.at(title.maxX + 24, title.maxY))
+    }
+
+    private func same(_ a: Pixels.RGB, _ hex: Int, within: Double = 0.035) -> Bool {
+        abs(a.r - Double((hex >> 16) & 0xff) / 255) < within && abs(a.g - Double((hex >> 8) & 0xff) / 255) < within
+            && abs(a.b - Double(hex & 0xff) / 255) < within
+    }
+
+    func testGlowLightsTodayThenTheLineAndTheRingInTheDarkOnly() {
+        // 29 Dec, the user, of UI/iphone-own-look: "don't add the minimal bar for iphone. other then that its all good"
+        wearing("Dark", "")
+        let off = around()
+        wearing("Dark", #", "glow": "Today", "panels": "Flat""#)
+        let today = around()
+        shot("glow-today")
+        XCTAssertGreaterThan(today.today.r, off.today.r + 0.12, "a light round today: \(today.today), \(off.today)")
+        XCTAssertGreaterThan(today.beside.r, off.beside.r + 0.015, "it fades out: \(today.beside), \(off.beside)")
+        XCTAssertEqual(today.under.r, today.beside.r, accuracy: 0.012, "all the way round: cut straight off under it by the weeks' own edge (29 Dec)")
+        XCTAssertEqual(today.line.r, off.line.r, accuracy: 0.03, "the red line as it was")
+        XCTAssert(same(today.bar, 0x2c3134), "one plain gray: \(today.bar)")
+        wearing("Dark", #", "glow": "More", "panels": "Outline""#)
+        let more = around()
+        shot("glow-more")
+        XCTAssertGreaterThan(more.today.r, off.today.r + 0.12, "today still: \(more.today)")
+        XCTAssertGreaterThan(more.line.r, off.line.r + 0.08, "and the red line: \(more.line), \(off.line)")
+        XCTAssertGreaterThan(more.ring.b, 0.125 + 0.08, "and the timer's ring, on the dark bar: \(more.ring)")
+        XCTAssert(same(more.bar, 0x1a1d20), "the page's own dark: \(more.bar)")
+        wearing("Light", #", "glow": "More", "panels": "Flat""#)
+        let light = around()
+        shot("glow-light")
+        XCTAssertEqual(light.today.r, light.today.b, accuracy: 0.05, "none on the light page: \(light.today)")
+        XCTAssert(same(light.bar, 0xe0e3de), "its own plain gray: \(light.bar)")
+    }
+
+    func testTheCardsThatSlideUpWearTheFloatingPanels() {
+        for (panels, hex) in [("Glass", 0x0f1113), ("Flat", 0x2c3134), ("Outline", 0x1a1d20)] {
+            wearing("Dark", #", "panels": "\#(panels)""#)
+            app.staticTexts["now.title"].tap()
+            let state = app.staticTexts["now.sheet.state"]
+            XCTAssert(state.waitForExistence(timeout: 5), panels)
+            sleep(1)
+            shot("card-now-\(panels.lowercased())")
+            let screen = Pixels()
+            let card = screen.at(state.frame.maxX + 120, state.frame.maxY + 8)
+            XCTAssert(same(card, hex), "\(panels): the card, \(card)")
+            // the thin line: across the card's left side, something lighter than the card
+            let edge = stride(from: CGFloat(0), to: 16, by: 0.34).map { Pixels.luminance(screen.at($0, state.frame.maxY + 60)) }.max()!
+            let line = edge - Pixels.luminance(card)
+            XCTAssertEqual(line > 0.12, panels == "Outline", "\(panels): a line round it only when outlined (\(line))")
+            app.swipeDown(velocity: .fast)
+            let gym = block("Gym")
+            XCTAssert(gym.waitForExistence(timeout: 10))
+            gym.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)).tap()
+            XCTAssert(app.staticTexts["detail.title"].waitForExistence(timeout: 5))
+            sleep(1)
+            shot("card-block-\(panels.lowercased())")
+        }
+        // and lists in one: a new event
+        app.terminate()
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        app.buttons["Show"].tap()
+        XCTAssert(app.staticTexts["Calendars"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("card-show-outline")
     }
 
     func testHeadingsWearTheMacsFace() {

@@ -76,17 +76,21 @@ struct BreakDaySheet: View {
         let day = s?.breakDays?.first { $0.date == date }
         NavigationStack {
             List {
-                if let day, let v = day.vacation {
-                    Section {
-                        if day.items.isEmpty {
-                            Text(Lists.breakEmpty(v)).foregroundStyle(.secondary)
+                Group {
+                    if let day, let v = day.vacation {
+                        Section {
+                            if day.items.isEmpty {
+                                Text(Lists.breakEmpty(v)).foregroundStyle(.secondary)
+                            }
+                            ForEach(day.items, id: \.itemId) { thing in row(thing) }
+                        } header: {
+                            Text("\(Lists.breakNote(v)) · \(Lists.breakLine(v))")
                         }
-                        ForEach(day.items, id: \.itemId) { thing in row(thing) }
-                    } header: {
-                        Text("\(Lists.breakNote(v)) · \(Lists.breakLine(v))")
                     }
                 }
+                .listRowBackground(Look.rows)
             }
+            .inCard()
             .navigationTitle(day?.vacation?.name ?? "Break")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

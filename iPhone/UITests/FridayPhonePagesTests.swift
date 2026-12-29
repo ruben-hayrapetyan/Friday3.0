@@ -120,11 +120,28 @@ final class FridayPhonePagesTests: XCTestCase {
         XCTAssert(soon { light(0.3, 0.1) > 0.8 && light(0.015, 0.7) > 0.8 }, "back to the phone's own, the bar with it")
         choice("Dark").tap()
         XCTAssert(soon { light(0.3, 0.1) < 0.25 }, "and dark again")
+        // what else changes this iPhone, each chosen here; no Now bar (the user: "don't add the minimal bar for iphone")
+        for name in ["Today + more", "Outline", "With progress"] {
+            for _ in 0..<10 where !(choice(name).exists && onScreen(choice(name))) { app.swipeUp(velocity: .slow) }
+            choice(name).tap()
+            sleep(2)
+            XCTAssert(app.navigationBars["Settings"].exists && onScreen(choice(name)), "\(name): Settings stays where it was")
+            shot("9c-\(name.lowercased().replacingOccurrences(of: " ", with: "-"))")
+        }
+        XCTAssertFalse(choice("Minimal").exists, "the Now bar has no choice here")
         back()
         app.buttons["Done"].firstMatch.tap()
         XCTAssert(app.buttons["Show"].waitForExistence(timeout: 10))
         XCTAssert(soon { light(0.5, 0.13) < 0.25 }, "the calendar is dark")
         shot("9d-dark-calendar")
+        // the Now bar's far end, past its words and buttons: what's on in it, one thing or two, is the tests' before this
+        let bar = CGPoint(x: 372, y: app.tabBars.firstMatch.frame.minY - 32), all = app.frame
+        XCTAssert(soon { abs(light(bar.x / all.width, bar.y / all.height) - 0.113) < 0.025 }, "the Now bar, the page's own dark (#1a1d20), not glass (0.19)")
+        app.tabBars.buttons["To-do"].tap()
+        let progress = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'todo.row' AND value MATCHES %@", ".*( of [0-9]+[hm].*| to do.*)"))
+        XCTAssert(progress.firstMatch.waitForExistence(timeout: 10), "how far along each is")
+        shot("9e-dark-todo")
+        app.tabBars.buttons["Calendar"].tap()
         app.terminate()
         app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = nil
         app.launch()

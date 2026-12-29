@@ -157,7 +157,10 @@ struct MonthView: View {
                     .monospacedDigit()
                     .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.due : Look.ink)
                     .frame(width: 30, height: 30)
-                    .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
+                    .background {
+                        let mark = Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear)
+                        if isToday { mark.lit(.today, Look.now) } else { mark }
+                    }
                 HStack(spacing: 2) {
                     ForEach(Array(mark.shades.enumerated()), id: \.offset) { _, shade in Circle().fill(Paint.color(shade)).frame(width: 5, height: 5) }
                 }

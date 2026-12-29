@@ -140,6 +140,7 @@ struct CalendarView: View {
                 .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
+                        .asCard()
                 }
             }
         }
@@ -216,6 +217,7 @@ struct WeekPager: View {
                 .scrollTargetBehavior(.paging)
                 .scrollIndicators(.hidden)
                 .scrollPosition(id: $page)
+                .scrollClipDisabled()  // today's glow goes on past the strip's foot; the weeks beside are off the screen
             }
             .onAppear { page = at }
             .onChange(of: at) { _, now in
@@ -250,7 +252,10 @@ struct WeekStrip: View {
                             .monospacedDigit()
                             .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.due : Look.ink)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
+                            .background {
+                                let mark = Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear)
+                                if isToday { mark.lit(.today, Look.now) } else { mark }
+                            }
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -375,7 +380,7 @@ struct DayTimeline: View {
                 if let words = s.nothingOn(days, showing: showing, now: now) {
                     Text(words).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Look.onCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .padding()
                         .allowsHitTesting(false)  // a hold there still makes an event
                         .accessibilityIdentifier("day.empty")
@@ -626,8 +631,11 @@ struct NowLine: View {
                 .foregroundStyle(Look.due)
                 .inGutter()
                 .padding(.trailing, 2)
-            Circle().fill(Look.now).frame(width: 8, height: 8)
-            Rectangle().fill(Look.now).frame(height: 1.5)
+            HStack(spacing: 0) {
+                Circle().fill(Look.now).frame(width: 8, height: 8)
+                Rectangle().fill(Look.now).frame(height: 1.5)
+            }
+            .lit(.now, Look.now)
         }
         .frame(height: 12)
         .allowsHitTesting(false)
@@ -968,6 +976,7 @@ struct BlockDetail: View {
                     CalendarPicker(s: s, current: current) { to in Task { await phone.moveCalendar(event, to: to) } }
                 }
                 .presentationDetents([.medium, .large])
+                .asCard()
             }
         } else if let words = s.calendarWords(event) {
             HStack {

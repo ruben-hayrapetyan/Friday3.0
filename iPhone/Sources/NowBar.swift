@@ -27,6 +27,15 @@ struct NowBar: View {
         // iOS keeps the bar's height as text grows: past this size its two lines were cut through (24 Dec). What it
         // opens has the same words at any size.
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { panel }
+    }
+
+    /// Settings → Appearance → Floating panels: iOS's glass, or painted over it, plain or with a thin line round it.
+    @ViewBuilder private var panel: some View {
+        if Look.worn.panel != .glass {
+            Capsule().fill(Look.card).overlay { if Look.worn.panel == .outline { Capsule().strokeBorder(Look.line, lineWidth: 1) } }
+        }
     }
 
     /// A break day with nothing timed (the Mac's BreakTap): its name, what's left on today's list, and the list.
@@ -59,9 +68,12 @@ struct NowBar: View {
                         let share = t.part
                         ZStack {
                             Circle().stroke(Look.accent.opacity(0.22), lineWidth: 3)
-                            Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                            Circle().fill(Look.accent).frame(width: 5, height: 5)
+                            Group {
+                                Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                                Circle().fill(Look.accent).frame(width: 5, height: 5)
+                            }
+                            .lit(.ring, Look.accent)
                         }
                         .frame(width: timed.count > 2 ? 20 : 24, height: timed.count > 2 ? 20 : 24)
                         VStack(alignment: .leading, spacing: 1) {
@@ -131,9 +143,14 @@ struct NowBar: View {
         let (paint, filled) = Self.ringStyle(state, line: line)
         ZStack {
             Circle().stroke(paint.opacity(0.22), lineWidth: 3.5)
-            Circle().trim(from: 0, to: filled).stroke(paint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            let arc = Circle().trim(from: 0, to: filled).stroke(paint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if case .timing = state { Circle().fill(paint).frame(width: 7, height: 7) }
+            if case .timing = state {
+                arc.lit(.ring, paint)
+                Circle().fill(paint).frame(width: 7, height: 7).lit(.ring, paint)
+            } else {
+                arc
+            }
         }
         .frame(width: 26, height: 26)
         .accessibilityElement()

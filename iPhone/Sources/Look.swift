@@ -43,6 +43,23 @@ enum Look {
         CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
     }
 
+    // Settings → Appearance → Floating panels on this phone (29 Dec): the Now bar and the cards that slide up
+    private static let lifted = paper(0xe0e3de, 0x2c3134)  // one plain gray, off the page
+    /// What a card that slides up is painted: the desk, as it was, under Glass; one plain gray; or a page, a line round it.
+    static var card: Color {
+        switch worn.panel {
+        case .glass: desk
+        case .flat: lifted
+        case .outline: leaf
+        }
+    }
+    /// What lies on such a card: a leaf, or on a card that's a leaf itself, the desk.
+    static var onCard: Color { worn.panel == .outline ? desk : leaf }
+    /// The same for a list's rows; under Glass, a list's own.
+    static var rows: Color? { worn.panel == .glass ? nil : onCard }
+    /// The thin line round an outlined one.
+    static let line = ink.opacity(0.3)
+
     private static let weights: [(Font.Weight, Int)] = [(.ultraLight, 100), (.thin, 200), (.light, 300),
         (.regular, 400), (.medium, 500), (.semibold, 600), (.bold, 700), (.heavy, 800), (.black, 900)]
     private static func number(_ weight: Font.Weight) -> Int { weights.first { $0.0 == weight }?.1 ?? 600 }
@@ -160,11 +177,56 @@ extension View {
     /// A list on Friday's desk, its top edge solid, so what scrolls under the search field or the bar is hidden
     /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
     #if canImport(UIKit)
-    func onPaper() -> some View {
-        scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
+    func onPaper(_ paper: Color = Look.desk) -> some View {
+        scrollContentBackground(.hidden).background(paper).scrollEdgeEffectStyle(.hard, for: .top)
     }
+
+    /// A list in a card that slides up: under Glass, on iOS's own paper.
+    @ViewBuilder func inCard() -> some View { if Look.worn.panel == .glass { self } else { onPaper(Look.card) } }
+
+    /// A card that slides up, painted as Floating panels has it. `usual`: what it's painted under Glass; none, iOS's own.
+    func asCard(_ usual: Color? = nil) -> some View { modifier(SlidesUp(usual: usual)) }
     #endif
+
+    /// Lit as Settings → Appearance → Glow has it: a soft light around it, in the dark only (29 Dec).
+    func lit(_ what: Snapshot.LookOut.Lit, _ color: Color) -> some View {
+        modifier(Glowing(on: Look.worn.lights(what), thin: what != .today, color: color))
+    }
 }
+
+private struct Glowing: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let on: Bool
+    let thin: Bool  // a line casts little light of its own: lit twice, as bright as drawn (UI/iphone-own-look)
+    let color: Color
+
+    func body(content: Content) -> some View {
+        let light = on && scheme == .dark ? color : .clear
+        content.shadow(color: thin ? light : light.opacity(0.9), radius: thin ? 3.5 : 7).shadow(color: thin ? light : .clear, radius: 4)
+    }
+}
+
+#if canImport(UIKit)
+private struct SlidesUp: ViewModifier {
+    let usual: Color?
+
+    func body(content: Content) -> some View {
+        painted(content)
+            .overlay {
+                if Look.worn.panel == .outline {
+                    // down the card's own edge, which cuts the outer half away
+                    ConcentricRectangle(corners: .concentric, isUniform: false).stroke(Look.line, lineWidth: 2)
+                        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+    }
+
+    // One with a paint of its own keeps to one branch: Settings, where this is chosen, would close as it changed
+    @ViewBuilder private func painted(_ content: Content) -> some View {
+        if usual == nil && Look.worn.panel == .glass { content } else { content.presentationBackground(Look.card) }
+    }
+}
+#endif
 
 /// A press said the moment it lands (17 Dec, the owner: "you know how the shading instantaneously shifts for a little to
 /// indicate a click"): in a scrolling page iOS holds a button's pressed look back on a quick tap, so a plain button

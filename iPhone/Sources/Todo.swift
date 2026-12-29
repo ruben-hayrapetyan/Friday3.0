@@ -229,7 +229,7 @@ struct TodoRow: View {
         }
     }
 
-    /// The Mac's Rows: Two lines (look todo_rows "Detailed"), with how far each has come.
+    /// Settings → Appearance → To-do rows: With progress (look todo_rows "Detailed"; the Mac's Rows, Two lines), how far each has come.
     private var detailed: Bool { Look.worn.todoRows == "Detailed" && !Phone.isSending(todo) && !isDone }
 
     private var caption: String {
