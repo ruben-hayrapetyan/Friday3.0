@@ -78,7 +78,15 @@ final class Pages: ObservableObject {
         let done: CheckedContinuation<PageAnswer, Never>
     }
 
+    /// This phone's own look, told and chosen here, never by your Mac (29 Dec, the user: "the iphone visual customization
+    /// should be seperate from the macs"). A setting like the others to the page: it's put in the settings it's told.
+    struct OwnLook {
+        let now: () -> Snapshot.LookOut?
+        let set: (Snapshot.LookOut) -> Void
+    }
+
     private let keep: PagesKeep?
+    private let own: OwnLook?
     private let trip: ([String: Any]) async -> Phone.Asked
     private var kept: KeptPages
     private var said: [String: Date] = [:]  // when each was answered, with nothing since that could have changed it
@@ -91,14 +99,20 @@ final class Pages: ObservableObject {
     private var going = false
     private var era = 0  // counts the Macs and accounts: a trip begun in another's isn't kept
 
-    init(keep: PagesKeep? = nil, trip: @escaping ([String: Any]) async -> Phone.Asked) {
+    init(keep: PagesKeep? = nil, trip: @escaping ([String: Any]) async -> Phone.Asked, look own: OwnLook? = nil) {
         self.keep = keep
         self.trip = trip
+        self.own = own
         kept = keep?.load() ?? KeptPages()
     }
 
     /// A page's question: what your Mac said last, at once, and asked again unless that still stands; else its answer.
     func look(_ path: String) async -> PageAnswer {
+        let said = await told(path)
+        return path == "/api/q/settings" ? dressed(said) : said
+    }
+
+    private func told(_ path: String) async -> PageAnswer {
         showing.insert(path)
         if let last = kept.answers[path] {
             kept.answers[path]?.wanted = Clock.now()
@@ -113,10 +127,31 @@ final class Pages: ObservableObject {
 
     /// A page's change: made by your Mac, answered once all the page shows is here as it is after it.
     func change(_ name: String, _ input: [String: Any]) async -> PageAnswer {
-        await withCheckedContinuation { done in
+        if name == "settings_set", input["key"] as? String == "look", let own { return choose(input["value"], own) }
+        return await withCheckedContinuation { done in
             changes.append(Change(name: name, input: input, done: done))
             leave()
         }
+    }
+
+    /// The Mac's settings, with this phone's look for its own.
+    private func dressed(_ said: PageAnswer) -> PageAnswer {
+        guard said.status == 200, let look = own?.now(), let worn = look.asSettings,
+              var settings = (try? JSONSerialization.jsonObject(with: Data(said.body.utf8))) as? [String: Any] else { return said }
+        settings["look"] = worn
+        guard let body = try? JSONSerialization.data(withJSONObject: settings) else { return said }
+        return PageAnswer(status: 200, body: String(decoding: body, as: UTF8.self))
+    }
+
+    /// A look chosen in Appearance: the phone's at once, with your Mac asleep too, answered as its server answers a setting.
+    private func choose(_ value: Any?, _ own: OwnLook) -> PageAnswer {
+        guard let value = value as? [String: Any], let look = Snapshot.LookOut(settings: value), let worn = look.asSettings,
+              let body = try? JSONSerialization.data(withJSONObject: ["command_id": 0, "result": ["key": "look", "value": worn]] as [String: Any])
+        else {
+            return PageAnswer(status: 422, body: #"{"message":"Friday can't read that look, so nothing changed."}"#)
+        }
+        own.set(look)
+        return PageAnswer(status: 200, body: String(decoding: body, as: UTF8.self))
     }
 
     /// The eye opened: what the pages open with, and what was looked at lately, asked for now, so a page is there before

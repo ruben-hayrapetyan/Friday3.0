@@ -82,6 +82,56 @@ final class FridayPhonePagesTests: XCTestCase {
         shot("9b-clock")
     }
 
+    /// How light the screen is at a point of it (0–1 across and down), 0 black to 1 white.
+    func light(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+        let image = XCUIScreen.main.screenshot().image.cgImage!
+        let one = image.cropping(to: CGRect(x: CGFloat(image.width) * x, y: CGFloat(image.height) * y, width: 1, height: 1))!
+        var px = [UInt8](repeating: 0, count: 4)
+        CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (CGFloat(px[0]) + CGFloat(px[1]) + CGFloat(px[2])) / 765
+    }
+
+    /// Until `ok`, `seconds` at most.
+    func soon(_ seconds: Double = 10, _ ok: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !ok() { if Date() > end { return false }; usleep(200_000) }
+        return true
+    }
+
+    /// 29 Dec, the user: "the iphone visual customization should be seperate from the macs". Chosen here it shows here, with
+    /// Settings still open; the Python test checks your Mac's look is as it was.
+    func test4_aLookChosenHereIsThisIPhonesAlone() {
+        open()
+        opened("settings", says: "Your Mac has its own")
+        let choice = { (name: String) in self.app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch }
+        let onScreen = { (e: XCUIElement) in self.app.frame.contains(CGPoint(x: e.frame.midX, y: e.frame.midY)) && e.isHittable }
+        for _ in 0..<8 where !onScreen(choice("Dark")) { app.swipeUp() }
+        XCTAssertGreaterThan(light(0.015, 0.7), 0.8, "light, as the phone is")
+        choice("Dark").tap()
+        let dark = soon { light(0.015, 0.7) < 0.25 }
+        if !dark { shot("9c-not-dark") }
+        XCTAssert(dark, "the page goes dark")
+        XCTAssert(soon { light(0.3, 0.1) < 0.25 }, "and the bar over it")
+        sleep(3)  // the look has gone round the whole app by now
+        XCTAssert(app.navigationBars["Settings"].exists && onScreen(choice("Dark")), "Settings stays where it was")
+        shot("9c-dark")
+        choice("Match system").tap()
+        XCTAssert(soon { light(0.3, 0.1) > 0.8 && light(0.015, 0.7) > 0.8 }, "back to the phone's own, the bar with it")
+        choice("Dark").tap()
+        XCTAssert(soon { light(0.3, 0.1) < 0.25 }, "and dark again")
+        back()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssert(app.buttons["Show"].waitForExistence(timeout: 10))
+        XCTAssert(soon { light(0.5, 0.13) < 0.25 }, "the calendar is dark")
+        shot("9d-dark-calendar")
+        app.terminate()
+        app.launchEnvironment["FRIDAY_FRESH_VIEWS"] = nil
+        app.launch()
+        XCTAssert(app.buttons["Show"].waitForExistence(timeout: 60))
+        XCTAssert(soon { light(0.5, 0.13) < 0.25 }, "kept, opened again")
+    }
+
     func test3_theSampleWeekHasNone() {
         open(sample: true)
         XCTAssert(app.staticTexts["Calendars"].waitForExistence(timeout: 10))

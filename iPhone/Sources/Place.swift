@@ -12,13 +12,27 @@ final class Place: ObservableObject {
     @Published var nowOpen = false  // the Now bar opened: NowSheet
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
-    @Published var choosing = false  // the calendar's Show opened (ShowSheet)
+    @Published var choosing = false { didSet { if choosing { eyeOpen = true } } }  // the calendar's Show opened (ShowSheet)
     var writing = false  // an event being edited, over its card (its EventSheet)
 
     // the cards opened over a tab, kept here so a glance's tap can close them
     @Published var block: Snapshot.Block?  // on the calendar (BlockDetail)
     @Published var due: DueOpen?  // a deadline's to-do, opened from under the date
     @Published var todo: Snapshot.Todo?  // in To-do (TodoDetail)
+
+    // The eye open, or still closing. Published: once it's closed, what's beneath is drawn as it looks now
+    @Published private var eyeOpen = false
+    private var beneath: Snapshot.LookOut?
+
+    /// The eye has closed.
+    func closedTheEye() { if !choosing, eyeOpen { eyeOpen = false } }
+
+    /// The look the tabs are drawn in. A new one draws them all again, and takes with it a sheet open over them: while the
+    /// eye is open, where the look is chosen (Settings), they stay as they were (29 Dec).
+    func drawn(in look: Snapshot.LookOut) -> Snapshot.LookOut {
+        if !eyeOpen || beneath == nil { beneath = look }
+        return beneath!
+    }
 
     /// Closes what's open over the tabs, but a to-do or an event being written, and the card an event is edited from (24 Dec,
     /// the audit: closed under it, it took what was typed); whether anything was.

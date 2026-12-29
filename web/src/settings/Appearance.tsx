@@ -1,9 +1,11 @@
 // Appearance (v22): theme, accent hue, block style, glow, floating panels, the Now bar and the heading face, with a live
 // preview. Each choice is a card with a small picture of what it looks like (ChoiceCards). Kept with your settings
-// (theme/look.ts), so every window and the iPhone app look the same; glow, floating panels and the Now bar are each
-// window's own, and say so. The clock is a setting of its own (`clock`): the server's sentences and the command line
+// (theme/look.ts), so every window looks the same; glow, floating panels and the Now bar are each window's own, and say
+// so. The iPhone has a look of its own (29 Dec): this page there sets that one, kept on the phone (Pages.swift OwnLook).
+// The clock is a setting of its own (`clock`): the server's sentences and the command line
 // follow it too.
 
+import { IN_THE_APP } from "@/api/wire"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { useSettings } from "@/hooks/queries"
@@ -45,7 +47,7 @@ export function Appearance() {
     <>
       <SectionHead
         title="Appearance"
-        note="How Friday looks, wherever you open it."
+        note={IN_THE_APP ? "How Friday looks on this iPhone. Your Mac has its own." : "How Friday looks in every window."}
         right={
           <button className="fr-link" onClick={reset} style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <Icon name="arrow-counter-clockwise" />

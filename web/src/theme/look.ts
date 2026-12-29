@@ -42,9 +42,9 @@ export const DEFAULT_LOOK: Look = {
 
 const KEY = "friday-look-v8"
 
-/** The part of the look kept with your settings (`look`), so the iPhone app looks the same (17 Dec, the user: "does
- * the app copy over display settings from the real friday or not. if not it should"): each field's name there. The
- * rest (panels, glow, the Now bar, calendar buttons) is this window's own. */
+/** The part of the look kept with your settings (`look`), so every window looks the same: each field's name there. The
+ * rest (panels, glow, the Now bar, calendar buttons) is this window's own. A new iPhone starts out looking so, then has
+ * a look of its own (29 Dec, the user: "the iphone visual customization should be seperate from the macs"). */
 const SHARED = {
   theme: "theme",
   accentHue: "accent_hue",

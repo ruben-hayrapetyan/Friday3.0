@@ -18,14 +18,12 @@ enum Look {
     static let desk = paper(0xeceee9, 0x0f1113)  // the page behind
     static let leaf = paper(0xfbfbf8, 0x1a1d20)  // a page on it: the day, a list's rows
     static let ink = paper(0x1a1d1c, 0xe8ebe7)
-    /// The Mac's look as the phone wears it (17 Dec, the user: "does the app copy over display settings from the real
-    /// friday or not. if not it should"): from the snapshot shown, set as the app draws (RootView); the Mac's defaults
-    /// until one says otherwise.
+    /// The look worn: the phone's own (Phone.look; 29 Dec, the user: "the iphone visual customization should be seperate
+    /// from the macs"), from what's shown, set as the app draws (RootView); in the Mac's widget, the Mac's. Friday's
+    /// defaults until one says otherwise.
     static private(set) var worn = Snapshot.LookOut.standard
     /// Friday's ink, in the Mac's hue: its navy by default (oklch 0.34/0.76, 0.075, 255)
     static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
-    /// The theme: dark, light, or the phone's own.
-    static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
     /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
     @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
         let look = look ?? .standard

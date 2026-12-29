@@ -44,8 +44,8 @@ struct Snapshot: Decodable, Equatable {
     // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
     var past: Plan? = nil
     var pastFrom: String? = nil
-    // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
-    // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
+    // How it looks: the Mac's as it's read, which a new phone starts out as; the phone's own in what's shown (Phone.look,
+    // 29 Dec). And the week's first day. None from a Mac that doesn't send them: the phone's own
     var look: LookOut? = nil
     var pages: Bool? = nil  // your Mac answers Settings behind the eye (26 Dec); none from an older Friday
     var weekStart: String? = nil
@@ -110,7 +110,8 @@ struct Snapshot: Decodable, Equatable {
         var due: String
     }
 
-    /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
+    /// Settings → Appearance, as Friday's settings keep it (`look`, src/friday/core/settings.py Look): the Mac's in what it
+    /// sends, this phone's own once shown (Phone.look).
     struct LookOut: Codable, Equatable, Hashable {
         var theme: String
         var accentHue: Int
@@ -757,5 +758,23 @@ enum Shade: Codable, Hashable {  // Codable: carried to the glances (Glance.swif
         case .id("n"): self = .neutral
         case .id(let id): self = .pigment(id)
         }
+    }
+}
+
+extension Snapshot.LookOut {
+    /// From a setting's value, by the names Friday's settings use; none when it isn't a look.
+    init?(settings value: [String: Any]) {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let data = try? JSONSerialization.data(withJSONObject: value), let read = try? decoder.decode(Self.self, from: data)
+        else { return nil }
+        self = read
+    }
+
+    /// As Friday's settings keep it.
+    var asSettings: Any? {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        return (try? encoder.encode(self)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
     }
 }

@@ -8,7 +8,7 @@ struct RootView: View {
     let linked: Bool
 
     var body: some View {
-        // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
+        // the phone's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
         let _ = Look.wear(phone.shown?.look)
         Group {
             if ProcessInfo.processInfo.environment["FRIDAY_GLANCES"] != nil, let shown = phone.shown {
@@ -17,9 +17,9 @@ struct RootView: View {
                 content
             }
         }
-            .id(Look.worn)
+            .id(place.drawn(in: Look.worn))
             .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
-            .preferredColorScheme(Look.scheme)
+            .background(WindowTheme(dark: Ink.dark(Look.worn.theme)))
             .onOpenURL { url in open(url) }
     }
 
@@ -81,6 +81,25 @@ struct RootView: View {
         }
         tabs.tabViewBottomAccessory { NowBar(s: shown) }
     }
+}
+
+/// The theme, on Friday's window: dark, light, or the phone's own. Said to SwiftUI instead (`preferredColorScheme`), a sheet
+/// already open went dark but never back to the phone's own, and the theme is chosen in one (29 Dec).
+private struct WindowTheme: UIViewRepresentable {
+    let dark: Bool?
+
+    final class Setter: UIView {
+        var style = UIUserInterfaceStyle.unspecified { didSet { window?.overrideUserInterfaceStyle = style } }
+        override func didMoveToWindow() { window?.overrideUserInterfaceStyle = style }
+    }
+
+    func makeUIView(context: Context) -> Setter {
+        let view = Setter()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Setter, context: Context) { view.style = dark.map { $0 ? .dark : .light } ?? .unspecified }
 }
 
 // MARK: - Inbox

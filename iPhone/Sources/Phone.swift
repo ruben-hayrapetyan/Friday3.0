@@ -83,6 +83,7 @@ struct Kept: Codable, Equatable {
     var counter: Int
     var account: String? = nil  // the iCloud account it's of, by CloudKit's name for it (24 Dec); none in one kept before
     var refused: [String]? = nil  // in the Mac's words (24 Dec, the audit); none in one kept before
+    var look: Snapshot.LookOut? = nil  // this phone's own (29 Dec); none in one kept before
 }
 
 /// Where it's kept: a file on this phone (FileKeep), or memory in the tests.
@@ -137,6 +138,10 @@ final class Phone: ObservableObject {
     @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
+    /// How this phone looks (29 Dec, the user: "the iphone visual customization should be seperate from the macs"): as the
+    /// Mac did when its first plan came, then only as chosen here, in Settings behind the eye. Worn by every screen, the
+    /// widgets and the live timer (`shown`); whichever iCloud account's plan it shows.
+    @Published private(set) var look: Snapshot.LookOut?
 
     /// What the banner says of iCloud, with a plan on the phone: why it can't be reached, when that's known (23 Dec, the
     /// audit: signed out, it said "goes when it's back", and never to sign in).
@@ -185,9 +190,9 @@ final class Phone: ObservableObject {
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
     /// What Settings behind the eye shows (Pages.swift).
-    private(set) lazy var pages = Pages(keep: keptPages) { [weak self] input in
+    private(set) lazy var pages = Pages(keep: keptPages, trip: { [weak self] input in
         await self?.ask("page", input, within: Pages.patience) ?? .unanswered
-    }
+    }, look: .init(now: { [weak self] in self?.look }, set: { [weak self] in self?.wear($0) }))
     private let keptPages: PagesKeep?
 
     /// The eye opened: Settings asked for before it's opened.
@@ -207,6 +212,14 @@ final class Phone: ObservableObject {
         // as it was kept, with the changes on it: one the Mac has made since is in the next plan, not this one (24 Dec, the
         // audit: taken for a plan just come, it dropped them, and offline a to-do just added wasn't there)
         if let fields = kept.snapshot, let read = readable(fields) { (snapshot, snapshotFields) = (read, fields) }
+        look = kept.look ?? snapshot.map { $0.look ?? .standard }  // kept before it had its own: as it looked then
+    }
+
+    /// A look chosen on this phone.
+    private func wear(_ new: Snapshot.LookOut) {
+        guard new != look else { return }
+        look = new
+        remember()
     }
 
     /// The iCloud account this phone is signed in to, by CloudKit's name for it; none while that can't be said (offline,
@@ -251,7 +264,7 @@ final class Phone: ObservableObject {
     /// What's kept between launches, written after each change to it.
     private func remember() {
         keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter, account: account,
-                        refused: saying.filter { !$0.ok }.map(\.message)))
+                        refused: saying.filter { !$0.ok }.map(\.message), look: look))
     }
 
     /// Whether the calendar says when your Mac planned: for a minute after another plan comes, and after that only under
@@ -297,6 +310,7 @@ final class Phone: ObservableObject {
             if each.seen { shown.plan.blocks = applied.plan.blocks } else { shown = applied }
         }
         shown.badge = shown.decisions.count
+        shown.look = look ?? shown.look
         return shown
     }
 
@@ -929,6 +943,7 @@ final class Phone: ObservableObject {
         // the Mac saves its plan again every ten minutes, unchanged: that's no other plan
         if read.plan != snapshot?.plan { planned = Clock.now() }
         let changed = read.generation != snapshot?.generation || read.plan != snapshot?.plan || read.todos != snapshot?.todos
+        if look == nil { look = read.look ?? .standard }  // the first plan here: as that Mac looks
         snapshot = read
         snapshotFields = record.fields
         if changed { pages.moved(mac: mac) }

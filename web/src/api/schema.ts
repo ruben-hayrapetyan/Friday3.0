@@ -8224,10 +8224,10 @@ export interface components {
         };
         /**
          * Look
-         * @description How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
+         * @description How Friday looks in every window (Settings → Appearance): the theme, the accent's hue, soft or solid
          *     blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
-         *     settings, not in one window, so the iPhone app looks the same (17 Dec, the user: "does the app copy over display
-         *     settings from the real friday or not. if not it should"). Each window's chrome, glow and Now bar stay its own.
+         *     settings, not in one window; each window's chrome, glow and Now bar stay its own. A new iPhone starts out so, then
+         *     has a look of its own (29 Dec, the user: "the iphone visual customization should be seperate from the macs").
          */
         Look: {
             /**

@@ -25,10 +25,10 @@ describe("Appearance", () => {
     await friday.c("settings_set", { key: "look", value: null })
   })
 
-  it("says it's how Friday looks everywhere, and which three are this window's own", async () => {
+  it("says it's how Friday looks in every window, and which three are this window's own", async () => {
     // "How Friday looks on this device.", though the look is kept with your settings since 17 Dec
     await openFriday("/settings/appearance")
-    expect(await screen.findByText("How Friday looks, wherever you open it.")).toBeTruthy()
+    expect(await screen.findByText("How Friday looks in every window.")).toBeTruthy()
     expect(screen.queryByText(/on this device/)).toBeNull()
     for (const own of ["Glow", "Floating panels", "Now bar"]) expect(within(field(own)).getByText(/On this window only\.$/)).toBeTruthy()
     for (const kept of ["Theme", "Ink", "Hours shown", "Deadlines", "Calendar blocks", "Headings"]) expect(within(field(kept)).queryByText(/On this window only/)).toBeNull()

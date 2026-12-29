@@ -269,8 +269,11 @@ def test_what_you_did_shows_beside_what_youre_timing(world: tuple[int, int, Zone
 
 def test_the_macs_settings_are_behind_the_phones_eye(world: World, app: tuple[str, Path], shots: Path) -> None:
     """26 Dec, the user, of Settings: "Behind the eye, top left. don't show this without a mac"; 28 Dec, of Projects,
-    Rules and Insights: "why are [they] even on phone". It opens as on the Mac, and a change made there is the Mac's."""
+    Rules and Insights: "why are [they] even on phone". It opens as on the Mac, and a change made there is the Mac's,
+    but for the look, the phone's own (29 Dec: "the iphone visual customization should be seperate from the macs")."""
     friday_port, *_ = world
+    looks = ask(friday_port, "settings")["look"]  # type: ignore[index,call-overload]
     screen_tests(app, world, "FridayPhonePagesTests", shots)
+    assert ask(friday_port, "settings")["look"] == looks  # type: ignore[index,call-overload]
     assert ask(friday_port, "settings")["clock"] == "24h"  # type: ignore[index,call-overload]
-    assert {p.stem for p in shots.glob("*.png")} >= {"9-eye", "9-settings", "9b-clock"}
+    assert {p.stem for p in shots.glob("*.png")} >= {"9-eye", "9-settings", "9b-clock", "9c-dark", "9d-dark-calendar"}

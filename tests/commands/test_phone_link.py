@@ -568,7 +568,8 @@ def test_the_todo_pages_choice_and_changing_it_never_replans(app: App) -> None:
 def test_the_macs_look_and_week_go_to_the_phone_and_changing_the_look_never_replans(app: App) -> None:
     """17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should" (the
     Mac's theme, accent, blocks, heading face, hours shown, deadlines and to-do rows; the week's first day): kept with
-    your settings, not in one window, so the phone can follow them. None until the Mac's window sends its own."""
+    your settings, not in one window, so the phone can start out as they are (it has a look of its own from there, 29
+    Dec). None until the Mac's window sends its own."""
     assert snap(app)["look"] is None and snap(app)["week_start"] == "mon"
     before = app.do("status")["generation"]
     look = {"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
