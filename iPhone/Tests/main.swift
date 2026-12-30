@@ -4512,6 +4512,18 @@ await test("Return adds a to-do; lines pasted wait to be looked at (23 Dec, the 
     check(Lists.typed("", "Buy milk\n").adds == false, "one line, copied with its end")
 }
 
+await test("Return adds a to-do when it comes with the last letters, however fast you type (30 Dec)") {
+    // the last letter and Return in one change read as pasted: "Call the dentist" stayed in the box, not added
+    for was in ["Call the dentis", "Call the ", "C"] {
+        check(Lists.typed(was, "Call the dentist\n") == ("Call the dentist", true), "Return with what came after \(was)")
+    }
+    check(Lists.typed("Buy milk", "Buy milk\n\n") == ("Buy milk", true), "Return twice")
+    check(Lists.typed("Buy mil", "Buy milk\r\n") == ("Buy milk", true), "a keyboard's own line end")
+    for (was, now) in [("Buy ", "Buy milk\nCall mom"), ("Buy ", "Buy milk\nCall mom\n"), ("Buy milk", "Call mom\n")] {
+        check(!Lists.typed(was, now).adds, "pasted, so it waits: \(was) to \(now)")
+    }
+}
+
 await test("a widget with no plan yet says to open Friday, never a made-up next thing (23 Dec, the audit)") {
     let none = Glance.noPlan
     check(none.kind == .nothing && none.nothingWords == "Open Friday to see your day", "\(none.kind) \(none.title)")
