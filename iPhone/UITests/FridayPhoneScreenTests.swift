@@ -128,8 +128,8 @@ final class FridayPhoneScreenTests: XCTestCase {
         app.buttons["Add a to-do"].tap()
         let field = app.textFields["todo.add"]
         XCTAssert(field.waitForExistence(timeout: 5))
-        field.typeText("Call the dentist\n")
-        XCTAssert(row("Call the dentist").waitForExistence(timeout: 5), "added with Return")
+        field.typeText("Call the dentist\n")  // at once, as fast typing is: the last letters can come with Return (30 Dec)
+        XCTAssert(row("Call the dentist").waitForExistence(timeout: 5), "added with Return: \(field.exists ? "\(field.value ?? "")" : "")")
         XCTAssertFalse(field.exists, "the sheet closed")
     }
 

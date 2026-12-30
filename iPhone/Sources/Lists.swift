@@ -106,13 +106,17 @@ enum Lists {
     /// A break day's list with nothing on it, as the Mac's (BreakDay.tsx): any day's, not only today's (23 Dec, the audit).
     static func breakEmpty(_ v: Snapshot.Break) -> String { v.mode == "off" ? "Off: nothing to do." : "Nothing to do." }
 
-    /// Add a to-do's text as it changes from `was` to `now`: what the field says then, and whether it's added. Return is
-    /// one new line and nothing else; lines pasted become one, and wait to be looked at (23 Dec, the audit: "Buy milk" and
-    /// "Call mom" were added as "Buy milkCall mom").
+    /// Add a to-do's text as it changes from `was` to `now`: what the field says then, and whether it's added. Return is a
+    /// new line in what you'd typed, or at its very end: the last letters can come with it (30 Dec: typed fast, "Call the
+    /// dentist" and Return stayed in the box, taken for pasted). Lines pasted become one, and wait to be looked at (23 Dec,
+    /// the audit: "Buy milk" and "Call mom" were added as "Buy milkCall mom").
     static func typed(_ was: String, _ now: String) -> (text: String, adds: Bool) {
         guard now.contains(where: \.isNewline) else { return (now, false) }
+        let line = now.split(whereSeparator: \.isNewline).joined(separator: " ")
         if now.filter(\.isNewline).count == 1, now.filter({ !$0.isNewline }) == was { return (was, true) }
-        return (now.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+        let end = String(now.reversed().drop(while: \.isNewline).reversed())
+        let typedOn = !was.isEmpty && end.hasPrefix(was) && !end.contains(where: \.isNewline)
+        return (line, typedOn)
     }
 
     /// Whether a to-do's row says it's overdue, in red, and how much is left: neither once it's done, as the Mac's (24 Dec,
