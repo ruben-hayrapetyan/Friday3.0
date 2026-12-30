@@ -42,10 +42,10 @@ struct TodoView: View {
                 TodoDetail(id: todo.id, s: phone.shown ?? s, now: Words.localNow(s.timezone, at: Clock.now())).toasted()
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search to-dos")
-            .navigationTitle("To-do")
+            .pageTitle("To-do")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { viewMenu(view) }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {  // both at the right: the page's name has the left
+                    viewMenu(view)
                     Button { place.adding = .todo } label: { Image(systemName: "plus") }
                         .accessibilityLabel("Add a to-do")
                 }
