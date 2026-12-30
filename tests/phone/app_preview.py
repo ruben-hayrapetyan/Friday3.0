@@ -87,13 +87,17 @@ LEVEL, MBPS, AUDIO_HZ = "4.0", 10, 48000
 def encode(raw: Path, out: Path, start: float, length: float) -> None:
     """The cut, as App Store Connect takes a preview: H.264 High Profile Level 4.0 at 886 × 1920, 30 frames a second
     and a constant 10 Mbps, its colors BT.709 (converted from the simulator's Display P3), with a silent stereo AAC
-    track at 256 kbps and 48 kHz."""
+    track at 256 kbps and 48 kHz. The recording is made 30 frames a second before it's cut: it has a frame only when the
+    screen changes, so a cut from the middle of a still page had no picture until the next change (30 Dec: 2.3 s), and
+    one that ends on a still page would lose its end."""
     width, height = SIZE
     rate = f"{MBPS}M"
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", str(raw),
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(raw),
          "-f", "lavfi", "-t", f"{length:.2f}", "-i", f"anullsrc=channel_layout=stereo:sample_rate={AUDIO_HZ}",
-         "-vf", f"scale={width}:-2,crop={width}:{height},fps=30,format=yuv420p,"
+         "-vf", f"fps=30,tpad=stop_mode=clone:stop_duration={length:.2f},"
+                f"trim=start={start:.2f}:duration={length:.2f},setpts=PTS-STARTPTS,"
+                f"scale={width}:-2,crop={width}:{height},format=yuv420p,"
                 "colorspace=all=bt709:iall=bt709:itrc=srgb:iprimaries=smpte432:format=yuv420p",
          "-c:v", "libx264", "-profile:v", "high", "-level:v", LEVEL, "-preset", "slow",
          "-b:v", rate, "-minrate", rate, "-maxrate", rate, "-bufsize", f"{2 * MBPS}M", "-x264-params", "nal-hrd=cbr",

@@ -91,3 +91,33 @@ def test_the_encoding_is_what_app_store_connect_takes(tmp_path: Path) -> None:
     assert (video["color_primaries"], video["color_transfer"], video["color_space"]) == ("bt709",) * 3
     assert audio["codec_name"] == "aac" and audio["channels"] == 2 and int(audio["sample_rate"]) == AUDIO_HZ
     assert SHORTEST <= float(said["format"]["duration"]) <= 30
+
+
+def shown(video: Path, at: float) -> bytes:
+    """The middle of the picture at `at` seconds, as one color."""
+    look = "fps=30,crop=iw/2:ih/2,scale=1:1:flags=area,format=rgb24"
+    one = ["-ss", f"{at}", "-frames:v", "1", "-f", "rawvideo", "-"]
+    ran = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-vf", look, *one], capture_output=True)
+    assert ran.returncode == 0 and len(ran.stdout) == 3, ran.stderr[-500:]
+    return ran.stdout
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_cut_that_begins_on_a_still_screen_has_its_picture_from_the_first_moment(tmp_path: Path) -> None:
+    """30 Dec: a simulator's recording has a frame only when something changes, so a cut from the middle of a still
+    screen had no picture until the next change: 1.0.7, 1.0.8 and 1.0.9's previews began with two seconds of nothing.
+    What was on the screen then is what shows: the still screen, not what came after it."""
+    raw, look = tmp_path / "raw.mp4", "size=440x956:rate=60"
+    colors = [("red", 6), ("green", 6), ("blue", 10)]  # still for seconds at a time, as a page being read is
+    inputs = [part for name, long in colors for part in ("-f", "lavfi", "-i", f"color=c={name}:{look}:duration={long}")]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", "concat=n=3:v=1,mpdecimate=max=0",
+                    "-fps_mode", "vfr", "-pix_fmt", "yuv420p", str(raw)], check=True)  # fmt: skip
+    frames = next(s for s in probe(raw)["streams"] if s["codec_type"] == "video")["nb_frames"]
+    assert int(frames) < 60, f"not a recording that keeps only what changes: {frames} frames"
+    out = tmp_path / "preview.mp4"
+    encode(raw, out, 3.0, 16.0)  # red until 3 s of it, green until 9 s, then blue
+    video, audio = (next(s for s in probe(out)["streams"] if s["codec_type"] == kind) for kind in ("video", "audio"))
+    assert float(video["start_time"]) < 0.05, f"no picture for the first {video['start_time']} s"
+    assert abs(float(video["duration"]) - 16) < 0.1 and abs(float(audio["duration"]) - 16) < 0.1
+    main = lambda at: "red green blue".split()[max(range(3), key=shown(out, at).__getitem__)]  # noqa: E731
+    assert [main(at) for at in (0, 2.8, 3.2, 8.8, 9.2, 15.5)] == ["red", "red", "green", "green", "blue", "blue"]
