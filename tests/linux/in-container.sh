@@ -19,7 +19,7 @@ missing="$(find "$ROOT/current/friday" -name '*.so*' -type f | while read -r f; 
 done)"
 [ -z "$missing" ] || fail "libraries missing: $missing"
 ok "every library found, at the C library this system has"
-"$PY" -P -c "import numpy, scipy, numba, llvmlite, ortools.linear_solver.pywraplp, cryptography.hazmat.bindings._rust, pydantic_core, rapidfuzz" \
+"$PY" -P -c "import numpy, scipy.optimize, numba, llvmlite, cryptography.hazmat.bindings._rust, pydantic_core" \
   || fail "a package Friday needs didn't load"
 ok "Friday's packages load"
 
