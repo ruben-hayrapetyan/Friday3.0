@@ -134,16 +134,18 @@ enum Look {
     #if canImport(UIKit)
     /// Navigation titles in Friday's serif, as its pages head each place.
     static func titles() {
-        func serif(_ size: CGFloat, _ weight: Int) -> UIFont {
-            if let face = Ink.face(worn.headFont, worn.headWeight, weight), let font = UIFont(name: face, size: size) {
-                return font  // the Mac's Heading face (17 Dec)
-            }
-            let w = Ink.serifWeight(worn.headWeight, weight)
-            let base = UIFont.systemFont(ofSize: size, weight: w >= 800 ? .heavy : w >= 700 ? .bold : .semibold)
-            return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
+        UINavigationBar.appearance().titleTextAttributes = [.font: title(17, 600)]
+    }
+    /// A page's name beside its buttons (Screens.swift, pageTitle).
+    static var pageName: Font { Font(title(31, 700)) }
+
+    private static func title(_ size: CGFloat, _ weight: Int) -> UIFont {
+        if let face = Ink.face(worn.headFont, worn.headWeight, weight), let font = UIFont(name: face, size: size) {
+            return font  // the Mac's Heading face (17 Dec)
         }
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: serif(34, 700)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: serif(17, 600)]
+        let w = Ink.serifWeight(worn.headWeight, weight)
+        let base = UIFont.systemFont(ofSize: size, weight: w >= 800 ? .heavy : w >= 700 ? .bold : .semibold)
+        return UIFont(descriptor: base.fontDescriptor.withDesign(.serif) ?? base.fontDescriptor, size: size)
     }
     #endif
 }
@@ -178,7 +180,7 @@ extension View {
     /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
     #if canImport(UIKit)
     func onPaper(_ paper: Color = Look.desk) -> some View {
-        scrollContentBackground(.hidden).background(paper).scrollEdgeEffectStyle(.hard, for: .top)
+        scrollContentBackground(.hidden).background(paper).modifier(SolidEdge())
     }
 
     /// A list in a card that slides up: under Glass, on iOS's own paper.
@@ -207,6 +209,17 @@ private struct Glowing: ViewModifier {
 }
 
 #if canImport(UIKit)
+/// The solid edge at a list's top, only while something is under it (30 Dec: iOS left it on in the Inbox with nothing
+/// scrolled, a band behind the page's name).
+private struct SolidEdge: ViewModifier {
+    @State private var under = false
+
+    func body(content: Content) -> some View {
+        content.scrollEdgeEffectStyle(.hard, for: .top).scrollEdgeEffectHidden(!under, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { under = $1 }
+    }
+}
+
 private struct SlidesUp: ViewModifier {
     let usual: Color?
 

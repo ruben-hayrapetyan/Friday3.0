@@ -83,6 +83,25 @@ struct RootView: View {
     }
 }
 
+extension View {
+    /// A page's name: large, at the left of its buttons' row, and there as you scroll, the same on To-do, Meals & sleep
+    /// and the Inbox (30 Dec, "besides the buttons": UI/iphone-titles; two were large and one small). The calendar's is
+    /// its month. Placed in the row as the buttons are: the system's own (`.inlineLarge`) turns small, in the middle, once
+    /// you scroll.
+    func pageTitle(_ name: String) -> some View {
+        navigationTitle(name)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(name).font(Look.pageName).foregroundStyle(Look.ink).lineLimit(1).fixedSize()
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .sharedBackgroundVisibility(.hidden)  // words on the page, not a button on glass
+            }
+    }
+}
+
 /// The theme, on Friday's window: dark, light, or the phone's own. Said to SwiftUI instead (`preferredColorScheme`), a sheet
 /// already open went dark but never back to the phone's own, and the theme is chosen in one (29 Dec).
 private struct WindowTheme: UIViewRepresentable {
@@ -124,7 +143,7 @@ struct InboxView: View {
                 .onPaper()
                 .safeAreaInset(edge: .top, spacing: 0) { Banners() }
             }
-            .navigationTitle("Inbox")
+            .pageTitle("Inbox")
         }
     }
 }

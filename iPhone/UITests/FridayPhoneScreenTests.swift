@@ -38,6 +38,90 @@ final class FridayPhoneScreenTests: XCTestCase {
         return app.descendants(matching: .any).matching(NSPredicate(format: format, title)).firstMatch
     }
 
+    func testEveryPagesTitleSharesTheButtonsRowAndStaysLargeAsYouScroll() {
+        // 30 Dec, the user: "why do todo and inbox get a large/left centered title but meals & sleep only gets a tiny
+        // title"; of three ways drawn, "lets do besides the buttons" (UI/iphone-titles)
+        var first: CGRect?
+        for page in ["To-do", "Meals & sleep", "Inbox"] {
+            app.tabBars.buttons[page].tap()
+            let title = app.navigationBars[page].staticTexts[page]
+            XCTAssert(title.waitForExistence(timeout: 5), "\(page) says its name")
+            sleep(1)
+            let top = title.frame
+            shot("title-\(page)")
+            let pixels = Pixels()
+            /// How far the title's row is from the desk beside the list, in the page's left margin.
+            func band(_ p: Pixels) -> Double {
+                abs(Pixels.luminance(p.at(4, top.midY)) - Pixels.luminance(p.at(4, app.frame.midY)))
+            }
+            XCTAssertLessThan(band(pixels), 0.01, "\(page): its title is on the page, not a band, with nothing under it")
+            XCTAssertLessThan(top.minX, 32, "\(page): its title is at the left")
+            XCTAssertGreaterThan(top.height, 32, "\(page): its title is large")
+            if let first {
+                XCTAssertEqual(top.minX, first.minX, accuracy: 1, "\(page): its title starts where To-do's does")
+                XCTAssertEqual(top.midY, first.midY, accuracy: 1, "\(page): its title is as high as To-do's")
+                XCTAssertEqual(top.height, first.height, accuracy: 1, "\(page): its title is as large as To-do's")
+            }
+            first = first ?? top
+            if page == "To-do" {
+                let (view, add) = (app.navigationBars[page].buttons["View"], app.navigationBars[page].buttons["Add a to-do"])
+                for button in [view, add] {
+                    XCTAssertEqual(button.frame.midY, top.midY, accuracy: 6, "\(button.label) is in the title's row")
+                    XCTAssertGreaterThan(button.frame.minX, app.frame.midX, "\(button.label) is at the right")
+                }
+                XCTAssertLessThan(view.frame.maxX, add.frame.minX + 1, "+ keeps the corner")
+                XCTAssert(app.searchFields.firstMatch.isHittable, "the search is under it")
+            }
+            app.swipeUp()
+            app.swipeUp()
+            sleep(1)
+            shot("title-\(page)-down")
+            if page == "To-do" {  // 11 Dec: rows showed through what's over them
+                XCTAssertGreaterThan(band(Pixels()), 0.02, "a solid edge over the rows that scrolled under it")
+            }
+            XCTAssert(title.exists && title.isHittable, "\(page): its title is there further down")
+            XCTAssertEqual(title.frame.minX, top.minX, accuracy: 1, "\(page): its title stays at the left")
+            XCTAssertEqual(title.frame.midY, top.midY, accuracy: 1, "\(page): its title stays where it was")
+            XCTAssertEqual(title.frame.height, top.height, accuracy: 1, "\(page): its title stays large")
+        }
+        app.tabBars.buttons["Calendar"].tap()  // the month keeps the middle, beside Friday's ring
+        let day = app.staticTexts["calendar.day"]
+        XCTAssert(day.waitForExistence(timeout: 5))
+        shot("title-Calendar")
+    }
+
+    func testAPagesTitleLeavesTheButtonsTheirRoomAtTheLargestTextSizeAndComesBackAfterASearch() {
+        // 30 Dec: placed in the row by Friday, so nothing makes room for it but itself
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssert(app.staticTexts["calendar.day"].waitForExistence(timeout: 30))
+        for page in ["To-do", "Meals & sleep", "Inbox"] {
+            app.tabBars.buttons[page].tap()
+            let title = app.navigationBars[page].staticTexts[page]
+            XCTAssert(title.waitForExistence(timeout: 5))
+            sleep(1)
+            shot("title-large-\(page)")
+            XCTAssertGreaterThanOrEqual(title.frame.minX, 0, "\(page): whole at the left")
+            XCTAssertLessThan(title.frame.maxX, app.frame.maxX - 8, "\(page): whole at the right")
+            for button in app.navigationBars[page].buttons.allElementsBoundByIndex {
+                XCTAssertFalse(button.frame.intersects(title.frame), "\(page): \(button.label) is clear of the title")
+            }
+        }
+        app.tabBars.buttons["To-do"].tap()
+        let title = app.navigationBars["To-do"].staticTexts["To-do"]
+        let before = title.frame
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("Essay")
+        sleep(1)
+        shot("title-search")
+        XCTAssert(row("Essay draft").exists, "found")
+        app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close', 'close'}")).firstMatch.tap()
+        XCTAssert(title.waitForExistence(timeout: 5), "the title is back after a search")
+        sleep(1)
+        XCTAssertEqual(title.frame, before, "where it was")
+    }
+
     func testReturnAddsTheToDo() {
         // the field grows a line as you type: Return put in a new line, and the to-do wasn't added
         app.tabBars.buttons["To-do"].tap()
