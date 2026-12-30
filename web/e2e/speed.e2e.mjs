@@ -77,6 +77,9 @@ export default [
       await press("Meta+z")
       await press("Meta+z")
       await press("Meta+z")
+      // read at once, as you would: it's up for five seconds, and the undo's own answer took longer than that on a busy
+      // computer (30 Dec: two runs in three, with the week right each time)
+      await has("Nothing to undo", "body", 20_000)
       await eventually(async () => (await named(q, "Undo C")).length === 0, 15_000, "Undo C taken back on the server")
       await sleep(1500)
       const left = (await named(q, "Undo ")).map((i) => i.title).sort()
@@ -84,7 +87,6 @@ export default [
       await gone("Undo C")
       await has("Undo A")
       await has("Undo B")
-      await has("Nothing to undo")
     },
   },
 ]
