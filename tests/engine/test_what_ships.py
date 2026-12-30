@@ -1,6 +1,7 @@
 """What Friday needs to plan is what it's shipped with (25 Dec, change 1: a browser has numpy, scipy and pydantic, and
 no OR-Tools, which with pandas was 102 MB of the Mac app)."""
 
+import re
 import subprocess
 import sys
 import tomllib
@@ -39,3 +40,19 @@ def test_or_tools_is_for_the_tests_alone() -> None:
     names = lambda listed: {n.split(">")[0].split("=")[0].strip() for n in listed}  # noqa: E731
     assert "ortools" not in names(project["project"]["dependencies"])
     assert "ortools" in names(project["dependency-groups"]["dev"])
+
+
+def test_the_linux_check_asks_only_for_what_ships() -> None:
+    """30 Dec: Friday for Linux "failed" on five fresh systems, which still looked for OR-Tools, so 0.9.2 wasn't
+    prepared."""
+    said = re.search(r'"\$PY" -P -c "import ([^"]+)"', (ROOT / "tests/linux/in-container.sh").read_text())
+    assert said is not None
+    asked = {name.strip().split(".")[0].replace("_", "-") for name in said[1].split(",")}
+    locked = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
+    ships, next_ones = set(), {d["name"] for d in locked["friday"]["dependencies"]}
+    while next_ones:
+        ships |= next_ones
+        next_ones = {d["name"] for n in next_ones for d in locked[n].get("dependencies", [])} - ships
+    assert "ortools" not in ships and {"numba", "scipy"} <= ships
+    assert asked <= ships, f"not shipped: {asked - ships}"
+    assert {"numpy", "scipy", "numba", "llvmlite", "cryptography", "pydantic-core"} <= asked, "what has compiled parts"
