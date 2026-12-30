@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/apart_say": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** You said which: it stands on all your devices, and isn't asked again. */
+        post: operations["apart_say"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/archived_ok": {
         parameters: {
             query?: never;
@@ -1619,6 +1636,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/plate_save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day. */
+        post: operations["plate_save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/progress": {
         parameters: {
             query?: never;
@@ -3084,6 +3118,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/q/apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What two of your devices said of one thing while apart, for the Inbox to ask: the later stands until you say. */
+        get: operations["apart"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/q/areas": {
         parameters: {
             query?: never;
@@ -3229,6 +3280,40 @@ export interface paths {
         };
         /** Repeating events in your calendars waiting to be imported, each as one repeat. */
         get: operations["calendar_repeats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/calendar_targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendars an event can be on, each once, as the Mac's event editor lists them: the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's (your Gmail calendar comes in through the Mac, so it's the Mac's there). */
+        get: operations["calendar_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/calendars_elsewhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendars your other devices read that this one doesn't, for Settings: one of the same name is the same. */
+        get: operations["calendars_elsewhere"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3926,6 +4011,23 @@ export interface paths {
         };
         /** Blocks and fixed items in a range, with hours per day. */
         get: operations["plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/q/plate_line": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How one line of what's on your plate reads: every week, on a day or work to plan, or the question it needs. */
+        get: operations["plate_line"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4822,6 +4924,67 @@ export interface components {
             /** Latest Start */
             latest_start: string;
         };
+        /**
+         * ApartChoice
+         * @description One answer to what your devices said apart.
+         */
+        ApartChoice: {
+            /** Said */
+            said: string;
+            /** Label */
+            label: string;
+            /** Text */
+            text: string | null;
+        };
+        /**
+         * ApartOut
+         * @description Changed on two of your devices while apart: what the Inbox asks (change 1).
+         */
+        ApartOut: {
+            /** Asked */
+            asked: components["schemas"]["ApartQuestion"][];
+        };
+        /** ApartQuestion */
+        ApartQuestion: {
+            /** Key */
+            key: string;
+            /** Evidence */
+            evidence: string;
+            /** Title */
+            title: string;
+            /** Why */
+            why: string;
+            /** Choices */
+            choices: components["schemas"]["ApartChoice"][];
+        };
+        /** ApartSayInput */
+        ApartSayInput: {
+            /** Key */
+            key: string;
+            /** Said */
+            said: string;
+        };
+        /** ApartSayResult */
+        ApartSayResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
+        };
         /** ArchivedOkResult */
         ArchivedOkResult: {
             /** Command Id */
@@ -5368,6 +5531,22 @@ export interface components {
             wake: string;
             vacation?: components["schemas"]["VacationDay"] | null;
         };
+        /**
+         * CalendarElsewhere
+         * @description A calendar another device of yours reads into your plan (planner/elsewhere.py).
+         */
+        CalendarElsewhere: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Color */
+            color: string | null;
+            /** Account */
+            account: string | null;
+            /** Device */
+            device: string;
+        };
         /** CalendarOut */
         CalendarOut: {
             /** Now */
@@ -5424,8 +5603,7 @@ export interface components {
         };
         /**
          * CalendarTarget
-         * @description A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
-         *     newEventTargets).
+         * @description A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py).
          */
         CalendarTarget: {
             /** Id */
@@ -5441,6 +5619,8 @@ export interface components {
             account?: string | null;
             /** Color */
             color?: string | null;
+            /** Device */
+            device?: string | null;
         };
         /** CategoryMergeInput */
         CategoryMergeInput: {
@@ -8044,10 +8224,10 @@ export interface components {
         };
         /**
          * Look
-         * @description How Friday looks wherever you open it (Settings → Appearance): the theme, the accent's hue, soft or solid
+         * @description How Friday looks in every window (Settings → Appearance): the theme, the accent's hue, soft or solid
          *     blocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your
-         *     settings, not in one window, so the iPhone app looks the same (17 Dec, the user: "does the app copy over display
-         *     settings from the real friday or not. if not it should"). Each window's chrome, glow and Now bar stay its own.
+         *     settings, not in one window; each window's chrome, glow and Now bar stay its own. A new iPhone starts out so, then
+         *     has a look of its own (29 Dec, the user: "the iphone visual customization should be seperate from the macs").
          */
         Look: {
             /**
@@ -9966,6 +10146,11 @@ export interface components {
              * @default true
              */
             alerts?: boolean;
+            /**
+             * Pages
+             * @default true
+             */
+            pages?: boolean;
             notifications?: components["schemas"]["NotificationsOut"] | null;
             /** Generation */
             generation: number;
@@ -10175,6 +10360,87 @@ export interface components {
              * @default []
              */
             paused?: number[];
+        };
+        /** PlateHours */
+        PlateHours: {
+            /** Wake */
+            wake: string;
+            /** Bedtime */
+            bedtime: string;
+            /** Most */
+            most: number;
+        };
+        /** PlateInput */
+        PlateInput: {
+            /** Lines */
+            lines: components["schemas"]["PlateLineInput"][];
+            hours?: components["schemas"]["PlateHours"] | null;
+        };
+        /**
+         * PlateLineInput
+         * @description A line of what's on your plate, and the day you answered when it was asked about.
+         */
+        PlateLineInput: {
+            /** Text */
+            text: string;
+            /** Day */
+            day?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun") | null;
+        };
+        /**
+         * PlateLineOut
+         * @description How a line of what's on your plate reads (commands/plate.py).
+         */
+        PlateLineOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "every" | "once" | "plan";
+            /** Title */
+            title: string;
+            /** Doubt */
+            doubt?: string | null;
+            /**
+             * Days
+             * @default []
+             */
+            days?: number[];
+            /** Date */
+            date?: string | null;
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Due */
+            due?: string | null;
+            /** Minutes */
+            minutes?: number | null;
+            /**
+             * Guessed
+             * @default false
+             */
+            guessed?: boolean;
+        };
+        /** PlateSaveResult */
+        PlateSaveResult: {
+            /** Command Id */
+            command_id: number | null;
+            result: components["schemas"]["Changed"];
+            /** Provisional */
+            provisional?: components["schemas"]["BlockOut"][] | null;
+            changes?: components["schemas"]["ChangeOut"] | null;
+            /**
+             * Preview
+             * @default false
+             */
+            preview?: boolean;
+            /**
+             * Repeated
+             * @default false
+             */
+            repeated?: boolean;
+            /** Generation */
+            generation?: number | null;
         };
         /** PreviewWeightsInput */
         PreviewWeightsInput: {
@@ -12881,7 +13147,14 @@ export interface components {
              */
             server_orphan?: boolean;
             /** Host */
-            host?: "linux" | null;
+            host?: ("linux" | "page") | null;
+            /**
+             * Devices
+             * @default false
+             */
+            devices?: boolean;
+            /** Removed */
+            removed?: string | null;
             /** Desktop Calendars */
             desktop_calendars?: ("reading" | "package" | "none" | "failed") | null;
             /**
@@ -14821,6 +15094,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiKeySetResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apart_say: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApartSayInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApartSayResult"];
                 };
             };
             /** @description Validation Error */
@@ -18275,6 +18585,43 @@ export interface operations {
             };
         };
     };
+    plate_save: {
+        parameters: {
+            query?: {
+                preview?: "false" | "true" | "full";
+            };
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateSaveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     progress: {
         parameters: {
             query?: {
@@ -21433,6 +21780,26 @@ export interface operations {
             };
         };
     };
+    apart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApartOut"];
+                };
+            };
+        };
+    };
     areas: {
         parameters: {
             query?: never;
@@ -21632,6 +21999,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepeatFound"][];
+                };
+            };
+        };
+    };
+    calendar_targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarTarget"][];
+                };
+            };
+        };
+    };
+    calendars_elsewhere: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarElsewhere"][];
                 };
             };
         };
@@ -22666,6 +23073,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plate_line: {
+        parameters: {
+            query: {
+                text: string;
+                day?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlateLineOut"];
                 };
             };
             /** @description Validation Error */

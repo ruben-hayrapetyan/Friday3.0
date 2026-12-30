@@ -5,12 +5,14 @@ import re
 import sqlite3
 from typing import Any
 
+from friday.commands.places import SENT_HERE
 from friday.core import linux_app
 from friday.core.db import one, rows
+from friday.core.numbers import in_order
 from friday.core.plain import OFFLINE, SIGN_IN_GONE
 from friday.core.time import format_utc
 from friday.planner.hidden import MAX_TRIES, calendar_named
-from friday.planner.store import event_links, kv_get
+from friday.planner.store import event_links, kv_get, links_here
 
 NEEDS_OK = "needs Google's OK"  # kept as a waiting change's error: the job asks for that by account (server/jobs.py)
 QUIET_MIN = 5  # a moment without Wi-Fi is nothing to say
@@ -45,12 +47,12 @@ def for_google(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
     deleted before it was ever made there isn't Google's yet: it waits, and is made if you bring the event back (23
     Dec, the audit: added, deleted within the minute and brought back, it was nowhere but in Friday). One that may have
     been made, its answer lost, is asked again: found, it's deleted there."""
-    links, mac = event_links(conn, user_id), mac_calendar_ids(conn, user_id)
+    links, mac = links_here(conn, user_id), mac_calendar_ids(conn, user_id)
     out = []
     for job in rows(
         conn,
         "SELECT w.*, i.title, i.status FROM event_writes w LEFT JOIN items i ON i.id = w.item_id "
-        "WHERE w.user_id = ? AND w.done_utc IS NULL ORDER BY w.id",
+        f"WHERE w.user_id = ? AND w.done_utc IS NULL AND {SENT_HERE} ORDER BY {in_order('w')}",
         [user_id],
     ):
         link = links.get(job["item_id"])
@@ -66,9 +68,10 @@ def for_google(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
 def went_through_since(conn: sqlite3.Connection, job: dict[str, Any]) -> bool:
     """Whether a later change to the same event reached its calendar: that sent the event as it was then."""
     later = (
-        "SELECT 1 FROM event_writes WHERE item_id = ? AND id > ? AND op != 'repeat' AND done_utc IS NOT NULL LIMIT 1"
+        f"SELECT 1 FROM event_writes w, event_writes job WHERE w.item_id = job.item_id AND job.id = ? "
+        f"AND ({in_order('w')}) > ({in_order('job')}) AND w.op != 'repeat' AND w.done_utc IS NOT NULL LIMIT 1"
     )
-    return one(conn, later, [job["item_id"], job["id"]]) is not None
+    return one(conn, later, [job["id"]]) is not None
 
 
 def still_wanted(job: dict[str, Any]) -> bool:
@@ -82,9 +85,9 @@ def failed_writes(conn: sqlite3.Connection, user_id: int = 1) -> list[str]:
         conn,
         "SELECT w.id, w.item_id, w.op, w.calendar_id, w.error, i.title, i.status FROM event_writes w "
         "JOIN items i ON i.id = w.item_id WHERE w.user_id = ? AND w.done_utc IS NULL AND w.tries >= ? "
-        "ORDER BY w.id DESC",
+        f"AND {SENT_HERE} ORDER BY {in_order('w')}",
         [user_id, MAX_TRIES],
-    )
+    )[::-1]
     links = event_links(conn, user_id)
     said = []
     for job in [j for j in found if still_wanted(j) and not went_through_since(conn, j)][:3]:
@@ -141,12 +144,12 @@ def waiting_writes(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> 
 
 def for_the_mac(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
     """The changes the Mac app is to make, as `mac.mac_writes` hands them out, each with its event's `title`."""
-    links, mac = event_links(conn, user_id), mac_calendar_ids(conn, user_id)
+    links, mac = links_here(conn, user_id), mac_calendar_ids(conn, user_id)
     out = []
     for job in rows(
         conn,
         "SELECT w.*, i.title, i.status FROM event_writes w JOIN items i ON i.id = w.item_id "
-        "WHERE w.user_id = ? AND w.done_utc IS NULL ORDER BY w.id",
+        f"WHERE w.user_id = ? AND w.done_utc IS NULL AND {SENT_HERE} ORDER BY {in_order('w')}",
         [user_id],
     ):
         link = links.get(job["item_id"])

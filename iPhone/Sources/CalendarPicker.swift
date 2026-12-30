@@ -14,19 +14,23 @@ struct CalendarPicker: View {
         let targets = s.calendarTargets ?? []
         let accounts = targets.reduce(into: [String]()) { if !$0.contains(Self.account($1)) { $0.append(Self.account($1)) } }
         List {
-            ForEach(accounts, id: \.self) { account in
-                Section(account) {
-                    ForEach(targets.filter { Self.account($0) == account }) { t in
-                        row(t.id, t.name, Paint.color(t.color ?? "graphite"))
+            Group {
+                ForEach(accounts, id: \.self) { account in
+                    Section(account) {
+                        ForEach(targets.filter { Self.account($0) == account }) { t in
+                            row(t.id, t.name, Paint.color(t.color ?? "graphite"))
+                        }
                     }
                 }
+                Section {
+                    row("", "Only Friday", nil)
+                } footer: {
+                    Text("Kept in Friday, on none of your calendars.")
+                }
             }
-            Section {
-                row("", "Only Friday", nil)
-            } footer: {
-                Text("Kept in Friday, on none of your calendars.")
-            }
+            .listRowBackground(Look.rows)
         }
+        .inCard()
         .navigationTitle("Calendar")
         .navigationBarTitleDisplayMode(.inline)
     }

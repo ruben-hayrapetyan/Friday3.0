@@ -32,6 +32,7 @@ export interface Ask {
   yes?: { label: string; run: () => Ran } // none: the body answers it (the two days)
   no?: { label: string; run: () => Ran } // none: "Not now", asked again with more evidence
   learned?: boolean // one of what Insights' "What Friday learned" counted
+  answers?: { key: string; label: string; text?: string | null; run: () => Ran }[] // in place of yes, no and Not now
 }
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
@@ -64,10 +65,11 @@ const useLearning = () => useQuery({ queryKey: ["learning"], queryFn: () => quer
 const useQuestions = () => useQuery({ queryKey: ["questions"], queryFn: () => query("questions") })
 const useRules = () => useQuery({ queryKey: ["rules"], queryFn: () => query("rules") })
 const useClashes = () => useQuery({ queryKey: ["rule_clashes"], queryFn: () => query("rule_clashes") })
+const useApart = () => useQuery({ queryKey: ["apart"], queryFn: () => query("apart") })
 const useLater = () => useQuery({ queryKey: ["asks_later"], queryFn: () => query("asks_later") })
 
 /** Everything the questions come from. */
-export const useAsksReads = () => [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useLater()]
+export const useAsksReads = () => [useLearning(), useQuestions(), useRules(), useClashes(), useMeals(), useSleep(), useApart(), useLater()]
 
 function useAllAsks(): Ask[] {
   const learning = useLearning().data
@@ -76,6 +78,8 @@ function useAllAsks(): Ask[] {
   const clashes = useClashes().data
   const meals = useMeals().data
   const sleep = useSleep().data
+  const apart = useApart().data
+  const say = useCommand("apart_say", { label: (o) => o.result.message ?? "Saved" })
   const apply = useCommand("learn_apply", { label: (o) => o.result.message ?? "Approved" })
   const reject = useCommand("learn_reject", { label: (o) => o.result.message ?? "Kept as it was" })
   const answer = useCommand("proposal_answer", { label: (o) => o.result.message ?? "Thanks" })
@@ -88,8 +92,8 @@ function useAllAsks(): Ask[] {
   const win = useCommand("rule_win", { label: (o) => o.result.message ?? "Saved" })
   // The commands are new functions each render (their labels are): the questions hold the latest through a ref, so
   // the list stays the same object until what's asked changes (else the Inbox, keyed on it, renders forever).
-  const latest = useRef({ apply, reject, answer, use, order, mealLength, mealTime, mealPlan, setting, win })
-  latest.current = { apply, reject, answer, use, order, mealLength, mealTime, mealPlan, setting, win }
+  const latest = useRef({ apply, reject, answer, use, order, mealLength, mealTime, mealPlan, setting, win, say })
+  latest.current = { apply, reject, answer, use, order, mealLength, mealTime, mealPlan, setting, win, say }
   const clock = clockSetting()
   return useMemo(() => {
   const { apply, reject, answer, use, order, mealLength, mealTime, mealPlan, setting } = {
@@ -194,6 +198,7 @@ function useAllAsks(): Ask[] {
       why: "Two ways to plan the same work. One quick pick helps Friday learn what you prefer.",
     })
   }
+  if (apart) out.push(...apartAsks(apart.asked, (i) => latest.current.say(i)))
   if (clashes) out.push(...clashAsks(clashes, win))
   if (meals) out.push(...mealAsks(meals, { length: mealLength, time: mealTime, plan: mealPlan }))
   if (sleep?.suggested && sleep.changes?.length) {
@@ -211,7 +216,21 @@ function useAllAsks(): Ask[] {
     })
   }
   return out
-  }, [learning, questions, rules, clashes, meals, sleep, clock]) // a change of clock writes its times again
+  }, [learning, questions, rules, clashes, meals, sleep, apart, clock]) // a change of clock writes its times again
+}
+
+/** Changed on two of your devices while they were apart (change 1, as drawn): who said what, and what stands until you
+ * say. A press on what stands says it too, so there's no Not now. */
+export function apartAsks(asked: Schemas["ApartQuestion"][], say: (i: { key: string; said: string }) => Ran): Ask[] {
+  return asked.map(({ key, evidence, title, why, choices }) => ({
+    key: `apart:${key}`,
+    evidence,
+    icon: "devices",
+    kicker: "Your devices",
+    title,
+    why,
+    answers: choices.map(({ said, label, text }) => ({ key: said, label, text, run: () => say({ key, said }) })),
+  }))
 }
 
 /** Two rules that clash where your answer decides it (15 Nov: "if clashes are problematic, ask in inbox about them,

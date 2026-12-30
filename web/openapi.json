@@ -154,6 +154,77 @@
     }
    }
   },
+  "/api/c/apart_say": {
+   "post": {
+    "summary": "You said which: it stands on all your devices, and isn't asked again.",
+    "operationId": "apart_say",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApartSayInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApartSayResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/archived_ok": {
    "post": {
     "summary": "Let the Inbox's note about work archived at its due go; the work stays archived.",
@@ -6869,6 +6940,77 @@
     }
    }
   },
+  "/api/c/plate_save": {
+   "post": {
+    "summary": "Every line added; the first time, with when you're up, when you're in bed and the most you'll work in a day.",
+    "operationId": "plate_save",
+    "parameters": [
+     {
+      "name": "preview",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "false",
+        "true",
+        "full"
+       ],
+       "type": "string",
+       "default": "false",
+       "title": "Preview"
+      }
+     },
+     {
+      "name": "idempotency-key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Idempotency-Key"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlateInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlateSaveResult"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/c/progress": {
    "post": {
     "summary": "Set progress as a share of the amount (\"about half done\").",
@@ -13006,6 +13148,24 @@
     }
    }
   },
+  "/api/q/apart": {
+   "get": {
+    "summary": "What two of your devices said of one thing while apart, for the Inbox to ask: the later stands until you say.",
+    "operationId": "apart",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApartOut"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/q/areas": {
    "get": {
     "summary": "Every area with its color.",
@@ -13230,6 +13390,50 @@
          },
          "type": "array",
          "title": "Response Calendar Repeats"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/calendar_targets": {
+   "get": {
+    "summary": "The calendars an event can be on, each once, as the Mac's event editor lists them: the writable ones; of one seen through Google and the Mac, the way Friday reads it, else Google's (your Gmail calendar comes in through the Mac, so it's the Mac's there).",
+    "operationId": "calendar_targets",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarTarget"
+         },
+         "type": "array",
+         "title": "Response Calendar Targets"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/calendars_elsewhere": {
+   "get": {
+    "summary": "The calendars your other devices read that this one doesn't, for Settings: one of the same name is the same.",
+    "operationId": "calendars_elsewhere",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CalendarElsewhere"
+         },
+         "type": "array",
+         "title": "Response Calendars Elsewhere"
         }
        }
       }
@@ -14633,6 +14837,70 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/PlanOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/q/plate_line": {
+   "get": {
+    "summary": "How one line of what's on your plate reads: every week, on a day or work to plan, or the question it needs.",
+    "operationId": "plate_line",
+    "parameters": [
+     {
+      "name": "text",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Text"
+      }
+     },
+     {
+      "name": "day",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Day"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlateLineOut"
         }
        }
       }
@@ -16785,6 +17053,182 @@
     ],
     "title": "Alert"
    },
+   "ApartChoice": {
+    "properties": {
+     "said": {
+      "type": "string",
+      "title": "Said"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "said",
+     "label",
+     "text"
+    ],
+    "title": "ApartChoice",
+    "description": "One answer to what your devices said apart."
+   },
+   "ApartOut": {
+    "properties": {
+     "asked": {
+      "items": {
+       "$ref": "#/components/schemas/ApartQuestion"
+      },
+      "type": "array",
+      "title": "Asked"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "asked"
+    ],
+    "title": "ApartOut",
+    "description": "Changed on two of your devices while apart: what the Inbox asks (change 1)."
+   },
+   "ApartQuestion": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "evidence": {
+      "type": "string",
+      "title": "Evidence"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "why": {
+      "type": "string",
+      "title": "Why"
+     },
+     "choices": {
+      "items": {
+       "$ref": "#/components/schemas/ApartChoice"
+      },
+      "type": "array",
+      "title": "Choices"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "evidence",
+     "title",
+     "why",
+     "choices"
+    ],
+    "title": "ApartQuestion"
+   },
+   "ApartSayInput": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "title": "Key"
+     },
+     "said": {
+      "type": "string",
+      "title": "Said"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key",
+     "said"
+    ],
+    "title": "ApartSayInput"
+   },
+   "ApartSayResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "ApartSayResult"
+   },
    "ArchivedOkResult": {
     "properties": {
      "command_id": {
@@ -18368,6 +18812,55 @@
     ],
     "title": "CalendarDay"
    },
+   "CalendarElsewhere": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "color": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Color"
+     },
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Account"
+     },
+     "device": {
+      "type": "string",
+      "title": "Device"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "color",
+     "account",
+     "device"
+    ],
+    "title": "CalendarElsewhere",
+    "description": "A calendar another device of yours reads into your plan (planner/elsewhere.py)."
+   },
    "CalendarOut": {
     "properties": {
      "now": {
@@ -18585,6 +19078,17 @@
        }
       ],
       "title": "Color"
+     },
+     "device": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Device"
      }
     },
     "additionalProperties": false,
@@ -18595,7 +19099,7 @@
      "via"
     ],
     "title": "CalendarTarget",
-    "description": "A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts\nnewEventTargets)."
+    "description": "A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py)."
    },
    "CategoryMergeInput": {
     "properties": {
@@ -26326,7 +26830,7 @@
     "additionalProperties": false,
     "type": "object",
     "title": "Look",
-    "description": "How Friday looks wherever you open it (Settings \u2192 Appearance): the theme, the accent's hue, soft or solid\nblocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your\nsettings, not in one window, so the iPhone app looks the same (17 Dec, the user: \"does the app copy over display\nsettings from the real friday or not. if not it should\"). Each window's chrome, glow and Now bar stay its own."
+    "description": "How Friday looks in every window (Settings \u2192 Appearance): the theme, the accent's hue, soft or solid\nblocks, the heading face and weight, the hours a day shows, how deadlines show and the to-do rows. Kept with your\nsettings, not in one window; each window's chrome, glow and Now bar stay its own. A new iPhone starts out so, then\nhas a look of its own (29 Dec, the user: \"the iphone visual customization should be seperate from the macs\")."
    },
    "MacCalendar": {
     "properties": {
@@ -31759,6 +32263,11 @@
       "title": "Alerts",
       "default": true
      },
+     "pages": {
+      "type": "boolean",
+      "title": "Pages",
+      "default": true
+     },
      "notifications": {
       "anyOf": [
        {
@@ -32357,6 +32866,270 @@
      "day_hours"
     ],
     "title": "PlanOut"
+   },
+   "PlateHours": {
+    "properties": {
+     "wake": {
+      "type": "string",
+      "pattern": "^\\d{2}:\\d{2}$",
+      "title": "Wake"
+     },
+     "bedtime": {
+      "type": "string",
+      "pattern": "^\\d{2}:\\d{2}$",
+      "title": "Bedtime"
+     },
+     "most": {
+      "type": "number",
+      "maximum": 24.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Most"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "wake",
+     "bedtime",
+     "most"
+    ],
+    "title": "PlateHours"
+   },
+   "PlateInput": {
+    "properties": {
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/PlateLineInput"
+      },
+      "type": "array",
+      "title": "Lines"
+     },
+     "hours": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlateHours"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "lines"
+    ],
+    "title": "PlateInput"
+   },
+   "PlateLineInput": {
+    "properties": {
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "day": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "mon",
+         "tue",
+         "wed",
+         "thu",
+         "fri",
+         "sat",
+         "sun"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Day"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "text"
+    ],
+    "title": "PlateLineInput",
+    "description": "A line of what's on your plate, and the day you answered when it was asked about."
+   },
+   "PlateLineOut": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "every",
+       "once",
+       "plan"
+      ],
+      "title": "Kind"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "doubt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Doubt"
+     },
+     "days": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Days",
+      "default": []
+     },
+     "date": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "due": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Due"
+     },
+     "minutes": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Minutes"
+     },
+     "guessed": {
+      "type": "boolean",
+      "title": "Guessed",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "kind",
+     "title"
+    ],
+    "title": "PlateLineOut",
+    "description": "How a line of what's on your plate reads (commands/plate.py)."
+   },
+   "PlateSaveResult": {
+    "properties": {
+     "command_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Command Id"
+     },
+     "result": {
+      "$ref": "#/components/schemas/Changed"
+     },
+     "provisional": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/BlockOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provisional"
+     },
+     "changes": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChangeOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preview": {
+      "type": "boolean",
+      "title": "Preview",
+      "default": false
+     },
+     "repeated": {
+      "type": "boolean",
+      "title": "Repeated",
+      "default": false
+     },
+     "generation": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Generation"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "command_id",
+     "result"
+    ],
+    "title": "PlateSaveResult"
    },
    "PreviewWeightsInput": {
     "properties": {
@@ -40479,13 +41252,32 @@
       "anyOf": [
        {
         "type": "string",
-        "const": "linux"
+        "enum": [
+         "linux",
+         "page"
+        ]
        },
        {
         "type": "null"
        }
       ],
       "title": "Host"
+     },
+     "devices": {
+      "type": "boolean",
+      "title": "Devices",
+      "default": false
+     },
+     "removed": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Removed"
      },
      "desktop_calendars": {
       "anyOf": [

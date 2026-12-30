@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Any
 
 from friday.core.db import joined, one
+from friday.core.numbers import number_for, replaced
 
 # What Friday's own jobs keep in a row beside what a command wrote there: when a calendar was last read and how that
 # went, how sending a change to it goes, the rule a calendar gives its repeat, what it says of an event. When a job
@@ -100,6 +101,7 @@ class Writer:
         self.conn = conn
         self.user_id = user_id
         self.changes: list[dict[str, Any]] = []
+        self.read: int | None = None  # the number of what's made next, a to-do or a repeat (core/numbers.as_read)
 
     def fetch(self, table: str, key: Key) -> Row | None:
         clause, params = where(key)
@@ -107,6 +109,11 @@ class Writer:
 
     def insert(self, table: str, values: Row) -> int:
         values = {"user_id": self.user_id} | values
+        read = None
+        if table in ("items", "series"):
+            read, self.read = self.read, None
+        if (number := number_for(self.conn, table, values, read)) is not None:
+            values = values | {"id": number}
         columns = ", ".join(values)
         cursor = self.conn.execute(
             f"INSERT INTO {table} ({columns}) VALUES ({', '.join('?' * len(values))})", list(values.values())
@@ -133,6 +140,8 @@ class Writer:
             return
         clause, params = where(key)
         self.conn.execute(f"DELETE FROM {table} WHERE {clause}", params)
+        if table == "event_writes":
+            replaced(self.conn, before)
         self.changes.append({"op": "delete", "table": table, "key": key, "before": before})
 
     def upsert(self, table: str, key: Key, values: Row) -> None:
@@ -143,6 +152,19 @@ class Writer:
                 self.insert(table, key | values)
             else:
                 self.update(table, key, values)
+
+    @contextmanager
+    def written(self, table: str, key: Key) -> Iterator[None]:
+        """A row another part of Friday writes (devices/changes.py), kept as any change here is: Undo puts it back."""
+        before = self.fetch(table, key)
+        yield
+        after = self.fetch(table, key)
+        if before == after:
+            return
+        op = "insert" if before is None else "delete" if after is None else "update"
+        rows = {"before": before, "after": after}
+        change = {"op": op, "table": table, "key": key}
+        self.changes.append(change | {side: row for side, row in rows.items() if row is not None})
 
     @contextmanager
     def together(self) -> Iterator[None]:

@@ -1,0 +1,16 @@
+[package]
+name = "friday_search"
+version = "0.1.0"
+edition = "2021"
+description = "Friday's search for a plan, for where Python's numba can't run: a browser, a phone"
+license-file = "../LICENSE"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

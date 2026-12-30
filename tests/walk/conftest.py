@@ -4,6 +4,7 @@
     FRIDAY_WALK=1 FRIDAY_WALK_PROFILES=all uv run pytest tests/walk     every sample person (50)
     FRIDAY_WALK=1 FRIDAY_WALK_PROFILES=alex,kira FRIDAY_WALK_BROWSERS=chrome uv run pytest tests/walk
     FRIDAY_WALK=checks uv run pytest tests/walk             only the walk's own rules, on made-up pages (seconds)
+    FRIDAY_WALK=page uv run pytest tests/walk               only Friday in a page, in WebKit (test_page_in_webkit.py)
 
 Both run headless (no window, so they don't take your screen); FRIDAY_WALK_HEADED=1 opens their windows to watch.
 FRIDAY_WALK_WIDTHS (1440,390), FRIDAY_WALK_MOST (things pressed per kind on a page, 12), FRIDAY_WALK_OUT (where the
@@ -23,6 +24,7 @@ from pathlib import Path
 import pytest
 
 WALK = os.environ.get("FRIDAY_WALK", "")
+ONLY = {"checks": "test_checks", "page": "test_page_in_webkit"}
 
 # One of each kind of person at each end of busy, fresh and lived-in (friday/sim/profiles.py)
 SPREAD = ["alex", "riley", "ava", "kira", "leo", "uma", "farah", "gus", "hana"]
@@ -34,8 +36,8 @@ def pytest_collection_modifyitems(config, items):
             continue
         if not WALK:
             item.add_marker(pytest.mark.skip(reason="the walk runs when asked: FRIDAY_WALK=1 (tests/walk/conftest.py)"))
-        elif WALK == "checks" and "test_checks" not in str(item.fspath):
-            item.add_marker(pytest.mark.skip(reason="FRIDAY_WALK=checks: only the walk's own rules"))
+        elif WALK in ONLY and ONLY[WALK] not in str(item.fspath):
+            item.add_marker(pytest.mark.skip(reason=f"FRIDAY_WALK={WALK}: only {ONLY[WALK]}.py"))
 
 
 def chosen_profiles() -> list[str]:

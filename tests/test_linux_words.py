@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from friday.commands.fetching import whose
+from friday.core import in_page, linux_app
 from friday.core.items import FieldError
 from friday.server import phone
 from friday.sync import tailnet
@@ -30,6 +31,7 @@ ONLY_A_MACS = {
     "commands/fetching.py": ("Your Mac's calendars", "said through `whose`"),
     "commands/unsent.py": ("Open the Friday app. If it's open, let it use Calendars", "its Linux words are beside it"),
     "server/phone.py": ("<!doctype html>", "said through `pairing_page`"),
+    "page/absent.py": ("Friday can't do this in a browser. The Mac and Linux", "names both, to someone in a browser"),
     "ingest/local_models.py": ("Runs on this Mac: ", "commands/ai.py says it, through computer_words"),
     "api/verbs.py": ("", "the command line's help, made from what each command says it does"),
 }
@@ -91,3 +93,19 @@ def test_a_phone_and_a_calendar_that_cant_be_read_name_the_right_computer(
     monkeypatch.setattr(tailnet, "address", lambda: None)
     with pytest.raises(FieldError, match=f"This {computer} isn't on Tailscale right now"):
         app.do("phone_pair")
+
+
+@pytest.mark.parametrize(
+    ("host", "said"),
+    [
+        (None, "Kept on this Mac. The Mac must be awake. Open the Mac app."),
+        ("linux", "Kept on this computer. This computer must be awake. Open the Mac app."),
+        (in_page.HOST, "Kept on this device. This device must be awake. Open the Mac app."),
+    ],
+)
+def test_each_names_what_it_runs_on(monkeypatch: pytest.MonkeyPatch, host: str | None, said: str) -> None:
+    """A page may be a phone's (change 1, 25 Dec): "this device" there, as its own words say (web/src/host.ts)."""
+    monkeypatch.delenv("FRIDAY_APP_HOST", raising=False)
+    if host:
+        monkeypatch.setenv("FRIDAY_APP_HOST", host)
+    assert linux_app.computer_words("Kept on this Mac. The Mac must be awake. Open the Mac app.") == said

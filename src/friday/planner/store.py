@@ -9,6 +9,7 @@ from friday.core.db import one, rows
 from friday.core.items import Item
 from friday.core.rows import item_from_row
 from friday.core.settings import DEFAULTS, WORK_TEMPLATES, known, stored_value
+from friday.planner.elsewhere import Place, places
 
 
 def load_settings(conn: sqlite3.Connection, user_id: int = 1) -> dict[str, Any]:
@@ -26,6 +27,11 @@ def another_ai(conn: sqlite3.Connection, asked: Any, user_id: int = 1) -> bool:
     events takes the AI up to minutes, one after another: with None chosen meanwhile, nothing more goes to it (24 Dec,
     the user's answer)."""
     return load_settings(conn, user_id)["llm"].provider != asked.provider
+
+
+def last_command(conn: sqlite3.Connection, user_id: int = 1) -> int:
+    """The number of the last thing done here (0: nothing yet)."""
+    return int(conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0])
 
 
 def settings_version(conn: sqlite3.Connection, user_id: int = 1) -> int:
@@ -73,16 +79,37 @@ class EventLink:
     calendar_id: str | None  # Google's id for the calendar, or EventKit's
     event_id: str
     kind: str = "gcal"  # "gcal" or "mac"
+    elsewhere: Place | None = None  # on a calendar only another device of yours has (`source_id` 0: none here)
 
 
-def event_links(conn: sqlite3.Connection, user_id: int = 1) -> dict[int, EventLink]:
-    """Each event read from a calendar, by item id: the latest suggestion that made or changed it says where."""
+def event_links(conn: sqlite3.Connection, user_id: int = 1, item_id: int | None = None) -> dict[int, EventLink]:
+    """Each event on a calendar, by item id, this device's own or another of yours; or only one's."""
+    found = {
+        k: EventLink(0, at.calendar.name, at.calendar.id, at.event_id, at.calendar.kind, at)
+        for k, at in places(conn, user_id, item_id).items()
+        if at.calendar is not None and at.calendar.kind in ("gcal", "mac") and at.event_id
+    }
+    return found | links_here(conn, user_id, item_id)
+
+
+def event_link(conn: sqlite3.Connection, user_id: int, item_id: int) -> EventLink | None:
+    return event_links(conn, user_id, item_id).get(item_id)
+
+
+def link_here(conn: sqlite3.Connection, user_id: int, item_id: int) -> EventLink | None:
+    return links_here(conn, user_id, item_id).get(item_id)
+
+
+def links_here(conn: sqlite3.Connection, user_id: int = 1, item_id: int | None = None) -> dict[int, EventLink]:
+    """Each event read from a calendar here, by item id: the latest suggestion that made or changed it says where. Or
+    only one's."""
     found = rows(
         conn,
         "SELECT s.item_id, r.external_id, src.id AS source_id, src.name, src.kind, "
         "json_extract(src.config, '$.calendar') AS cal FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
         "JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? AND s.item_id IS NOT NULL "
-        "AND s.status = 'accepted' AND src.kind IN ('gcal', 'mac') ORDER BY s.id",
-        [user_id],
+        f"AND s.status = 'accepted' AND src.kind IN ('gcal', 'mac') {'AND s.item_id = ? ' if item_id else ''}"
+        "ORDER BY s.id",
+        [user_id, *([item_id] if item_id else [])],
     )
     return {r["item_id"]: EventLink(r["source_id"], r["name"], r["cal"], r["external_id"], r["kind"]) for r in found}

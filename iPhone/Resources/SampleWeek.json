@@ -4743,6 +4743,7 @@
   "then_same": false,
   "timer_minutes": 31
  },
+ "pages": true,
  "paints": {
   "kinds": [
    {

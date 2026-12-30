@@ -3,17 +3,17 @@
 
 A comparison is two plans' feature vectors φ (each learnable rule's total at its hand-set weight, in points) and
 which one the user preferred. The model: P(winner) = σ(−θ·x / s), x = (φ_winner − φ_loser) / ‖φ_winner − φ_loser‖₁.
-θ are multipliers on the hand-set weights, MAP-fitted with a N(1, prior_sd) prior and θ ≥ θ_min. Pure: numpy, scipy.
+θ are multipliers on the hand-set weights, MAP-fitted with a N(1, prior_sd) prior and θ ≥ θ_min. Pure: numpy.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.optimize import minimize
 
 SCALE = 0.05
 NOISE_GRID = (0.02, 0.05, 0.1, 0.2, 0.5)
+MOST_STEPS, NO_SLOPE, SMALLEST = 100, 1e-8, 1e-12  # of the fit: it takes ten or so
 
 
 @dataclass(frozen=True)
@@ -36,17 +36,31 @@ def bt_fit(
     x: np.ndarray, prior: np.ndarray, sd: np.ndarray, low: np.ndarray, weight: np.ndarray | None = None,
     scale: float = SCALE,
 ) -> np.ndarray:  # fmt: skip
-    """MAP of P(winner) = σ(−θ·x / scale) under a Gaussian prior and lower bounds, with optional weights."""
+    """MAP of P(winner) = σ(−θ·x / scale) under a Gaussian prior and lower bounds, with optional weights. It has one
+    lowest point, and Newton's steps lead there, those at their bound that would go under it left out (26 Dec: it was
+    scipy's L-BFGS-B, which a page's Friday hasn't got, so a review with an answer in it couldn't be saved there)."""
     weight = np.ones(len(x)) if weight is None else weight
 
-    def objective(theta: np.ndarray) -> tuple[float, np.ndarray]:
-        z = -(x @ theta) / scale
-        nll = (weight * np.logaddexp(0, -z)).sum() + 0.5 * np.sum(((theta - prior) / sd) ** 2)
-        grad = x.T @ (weight * (1 - 1 / (1 + np.exp(-z))) / scale) + (theta - prior) / sd**2
-        return float(nll), grad
+    def cost(theta: np.ndarray) -> float:
+        return float((weight * np.logaddexp(0, x @ theta / scale)).sum() + 0.5 * (((theta - prior) / sd) ** 2).sum())
 
-    found = minimize(objective, prior.copy(), jac=True, method="L-BFGS-B", bounds=[(lo, None) for lo in low])
-    return np.asarray(found.x)
+    theta = np.maximum(prior, low)
+    for _ in range(MOST_STEPS):
+        wrong = 1 / (1 + np.exp(-np.clip(x @ theta / scale, -500, 500)))  # how likely the other answer was
+        slope = x.T @ (weight * wrong / scale) + (theta - prior) / sd**2
+        free = (theta > low) | (slope < 0)
+        if not free.any() or np.abs(slope[free]).max() < NO_SLOPE:
+            break
+        bend = (x[:, free].T * (weight * wrong * (1 - wrong) / scale**2)) @ x[:, free] + np.diag(1 / sd[free] ** 2)
+        step = np.zeros(len(theta))
+        step[free] = -np.linalg.solve(bend, slope[free])
+        now, part = cost(theta), 1.0
+        while cost(there := np.maximum(theta + part * step, low)) > now + 1e-4 * float(slope @ (there - theta)):
+            part /= 2
+            if part < SMALLEST:
+                return theta
+        theta = there
+    return theta
 
 
 def loglik(x: np.ndarray, theta: np.ndarray, scale: float = SCALE) -> np.ndarray:

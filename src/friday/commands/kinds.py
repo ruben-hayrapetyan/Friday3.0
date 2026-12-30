@@ -3,18 +3,24 @@ priority place and buffer; a calendar reading into it goes back to deciding per 
 
 import dataclasses
 import json
+import sqlite3
 from typing import Any
 
 from friday.api.commands import Changed, KindAddInput, KindRemoveInput
+from friday.commands.asked import write_asked
 from friday.commands.fields import update_item
 from friday.commands.items import of_kind
 from friday.commands.project_steps import keep_rest
 from friday.commands.registry import Ctx, command
 from friday.commands.settings import write_setting
+from friday.commands.writer import Writer
 from friday.core.db import one, rows
+from friday.core.guess import kind_there
 from friday.core.items import FieldError
 from friday.core.rows import item_from_row
 from friday.core.rule_text import presets_in
+from friday.planner.elsewhere import ASKED
+from friday.planner.store import load_settings
 
 READ_INTO = ("Assignment", "Exam prep", "Class", "Exam", "Event")  # calendars and mail are read into these
 # And Friday makes these itself, by their names (23 Dec, the audit: with Project deleted, a project from a template
@@ -62,6 +68,21 @@ def kind_remove(ctx: Ctx, inp: KindRemoveInput) -> Changed:
     return Changed(message=f"Deleted {inp.name}" + (f"; {moved} moved to {inp.move_to}" if moved else ""))
 
 
+def without_removed(conn: sqlite3.Connection, now_utc: int, user_id: int = 1) -> None:
+    """What another device's removing a kind left here (25 Dec, change 1): what only this one has, a calendar reading
+    into it and what waits in its Inbox; and what was made of that kind here before it was heard of. It's of the
+    nearest kind there is."""
+    ctx = Ctx(conn, Writer(conn, user_id), now_utc, "job", user_id, load_settings(conn, user_id))
+    used = "SELECT preset FROM items WHERE user_id = ? UNION SELECT json_extract(template, '$.preset') FROM series " \
+           "WHERE user_id = ? UNION SELECT json_extract(input, '$.preset') FROM suggestions WHERE user_id = ? AND " \
+           "status = 'pending' UNION SELECT json_extract(config, '$.kind') FROM sources WHERE user_id = ? AND " \
+           "kind IN ('gcal', 'mac')"  # fmt: skip
+    for (name,) in conn.execute(used, [user_id] * 4).fetchall():
+        if name and name != "auto" and name not in ctx.settings["presets"]:
+            move_items(ctx, name, kind_there(name, ctx.settings["presets"]))
+            drop_mentions(ctx, name)
+
+
 def has_to_dos(ctx: Ctx, name: str) -> bool:
     """Whether anything open of this kind has no set time: a to-do, or one that repeats."""
     open_ones = one(ctx.conn, "SELECT id FROM items WHERE user_id = ? AND preset = ? AND status = 'todo' "
@@ -91,12 +112,10 @@ def move_items(ctx: Ctx, name: str, move_to: str) -> int:
         template = json.loads(s["template"])
         if template.get("preset") == name:
             ctx.db.update("series", {"id": s["id"]}, {"template": json.dumps(template | {"preset": move_to})})
-    for s in rows(
-        ctx.conn, "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending'", [ctx.user_id]
-    ):
+    for s in rows(ctx.conn, f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'pending'", [ctx.user_id]):
         fields = json.loads(s["input"])
         if fields.get("preset") == name:
-            ctx.db.update("suggestions", {"id": s["id"]}, {"input": json.dumps(fields | {"preset": move_to})})
+            write_asked(ctx)(s["id"], {"input": json.dumps(fields | {"preset": move_to})})
     return len(found)
 
 

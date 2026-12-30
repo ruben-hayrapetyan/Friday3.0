@@ -12,10 +12,12 @@ from friday.api.commands import RangeInput
 from friday.api.types import Empty
 from friday.api.views import EventAlert, InboxWaiting, ItemOut, NotificationsOut
 from friday.commands.eventwrites import realerted
+from friday.commands.fields import links
 from friday.commands.queries import plan, status
 from friday.commands.registry import Ctx, query
 from friday.core.db import rows
 from friday.core.time import format_utc, parse_local, to_utc
+from friday.planner.elsewhere import ASKED
 from friday.planner.store import load_item
 
 AHEAD_DAYS = 14  # how far ahead the devices are told: they hear again well before then
@@ -61,7 +63,10 @@ def rung_here(ctx: Ctx, e: ItemOut) -> bool:
         return False
     if not e.calendar:
         return True
-    item = None if e.saves_to_calendar else load_item(ctx.conn, e.id, ctx.user_id)
+    link = links(ctx).get(e.id)
+    if e.saves_to_calendar or link is not None and link.elsewhere is not None:
+        return False  # on another device's calendar: whose alert it is, only that one can tell, and it rings it
+    item = load_item(ctx.conn, e.id, ctx.user_id)
     return item is not None and realerted(ctx.conn, item)
 
 
@@ -72,7 +77,7 @@ def waiting(ctx: Ctx) -> list[InboxWaiting]:
     out = [InboxWaiting(key=f"decision:{d.key}", title=d.title) for d in said.decisions]
     for r in rows(
         ctx.conn,
-        "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' "
+        f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'pending' "
         "AND (batch IS NULL OR batch NOT LIKE 'repeat:%') ORDER BY id",
         [ctx.user_id],
     ):

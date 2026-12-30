@@ -18,6 +18,7 @@ const files = (dir: string): string[] =>
 /** Shown at once by the page that sends it, in its own way. */
 const SHOWN_BY_PAGE: Record<string, string> = {
   // the Inbox: the card leaves the moment it's answered (onDone, deal, answer), and is back if Friday refuses
+  apart_say: "the Inbox card leaves",
   ask_later: "the Inbox card leaves",
   break_suggestion: "the Inbox card leaves",
   conflict_resolve: "the Inbox card leaves",
@@ -78,6 +79,7 @@ const WAITS: Record<string, string> = {
   terms_accept: "the app opens once the terms are kept",
   backup_restore: "your data is put back whole: it says Going back… until it is",
   rule_add: "Friday reads your words",
+  plate_save: "Friday makes to-dos and events of your lines; the sheet says what each will be, and closes once they're kept",
   repeat: "Friday works out its times",
   template_apply: "makes a project and opens it: needs its id",
   ongoing_add: "makes an ongoing project and opens it: needs its id",

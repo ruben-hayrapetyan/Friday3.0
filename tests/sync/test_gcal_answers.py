@@ -85,9 +85,25 @@ class TestReading:
 class TestChanging:
     def test_making_an_event_passes_on_any_refusal_but_its_id_being_taken(self) -> None:
         with pytest.raises(HttpError):
-            gcal.insert_once(Google(insert=refused(403)), "c", "friday1", {"summary": "Gym"})
-        google = Google(insert=refused(409), get={"id": "friday1", "summary": "Gym"})
-        assert gcal.insert_once(google, "c", "friday1", {"summary": "Gym"}) == {"id": "friday1", "summary": "Gym"}
+            gcal.insert_once(Google(insert=refused(403)), "c", ["friday1"], {"summary": "Gym"})
+        gym = {"id": "friday1", "summary": "Gym"}
+        assert gcal.insert_once(Google(insert=refused(409), get=gym), "c", ["friday1"], {"summary": "Gym"}) == (
+            gym,
+            True,
+        )
+
+    def test_an_id_that_was_a_deleted_events_is_passed_over(self) -> None:
+        """Google keeps a deleted event's id for good: with nothing else to try, that's the refusal it is."""
+        google = FakeGoogle({"c": []})
+        ids = ["friday1", "friday2"]
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"})[0]["id"] == "friday1"
+        gcal.delete_event(google, "c", "friday1")
+        assert gcal.read_one(google, "c", ids) is None
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"}) == ({"id": "friday2", "summary": "Gym"}, False)
+        assert gcal.insert_once(google, "c", ids, {"summary": "Gym"}) == ({"id": "friday2", "summary": "Gym"}, True)
+        gcal.delete_event(google, "c", "friday2")
+        with pytest.raises(HttpError):
+            gcal.insert_once(google, "c", ids, {"summary": "Gym"})
 
     @pytest.mark.parametrize("status", [404, 410])
     def test_deleting_an_event_already_gone_is_fine(self, status: int) -> None:
@@ -122,22 +138,22 @@ class TestOwnCalendar:
     @pytest.mark.parametrize("status", [404, 410])
     def test_the_friday_calendar_is_made_again_once_you_deleted_it(self, status: int) -> None:
         google = Google(get=refused(status), insert={"id": "friday2@group"})
-        assert gcal.own_calendar(google, "friday1@group", "America/New_York") == "friday2@group"
+        assert not gcal.has_calendar(google, "friday1@group")
+        assert gcal.own_calendar(google, "America/New_York") == "friday2@group"
         assert google.asked[-1] == ("insert", {"body": {"summary": "Friday", "timeZone": "America/New_York"}})
 
     def test_the_friday_calendar_still_there_is_kept(self) -> None:
         google = Google(get={"id": "friday1@group"})
-        assert gcal.own_calendar(google, "friday1@group", "America/New_York") == "friday1@group"
-        assert google.calls() == ["get"]
+        assert gcal.has_calendar(google, "friday1@group") and google.calls() == ["get"]
 
     def test_a_first_friday_calendar_is_made(self) -> None:
         google = Google(insert={"id": "friday1@group"})
-        assert gcal.own_calendar(google, None, "America/New_York") == "friday1@group" and google.calls() == ["insert"]
+        assert gcal.own_calendar(google, "America/New_York") == "friday1@group" and google.calls() == ["insert"]
 
     def test_the_friday_calendar_unreadable_otherwise_is_not_made_twice(self) -> None:
         google = Google(get=refused(503))
         with pytest.raises(HttpError):
-            gcal.own_calendar(google, "friday1@group", "America/New_York")
+            gcal.has_calendar(google, "friday1@group")
         assert google.calls() == ["get"]
 
 

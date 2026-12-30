@@ -57,7 +57,7 @@ def test_a_change_from_the_phone_is_made_once_and_shows_in_the_next_snapshot(fri
 
 
 def test_what_isnt_the_phones_is_refused_in_words(friday: Friday) -> None:
-    answer = send(friday, "settings_set", "phone-settings-1", key="clock", value="24h")
+    answer = send(friday, "settings_set", "phone-settings-1", key="llm", value={"provider": "ollama"})
     assert answer.status_code == 422
     assert "That's done in Friday on your Mac, not on your phone" in answer.text
     assert friday.q("settings")["clock"] == "12h"

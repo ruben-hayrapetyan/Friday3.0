@@ -6,7 +6,7 @@ on the server's event loop, so events are handed over with `call_soon_threadsafe
 
 import asyncio
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from fastapi.sse import ServerSentEvent
@@ -18,6 +18,7 @@ class Hub:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.subscribers: set[tuple[asyncio.AbstractEventLoop, asyncio.Queue]] = set()
+        self.also: list[Callable[[], None]] = []  # told that something happened, whatever it is
 
     def publish(self, event: str, data: Any = None) -> None:
         # A browser's EventSource drops an event with no data line, so an event without data still sends "{}".
@@ -26,6 +27,8 @@ class Hub:
             subscribers = list(self.subscribers)
         for loop, queue in subscribers:
             loop.call_soon_threadsafe(offer, queue, message)
+        for told in self.also:
+            told()
 
     async def stream(self) -> AsyncIterator[ServerSentEvent]:
         queue: asyncio.Queue = asyncio.Queue(QUEUE_LIMIT)

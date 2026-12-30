@@ -204,6 +204,8 @@ describe("days on their way", () => {
   const words = () => document.querySelector(".fr-reading")?.textContent ?? null
   const later = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)))
   /** An answer given when the test says, and at once from then on (reads wait their turn, a few at a time). */
+  const holding: (() => Promise<void>)[] = []
+  afterEach(async () => { for (const give of holding.splice(0)) await give() }) // prettier-ignore
   const held = <T,>(answer: (a: Asked) => T) => {
     const waiting: (() => void)[] = []
     let given = false
@@ -213,6 +215,7 @@ describe("days on their way", () => {
       for (const go of waiting.splice(0)) go()
       await later(40)
     }
+    holding.push(give) // one left held by a test that failed kept its turn, and the next ten failed too (27 Dec)
     return { ask, give }
   }
 
@@ -294,7 +297,14 @@ describe("days on their way", () => {
     const drawn = () => ({ list: lane() && px(lane() as HTMLElement, "width"), hours: px(panel(), "marginRight") }) // the list's width, and what the hours leave at their right
     afterEach(() => localStorage.removeItem("friday-split-break-day"))
 
-    it.each([390, 640, 720, 1000, 1440, 1600])("the list is there before the plan, and nothing moves when that comes: %d wide", async (width) => {
+    it("on a phone it's not beside them: the break's line opens it", async () => {
+      window.innerWidth = 390
+      await open({ view: 1, answers: { calendar: away, ...list } })
+      expect(drawn()).toEqual({ list: null, hours: 12 })
+      expect(screen.getByRole("button", { name: /^Winter break: / })).toBeTruthy()
+    })
+
+    it.each([600, 640, 720, 1000, 1440, 1600])("the list is there before the plan, and nothing moves when that comes: %d wide", async (width) => {
       window.innerWidth = width
       const plan = held(() => ({ plan_id: 1, blocks: [], fixed: [], sessions: [], day_hours: {} }))
       await open({ view: 1, answers: { calendar: away, plan: plan.ask, ...list } })
@@ -346,11 +356,15 @@ describe("days on their way", () => {
     it("follows the window's width", async () => {
       await open({ view: 1, answers: { calendar: away, plan: never, ...list } })
       const wide = drawn()
-      window.innerWidth = 390
-      window.dispatchEvent(new Event("resize"))
+      const to = (width: number) => ((window.innerWidth = width), window.dispatchEvent(new Event("resize")))
+      to(600)
       await waitFor(() => expect(drawn().list).toBeLessThan(Number(wide.list)))
       expect(drawn().hours).toBe(Number(drawn().list) + 24)
-      expect(390 - drawn().hours, "room to read the hours").toBeGreaterThan(120)
+      expect(600 - drawn().hours, "room to read the hours").toBeGreaterThan(120)
+      to(390) // a phone's now, held upright
+      await waitFor(() => expect(drawn()).toEqual({ list: null, hours: 12 }))
+      to(1600)
+      await waitFor(() => expect(drawn()).toEqual(wide))
     })
 
     it("leaves an Off day, and the days with none, all their room", async () => {

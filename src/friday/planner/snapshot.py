@@ -44,6 +44,7 @@ from friday.planner.store import (
     event_links,
     generation,
     kv_get,
+    last_command,
     load_settings,
     settings_version,
 )
@@ -249,9 +250,7 @@ def read_snapshot(conn: sqlite3.Connection, now_utc: int, user_id: int) -> Snaps
         vacations=breaks.load(conn, user_id, settings["breaks"]),
         finished=finished_today(conn, now_utc, settings, items, progress, plan_blocks),
         log_since_plan=log_since(conn, json.loads(plan["report"]).get("last_command_id", 0) if plan else 0, user_id),
-        last_command_id=int(
-            conn.execute("SELECT coalesce(max(id), 0) FROM command_log WHERE user_id = ?", [user_id]).fetchone()[0]
-        ),
+        last_command_id=last_command(conn, user_id),
     )
     return with_what_is_done(conn, read)
 
@@ -513,7 +512,7 @@ def timers(conn: sqlite3.Connection, user_id: int) -> list[tuple[int, int]]:
 def eating(conn: sqlite3.Connection, user_id: int) -> tuple[int, int] | None:
     found = conn.execute(
         "SELECT item_id, start_utc FROM meals WHERE user_id = ? AND end_utc IS NULL AND start_utc IS NOT NULL "
-        "AND skipped = 0 AND item_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+        "AND skipped = 0 AND item_id IS NOT NULL ORDER BY start_utc DESC, id DESC LIMIT 1",
         [user_id],
     ).fetchone()
     return (found["item_id"], parse_utc(found["start_utc"])) if found else None
@@ -529,9 +528,9 @@ def away(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_
     usually nap, or take over that meal."""
     since = format_utc(now_utc - LEARN_DAYS * 1440)
     nap = settings["sleep_tracking"].on and one(
-        conn, "SELECT start_utc FROM naps WHERE user_id = ? AND end_utc IS NULL ORDER BY id DESC LIMIT 1", [user_id]
+        conn, "SELECT max(start_utc) AS start_utc FROM naps WHERE user_id = ? AND end_utc IS NULL", [user_id]
     )
-    if nap and now_utc - (start := parse_utc(nap["start_utc"])) <= FORGOTTEN_MIN:
+    if nap and nap["start_utc"] and now_utc - (start := parse_utc(nap["start_utc"])) <= FORGOTTEN_MIN:
         found = rows(
             conn,
             "SELECT start_utc, end_utc FROM naps WHERE user_id = ? AND end_utc IS NOT NULL AND start_utc >= ?",
@@ -542,7 +541,7 @@ def away(conn: sqlite3.Connection, now_utc: int, settings: dict[str, Any], user_
     meal = settings["meal_tracking"].on and one(
         conn,
         "SELECT kind, start_utc FROM meals WHERE user_id = ? AND end_utc IS NULL AND start_utc IS NOT NULL "
-        "AND skipped = 0 AND item_id IS NULL ORDER BY id DESC LIMIT 1",
+        "AND skipped = 0 AND item_id IS NULL ORDER BY start_utc DESC, id DESC LIMIT 1",
         [user_id],
     )
     if meal and now_utc - (start := parse_utc(meal["start_utc"])) <= FORGOTTEN_MIN:

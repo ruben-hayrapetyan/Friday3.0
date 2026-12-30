@@ -2,6 +2,7 @@
 
 from friday.commands import (  # noqa: F401
     ai,
+    apart,
     archive,
     asks,
     backups,
@@ -43,6 +44,7 @@ from friday.commands import (  # noqa: F401
     phones,
     pins,
     planning,
+    plate,
     pointless,
     progress,
     project_options,

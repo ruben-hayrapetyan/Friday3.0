@@ -20,7 +20,9 @@ from typing import Any
 
 from friday.core.calendars import hidden_calendars
 from friday.core.db import rows
+from friday.core.numbers import in_order
 from friday.core.time import format_utc
+from friday.planner import elsewhere
 from friday.planner.store import kv_get
 
 CALENDAR_KINDS = ("gcal", "mac", "ics")  # the sources that are calendars: Google's, the Mac's and calendar links
@@ -47,8 +49,8 @@ NOTHING = Hidden()
 
 
 def calendar_ids(conn: sqlite3.Connection, user_id: int) -> dict[str, str]:
-    """Each calendar Friday may write to, by id: its name (Google's and the Mac's)."""
-    return {
+    """Each calendar Friday may write to, by id: its name (Google's and the Mac's, and your other devices')."""
+    return {c.id: c.name for c in elsewhere.by_id(conn, user_id).values()} | {
         c["id"]: c.get("source_name", c["name"])
         for key in ("google_calendars", "mac_calendars")
         for c in kv_get(conn, key, [], user_id) or []
@@ -67,20 +69,21 @@ def moving_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
     Friday. Shown at once, as where it is; one whose move was given up is where it was (23 Dec, the audit)."""
     names = calendar_ids(conn, user_id)
     found = rows(conn, "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND op = 'move' "
-                       "AND done_utc IS NULL AND tries < ? ORDER BY id", [user_id, MAX_TRIES])  # fmt: skip
+                       f"AND done_utc IS NULL AND tries < ? ORDER BY {in_order()}", [user_id, MAX_TRIES])  # fmt: skip
     return {r["item_id"]: names.get(r["calendar_id"]) if r["calendar_id"] else None for r in found}
 
 
 def written_to(conn: sqlite3.Connection, user_id: int) -> dict[int, str | None]:
     """Each event made here on its way to a calendar (saved within the minute), by item id: the calendar's name.
     Google's calendars and the Mac's: your Gmail calendar is written through the Mac (28 Oct: until the Mac read it
-    back it wore no calendar, so no color). The latest says: a move made since counts (one moved out to only Friday
-    has none), one still waiting doesn't (`moving_to` shows it)."""
+    back it wore no calendar, so no color). Once made it's tied to its copy there, and that says where it is: one made
+    and tied to none any more has left, whichever of your devices took it off and whenever that was heard of (25 Dec).
+    One moved again before that is where the move takes it (`moving_to`)."""
     names = calendar_ids(conn, user_id)
     found = rows(
         conn,
         "SELECT item_id, calendar_id FROM event_writes WHERE user_id = ? AND calendar_id IS NOT NULL "
-        "AND (op != 'move' OR done_utc IS NOT NULL) ORDER BY id",
+        f"AND op != 'move' AND done_utc IS NULL ORDER BY {in_order()}",
         [user_id],
     )
     return {r["item_id"]: names.get(r["calendar_id"]) for r in found}
@@ -95,7 +98,10 @@ def calendar_names(conn: sqlite3.Connection, user_id: int, read: bool = True) ->
         f"SELECT name, max(enabled) AS read FROM sources WHERE user_id = ? AND kind IN ({marks}) GROUP BY name",
         [user_id, *CALENDAR_KINDS],
     )
-    return {r["name"] for r in found if r["name"] and bool(r["read"]) == read}
+    on = {r["name"]: bool(r["read"]) for r in found if r["name"]}
+    for c in elsewhere.listed(conn, user_id):
+        on[c.name] = on.get(c.name, False) or c.on
+    return {name for name, is_read in on.items() if is_read == read}
 
 
 def event_calendars(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
@@ -109,7 +115,8 @@ def event_calendars(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
         "ORDER BY s.id",
         [user_id, *CALENDAR_KINDS],
     )
-    linked = {r["item_id"]: r["name"] for r in found}
+    there = {k: at.calendar.name for k, at in elsewhere.places(conn, user_id).items() if at.calendar is not None}
+    linked = there | {r["item_id"]: r["name"] for r in found}
     moving = moving_to(conn, user_id)  # where a move takes it: there at once (out of a hidden calendar, say)
     shown = {k: v for k, v in written_to(conn, user_id).items() if v} | linked
     return {k: v for k, v in (shown | moving).items() if v}
@@ -125,7 +132,7 @@ def also_on(conn: sqlite3.Connection, user_id: int) -> dict[int, set[str]]:
         f"AND s.status = 'superseded' AND src.kind IN ({', '.join('?' * len(CALENDAR_KINDS))})",
         [user_id, *CALENDAR_KINDS],
     )
-    out: dict[int, set[str]] = {}
+    out = {k: {c.name for c in at.also} for k, at in elsewhere.places(conn, user_id).items() if at.also}
     for r in found:
         out.setdefault(r["duplicate_of"], set()).add(r["name"])
     return out
@@ -141,7 +148,9 @@ def hidden_and_off(conn: sqlite3.Connection, user_id: int) -> frozenset[str]:
         f"AND kind IN ({', '.join('?' * len(CALENDAR_KINDS))})",
         [user_id, *CALENDAR_KINDS],
     )
-    return frozenset({r["name"] for r in found if r["hidden"]} - {r["name"] for r in found if r["enabled"]})
+    others = elsewhere.listed(conn, user_id)
+    hidden = {r["name"] for r in found if r["hidden"]} | {c.name for c in others if c.hidden}
+    return frozenset(hidden - {r["name"] for r in found if r["enabled"]} - {c.name for c in others if c.on})
 
 
 def hidden_of(conn: sqlite3.Connection, settings: dict[str, Any], user_id: int) -> Hidden:

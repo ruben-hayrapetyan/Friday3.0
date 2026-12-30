@@ -24,6 +24,7 @@ struct TodoDetail: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .asCard()
     }
 
     private func card(_ todo: Snapshot.Todo, today: String) -> some View {
@@ -124,7 +125,7 @@ struct TodoDetail: View {
                     .font(Look.printed(.footnote))
                     .foregroundStyle(Look.ink)
                     .padding(.vertical, 9).padding(.horizontal, 12)
-                    .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Look.onCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(Pressable())

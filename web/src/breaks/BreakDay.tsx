@@ -37,7 +37,8 @@ export function tickedNow(client: QueryClient, input: { date: string; item_id: n
 }
 
 /** A break day's list: what it is, how far along, each thing to tick or time: the day view's lane inside the
- * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar). */
+ * calendar (breaks/BreakLane.tsx), always open (20 Dec: it was a drawer beside the calendar); on a phone a sheet
+ * (BreakSheet.tsx), which closes. */
 export function BreakDayList({ date, on, onClose }: { date: string; on?: Schemas["VacationDay"]; onClose?: () => void }) {
   const { setBreakEdit, today } = useShell()
   const read = useBreakDay(date)
@@ -52,7 +53,7 @@ export function BreakDayList({ date, on, onClose }: { date: string; on?: Schemas
           {v ? `${v.name} · day ${v.day_n} of ${v.days}` : day ? "Not on a break" : "A break day"}
         </span>
         {v && (
-          <button className="btn btn-ghost" onClick={() => setBreakEdit({ id: v.id })} style={{ fontSize: 12.5, color: "var(--color-neutral-300)" }}>
+          <button className="btn btn-ghost" onClick={() => (onClose?.(), setBreakEdit({ id: v.id }))} style={{ fontSize: 12.5, color: "var(--color-neutral-300)" }}>
             Break settings
           </button>
         )}

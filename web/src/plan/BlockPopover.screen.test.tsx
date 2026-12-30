@@ -174,7 +174,7 @@ describe("a planned block's card", () => {
     await user.click(inCard().getByRole("button", { name: "History" }))
     expect(inCard().getByRole("button", { name: "History" }).getAttribute("aria-expanded")).toBe("true")
     // what was done to it, by whom
-    await waitFor(() => expect(inCard().queryAllByText(/· (You|Friday)/).length + inCard().queryAllByText("Nothing yet.").length).toBeGreaterThan(0))
+    await waitFor(() => expect(inCard().queryAllByText(/· (You|Friday)/).length + inCard().queryAllByText("Nothing done here yet.").length).toBeGreaterThan(0))
     await user.click(inCard().getByRole("button", { name: "Try elsewhere" }))
     await waitFor(() => expect(inCard().queryByText("Looking for the cheapest other place…")).toBeNull(), { timeout: 20_000 })
     const move = inCard().queryByRole("button", { name: "Move there" })

@@ -16,6 +16,11 @@ describe("the layout for the window's width", () => {
     expect(layoutFor(0)).toMatchObject({ main: 0, tight: true })
   })
 
+  it("is a phone's when it's as narrow as one, not at half a laptop's screen", () => {
+    expect([320, 390, 440, 599].map((w) => layoutFor(w).phone)).toEqual([true, true, true, true])
+    expect([600, 720, 1440].map((w) => layoutFor(w).phone)).toEqual([false, false, false])
+  })
+
   it("shows a week only when seven columns can be read, and the day's panel only beside a wide grid", () => {
     expect(layoutFor(700).weekFits).toBe(false) // a narrow window: the week shows its day
     expect(layoutFor(840).weekFits).toBe(true)

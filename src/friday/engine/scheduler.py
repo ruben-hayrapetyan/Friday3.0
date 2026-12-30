@@ -7,16 +7,16 @@ evaluated independently before it is returned, and any disagreement with the ker
 import itertools
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from friday.core.time import UNIT_MIN
+from friday.core.together import side_by_side
 from friday.engine.checker import check
 from friday.engine.compile import Compiled, compile_problem
 from friday.engine.construct import construct, fewest_late_order, prepare_start
-from friday.engine.cpsat_deadlines import DeadlineModel, FallbackResult
 from friday.engine.evaluate import Evaluation, evaluate
 from friday.engine.executor import remaining_minutes
 from friday.engine.gaps import closed_gaps
@@ -25,6 +25,9 @@ from friday.engine.late_anyway import count_in_full, weigh_late_anyway
 from friday.engine.problem import STAGES, Problem
 from friday.engine.repair import MEALS_KEPT, deadline_value, repair
 from friday.engine.sampler import ChainOutcome, SamplerConfig, anneal, least_late, rank
+
+if TYPE_CHECKING:
+    from friday.engine.cpsat_deadlines import FallbackResult
 
 CANCEL_POLL_S = 0.05
 
@@ -138,11 +141,7 @@ def schedule(
     elif could_be_less_late(c, owner):
         afresh = construct(c)
         begin += [(afresh, False, seed) for seed in seeds]
-    if len(begin) == 1:
-        begun = [started(c, owner, config, cancel, warm, seeds[0])]
-    else:
-        with ThreadPoolExecutor(len(begin)) as pool:
-            begun = list(pool.map(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin))
+    begun = side_by_side(lambda b: started(c, b[0], config, cancel, b[1], b[2]), begin, len(begin))
     if warm:
         yours = deadline_value(c, begun[0][0])
         begun = [begun[0], *(b for b in begun[1:] if deadline_value(c, b[0]) < yours)]
@@ -580,9 +579,7 @@ def less_late_beginning(
         return repair(c, other, config.repair_steps, seed, config.mending, cancel)
 
     if config.sampler.threads > 1 and could_be_less_late(c, built):
-        with ThreadPoolExecutor(1) as pool:
-            second = pool.submit(fewest_late)
-            owner, other = as_built(), second.result()
+        owner, other = side_by_side(lambda way: way(), (as_built, fewest_late), 2)
     else:
         owner = as_built()
         other = fewest_late() if could_be_less_late(c, owner) else owner
@@ -669,12 +666,17 @@ def deadline_fallback(
 
 def deadline_portfolio(
     c: Compiled, owner: np.ndarray, seconds: float, config: SchedulerConfig, cancel: np.ndarray
-) -> list[FallbackResult]:
+) -> "list[FallbackResult]":
     """Two CP-SAT solves side by side, one hinted with the plan so far and one free, sharing the workers.
 
     A hint can hold the search near a poor plan, and no hint can leave it far from a good one; which wins
     varies by instance, so both run and the less late result is kept. A set cancel flag stops both.
+
+    Friday's own plans never come here since change 6 (`use_fallback` is off in planner/build.py): it's what the tests
+    measure the planner against, and OR-Tools, which it needs, isn't shipped (tests/engine/test_what_ships.py).
     """
+    from friday.engine.cpsat_deadlines import DeadlineModel
+
     workers = max(1, config.fallback_workers // 2)
     models = [DeadlineModel(c.problem), DeadlineModel(c.problem)]
     hints = [c.plan_from_owner(owner), None]
@@ -690,10 +692,8 @@ def deadline_portfolio(
     watcher = threading.Thread(target=stop_on_cancel, daemon=True)
     watcher.start()
     try:
-        with ThreadPoolExecutor(2) as pool:
-            solves = pool.map(lambda pair: pair[0].solve(pair[1], seconds, workers, config.sampler.seed),
-                              zip(models, hints, strict=True))  # fmt: skip
-            return list(solves)
+        return side_by_side(lambda pair: pair[0].solve(pair[1], seconds, workers, config.sampler.seed),
+                            zip(models, hints, strict=True), 2)  # fmt: skip
     finally:
         finished.set()
 

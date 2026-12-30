@@ -1,0 +1,239 @@
+#!/usr/bin/env node
+// Friday with no server, in a real Chrome (change 1): the page build (`vite build --mode page`) from a server of plain
+// files and nothing else, used as a person would. What must hold: your week is there again after a reload, in another
+// tab, when the tab that ran Friday closes, and with no internet at all.
+//
+//   node web/e2e/in-page.mjs [--shots DIR]
+//
+// Exit 0: all held; 1: something didn't. Build web/dist-page first.
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { evaluate, openChrome, wait } from "../scripts/browser.mjs"
+import { SIZE, finish, person, picture, serveFiles, step, tenInTheMorning } from "./page.mjs"
+
+const { there, asked, base, close } = await serveFiles()
+const chrome = await openChrome({ zone: tenInTheMorning() })
+let took = "" // the full plan
+const first = await person(await chrome.newTab(), base)
+let second
+await step("says so when it didn't load all the way, and tries again", async () => {
+  there.missing = "/friday.zip"
+  await first.open("/")
+  await first.shows("Friday didn't load all the way. Check your internet, then try again.")
+  await picture(first, "not-loaded")
+  there.missing = ""
+  await first.click("Try again")
+})
+await step("the first time, its terms and the box are there while it loads", async () => {
+  await first.shows("Before you start, read Friday's terms", 1_500)
+  await first.click("Accept")
+  await first.shows("Friday is loading: type away", 1_000)
+  for (const line of ["Statistics MWF 10-10:50", "History essay 3h due Friday", "Study group 7-9"]) await first.type(line)
+  await picture(first, "loading")
+  await first.shows("Which day is Study group?")
+  await first.shows("Statistics Mon, Wed, Fri, 10–10:50am")
+  await picture(first, "plate")
+  await first.page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await picture(first, "plate-phone")
+  await first.page("Emulation.setDeviceMetricsOverride", SIZE)
+  await first.click("Tuesday")
+  await first.until(`!![...document.querySelectorAll("button:enabled")].find((b) => b.textContent === "Plan my week")`, "Plan my week to press")
+  await first.click("Plan my week")
+})
+await step("your week is there, with what you wrote", async () => {
+  await first.shows("Your classes, events, meals and sleep")
+  await first.click("End the tour")
+  await first.shows("This week")
+  await first.shows("Statistics")
+  await picture(first, "week")
+})
+await step("a to-do you add has a time at once, and is there after a reload", async () => {
+  await first.open("/todo")
+  await first.add("essay due sunday 5pm ~2h")
+  await first.shows("essay")
+  await first.open("/todo")
+  await first.shows("essay")
+  await first.open("/")
+  await first.until(`!![...document.querySelectorAll("[data-block-key]")].find((b) => b.innerText.includes("essay"))`, "a time for the essay on the calendar")
+  await picture(first, "planned")
+})
+await step("a full plan is made of it, and the page answers meanwhile", async () => {
+  await first.open("/todo")
+  await first.hearPlans()
+  await first.until("window.plans === 1", "the plan it makes as it opens", 60_000)
+  await first.add("read chapter 2 due sunday ~1h")
+  const since = Date.now()
+  let slowest = 0
+  while (!(await evaluate(first.page, "window.plans > 1"))) {
+    if (Date.now() - since > 60_000) throw new Error("no full plan in a minute")
+    for (const [at, words] of [["/insights", "How long things really take"], ["/settings/appearance", "Changes apply right away"], ["/todo", "read chapter 2"]]) {
+      const asked = Date.now()
+      await evaluate(first.page, `location.hash = "#${at}"`)
+      await first.shows(words)
+      slowest = Math.max(slowest, Date.now() - asked)
+      await wait(150) // Chrome stops turning pages for one that does it hundreds of times in seconds
+    }
+  }
+  took = `the plan came ${((Date.now() - since) / 1000).toFixed(1)}s after the to-do; the slowest page meanwhile ${slowest} ms`
+  if (slowest > 1500) throw new Error(took)
+  await evaluate(first.page, `location.hash = "#/"`)
+  await first.until(`!!document.querySelector("[data-block-key]") && !document.body.innerText.includes("Replanning")`, "the new plan on the calendar")
+  if (await evaluate(first.page, `document.body.innerText.includes("couldn't make")`)) throw new Error("it says no plan could be made")
+})
+if (took) console.log(`          ${took}`)
+await step("What if plans what you'd try, the page answering meanwhile, and keeps none of it", async () => {
+  await first.open("/")
+  await first.until(`!!document.querySelector("[data-block-key]")`, "something on the calendar")
+  const press = (starts) => first.until(`(() => { const b = [...document.querySelectorAll("button:enabled, [role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? b.innerText).trim().startsWith(${JSON.stringify(starts)}) && b.getClientRects().length); b?.click(); return !!b })()`, `"${starts}" to press`)
+  await press("Plan")
+  await press("What if")
+  await first.until(`(() => { const box = document.querySelector('[aria-label="Something to try"]'); box?.focus(); return !!box })()`, "the box to try things in")
+  await first.type("write speech due sunday ~2h")
+  await first.until(`/\\b(Fits|Tight|Late)\\b/.test(document.querySelector('[role=group][aria-label="What if"]')?.innerText ?? "")`, "how it lands", 60_000)
+  await first.shows("write speech")
+  await picture(first, "what-if")
+  await press("Discard")
+  await first.open("/todo")
+  await first.shows("read chapter 2")
+  if (await evaluate(first.page, `document.body.innerText.includes("write speech")`)) throw new Error("what was only tried was kept")
+  await first.nothingWrong()
+})
+await step("on a phone: tabs, a finger turns the day or scrolls it, held it carries a block, and + adds", async () => {
+  await first.page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await first.page("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 })
+  await first.open("/")
+  const chosen = (n) => `[...document.querySelectorAll(".ph-strip button")].findIndex((b) => b.getAttribute("aria-pressed") === "true") === ${n}`
+  const scrolled = `document.querySelector(".fr-panel").scrollTop`
+  await first.until(chosen(0), "today chosen in the strip")
+  await first.until(`!!document.querySelector("[data-block-key]")`, "something on the calendar")
+  await wait(600)
+  const was = await evaluate(first.page, scrolled)
+  await first.finger({ x: 200, y: 600 }, 0, was > 100 ? 150 : -150)
+  await first.until(`Math.abs(${scrolled} - ${was}) > 60`, "a finger up or down to scroll the hours")
+  if (!(await evaluate(first.page, chosen(0)))) throw new Error("scrolling the hours turned the day")
+  await first.finger({ x: 320, y: 500 }, -200, 10)
+  await first.until(chosen(1), "a finger to the left to turn to tomorrow")
+  await first.finger({ x: 80, y: 500 }, 200, 10)
+  await first.until(chosen(0), "a finger to the right to turn back")
+  // the essay, wherever it was planned
+  for (let n = 0; n < 4 && !(await evaluate(first.page, `!!document.querySelector('[data-block-key^="T"]')`)); n++) await first.finger({ x: 320, y: 500 }, -200, 0), await wait(400)
+  await evaluate(first.page, `document.querySelector('[data-block-key^="T"]').scrollIntoView({ block: "center" })`)
+  await wait(300)
+  const top = `Number.parseFloat(document.querySelector('[data-block-key^="T"]').style.top)`
+  const before = await evaluate(first.page, top)
+  await first.finger(await first.middle('[data-block-key^="T"]'), 0, 90, 600)
+  await first.shows("Pinned") // Friday has it: not only where the finger left it
+  await wait(500)
+  await first.until(`${top} > ${before} + 40`, "a block held, then drawn down, to be later")
+  await picture(first, "phone")
+  await first.click("Add")
+  await first.until(`!!document.activeElement?.closest(".ph-sheet")`, "the box to type in")
+  await first.page("Input.insertText", { text: "Laundry 45m due monday" })
+  await first.shows("To-do: Laundry, 45m, due Monday")
+  await picture(first, "phone-sheet")
+  await first.until(`(() => { const b = document.querySelector(".ph-sheet button:enabled[type=submit]"); b?.click(); return !!b })()`, "Add to press")
+  await first.shows("Added Laundry")
+  await first.click("More")
+  await first.click("Rules")
+  await first.shows("Rules and notes")
+  await first.page("Emulation.setTouchEmulationEnabled", { enabled: false })
+  await first.page("Emulation.setDeviceMetricsOverride", SIZE)
+})
+await step("says nothing of a Mac, and offers only what a page can do", async () => {
+  const pages = ["/", "/todo", "/projects", "/inbox", "/insights", "/insights?tab=sleep", "/insights?tab=meals", "/rules"]
+  const sections = ["appearance", "calendars", "tags", "schedule", "repeating", "breaks", "integrations", "devices", "shortcuts", "advanced"]
+  await first.open("/settings/appearance")
+  await first.shows("Appearance")
+  const listed = await evaluate(first.page, `[...document.querySelectorAll('[data-tour="settings-nav"] a')].map((a) => a.getAttribute("href").split("/").pop())`)
+  if (listed.join() !== sections.join()) throw new Error(`Settings has ${listed.join(", ")}`)
+  const NOT_HERE = /\bMac\b|this computer|Ask AI|an AI|[Ii]ntegrations|[Tt]okens?\b|notifications|your phone/g
+  const wrong = []
+  for (const at of [...pages, ...sections.map((s) => `/settings/${s}`)]) {
+    await evaluate(first.page, `location.hash = "#${at}"`)
+    await wait(350)
+    const words = (await evaluate(first.page, "document.body.innerText")).replaceAll("Friday for Mac and Linux", "").replaceAll("Friday for Mac or Linux", "").replace("Search everything, as on a Mac", "")
+    for (const line of words.split("\n")) if (line.match(NOT_HERE)) wrong.push(`${at} says: ${line}`)
+  }
+  if (wrong.length) throw new Error(wrong.join("\n    "))
+})
+await step("your week is saved as a file, and comes back from it", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "friday-saved-"))
+  try {
+    await first.page("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder })
+    await first.open("/settings/integrations")
+    await first.click("Download")
+    let saved
+    for (let end = Date.now() + 10_000; !saved && Date.now() < end; await wait(100)) saved = readdirSync(folder).find((f) => /^friday-\d{4}-\d\d-\d\d\.db$/.test(f))
+    if (!saved || !readFileSync(path.join(folder, saved)).subarray(0, 15).equals(Buffer.from("SQLite format 3"))) throw new Error(`no backup saved: ${readdirSync(folder)}`)
+    await first.open("/todo")
+    await first.add("a mistake due sunday ~1h")
+    await first.shows("a mistake")
+    await first.open("/settings/integrations")
+    await first.click("Restore")
+    await first.until(`!!document.querySelector('input[aria-label="A backup you downloaded"]')`, "a file to choose")
+    const { root } = await first.page("DOM.getDocument")
+    const { nodeId } = await first.page("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[aria-label="A backup you downloaded"]' })
+    await first.page("DOM.setFileInputFiles", { nodeId, files: [path.join(folder, saved)] })
+    await first.shows("since then goes: 1 to-do added")
+    await first.click("Restore it")
+    await first.shows("Friday is as it was")
+    await first.open("/todo")
+    await first.shows("essay")
+    if (await evaluate(first.page, `document.body.innerText.includes("a mistake")`)) throw new Error("what was done since is still there")
+  } finally {
+    rmSync(folder, { recursive: true })
+  }
+})
+await step("a second tab shows the same week, and each sees the other's changes", async () => {
+  second = await person(await chrome.newTab(), base)
+  await second.open("/todo")
+  await second.shows("essay")
+  await second.add("lab report due monday ~1h")
+  await second.shows("lab report")
+  await first.open("/todo")
+  await first.shows("lab report")
+  await second.add("call home due sunday ~15m")
+  await first.shows("call home")
+  await first.nothingWrong()
+})
+await step("a newer version opened in another tab takes over, and the older tabs open again", async () => {
+  there.later = 60_000
+  for (const tab of [first, second]) await evaluate(tab.page, "window.before = true")
+  const third = await person(await chrome.newTab(), base)
+  await third.page("Network.enable")
+  await third.page("Network.setBypassServiceWorker", { bypass: true }) // straight from the server, as a newer version is
+  await third.page("Network.setCacheDisabled", { cacheDisabled: true }) // a real one's worker has a name of its own
+  await third.open("/todo")
+  for (const tab of [first, second]) await tab.until("!window.before", "the older page to open again")
+  for (const tab of [third, first, second]) for (const words of ["essay", "call home"]) await tab.shows(words)
+  await third.add("water the plants due sunday ~10m")
+  for (const tab of [third, first, second]) await tab.shows("water the plants")
+  await third.end()
+  there.later = 0
+  for (const tab of [first, second]) await tab.open("/todo"), await tab.shows("water the plants")
+})
+await step("the second tab goes on when the first closes", async () => {
+  await first.end()
+  await second.add("buy milk due sunday ~20m")
+  await second.shows("buy milk")
+  await second.nothingWrong()
+})
+await step("opens with no internet, everything still there", async () => {
+  await second.page("Network.enable")
+  await second.until(`navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller)`, "the files to be kept for offline", 30_000)
+  await close()
+  await second.open("/todo")
+  for (const words of ["essay", "lab report", "call home", "buy milk"]) await second.shows(words)
+  await second.add("read chapter 3 due monday ~40m")
+  await second.shows("read chapter 3")
+  await second.hearPlans()
+  await second.add("read chapter 4 due monday ~40m")
+  await second.until("window.plans > 0", "a full plan with no internet", 60_000)
+  await second.nothingWrong()
+})
+await step("asked for nothing but its own files", async () => {
+  if (asked.length) throw new Error(`it asked for ${[...new Set(asked)].join(", ")}`)
+})
+chrome.close()
+finish()

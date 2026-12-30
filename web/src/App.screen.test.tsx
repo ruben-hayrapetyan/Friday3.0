@@ -3,7 +3,9 @@
 import { QueryClient } from "@tanstack/react-query"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
-import { Friday, READS } from "./App"
+import { CouldNotStart, FROM_THE_BUILD, setWire, THE_SERVER } from "@/api/wire"
+import { Friday } from "./App"
+import { READS } from "./api/wire"
 import { friday, openFriday } from "@/test/friday"
 
 const real = () => globalThis.fetch
@@ -34,6 +36,7 @@ function back() {
 
 afterEach(() => {
   back()
+  setWire(THE_SERVER)
   window.dispatchEvent(new Event("online"))
 })
 
@@ -96,5 +99,53 @@ describe("while the server doesn't answer", () => {
     expect(document.body.textContent).not.toContain("fridayd")
     ready = true
     await screen.findByRole("button", { name: "Settings" }, { timeout: 20_000 })
+  })
+})
+
+describe("the first time in a page of its own, before Friday is loaded (change 1)", () => {
+  /** A page opened on what Friday says to everyone's first visit (first.json), the Friday in it `loaded` or `broken` later. */
+  async function firstTime() {
+    const client = new QueryClient({ defaultOptions: { queries: { ...READS, retry: false } } })
+    const said = async (name: string) => client.setQueryData([name], await friday.q<object>(name), { updatedAt: FROM_THE_BUILD })
+    await Promise.all(["status", "settings"].map(said))
+    const terms = await friday.q<object>("terms")
+    client.setQueryData(["terms"], { ...terms, accepted: null, needed: true }, { updatedAt: FROM_THE_BUILD })
+    let loaded = () => {}
+    let broken = (_: Error) => {}
+    const load = new Promise<void>((ok, no) => ([loaded, broken] = [ok, no]))
+    let accepted = false
+    setWire({
+      events: () => ({ onopen: null, onerror: null, addEventListener: () => undefined, close: () => undefined }), // nothing to tell yet
+      ask: async (url, init) => {
+        await load
+        if (url.includes("/api/c/terms_accept")) accepted = true
+        // answered in the order asked: what it had said of the terms before you pressed Accept comes back late
+        if (url.includes("/api/q/terms")) return new Response(JSON.stringify({ ...terms, accepted: null, needed: !accepted }), { headers: { "content-type": "application/json" } })
+        return THE_SERVER.ask(url, init)
+      },
+    })
+    render(<Friday client={client} />)
+    return { client, loaded: () => loaded(), broken: (e: Error) => broken(e) }
+  }
+
+  it("the terms are there at once, and accepted once is accepted for good", async () => {
+    const { loaded, client } = await firstTime()
+    const asksAgain: boolean[] = []
+    screen.getByText(/^Before you start, read Friday's terms/)
+    act(() => screen.getByRole("button", { name: "Accept" }).click())
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Accept" })).toBeNull())
+    const stop = client.getQueryCache().subscribe(() => asksAgain.push(client.getQueryData<{ needed: boolean }>(["terms"])!.needed))
+    loaded()
+    await waitFor(() => expect(client.getQueryState(["terms"])?.dataUpdatedAt).toBeGreaterThan(0))
+    await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 10_000 })
+    stop()
+    expect(asksAgain).not.toContain(true)
+  })
+
+  it("a Friday that couldn't be loaded says so, whatever was on the screen", async () => {
+    const { broken } = await firstTime()
+    broken(new CouldNotStart("Friday didn't load all the way."))
+    expect(await screen.findByText("Friday didn't load all the way.")).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
   })
 })

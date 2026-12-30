@@ -1,7 +1,7 @@
 // The dialogs any page can open: the morning brief, what the last replan changed, what gives when it can't all fit,
 // and Ask (the demo's AI is a stand-in that proposes nothing, so what it proposes is given here, in its answer's
 // place; the changes it proposes then run on the real Friday).
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it } from "vitest"
 import { friday, openFriday, waitForSent } from "@/test/friday"
 
@@ -422,6 +422,18 @@ describe("Ask", () => {
     await typeAsk(user, "Anything")
     await user.click(screen.getByRole("button", { name: "Ask" }))
     expect(await screen.findByText("The AI isn't set up yet", {}, { timeout: 10_000 })).toBeTruthy()
+  })
+
+  // 25 Dec: the row was made anew when the AI's name came, and a click at that moment did nothing
+  it("opens from the row you pressed, though the AI's name comes as you press it", async () => {
+    const { user, client } = await openFriday("/")
+    await user.click(await screen.findByRole("button", { name: "Plan", expanded: false }))
+    const row = await screen.findByRole("button", { name: /^Ask / })
+    await waitFor(() => expect(client.getQueryData(["inbox"])).toBeTruthy())
+    act(() => void client.setQueryData<{ llm: object }>(["inbox"], (was) => was && { ...was, llm: { ...was.llm, name: "Somebody" } }))
+    expect(await screen.findByRole("button", { name: /^Ask Somebody/ })).toBe(row)
+    await user.click(row)
+    expect(await screen.findByRole("textbox", { name: "What you want" })).toBeTruthy()
   })
 
   it("asks from search, with what you typed there", async () => {

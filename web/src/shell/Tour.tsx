@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router"
 import { command, type Schemas } from "@/api/client"
+import { IN_PAGE } from "@/api/wire"
 import type { Gesture, Guide } from "@/dialogs/walk/Guide"
 import { STRIP } from "@/dialogs/walk/strip"
 import { useShell } from "./ShellContext"
@@ -103,6 +104,25 @@ export const STOPS: Stop[] = [
   },
 ]
 
+// What a stop says in a page of its own (change 1), which connects to nothing and sends nothing (host.ts isHere).
+const IN_A_PAGE: Record<string, Partial<Stop>> = {
+  inbox: { body: "Friday's questions for you, and what it isn't sure of. Answer them here, and the plan follows.", tip: "What needs you waits here, with a count." },
+  settings: { body: "How Friday looks, your hours, and your setup answers, one at a time.", tip: "Your week is kept in this browser and nowhere else. Settings → Back up saves it as a file." },
+}
+
+/** The tour as it is here. On a phone the same pages are pointed at in its tabs (phone/Tabs.tsx), with no sidebar's ?. */
+export function stopsOn(phone: boolean, inPage = IN_PAGE): Stop[] {
+  const stops = inPage ? STOPS.map((stop) => ({ ...stop, ...IN_A_PAGE[stop.id] })) : STOPS
+  if (!phone) return stops
+  const tab: Record<string, string> = { "nav-plan": "tab-Calendar", "nav-todo": "tab-To-do", "nav-inbox": "tab-Inbox" }
+  return stops.map((stop) => ({
+    ...stop,
+    body: stop.body.replace("Click a block", "Tap a block"),
+    target: tab[stop.target] ?? "tab-More",
+    ...(stop.id === "end" ? { tip: "Everything the tabs don't have is under More, search too." } : {}),
+  }))
+}
+
 /** The visible element a stop points at, if any. */
 function find(target: string): HTMLElement | null {
   for (const el of document.querySelectorAll<HTMLElement>(`[data-tour="${target}"]`)) {
@@ -128,7 +148,8 @@ export function standFor(rect: { left: number; width: number }, width: number): 
 }
 
 export function Tour() {
-  const { setTour } = useShell()
+  const { setTour, layout } = useShell()
+  const stops = stopsOn(layout.phone)
   const reduced = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, [])
   const [at, setAt] = useState(0)
   const [ring, setRing] = useState<DOMRect | null>(null)
@@ -138,8 +159,8 @@ export function Tour() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const guide = useRef<Guide | null>(null)
   const next = useRef<HTMLButtonElement>(null)
-  const stop = STOPS[at]
-  const last = at === STOPS.length - 1
+  const stop = stops[at]
+  const last = at === stops.length - 1
   const roomy = width >= NARROW
   const card = Math.min(CARD, width - 2 * MARGIN)
 
@@ -237,7 +258,7 @@ export function Tour() {
               Tour of Friday
             </span>
             <span className="gd-count">
-              {at + 1}/{STOPS.length}
+              {at + 1}/{stops.length}
             </span>
             <button className="gd-icon" onClick={() => close(false)} aria-label="End the tour" title="End the tour (Esc)">
               ×

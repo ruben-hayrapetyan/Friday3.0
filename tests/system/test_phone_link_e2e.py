@@ -5,6 +5,7 @@ iCloud: a change made on the phone is made on the Mac once, answered in Friday's
 
 Needs the Mac's Swift compiler: run in the release check's Mac half (debian skips it)."""
 
+import base64
 import json
 import re
 import shutil
@@ -19,6 +20,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -98,11 +100,13 @@ def records(zone: Kept) -> dict[str, dict]:
     return {r["name"]: r for r in zone[0].changes(0)["records"]}
 
 
-def snapshot(zone: Kept) -> dict:
-    """The snapshot as the phone reads it: deflated (raw), base64."""
-    import base64  # noqa: PLC0415
+def unpacked(text: str) -> Any:
+    """As the phone reads it: deflated (raw), base64."""
+    return json.loads(zlib.decompress(base64.b64decode(text), -15))
 
-    return json.loads(zlib.decompress(base64.b64decode(records(zone)[f"snapshot/{NAME}"]["fields"]["body"]), -15))
+
+def snapshot(zone: Kept) -> dict:
+    return unpacked(records(zone)[f"snapshot/{NAME}"]["fields"]["body"])
 
 
 def caught_up(friday: Friday) -> None:
@@ -147,7 +151,7 @@ def test_the_phone_sending_a_change_again_makes_it_once(tool: Path, friday: Frid
 
 
 def test_what_isnt_the_phones_is_answered_in_words(tool: Path, friday: Friday, zone: Kept) -> None:
-    ident = phone_sends(zone, "settings_set", key="clock", value="24h")
+    ident = phone_sends(zone, "settings_set", key="llm", value={"provider": "ollama"})
     a_round(tool, friday, zone)
     result = records(zone)[f"result/{ident}"]["fields"]
     assert result["ok"] == "false"
@@ -267,3 +271,39 @@ def test_the_mac_app_reports_over_http_and_the_phone_cannot(friday: Friday) -> N
     assert refused.status_code == 422 and refused.json()["field"] == "command", refused.text
     assert friday.q("phone_status")["iphone"]["state"] == "unlinked"
     assert friday.c("phone_link_report", state="failed", said="This Mac isn't online.") == {"message": "Not linked"}
+
+
+def page_said(result: dict) -> dict:
+    """Each answer's body as the page reads it: it comes as the server wrote it, a text of JSON."""
+    said = unpacked(result["message"])
+    return {part: [{**one, "body": json.loads(one["body"])} for one in said[part]] for part in ("did", "answers")}
+
+
+def test_a_page_behind_the_phones_eye_gets_the_macs_own_answers_after_its_change(
+    tool: Path, friday: Friday, zone: Kept
+) -> None:
+    """26 Dec: Settings on the iPhone is the Mac's own page, asked through iCloud."""
+    ask = [{"path": f"/api/q/{path}"} for path in ("settings", "load?weeks=8", "rules", "nothing_like_it")]
+    change = {
+        "name": "settings_set",
+        "input": {"key": "daily_cap", "value": dict.fromkeys(friday.q("settings")["daily_cap"], 5.5)},
+    }
+    ident = phone_sends(zone, "page", ask=ask, do=[change])
+    a_round(tool, friday, zone)
+    result = records(zone)[f"result/{ident}"]["fields"]
+    said = page_said(result)
+    assert result["ok"] == "true" and said["did"][0]["status"] == 200 and said["did"][0]["body"]["command_id"]
+    assert [a["status"] for a in said["answers"]] == [200, 200, 200, 404]
+    assert [a["body"] for a in said["answers"][:3]] == [
+        friday.q("settings"),
+        friday.q("load", weeks=8),
+        friday.q("rules"),
+    ]
+    assert set(said["answers"][0]["body"]["daily_cap"].values()) == {5.5}
+    assert f"command/{ident}" not in records(zone)
+
+    refused = phone_sends(zone, "page", ask=ask[:1], do=[{"name": "phone_set", "input": {"on": True}}])
+    a_round(tool, friday, zone)
+    said = page_said(records(zone)[f"result/{refused}"]["fields"])
+    assert said["did"][0]["status"] == 422 and said["answers"][0]["status"] == 200
+    assert "That's done in Friday on your Mac, not on your phone" in said["did"][0]["body"]["message"]

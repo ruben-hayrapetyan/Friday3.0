@@ -8,13 +8,16 @@ import { useShell } from "@/shell/ShellContext"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { Navigate, NavLink, useNavigate, useParams } from "react-router"
 import { H, Icon, useMenuClose } from "@/components/fr/controls"
+import { IN_PAGE, IN_THE_APP } from "@/api/wire"
+import { isHere, useCanHaveOthers } from "@/host"
 import { useStatus } from "@/hooks/queries"
 import { useMenuPlace } from "@/lib/menuPlace"
 import { AdvancedSection } from "./Advanced"
 import { Appearance } from "./Appearance"
 import { CalendarsSection } from "./CalendarsSection"
 import { Tokens } from "./Assistants"
-import { Integrations } from "./Integrations"
+import { BackUp, Integrations } from "./Integrations"
+import { Devices } from "./Devices"
 import { Phone } from "./Phone"
 import { Repeating } from "./Repeating"
 import { Schedule } from "./Schedule"
@@ -33,21 +36,23 @@ const SECTIONS = [
   { id: "repeating", label: "Repeating", icon: "repeat", page: Repeating },
   { id: "breaks", label: "Breaks", icon: BREAK_ICON, page: BreaksSection },
   { id: "notifications", label: "Inbox notifications", icon: "bell", page: InboxNotifications },
-  { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
+  IN_PAGE ? { id: "integrations", label: "Back up", icon: "download-simple", page: BackUp } : { id: "integrations", label: "Integrations", icon: "plugs", page: Integrations },
+  { id: "devices", label: "Devices", icon: "devices", page: Devices },
   { id: "phone", label: "Phone", icon: "device-mobile", page: Phone },
   { id: "tokens", label: "Tokens", icon: "key", page: Tokens },
   { id: "shortcuts", label: "Shortcuts", icon: "keyboard", page: Shortcuts },
   { id: "updates", label: "Updates", icon: "arrow-circle-up", page: UpdatesSection },
   { id: "advanced", label: "Advanced", icon: "brackets-curly", page: AdvancedSection },
-]
+].filter((s) => isHere(s.id))
 
 const LAST = "friday.settings.section"
-const FIRST = "integrations" // the first visit is to connect calendars and mail
+const FIRST = isHere("integrations") && !IN_PAGE ? "integrations" : "appearance" // the first visit is to connect calendars and mail
 
-function remembered(): string {
+/** The section you were last on, `instead` of one that isn't here. */
+function remembered(instead?: string): string {
   try {
     const last = localStorage.getItem(LAST)
-    return SECTIONS.some((s) => s.id === last) ? (last as string) : FIRST
+    return last !== instead && SECTIONS.some((s) => s.id === last) ? (last as string) : FIRST
   } catch {
     return FIRST // storage blocked
   }
@@ -63,7 +68,8 @@ export function SettingsPage() {
   const tight = layout.tight // a narrow window: the sections in a row above, scrolled sideways
   const navigate = useNavigate()
   const owned = useStatus().data?.config_keys ?? []
-  const known = SECTIONS.find((s) => s.id === section)
+  const others = useCanHaveOthers()
+  const known = SECTIONS.find((s) => s.id === section && (s.id !== "devices" || others !== false))
   // About you is on the Rules page now (12 Nov: "the about you in the settings should be merged with rules")
   useEffect(() => {
     if (section === "about") navigate("/rules", { replace: true })
@@ -80,7 +86,7 @@ export function SettingsPage() {
   useEffect(() => {
     nav.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ inline: "center", block: "nearest" })
   }, [section, tight])
-  if (!known) return <Navigate to={`/settings/${remembered()}`} replace />
+  if (!known) return <Navigate to={`/settings/${remembered(section)}`} replace />
   const Page = known.page
   return (
     <>
@@ -88,12 +94,17 @@ export function SettingsPage() {
         <span className="fr-h fr-title">Settings</span>
         <span className="fr-head-note" style={{ color: "var(--color-neutral-500)" }}>Changes apply right away</span>
         <div style={{ flex: 1 }} />
-        <SetupAnswers onAll={() => setDialog("setup")} />
-        {/* named itself: its words go where the head is narrow (24 Dec, the audit: a button with no name there) */}
-        <button className="btn btn-secondary" onClick={() => navigate("/")} aria-label="Back to plan" title="Back to plan">
-          <Icon name="arrow-left" size={15} />
-          <span className="fr-head-note">Back to plan</span>
-        </button>
+        {/* the app's own back button leads out of them there, and Setup's questions are the Mac's */}
+        {!IN_THE_APP && (
+          <>
+            <SetupAnswers onAll={() => setDialog("setup")} />
+            {/* named itself: its words go where the head is narrow (24 Dec, the audit: a button with no name there) */}
+            <button className="btn btn-secondary" onClick={() => navigate("/")} aria-label="Back to plan" title="Back to plan">
+              <Icon name="arrow-left" size={15} />
+              <span className="fr-head-note">Back to plan</span>
+            </button>
+          </>
+        )}
       </div>
       <div className="fr-panel" style={{ display: "grid", ...(tight ? { gridTemplateRows: "auto minmax(0,1fr)" } : { gridTemplateColumns: "208px minmax(0,1fr)", gridTemplateRows: "minmax(0,1fr)" }), overflow: "hidden" }}>
         <nav className="fr-scroll-column"
@@ -105,7 +116,7 @@ export function SettingsPage() {
               : { padding: "14px 10px", display: "flex", flexDirection: "column", gap: 1, overflowY: "auto", minHeight: 0, boxShadow: "inset -1px 0 0 color-mix(in srgb, var(--color-text) 8%, transparent)" }
           }
         >
-          {SECTIONS.map((s) => (
+          {SECTIONS.filter((s) => s.id !== "devices" || others).map((s) => (
             <NavLink
               key={s.id}
               to={`/settings/${s.id}`}
@@ -132,7 +143,8 @@ export function SettingsPage() {
             </NavLink>
           ))}
         </nav>
-        <div className="fr-gutter" data-stacked={!besideNames(layout) || undefined} style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
+        {/* each section its own, so it opens at its top (28 Dec: it opened as far down as the last one was scrolled) */}
+        <div key={known.id} className="fr-gutter" data-stacked={!besideNames(layout) || undefined} style={{ overflowY: "auto", minHeight: 0, padding: "30px 40px 80px" }}>
           <div style={{ maxWidth: 780, display: "flex", flexDirection: "column" }}>
             {owned.length > 0 && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 12px", marginBottom: 18, borderRadius: "var(--radius-md)", background: "var(--color-bg)", fontSize: 12, color: "var(--color-neutral-300)" }}>
@@ -141,6 +153,11 @@ export function SettingsPage() {
               </div>
             )}
             <Page />
+            {IN_THE_APP && (
+              <span className="fr-kicker" style={{ padding: "18px 0", textWrap: "pretty" }}>
+                Integrations, shortcuts, updates and the rest of Friday’s settings are in Friday on your Mac.
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -175,7 +192,7 @@ export function Field({ name, note, children }: { name: string; note?: string; c
 
 // Setup's questions, each one to change on its own (8 Nov: redoing the whole setup to change one answer "is a lot of
 // effort").
-const ANSWERS: [string, string][] = [
+const ANSWERS = [
   ["school", "In school or not"],
   ["wake", "When you get up"],
   ["bed", "When you go to bed"],
@@ -188,7 +205,7 @@ const ANSWERS: [string, string][] = [
   ["brief", "The morning brief"],
   ["ai", "The AI Friday reads with"],
   ["bring", "Calendars, links and syllabi"],
-]
+].filter(([step]) => isHere(step)) as [string, string][]
 
 /** Setup's questions again: all of them, or one, changed alone and saved. */
 function SetupAnswers({ onAll }: { onAll: () => void }) {
@@ -201,7 +218,7 @@ function SetupAnswers({ onAll }: { onAll: () => void }) {
   useMenuPlace(open && layout.tight, box, menu, Infinity) // a phone's title row clips what hangs from it (23 Dec, the audit)
   return (
     <span ref={box} onKeyDown={escape} style={{ position: "relative" }}>
-      <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title="Your day, load, free time and calendars">
+      <button ref={opener} className="btn btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open} title={IN_PAGE ? "Your day, load and free time" : "Your day, load, free time and calendars"}>
         <Icon name="sliders-horizontal" size={15} />
         <span className="fr-head-note">Change a Setup answer</span>
         <Icon name="caret-down" size={12} />

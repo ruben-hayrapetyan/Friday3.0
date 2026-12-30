@@ -1,10 +1,11 @@
 // The look in effect, for every component: change it from Settings, read area colors anywhere.
 
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { IN_THE_APP } from "@/api/wire"
 import { useAreas, useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
 import { PIGMENTS, pigment } from "@/lib/pigments"
-import { applyLook, areaHex, DEFAULT_LOOK, isLight, keptHere, loadLook, type Look, saveLook, type SharedLook, sharedOf, wearing } from "./look"
+import { applyLook, areaHex, defaultLook, isLight, keptHere, loadLook, type Look, saveLook, type SharedLook, sharedOf, wearing } from "./look"
 import { type Kind, type Marks, type Skin, skin } from "./skin"
 
 interface LookContext {
@@ -139,8 +140,12 @@ function useKeptLook(look: Look, setState: (f: (old: Look) => Look) => void): (c
 }
 
 /** The default look; what Appearance doesn't show stays: the calendars you switched on under Show, and how the To-do
- * page's rows are drawn (23 Dec, the audit: a reset took the calendars' events off the Plan page). */
-const resetOf = (look: Look): Look => ({ ...DEFAULT_LOOK, showing: look.showing, showFiltered: look.showFiltered, todoRows: look.todoRows })
+ * page's rows are drawn, but on the iPhone, where it does show those (23 Dec, the audit: a reset took the calendars'
+ * events off the Plan page). */
+const resetOf = (look: Look): Look => {
+  const usual = defaultLook()
+  return { ...usual, showing: look.showing, showFiltered: look.showFiltered, todoRows: IN_THE_APP ? usual.todoRows : look.todoRows }
+}
 
 export function useLook(): LookContext {
   const value = useContext(Ctx)

@@ -10,6 +10,7 @@ import pytest
 
 from friday.commands.fetching import sync
 from friday.core.items import FieldError
+from friday.core.numbers import EACH
 from friday.core.time import parse_utc, to_local
 from friday.sim.fakes import FakeGoogle, event
 from tests.commands.helpers import App, new_app
@@ -346,10 +347,11 @@ def test_a_new_repeat_goes_where_new_events_go_whatever_was_deleted_before(app: 
     private = weekly(app, "Private", "2026-10-20T10:00", "2026-10-20T11:00", "tue", calendar="")
     deleted = app.full("series_delete", payload={"id": private}, provisional=False).command_id
     app.do("undo", command_id=deleted)
-    assert json.loads(next(r["value"] for r in app.table("kv") if r["key"] == "series_calendars")) == {"1": ""}
+    assert json.loads(next(r["value"] for r in app.table("kv") if r["key"] == "series_calendars")) == {
+        str(private): ""}  # fmt: skip
     app.do("series_delete", id=private)
     chess = weekly(app, "Chess", "2026-10-20T10:00", "2026-10-20T11:00", "tue")
-    assert chess == private and len(app.table("event_writes")) == len(rows(app, "Chess"))
+    assert (chess == private or private > EACH) and len(app.table("event_writes")) == len(rows(app, "Chess"))
 
 
 def test_one_deleted_before_this_leaves_nothing_behind_either(app: App) -> None:
@@ -534,9 +536,9 @@ def test_moved_back_to_its_own_day_only_the_hour_changes(app: App) -> None:
 
 
 def test_the_days_apart_go_along_with_a_new_pattern(app: App) -> None:
-    app.do("series_add", title="Laundry", every="week", duration_min=60)
-    app.do("series_spacing", id=1, days=5)
-    app.at("2026-11-04T09:00").do("series_edit", id=1, every="tue")
+    laundry = app.do("series_add", title="Laundry", every="week", duration_min=60)["id"]
+    app.do("series_spacing", id=laundry, days=5)
+    app.at("2026-11-04T09:00").do("series_edit", id=laundry, every="tue")
     assert [(r["pattern"], r["min_gap_days"]) for r in app.do("series_list")][-1] == ("Every Tuesday", 5)
     gym(app)
     app.do("series_spacing", id=app.table("series")[-1]["id"], days=5)

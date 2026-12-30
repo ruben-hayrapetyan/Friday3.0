@@ -2,20 +2,23 @@
 horizon become the events of a "Friday" calendar, at most once every `gcal.publish_debounce_s`, and only when the
 plan changed. Fixed items aren't blocks, so what came from Google is never copied back. The server's job loop runs
 this every minute; kv `gcal_publish` keeps the calendar id, the account it's in (the first connected, unless it was
-made in another that's still there) and what was published last.
+made in another that's still there) and what was published last. Two computers of yours keep one such calendar between
+them (25 Dec, change 1): the first made of those they have (kv `plan_calendars`), and the other's is emptied.
 """
 
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from friday.commands.owners import named, owners
+from friday.commands.places import PLANS, plan_calendars
 from friday.commands.registry import Ctx
 from friday.commands.writer import Writer
 from friday.core import vacations as breaks
 from friday.core.db import rows
+from friday.core.numbers import device
 from friday.core.settings import minutes_of
 from friday.core.time import format_utc, parse_utc, planning_date
 from friday.core.vacations import on_a_break
@@ -33,17 +36,18 @@ def publish_plan(
     if not wanted.publish or saved is None:
         return False
     state = kv_get(conn, "gcal_publish", {}, user_id) or {}
-    if state.get("plan") == saved["id"]:
+    known = {k: v for k, v in plan_calendars(conn, user_id).items() if not v.get("over")}
+    if state.get("plan") == saved["id"] and len(known) < 2:
         return False
     if state.get("at") and (now_utc - parse_utc(state["at"])) * 60 < wanted.publish_debounce_s:
         return False
     apis = google_auth.per_account(google, folder, google_auth.calendar)
-    account = google_auth.which(apis, state.get("account"))
-    account = next(iter(apis), None) if account is None else account  # its account was removed: the first's now
-    service = apis[account]() if account is not None else None
-    if service is None:
+    if state.get("plan") == saved["id"] and next(in_order_made(known, apis), ("",))[0] in ("", state["calendar"]):
+        return False  # it's there; another device's is in an account that isn't connected here
+    where = the_calendar(conn, user_id, apis, state, settings["time"].timezone, now_utc)
+    if where is None:
         return False
-    calendar = gcal.own_calendar(service, state.get("calendar"), settings["time"].timezone)
+    service, account, calendar = where
     # Known before anything goes into it: a publish cut off part way starts again in this calendar (23 Dec, the audit:
     # each try, a minute apart, made another "Friday", as only a finished publish was remembered).
     state = state | {"calendar": calendar, "account": account}
@@ -58,9 +62,55 @@ def publish_plan(
         )
         + break_blocks(conn, user_id, settings, now_utc, until),
         gcal.rfc3339(now_utc),
+        at_once=device(conn) is not None,
     )
     kv_set(conn, "gcal_publish", state | {"plan": saved["id"], "at": format_utc(now_utc)}, user_id)
     return True
+
+
+def in_order_made(known: dict[str, dict[str, Any]], apis: dict[str, google_auth.Api]) -> Iterator[tuple[str, str]]:
+    """The calendars the plan can go to from here, the first made first, each with the account it's changed through."""
+    for calendar, of in sorted(known.items(), key=lambda c: (c[1]["made"] or "", c[0])):
+        account = None if of.get("over") else google_auth.which(apis, of["account"])
+        if account is not None:
+            yield calendar, account
+
+
+def the_calendar(
+    conn: sqlite3.Connection,
+    user_id: int,
+    apis: dict[str, google_auth.Api],
+    state: dict[str, Any],
+    tz: str,
+    now_utc: int,
+) -> tuple[Any, str, str] | None:
+    """Where the plan goes: the first made of the "Friday" calendars your devices have, in an account connected here,
+    else one made now, in the account it was in. The API that changes it, the account and its id; None with none."""
+    known = plan_calendars(conn, user_id)
+    found = None
+    for calendar, account in in_order_made(known, apis):
+        if (service := apis[account]()) is None:
+            continue
+        if gcal.has_calendar(service, calendar):
+            found = service, account, calendar
+            break
+        known[calendar] = known[calendar] | {"over": True}  # you deleted it
+    if found is None:
+        account = google_auth.which(apis, state.get("account"))
+        account = next(iter(apis), None) if account is None else account  # its account was removed: the first's now
+        service = apis[account]() if account is not None else None
+        if account is None or service is None:
+            return None
+        found = service, account, gcal.own_calendar(service, tz)
+        known[found[2]] = {"account": account, "made": format_utc(now_utc)}
+    before = state.get("calendar")
+    if before != found[2] and (account := dict(in_order_made(known, apis)).get(before)) is not None:
+        # another device's was made first: this one's is over
+        gcal.empty(apis[account](), before, gcal.rfc3339(now_utc))
+        known[before] = known[before] | {"over": True}
+    if known != kv_get(conn, PLANS, {}, user_id):
+        kv_set(conn, PLANS, known, user_id)
+    return found
 
 
 def mode_said(v: breaks.Vacation) -> str:

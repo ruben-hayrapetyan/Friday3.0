@@ -1422,6 +1422,19 @@ final class FakeFriday: FridayAPI {
         return replies[name] ?? (200, ["asked": name])
     }
 
+    var looked: [(path: String, body: [String: Any]?)] = []  // what a page of the phone's asked, and its answers by path
+    var pages: [String: (status: Int, answer: Any?)] = [:]
+    private let looking = NSLock()
+
+    func look(_ path: String, _ body: [String: Any]?) async -> (status: Int, body: String)? {
+        if silent { return nil }
+        return looking.withLock {  // several at once
+            looked.append((path, body))
+            let (status, answer) = pages[path] ?? (200, ["path": path])
+            return (status, answer as? String ?? PhonePage.text(answer))
+        }
+    }
+
     func tell(_ command: String, _ input: [String: Any]) async -> Bool {
         if silent { return false }
         told.append((command, input))
@@ -1504,6 +1517,144 @@ test("phone link: a question the phone asks is the server's to answer, its answe
     store.phoneSends("p", "plan", "{}")  // not a question the phone may ask: a change, which the server refuses
     waited { await link.round() }
     check(friday.sent.map(\.command) == ["plan"] && friday.asked.count == 2, "a change, not a question")
+}
+
+/// What a page of the phone's was answered: the change's, and each question's in the order asked.
+func pageSaid(_ store: MemoryStore, _ id: String) -> (did: [[String: Any]], answers: [[String: Any]]) {
+    let said = store.records["result/\(id)"]?.record.fields["message"].flatMap(LinkZone.unpacked)
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    let read = { (all: Any?) in
+        (all as? [[String: Any]] ?? []).map { one in  // each body a text of JSON, as the server wrote it
+            let body = (one["body"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) }
+            return ["status": one["status"]!, "body": body ?? NSNull(), "text": one["body"] ?? ""] as [String: Any]
+        }
+    }
+    return (read(said?["did"]), read(said?["answers"]))
+}
+
+test("phone link: a page behind the phone's eye asks all it shows at once (26 Dec)") {
+    // Settings on the iPhone is the Mac's own page: what it asks of Friday comes here, all of it in one trip through iCloud
+    let (link, store, friday) = linked()
+    friday.pages["/api/q/exams"] = (200, [["title": "Prelim"]])
+    friday.pages["/api/q/gone"] = (404, ["detail": "Not Found"])
+    store.phoneSends("p", "page", #"{"ask": [{"path": "/api/q/exams"}, {"path": "/api/q/gone"}, {"path": "/api/q/fit", "body": {"minutes": 30}}, {"path": "/api/q/load?weeks=8"}]}"#)
+    waited { await link.round(); await link.answered() }
+    let (did, answers) = pageSaid(store, "p")
+    check(did.isEmpty && answers.count == 4, "nothing changed, all four answered: \(answers.count)")
+    check((answers.first?["body"] as? [[String: Any]])?.first?["title"] as? String == "Prelim" && answers.first?["status"] as? Int == 200,
+          "a list, as the server says it: \(answers.first ?? [:])")
+    check(answers[1]["status"] as? Int == 404, "one refused holds up no other")
+    friday.pages["/api/q/paces"] = (200, #"{"Steady":{"x":1.0},"Push":{"x":2.50},"Easy":{}}"#)
+    store.phoneSends("o", "page", #"{"ask": [{"path": "/api/q/paces"}]}"#)
+    waited { await link.round(); await link.answered() }
+    check(pageSaid(store, "o").answers.first?["text"] as? String == #"{"Steady":{"x":1.0},"Push":{"x":2.50},"Easy":{}}"#,
+          "word for word, its order kept: \(pageSaid(store, "o").answers)")
+    check((answers[3]["body"] as? [String: Any])?["path"] as? String == "/api/q/load?weeks=8", "in the order asked")
+    check(friday.looked.first { $0.path == "/api/q/fit" }?.body?["minutes"] as? Int == 30, "one with a body, with its body")
+    check(friday.sent.isEmpty && store.records["command/p"] == nil, "no change made; the question gone")
+}
+
+test("phone link: a page's change is made once, then what the page shows is read (26 Dec)") {
+    let (link, store, friday) = linked()
+    friday.answers["rule_set"] = (200, ["command_id": 12, "result": ["message": "Saved"]])
+    let asked = #"{"do": [{"name": "rule_set", "input": {"id": "breaks", "on": false}}], "ask": [{"path": "/api/q/rules"}]}"#
+    store.phoneSends("c@mac-1", "page", asked)
+    waited { await link.round(); await link.answered() }
+    let (did, answers) = pageSaid(store, "c@mac-1")
+    check(friday.sent.map(\.command) == ["rule_set"] && friday.sent.first?.once == "c@mac-1" && friday.sent.first?.input["on"] as? Bool == false,
+          "sent as the phone's, with its id: \(friday.sent)")
+    check(did.count == 1 && did[0]["status"] as? Int == 200 && (did[0]["body"] as? [String: Any])?["command_id"] as? Int == 12,
+          "all the server said: \(did)")
+    check(answers.count == 1, "and what the page shows, after it")
+
+    friday.answers["rule_set"] = (422, ["field": "id", "message": "id: no such rule"])
+    store.phoneSends("r", "page", asked)
+    waited { await link.round(); await link.answered() }
+    let refused = pageSaid(store, "r")
+    check(refused.did.first?["status"] as? Int == 422 && (refused.did.first?["body"] as? [String: Any])?["message"] as? String == "id: no such rule",
+          "refused, in the server's words")
+    check(refused.answers.count == 1, "and what it shows, as it still is")
+
+    // iCloud took the change but not its answer: asked again, the same once, so the server makes it no second time
+    store.failSaves = true
+    store.phoneSends("again", "page", asked)  // (not saved by the phone either)
+    store.failSaves = false
+    store.phoneSends("again", "page", asked)
+    store.failSaves = true
+    waited { await link.round(); await link.answered() }
+    check(store.records["command/again"] != nil && store.records["result/again"] == nil, "its answer not taken: it waits")
+    store.failSaves = false
+    waited { await link.round(); await link.answered() }
+    check(friday.sent.suffix(2).map(\.once) == ["again", "again"] && store.records["result/again"] != nil, "asked again as the same one")
+
+    // the server gone in between: nothing said, nothing lost
+    friday.silent = true
+    store.phoneSends("later", "page", asked)
+    waited { await link.round(); await link.answered() }
+    check(store.records["command/later"] != nil && store.records["result/later"] == nil, "it waits for the server")
+    friday.silent = false
+    waited { await link.round(); await link.answered() }
+    check(pageSaid(store, "later").answers.count == 1, "then answered")
+}
+
+test("phone link: a page's changes in one trip are made in the order they were made there, each once (26 Dec)") {
+    // two taps while the last trip is on its way go together in the next one
+    let (link, store, friday) = linked()
+    friday.answers["rule_set"] = (422, ["message": "no such rule"])
+    let asked = #"{"do": [{"name": "area_add", "input": {"name": "CS"}}, {"name": "rule_set", "input": {}}, {"name": "area_edit", "input": {"name": "CS"}}], "ask": [{"path": "/api/q/areas"}]}"#
+    store.phoneSends("t", "page", asked)
+    waited { await link.round(); await link.answered() }
+    check(friday.sent.map(\.command) == ["area_add", "rule_set", "area_edit"], "in order: \(friday.sent.map(\.command))")
+    check(Set(friday.sent.map(\.once)).count == 3 && friday.sent.allSatisfy { $0.once.hasPrefix("t") }, "each an id of its own: \(friday.sent.map(\.once))")
+    let (did, answers) = pageSaid(store, "t")
+    check(did.map { $0["status"] as? Int } == [200, 422, 200] && answers.count == 1, "one refused holds up no other: \(did)")
+}
+
+test("phone link: a page asks questions of Friday's and nothing else (26 Dec)") {
+    let (link, store, friday) = linked()
+    let paths = ["/api/c/undo", "/events", "http://example.com/api/q/x", "//example.com/api/q/x", "/api/q/../c/undo", "/api/q/", "/api/q/a/b", ""]
+    let asked = paths.map { #"{"path": "\#($0)"}"# }.joined(separator: ", ")
+    store.phoneSends("p", "page", #"{"ask": [\#(asked), {"path": "/api/q/now"}]}"#)
+    waited { await link.round(); await link.answered() }
+    let (_, answers) = pageSaid(store, "p")
+    check(friday.looked.map(\.path) == ["/api/q/now"], "only that: \(friday.looked.map(\.path))")
+    check(answers.count == paths.count + 1 && answers.dropLast().allSatisfy { $0["status"] as? Int == 404 }, "the rest there's none of")
+    store.phoneSends("c", "page", #"{"do": [{"name": "../q/x", "input": {}}], "ask": []}"#)
+    waited { await link.round(); await link.answered() }
+    check(friday.sent.isEmpty && pageSaid(store, "c").did.first?["status"] as? Int == 404, "nor a change by another name")
+}
+
+test("phone link: a page isn't held up by the planner thinking for minutes (26 Dec)") {
+    let (link, store, friday) = linked()
+    friday.thinking = true
+    store.phoneSends("q", "other_way", #"{"seed": 1}"#)
+    waited { await link.round() }
+    store.phoneSends("p", "page", #"{"ask": [{"path": "/api/q/rules"}]}"#)
+    waited { await link.round(); try? await Task.sleep(nanoseconds: 200_000_000) }
+    check(store.records["result/p"] != nil && store.records["result/q"] == nil, "answered while the other's being found")
+    friday.thinking = false
+    waited { await link.answered() }
+    check(store.records["result/q"] != nil, "which comes too")
+}
+
+test("phone link: a page's answers too big for iCloud are said so, not asked for good (26 Dec)") {
+    let (link, store, friday) = linked()
+    var random = SystemRandomNumberGenerator()
+    friday.pages["/api/q/items"] = (200, ["all": Data((0..<1_000_000).map { _ in UInt8.random(in: 0...255, using: &random) }).base64EncodedString()])
+    store.phoneSends("p", "page", #"{"ask": [{"path": "/api/q/items"}, {"path": "/api/q/now"}]}"#)
+    waited { await link.round(); await link.answered() }
+    let (_, answers) = pageSaid(store, "p")
+    check(answers.first?["status"] as? Int == 413 && answers.last?["status"] as? Int == 200, "that one; the rest came: \(answers.map { $0["status"] ?? 0 })")
+    // two that fit alone and not together: the second said so, and asked for alone it comes
+    for name in ["items", "log"] {
+        friday.pages["/api/q/\(name)"] = (200, ["all": Data((0..<300_000).map { _ in UInt8.random(in: 0...255, using: &random) }).base64EncodedString()])
+    }
+    store.phoneSends("two", "page", #"{"ask": [{"path": "/api/q/items"}, {"path": "/api/q/log"}]}"#)
+    store.phoneSends("one", "page", #"{"ask": [{"path": "/api/q/log"}]}"#)
+    waited { await link.round(); await link.answered() }
+    check(pageSaid(store, "two").answers.map { $0["status"] as? Int } == [200, 413], "the first of two")
+    check((store.records["result/two"]?.record.fields["message"]?.count ?? .max) < 900_000, "within what iCloud takes")
+    check(pageSaid(store, "one").answers.map { $0["status"] as? Int } == [200], "alone it comes")
 }
 
 test("cloud store: what passes by itself is asked again; anything else from iCloud may be the token, refused") {

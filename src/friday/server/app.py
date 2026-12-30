@@ -24,6 +24,7 @@ import time
 from collections.abc import AsyncIterable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date
+from functools import partial
 from pathlib import Path
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
@@ -52,16 +53,19 @@ from friday.commands.updates import run_for
 from friday.core import linux_app, problems
 from friday.core.db import connect
 from friday.core.items import FieldError
+from friday.devices.where import page_at
 from friday.integrations import sync as integrations
 from friday.planner.store import generation, load_settings
 from friday.server import mcp
 from friday.server.auth import actor_of, bearer, user_of, zone_of
 from friday.server.events import Hub
 from friday.server.gate import Gate
+from friday.server.in_step import InStep
 from friday.server.jobs import JobLoop
 from friday.server.phone import Tailnet, another_accounts, pairing_page, refusal
 from friday.server.placer import Placer
 from friday.server.plugins import PLUGIN_DIR, load_plugins
+from friday.server.post import ASKED
 from friday.server.worker import Supervisor, set_problem
 
 
@@ -72,13 +76,14 @@ def wall_clock() -> int:
 class Services:
     """What the routes share: where the database is, the clock, the SSE hub and (when running) the worker."""
 
-    def __init__(self, db_path: Path, clock: Callable[[], int], plugin_dir: Path):
+    def __init__(self, db_path: Path, clock: Callable[[], int], plugin_dir: Path, hub: Hub | None = None):
         self.db_path, self.clock, self.plugin_dir = db_path, clock, plugin_dir
-        self.hub = Hub()
+        self.hub = hub or Hub()
         self.gate = Gate()  # what Friday does side by side, and going back to a backup, alone
         self.supervisor: Supervisor | None = None
         self.jobs: JobLoop | None = None
         self.sender: integrations.Sender | None = None
+        self.in_step: InStep | None = None  # with your other devices
         self.placer = Placer(db_path, self.hub, clock, plugin_dir)
         self.placer.beside = self.gate.beside
         self.placing = False  # the placer's thread is running: a change answers before its quick placement
@@ -108,28 +113,35 @@ class Services:
             self.jobs.start()
             self.sender = integrations.Sender(self.db_path, self.clock, beside)  # done goes back at once (C97)
             self.sender.start()
+        if at := page_at():
+            from friday.server.erasing import erase
+
+            self.in_step = InStep(self.db_path, self.hub, self.supervisor, at, self.gate.beside, partial(erase, self))
+            self.in_step.start()
 
     @contextmanager
     def going(self, spec: Spec) -> Iterator[None]:
         """While a command runs: beside the others, or alone (going back to a backup), after which nothing worked out
         from the database as it was is kept, and every window reads its page again."""
-        if not spec.alone:
-            with self.gate.beside():
-                yield
-            return
+        with self.alone(spec.name) if spec.alone else self.gate.beside():
+            yield
+
+    @contextmanager
+    def alone(self, name: str) -> Iterator[None]:
         with self.gate.alone():
             yield
             self.placer.start_over()
             if self.supervisor is not None:
-                self.supervisor.start_over(spec.name)
-        self.hub.publish("items.changed", {"command": spec.name})
+                self.supervisor.start_over(name)
+        self.hub.publish("items.changed", {"command": name})
         self.hub.publish("status.changed")
 
     def stop(self) -> None:
         """The placer, the job loop and the solver stop side by side: one after another, each waiting on its own
         process, made quitting the Mac app take a second (28 Oct)."""
         self.hub.close()
-        parts = [part for part in (self.placer if self.placing else None, self.jobs, self.supervisor, self.sender)
+        parts = [part for part in (self.placer if self.placing else None, self.jobs, self.supervisor, self.sender,
+                                   self.in_step)
                  if part]  # fmt: skip
         stopping = [threading.Thread(target=part.stop, name=f"stop-{type(part).__name__}") for part in parts]
         for thread in stopping:
@@ -169,10 +181,8 @@ def create_app(
 
     app = FastAPI(title="Friday", lifespan=lifespan)
     app.state.services = services
-    app.add_exception_handler(FieldError, field_error)
-    app.add_exception_handler(ValidationError, validation_error)
-    app.add_exception_handler(OverflowError, too_large)
-    app.add_exception_handler(Exception, unexpected_error)
+    for kind in (FieldError, ValidationError, OverflowError, Exception):
+        app.add_exception_handler(kind, error_answer)
     for spec in REGISTRY.values():
         if spec.mutates:
             add_command_route(app, spec, services)
@@ -189,16 +199,39 @@ def create_app(
             path = backup(conn, folder, 1, today)
         return FileResponse(path, filename=path.name, background=BackgroundTask(shutil.rmtree, folder))
 
+    def yours(request: Request) -> bool:
+        """Whether it's you that asks, and no assistant, script or phone."""
+        with services.connection() as conn:
+            return actor_of(request, conn, services.clock()) != PHONE and bearer(request) is None
+
+    def in_step() -> InStep:
+        if services.in_step is None:  # Friday's page isn't online: there's nothing to join through
+            raise HTTPException(404)
+        return services.in_step
+
+    @app.get("/api/devices", include_in_schema=False)
+    def devices() -> dict[str, Any]:
+        return in_step().devices()
+
+    @app.post("/api/devices/{name}", include_in_schema=False)
+    def asked_of_devices(name: str, request: Request, given: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        """What Settings → Devices asks for. One that joins gets your whole week, and one you remove loses it, so only
+        you do that."""
+        if name not in ASKED or services.in_step is None:
+            raise HTTPException(404)
+        if not yours(request):
+            said = linux_app.computer_words(
+                "Only you can add or remove a device: do it in Friday's Settings on your Mac"
+            )
+            raise FieldError("device", said)
+        return services.in_step.asked(name, given)
+
     @app.post("/api/backup", include_in_schema=False)
     async def chosen_backup(request: Request) -> dict[str, str]:
         """A backup you downloaded, kept beside the others for `backup_look` and `backup_restore` (which check it), and
         gone again by the next night. Only you bring one: no assistant, script or phone."""
 
-        def yours() -> bool:
-            with services.connection() as conn:
-                return actor_of(request, conn, services.clock()) not in (PHONE,) and bearer(request) is None
-
-        if not await anyio.to_thread.run_sync(yours):
+        if not await anyio.to_thread.run_sync(lambda: yours(request)):
             said = linux_app.computer_words("Only you can go back to a backup: do it in Friday's Settings on your Mac")
             raise FieldError("file", said)
         target = db_path.parent / "backups" / CHOSEN
@@ -352,49 +385,50 @@ class Website(StaticFiles):
         return response
 
 
-def field_error(request: Request, error: Exception) -> JSONResponse:
-    assert isinstance(error, FieldError)
-    return JSONResponse({"field": error.field, "message": str(error)}, status_code=422)
-
-
 UNEXPECTED = (
     "Something went wrong inside Friday ({kind}). Try again; if it keeps happening, the details are in Settings → "
     "Advanced → Diagnose."
 )
+Answer = tuple[int, dict[str, Any]]
 
 
-def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+def refused(error: Exception) -> Answer | None:
+    """What was asked can't be done: the status and what's said, about which field. None when Friday itself failed."""
+    if isinstance(error, ValidationError):
+        # Pydantic errors raised inside a command (a settings value, say), not the request's own validation.
+        first = error.errors()[0]
+        field = ".".join(str(p) for p in first["loc"]) or "input"
+        return 422, {"field": field, "message": f"{field}: {first['msg']}"}
+    if isinstance(error, FieldError):
+        return 422, {"field": error.field, "message": str(error)}
+    if isinstance(error, OverflowError) and "SQLite" in str(error):
+        # A number too big for the database to keep (past 2^63: an id, a length) is what was asked, not Friday failing:
+        # it answered 500.
+        return 422, {"field": None, "message": "A number given is too large"}
+    return None
+
+
+def failed(services: Services | None, method: str, path: str, user: int, error: Exception) -> Answer:
     """Anything else a command or a page's question raised (8 Nov: the toast said "500 Internal Server Error"): said
     as what happened and what to do, the traceback in the log. A logged command's changes are rolled back with it,
     but not every failure is one (review, 8 Nov), so it doesn't promise that nothing changed."""
-    logging.getLogger("friday.server").error("%s %s failed", request.method, request.url.path, exc_info=error)
+    logging.getLogger("friday.server").error("%s %s failed", method, path, exc_info=error)
     # and in Settings → Advanced → Diagnose, where the words send you (3 Dec: only the log had it)
-    services = getattr(request.app.state, "services", None)
     if services is not None:
         try:
             with services.connection() as conn:
-                what = f"{request.url.path.rsplit('/', 1)[-1]} failed inside Friday ({type(error).__name__})"
-                problems.note(conn, user_of(request), services.clock(), "Friday", what, problems.detail_of(error))
+                what = f"{path.rsplit('/', 1)[-1]} failed inside Friday ({type(error).__name__})"
+                problems.note(conn, user, services.clock(), "Friday", what, problems.detail_of(error))
                 conn.commit()
         except Exception:  # noqa: BLE001 (saying the error must never hide it)
             logging.getLogger("friday.server").exception("noting the problem")
-    return JSONResponse({"field": None, "message": UNEXPECTED.format(kind=type(error).__name__)}, status_code=500)
+    return 500, {"field": None, "message": UNEXPECTED.format(kind=type(error).__name__)}
 
 
-def too_large(request: Request, error: Exception) -> JSONResponse:
-    """A number too big for the database to keep (past 2^63: an id, a length) is what was asked, not Friday failing:
-    it answered 500."""
-    if "SQLite" not in str(error):
-        return unexpected_error(request, error)
-    return JSONResponse({"field": None, "message": "A number given is too large"}, status_code=422)
-
-
-def validation_error(request: Request, error: Exception) -> JSONResponse:
-    # Pydantic errors raised inside a command (a settings value, say), not the request's own validation.
-    assert isinstance(error, ValidationError)
-    first = error.errors()[0]
-    field = ".".join(str(p) for p in first["loc"]) or "input"
-    return JSONResponse({"field": field, "message": f"{field}: {first['msg']}"}, status_code=422)
+def error_answer(request: Request, error: Exception) -> JSONResponse:
+    services = getattr(request.app.state, "services", None)
+    status, said = refused(error) or failed(services, request.method, request.url.path, user_of(request), error)
+    return JSONResponse(said, status_code=status)
 
 
 Preview = Literal["false", "true", "full"]
@@ -488,11 +522,16 @@ def announce(services: Services, spec: Spec, out: CommandResult, debounce_s: flo
         services.supervisor.request(debounce_s)
 
 
+def look(services: Services, spec: Spec, request: Request, inp: Any) -> Any:
+    """Answer a question for a request."""
+    with services.gate.beside(), services.connection() as conn:
+        user, now = user_of(request), services.clock()
+        return run(conn, spec.name, inp, now_utc=now, actor=actor_of(request, conn, now), user_id=user).result
+
+
 def add_query_route(app: FastAPI, spec: Spec, services: Services) -> None:
     def endpoint(request: Request, inp: Any) -> Any:
-        with services.gate.beside(), services.connection() as conn:
-            user, now = user_of(request), services.clock()
-            return run(conn, spec.name, inp, now_utc=now, actor=actor_of(request, conn, now), user_id=user).result
+        return look(services, spec, request, inp)
 
     as_query = query_by_get(spec)
     where = Query() if as_query else Body()

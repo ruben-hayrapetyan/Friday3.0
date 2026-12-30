@@ -44,10 +44,11 @@ from friday.commands.registry import Ctx, query
 from friday.commands.timer import all_running, elapsed_seconds, running
 from friday.commands.timer import timer_out as timing
 from friday.commands.vacations import paused_events
-from friday.core import linux_app
+from friday.core import among, linux_app
 from friday.core.calendars import calendar_counts, is_filtered
 from friday.core.db import rows
 from friday.core.guess import guess_preset
+from friday.core.in_page import in_page
 from friday.core.pace import dials_on, pace_label
 from friday.core.presets import in_use
 from friday.core.quickadd import parse
@@ -55,12 +56,14 @@ from friday.core.rows import item_from_row
 from friday.core.settings import minutes_of, to_json
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import UNIT_MIN, format_utc, local_midnight, parse_utc, planning_date, to_local, to_utc
+from friday.devices.where import page_at
 from friday.engine import executor
 from friday.engine.explain import Block
 from friday.engine.rules.prices import has_words
 from friday.estimate.durations import Guess
 from friday.planner.assemble import PlannedBlock
 from friday.planner.build import id_of, key_of
+from friday.planner.elsewhere import ASKED
 from friday.planner.even_cut import prep_said
 from friday.planner.ongoing import ongoing_options
 from friday.planner.progress import Done, done_by_item, left_if, left_of
@@ -687,7 +690,7 @@ def item(ctx: Ctx, inp: ItemRef) -> ItemDetail:
     blocks = coalesced([*past_states(ctx, over), *ahead])
     progress = [
         {"source": r["source"], "minutes": r["minutes"], "start": ctx.local(r["start_utc"])}
-        for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY id", [inp.id])
+        for r in rows(ctx.conn, "SELECT * FROM progress WHERE item_id = ? ORDER BY created_utc, id", [inp.id])
     ]
     deps = [
         {"depends_on_id": r["depends_on_id"], "fraction": r["fraction"], "lag_min": r["lag_min"]}
@@ -915,10 +918,12 @@ def status(ctx: Ctx, inp: Empty) -> StatusOut:
         decisions=decisions(ctx, report, late_items),
         config_keys=kv_get(ctx.conn, "config_keys", [], ctx.user_id),
         demo=bool(kv_get(ctx.conn, "demo", False, ctx.user_id)),
+        removed=among.get(ctx.conn, among.REMOVED),
         server_pid=os.getpid(),
         server_build=os.environ.get("FRIDAY_APP_BUILD") or None,
         server_orphan=os.getppid() == 1,  # the app that started it quit without stopping it
-        host="linux" if linux_app.is_linux_app() else None,
+        host="page" if in_page() else "linux" if linux_app.is_linux_app() else None,
+        devices=in_page() or page_at() is not None,
         desktop_calendars=linux_app.desktop_calendars if linux_app.is_linux_app() else None,
         data_dir=data_folder(ctx.conn),
         suggestions=waiting_count(ctx),
@@ -930,7 +935,7 @@ def waiting_count(ctx: Ctx) -> int:
     nor a hidden calendar's (planner/hidden.py)."""
     found = rows(
         ctx.conn,
-        "SELECT id FROM suggestions WHERE user_id = ? AND status = 'pending' "
+        f"SELECT id FROM {ASKED} WHERE user_id = ? AND status = 'pending' "
         "AND (batch IS NULL OR batch NOT LIKE 'repeat:%')",
         [ctx.user_id],
     )

@@ -7,15 +7,16 @@ have say one subtask waits on many things (or vice versa - many subtasks wait on
 above it). Only steps above it count: the list always reads top to bottom, so a step never waits for one shown below
 it, and what it waited for that's no longer above it (moved, deleted, done and left out) is no wait."""
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 KEY = "step_waits"  # kv: {step id: [the steps above it it waits for]}; [] is "doesn't wait"
 
 
-def listed(kids: Iterable[int], given: Sequence[int]) -> list[int]:
-    """A project's steps in the order you gave them (`reorder`), the rest after them as they were made."""
+def listed(made: Mapping[int, str | None], given: Sequence[int]) -> list[int]:
+    """A project's steps in the order you gave them (`reorder`), the rest after them as they were made: when each was
+    is `made`, for a step your phone added is numbered apart from your laptop's (25 Dec, core/numbers.py)."""
     rank = {step: n for n, step in enumerate(given)}
-    return sorted(kids, key=lambda i: (rank.get(i, len(rank)), i))
+    return sorted(made, key=lambda i: (rank.get(i, len(rank)), made[i] or "", i))
 
 
 def waits_of(

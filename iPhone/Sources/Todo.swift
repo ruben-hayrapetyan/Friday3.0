@@ -75,7 +75,7 @@ extension TodoView {
         }
         .listStyle(.insetGrouped)
         .onPaper()
-        .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }  // the sample's, iCloud's: on each tab
+        .safeAreaInset(edge: .top, spacing: 0) { Banners() }  // the sample's, iCloud's: on each tab
         .overlay {
             if sections.isEmpty {
                 if query.isEmpty {
@@ -229,7 +229,7 @@ struct TodoRow: View {
         }
     }
 
-    /// The Mac's Rows: Two lines (look todo_rows "Detailed"), with how far each has come.
+    /// Settings → Appearance → To-do rows: With progress (look todo_rows "Detailed"; the Mac's Rows, Two lines), how far each has come.
     private var detailed: Bool { Look.worn.todoRows == "Detailed" && !Phone.isSending(todo) && !isDone }
 
     private var caption: String {

@@ -1201,6 +1201,7 @@
   "then_same": false,
   "timer_minutes": 0
  },
+ "pages": true,
  "paints": {
   "kinds": [
    {

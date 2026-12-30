@@ -179,7 +179,7 @@ extension Snapshot {
         meals?.days?.first { $0.date == words.planningDay(now) }?.meals ?? []
     }
 
-    /// Whether the plan is from a while ago, as the banner says it: the Mac sends one every ten minutes while it's awake.
+    /// Whether the plan is from a while ago: the Mac sends one every ten minutes while it's awake.
     func isOld(at now: String) -> Bool { Words.minutes(from: made, to: now).map { $0 >= 15 } ?? false }
 
     /// The sleep tap that fits `now`: the Mac's own while its plan is new. Once that's old (the Mac sleeps soon after you

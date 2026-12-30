@@ -1,7 +1,7 @@
 // The small drawings on Settings → Appearance's choice cards. Each is drawn on a 120 × 72 grid and scales with its
 // card (container units: 120 units = the card's width), in the app's own colors so it matches light and dark.
 
-import type { CSSProperties, ReactNode } from "react"
+import { type CSSProperties, Fragment, type ReactNode } from "react"
 import type { Clock } from "@/lib/clock"
 import { shortHour } from "@/lib/time"
 import { accentHex, FACES, type Look } from "@/theme/look"
@@ -239,6 +239,8 @@ export function GlowArt({ glow, hue }: { glow: Look["glow"]; hue: number }) {
 function panel(chrome: Look["chrome"], light: boolean): CSSProperties {
   const sh = (y: number, b: number, a: number) => `0 ${u(y)} ${u(b)} rgba(${light ? "26,29,28" : "0,0,0"},${a})`
   switch (chrome) {
+    case "Glass": // see-through: what's behind it shows
+      return { background: mix("var(--color-text)", 14), backdropFilter: `blur(${u(1.5)})`, boxShadow: `inset 0 0 0 1px ${mix("var(--color-text)", 22)}` }
     case "Outline":
       return { background: "var(--color-surface)", boxShadow: `${sh(2, 6, light ? 0.12 : 0.5)}, 0 0 0 1px ${mix("var(--color-text)", 16)}` }
     case "Shadow":
@@ -261,6 +263,30 @@ export function ChromeArt({ chrome, light }: { chrome: Look["chrome"]; light: bo
         <Line x={15} y={14} w={22} p={30} h={2.5} />
         <Bx x={70} y={7} w={22} h={10} r={2.5} style={{ background: "var(--color-accent)" }} />
       </Bx>
+    </Fill>
+  )
+}
+
+// ---- To-do rows (the iPhone's)
+
+export function TodoRowsArt({ rows }: { rows: Look["todoRows"] }) {
+  const long = rows === "Detailed"
+  const step = long ? 23 : 18
+  return (
+    <Fill bg="var(--color-surface)">
+      {[0.35, 0.7, 0.15, 0.5].map((done, i) => (
+        <Fragment key={i}>
+          <Bx x={8} y={6 + i * step} w={7} h={7} r={3.5} style={{ boxShadow: `inset 0 0 0 ${u(0.9)} ${mix("var(--color-text)", 50)}` }} />
+          <Line x={21} y={6 + i * step} w={[46, 38, 54, 42][i]} p={75} />
+          <Line x={21} y={11.5 + i * step} w={[30, 36, 26, 32][i]} p={35} h={2.5} />
+          {long && (
+            <Bx x={21} y={17 + i * step} w={40} h={2.2} r={1.1} style={{ background: mix("var(--color-text)", 14), overflow: "hidden" }}>
+              <Bx x={0} y={0} w={40 * done} h={2.2} style={{ background: "var(--color-accent)" }} />
+            </Bx>
+          )}
+          <Line x={100} y={6 + i * step} w={11} p={40} h={2.5} />
+        </Fragment>
+      ))}
     </Fill>
   )
 }

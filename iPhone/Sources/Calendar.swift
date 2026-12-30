@@ -37,7 +37,7 @@ struct CalendarView: View {
                 let listed = mode == "List"
                 let days = mode == "2 days" ? [chosen] + [Words.adding(1, to: chosen)].compactMap { $0 } : [chosen]
                 VStack(spacing: 0) {
-                    Banners(s: s, now: now)
+                    Banners()
                     if mode == "Month" {
                         MonthView(s: s, chosen: chosen, today: today, now: now, showing: store.showing, opened: $place.block,
                                   open: { day in place.show(day, today: today); mode = "Day" }) { place.show($0, today: today) }
@@ -57,10 +57,14 @@ struct CalendarView: View {
                             Day.stepped(chosen, by: 7 * weeks, today: today, earliest: s.pastFrom).map { go(to: $0, from: chosen) }
                         }
                     }
-                    Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
-                        .font(Look.head(.footnote)).foregroundStyle(.secondary)
-                        .padding(.bottom, 8)
-                        .accessibilityIdentifier("calendar.day")
+                    HStack(spacing: 0) {
+                        Text(listed ? "This week" : days.map(Words.longDay).joined(separator: " and "))
+                            .accessibilityIdentifier("calendar.day")
+                        PlannedAt(s: s, today: today)
+                    }
+                    .font(Look.head(.footnote)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
                     if !listed {
                         // the break a day is on, as the Mac's band over its days: its list a tap away (17 Dec); today's
                         // only while the Now bar isn't showing it (20 Dec: one place for today's list)
@@ -131,11 +135,32 @@ struct CalendarView: View {
                             .accessibilityLabel("New event")
                     }
                 }
-                .sheet(isPresented: $place.choosing) { ShowSheet(s: s).presentationDetents([.medium, .large]) }
+                .sheet(isPresented: $place.choosing, onDismiss: place.closedTheEye) { ShowSheet(s: s, today: today) }
                 .sheet(item: $place.due) { due in TodoDetail(id: due.id, s: phone.shown ?? s, now: now).toasted() }
                 .sheet(item: $place.block) { block in
                     BlockDetail(block: s.live(block, now: now), s: s, now: now).presentationDetents([.medium, .large])
                         .toasted()  // what came of a change made here, above the card (it was under it)
+                        .asCard()
+                }
+            }
+        }
+    }
+}
+
+/// When your Mac planned, beside the day for a minute after another plan comes (26 Dec, the user): on the day's own line,
+/// so nothing under it moves as it comes and goes.
+struct PlannedAt: View {
+    @EnvironmentObject var phone: Phone
+    let s: Snapshot
+    let today: String
+
+    var body: some View {
+        if let planned = phone.planned, !phone.sample {
+            TimelineView(.explicit([planned, planned.addingTimeInterval(Phone.saysFor)])) { _ in
+                if phone.saysPlanned(at: Clock.now()) {
+                    Text(" · planned at \(s.words.startWhen(s.made, today: today))")
+                        .accessibilityLabel("Your Mac planned this at \(s.words.startWhen(s.made, today: today))")
+                        .accessibilityIdentifier("calendar.planned")
                 }
             }
         }
@@ -192,6 +217,7 @@ struct WeekPager: View {
                 .scrollTargetBehavior(.paging)
                 .scrollIndicators(.hidden)
                 .scrollPosition(id: $page)
+                .scrollClipDisabled()  // today's glow goes on past the strip's foot; the weeks beside are off the screen
             }
             .onAppear { page = at }
             .onChange(of: at) { _, now in
@@ -226,7 +252,10 @@ struct WeekStrip: View {
                             .monospacedDigit()
                             .foregroundStyle(isChosen ? Look.leaf : isToday ? Look.due : Look.ink)
                             .frame(width: 34, height: 34)
-                            .background(Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear))
+                            .background {
+                                let mark = Circle().fill(isChosen ? (isToday ? Look.now : Look.ink) : .clear)
+                                if isToday { mark.lit(.today, Look.now) } else { mark }
+                            }
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
@@ -351,7 +380,7 @@ struct DayTimeline: View {
                 if let words = s.nothingOn(days, showing: showing, now: now) {
                     Text(words).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 6)
-                        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(Look.onCard, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .padding()
                         .allowsHitTesting(false)  // a hold there still makes an event
                         .accessibilityIdentifier("day.empty")
@@ -602,8 +631,11 @@ struct NowLine: View {
                 .foregroundStyle(Look.due)
                 .inGutter()
                 .padding(.trailing, 2)
-            Circle().fill(Look.now).frame(width: 8, height: 8)
-            Rectangle().fill(Look.now).frame(height: 1.5)
+            HStack(spacing: 0) {
+                Circle().fill(Look.now).frame(width: 8, height: 8)
+                Rectangle().fill(Look.now).frame(height: 1.5)
+            }
+            .lit(.now, Look.now)
         }
         .frame(height: 12)
         .allowsHitTesting(false)
@@ -944,6 +976,7 @@ struct BlockDetail: View {
                     CalendarPicker(s: s, current: current) { to in Task { await phone.moveCalendar(event, to: to) } }
                 }
                 .presentationDetents([.medium, .large])
+                .asCard()
             }
         } else if let words = s.calendarWords(event) {
             HStack {

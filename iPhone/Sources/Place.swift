@@ -12,13 +12,27 @@ final class Place: ObservableObject {
     @Published var nowOpen = false  // the Now bar opened: NowSheet
     @Published var breakOpen: BreakOpen?  // a break day's list opened (BreakDaySheet), from its band or the Now bar
     @Published var otherWays = false  // Other ways opened, from the calendar's View menu (OtherWaysSheet)
-    @Published var choosing = false  // the calendar's Show opened (ShowSheet)
+    @Published var choosing = false { didSet { if choosing { eyeOpen = true } } }  // the calendar's Show opened (ShowSheet)
     var writing = false  // an event being edited, over its card (its EventSheet)
 
     // the cards opened over a tab, kept here so a glance's tap can close them
     @Published var block: Snapshot.Block?  // on the calendar (BlockDetail)
     @Published var due: DueOpen?  // a deadline's to-do, opened from under the date
     @Published var todo: Snapshot.Todo?  // in To-do (TodoDetail)
+
+    // The eye open, or still closing. Published: once it's closed, what's beneath is drawn as it looks now
+    @Published private var eyeOpen = false
+    private var beneath: Snapshot.LookOut?
+
+    /// The eye has closed.
+    func closedTheEye() { if !choosing, eyeOpen { eyeOpen = false } }
+
+    /// The look the tabs are drawn in. A new one draws them all again, and takes with it a sheet open over them: while the
+    /// eye is open, where the look is chosen (Settings), they stay as they were (29 Dec).
+    func drawn(in look: Snapshot.LookOut) -> Snapshot.LookOut {
+        if !eyeOpen || beneath == nil { beneath = look }
+        return beneath!
+    }
 
     /// Closes what's open over the tabs, but a to-do or an event being written, and the card an event is edited from (24 Dec,
     /// the audit: closed under it, it took what was typed); whether anything was.
@@ -49,6 +63,28 @@ final class Place: ObservableObject {
         case .today:
             uncover()
             day = nil
+        }
+    }
+
+    /// A link in Settings behind the eye to a place of the app's own ("/?day=2026-12-28", "/todo?item=5"): there, with the
+    /// eye closed. A to-do's card comes once that has gone, `after` it: iOS shows one sheet at a time.
+    func go(to link: String, _ s: Snapshot?, today: String, after: Double = 0.6) {
+        uncover()
+        let parts = URLComponents(string: link)
+        let given = { (name: String) in parts?.queryItems?.first { $0.name == name }?.value }
+        switch parts?.path {
+        case "/todo":
+            tab = .todo
+            guard let card = given("item").flatMap(Int.init).flatMap({ id in s?.todos.first { $0.id == id } }) else { return }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
+                todo = card
+            }
+        case "/inbox": tab = .inbox
+        case "/body" where s?.mealsSleepTab != nil: tab = .mealsSleep
+        default:
+            tab = .calendar
+            if let day = given("day") { show(day, today: today) }
         }
     }
 

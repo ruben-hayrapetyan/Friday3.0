@@ -21,12 +21,15 @@ import traceback
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from functools import partial
 from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
 from friday.core import problems
+from friday.core.another import Work
 from friday.core.db import connect, joined
 from friday.notify.webhooks import fire
 from friday.planner.service import TRIAL, plan_snapshot, save_plan
@@ -54,11 +57,15 @@ def child(pipe: Connection, cancel_buffer: object, plugin_dir: Path) -> None:
         job = pipe.recv()
         if job is None:
             return
-        snapshot, warm = job
-        try:
-            pipe.send(("plan", plan_snapshot(snapshot, warm, cancel)))
-        except Exception:  # anything the solve raises is reported, and the worker lives on
-            pipe.send(("error", traceback.format_exc()))
+        pipe.send(answer_to(partial(plan_snapshot, *job, cancel)))
+
+
+def answer_to(work: Work) -> tuple[str, Any]:
+    """The plan it makes, or what the solve raised, whatever it was: that's reported, and the worker lives on."""
+    try:
+        return "plan", work()
+    except Exception:
+        return "error", traceback.format_exc()
 
 
 @dataclass
@@ -89,9 +96,6 @@ class Supervisor:
     ):
         self.beside = beside
         self.db_path, self.hub, self.clock, self.plugin_dir, self.user_id = db_path, hub, clock, plugin_dir, user_id
-        self.context = mp.get_context("spawn")
-        self.cancel_buffer = self.context.RawArray("q", 1)
-        self.cancel = np.frombuffer(self.cancel_buffer, dtype=np.int64)  # type: ignore[call-overload]
         self.lock = threading.Lock()
         self.due: float | None = None  # when (monotonic) the next solve should start
         self.warm = True
@@ -101,6 +105,13 @@ class Supervisor:
         self.waiters: list[Waiter] = []
         self.job: Job | None = None
         self.stopping = threading.Event()
+        self.own()
+
+    def own(self) -> None:
+        """What it takes of the computer: a way to begin the child, the word that stops a search, and a thread."""
+        self.context = mp.get_context("spawn")
+        self.cancel_buffer = self.context.RawArray("q", 1)
+        self.cancel = np.frombuffer(self.cancel_buffer, dtype=np.int64)  # type: ignore[call-overload]
         self.thread = threading.Thread(target=self.loop, name="friday-worker", daemon=True)
 
     def start(self) -> None:
@@ -130,6 +141,16 @@ class Supervisor:
             self.warm = self.warm and warm
             self.reason = reason
 
+    def planned_elsewhere(self, plan_id: int, generation: int) -> None:
+        """Another of your devices made the plan (server/link.py): what was asked for here, or is being made, isn't
+        needed any more."""
+        with self.lock:
+            self.due, self.warm = None, True
+            if self.job is not None and not self.job.cancelled:
+                self.job.cancelled = True
+                self.cut_short()
+        self.release(plan_id, generation)
+
     def solve_now(self, reason: str, generation: int, timeout_s: float = 300) -> int | None:
         """Solve at once and wait for a plan that has seen `generation`; None if the solve failed."""
         waiter = Waiter(generation)
@@ -142,20 +163,32 @@ class Supervisor:
     def loop(self) -> None:
         conn = connect(self.db_path)
         while not self.stopping.is_set():
-            try:
-                with self.beside():
-                    self.step(conn)
-            except Exception as error:  # the supervisor must outlive any one bad snapshot
-                log.exception("worker supervisor")
-                self.recover(conn, error)
+            self.turn(conn)
         conn.close()
+
+    def turn(self, conn: sqlite3.Connection) -> None:
+        try:
+            with self.beside():
+                self.step(conn)
+        except Exception as error:  # the supervisor must outlive any one bad snapshot
+            log.exception("worker supervisor")
+            self.recover(conn, error)
+
+    def cut_short(self) -> None:
+        """The plan being made isn't wanted any more: its chains stop within 50k steps."""
+        self.cancel[0] = 1
+
+    def begins(self) -> None:
+        """What's sent next is wanted."""
+        self.cancel[0] = 0
 
     def start_over(self, reason: str) -> None:
         """The database is another one now (24 Dec: you went back to a backup): the plan being made is of to-dos that
         may be gone, so it isn't saved, whoever waits for it is told so, and one is made from scratch."""
         with self.lock:
             if self.job is not None:
-                self.job.cancelled, self.cancel[0] = True, 1
+                self.job.cancelled = True
+                self.cut_short()
         self.release(None, sys.maxsize)
         self.request(0, warm=False, reason=reason)
 
@@ -200,9 +233,9 @@ class Supervisor:
             if self.due is None or time.monotonic() < self.due or (self.job is None and TRIAL.is_set()):
                 return  # a What if trial solving: it goes first (two solves at once each took 1.75 times as long)
             if self.job is not None:
-                if not self.job.cancelled:  # chains stop within 50k steps; the newer snapshot goes next
+                if not self.job.cancelled:  # the newer snapshot goes next
                     self.job.cancelled = True
-                    self.cancel[0] = 1
+                    self.cut_short()
                     # one from scratch (the night's) is made from scratch still (23 Dec, the audit: a change meanwhile
                     # had only a warm one take its place)
                     self.warm = self.warm and self.job.warm
@@ -247,19 +280,20 @@ class Supervisor:
     def crashed(self, conn: sqlite3.Connection) -> None:
         if self.stopping.is_set():  # shutting down: the worker went with it, nothing to restart
             return
-        log.warning("the solver worker exited (code %s); restarting", self.process.exitcode)
+        ended = self.process.exitcode
+        log.warning("the solver worker exited (code %s); restarting", ended)
         job, self.job = self.job, None
         self.spawn()
         if job is None or job.cancelled:
             return
         if job.retried:
-            self.failed(conn, job, "the solver worker crashed twice on this snapshot")
+            self.failed(conn, job, f"the solver worker crashed twice on this snapshot (code {ended})")
             return
         job.retried = True
         self.send(job)
 
     def send(self, job: Job) -> None:
-        self.cancel[0] = 0
+        self.begins()
         self.job = job
         # A child that died just now is noticed (and the job retried) by the next step.
         with contextlib.suppress(OSError):

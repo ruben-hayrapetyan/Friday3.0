@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { query } from "@/api/client"
+import { IN_PAGE } from "@/api/wire"
 import { type Here, theApp, useHere, useOnLinux } from "@/host"
 import { Switch } from "@/components/fr/controls"
 import { useSettings } from "@/hooks/queries"
@@ -185,7 +186,7 @@ export function Shortcuts() {
       <Field name="In Friday" note="Single keys work when you aren't typing.">
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           {IN_APP.map((k) => row(k.action, k.label, map[k.action], false))}
-          {FIXED.filter((f) => !(linux && f.mac)).map((f) => (
+          {FIXED.filter((f) => !((linux || IN_PAGE) && f.mac)).map((f) => (
             <div key={f.label} className="fr-row" style={rowStyle}>
               <span style={{ minWidth: 0 }}>
                 {asLabeled(f.label, linux)}

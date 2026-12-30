@@ -17,6 +17,7 @@ from friday.core.dates import parse_duration
 from friday.core.db import rows
 from friday.core.settings import REFERENCE_RULES, RuleSpec, SleepDay, to_json
 from friday.core.time import MINUTES_PER_DAY, format_utc
+from friday.planner.elsewhere import listed
 from friday.planner.store import event_links, kv_get
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri")
@@ -209,4 +210,5 @@ def read_calendars(ctx: Ctx) -> set[str]:
         "SELECT name FROM sources WHERE user_id = ? AND kind IN ('gcal', 'mac') AND enabled = 1",
         [ctx.user_id],
     )
-    return {r["name"] for r in found}
+    others = {c.name for c in listed(ctx.conn, ctx.user_id) if c.on and c.kind in ("gcal", "mac")}
+    return {r["name"] for r in found} | others

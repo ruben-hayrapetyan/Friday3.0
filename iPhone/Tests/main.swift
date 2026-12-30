@@ -1535,6 +1535,55 @@ await test("phone: the newest snapshot of your Macs shows; a newer Friday's is n
     check(phone.newerMac && phone.snapshot?.made == "2026-10-19T09:00", "version 2: update the phone")
 }
 
+await test("when your Mac planned: on the calendar for a minute after the plan changes (26 Dec, the user)") {
+    // "don't show the as you rmac planned all of the itme, it should show it always under the eye but only when it
+    // updates for 1 minute after on the main screen"
+    let start = Words.date("2026-10-19T09:00", in: "America/New_York")!
+    Clock.hold(start)
+    defer { Clock.hold(nil) }
+    let zone = MemoryZone(), phone = Phone(store: zone)
+    check(!phone.saysPlanned(at: start), "no plan yet")
+    zone.macSaves(fixture)
+    await phone.refresh()
+    check(phone.saysPlanned(at: start), "the first one: just come")
+    check(phone.saysPlanned(at: start.addingTimeInterval(59)), "for a minute")
+    check(!phone.saysPlanned(at: start.addingTimeInterval(60)), "then only under the eye")
+
+    // saved again each ten minutes though nothing changed (PhoneLink.heartbeat): no update
+    let ten = start.addingTimeInterval(600)
+    Clock.hold(ten)
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:10" })
+    await phone.refresh()
+    check(phone.snapshot?.made == "2026-10-19T09:10" && !phone.saysPlanned(at: ten), "the same plan: nothing said")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:11"; $0["badge"] = 3 })
+    await phone.refresh()
+    check(!phone.saysPlanned(at: ten), "something else of it changed: the plan is as it was")
+
+    let moved: (inout [String: Any]) -> Void = {
+        var plan = $0["plan"] as! [String: Any], blocks = plan["blocks"] as! [[String: Any]]
+        blocks.removeLast()
+        plan["blocks"] = blocks
+        $0["plan"] = plan
+    }
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:12"; moved(&$0) })
+    await phone.refresh()
+    check(phone.saysPlanned(at: ten.addingTimeInterval(59)) && !phone.saysPlanned(at: ten.addingTimeInterval(60)),
+          "planned anew: a minute from then")
+
+    // your own change draws a plan of its own meanwhile: that isn't the Mac's
+    let later = ten.addingTimeInterval(300)
+    Clock.hold(later)
+    await phone.pin(phone.shown!.plan.blocks[0], here: true)
+    check(!phone.saysPlanned(at: later), "a change made here: the Mac hasn't planned yet")
+
+    // opened again: what's kept is no news, however lately it was planned
+    let kept = MemoryKeep()
+    let first = Phone(store: zone, keep: kept)
+    await first.refresh()
+    let again = Phone(store: zone, keep: kept)
+    check(again.snapshot != nil && !again.saysPlanned(at: later), "as it was when you closed it")
+}
+
 await test("phone: added shows at once, is sent once, and goes when the Mac's snapshot has it") {
     let (phone, zone) = await linked()
     await phone.add("  Buy milk ~20m due tue  ")
@@ -2252,6 +2301,167 @@ await test("a block of a to-do done meanwhile, let go: nothing in its place, and
     }
 }
 
+// 29 Dec, the user: "the iphone visual customization should be seperate from the macs"
+let darkOnTheMac: [String: Any] = ["theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
+                                   "hours": "All day", "deadlines": "Lanes", "todo_rows": "Detailed"]
+let lightOnTheMac: [String: Any] = ["theme": "Light", "accent_hue": 90, "blocks": "Soft", "head_font": "Inter", "head_weight": "Bold",
+                                    "hours": "Waking", "deadlines": "Chips", "todo_rows": "Compact"]
+
+await test("the phone's look is its own: as your Mac looks at first, and never changed by it after (29 Dec)") {
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(changed { $0["look"] = darkOnTheMac })
+    let phone = await Phone(store: zone, keep: keep)
+    await phone.refresh()
+    let first = await phone.shown?.look
+    check(first?.theme == "Dark" && first?.accentHue == 30 && first?.blocks == "Solid", "at first, as the Mac: \(String(describing: first))")
+    zone.macSaves(changed { $0["look"] = lightOnTheMac; $0["made"] = "2026-10-19T09:05"; $0["week_start"] = "sun" })
+    await phone.refresh()
+    check(await phone.shown?.made == "2026-10-19T09:05" && phone.shown?.weekStart == "sun", "the Mac's plan and its other settings came")
+    check(await phone.shown?.look == first, "the Mac's look didn't: \(String(describing: await phone.shown?.look))")
+    // Friday opened again, with the Mac's newer look in the plan it kept
+    let again = await Phone(store: MemoryZone(), keep: keep)
+    check(await again.shown?.look == first, "kept between launches: \(String(describing: await again.shown?.look))")
+    // the widgets and the live timer are the phone's too
+    let s = await phone.shown!
+    check(GlanceFeed.make(s, from: Clock.now()).look == first, "the widgets wear the phone's")
+    // someone else's iCloud: another plan, the same phone
+    _ = await phone.signedIn(as: "one")
+    check(await phone.signedIn(as: "two") && phone.shown == nil, "another account: no plan")
+    zone.macSaves(changed { $0["look"] = lightOnTheMac; $0["made"] = "2026-10-19T09:10" }, mac: "mac-2")
+    await phone.refresh()
+    check(await phone.shown?.look == first, "the phone looks as it did")
+}
+
+await test("the phone's look, from a Friday that wore the Mac's: as it looked when it was last open (29 Dec)") {
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(changed { $0["look"] = darkOnTheMac })
+    let before = await Phone(store: zone, keep: keep)
+    await before.refresh()
+    keep.kept?.look = nil  // what the version before kept: the plan alone
+    let phone = await Phone(store: zone, keep: keep)
+    check(await phone.shown?.look?.theme == "Dark", "opened: as it was")
+    zone.macSaves(changed { $0["look"] = lightOnTheMac; $0["made"] = "2026-10-19T09:05" })
+    await phone.refresh()
+    check(await phone.shown?.look?.theme == "Dark", "its own from there on")
+    // a Mac that has never said how it looks: Friday's own look, and still the phone's once the Mac says
+    let plain = MemoryZone()
+    plain.macSaves(changed { $0["look"] = NSNull() })
+    let new = await Phone(store: plain)
+    await new.refresh()
+    check(await new.shown?.look == .standard, "none said: Friday's own")
+    plain.macSaves(changed { $0["look"] = darkOnTheMac; $0["made"] = "2026-10-19T09:05" })
+    await new.refresh()
+    check(await new.shown?.look == .standard, "and it stays")
+}
+
+await test("Settings behind the eye: a look chosen there is the phone's alone, at once, your Mac asleep or not (29 Dec)") {
+    let mac = await PagesMac()
+    await MainActor.run { mac.says["/api/q/settings"] = #"{"clock":"12h","look":{"theme":"Light","accent_hue":90},"busy":{"count_free":false},"n":0.5}"# }
+    var own: Snapshot.LookOut? = .standard
+    let p = await Pages(trip: mac.trip, look: .init(now: { own }, set: { own = $0 }))
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    func said(_ answer: PageAnswer) -> [String: Any] { (try? JSONSerialization.jsonObject(with: Data(answer.body.utf8))) as? [String: Any] ?? [:] }
+    let first = said(await p.look("/api/q/settings"))
+    check((first["look"] as? [String: Any])?["theme"] as? String == "Match system", "the page is told the phone's: \(first)")
+    check((first["look"] as? [String: Any])?["accent_hue"] as? Int == 255 && first["clock"] as? String == "12h" && first["n"] as? Double == 0.5,
+          "by the names Friday uses, the rest as the Mac said it: \(first)")
+    check(((first["busy"] as? [String: Any])?["count_free"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } == true, "off is still off, not 0")
+    await MainActor.run { mac.asleep = true }
+    let trips = await mac.trips.count
+    let done = await p.change("settings_set", ["key": "look", "value": darkOnTheMac])
+    check(done.status == 200 && said(done)["command_id"] is Int, "answered as the server would: \(done)")
+    check(own?.theme == "Dark" && own?.accentHue == 30 && own?.todoRows == "Detailed", "the phone's: \(String(describing: own))")
+    check((said(await p.look("/api/q/settings"))["look"] as? [String: Any])?["theme"] as? String == "Dark", "and shown so, asked again")
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    check(await mac.trips.count == trips, "your Mac hears nothing of it")
+    // one it can't read is refused, in words, and changes nothing
+    let odd = await p.change("settings_set", ["key": "look", "value": ["theme": 3]])
+    check(odd.status == 422 && said(odd)["message"] is String && own?.theme == "Dark", "refused: \(odd)")
+    // every other setting is the Mac's still
+    await MainActor.run { mac.asleep = false }
+    let clock = await p.change("settings_set", ["key": "clock", "value": "24h"])
+    let last = await mac.did(mac.trips.count - 1)
+    check(clock.status == 200 && last == ["settings_set"], "the clock goes to your Mac: \(last)")
+}
+
+await test("a look chosen behind the eye shows on the phone, and to its widgets, and is kept (29 Dec)") {
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(changed { $0["look"] = lightOnTheMac })
+    let phone = await Phone(store: zone, keep: keep)
+    await phone.refresh()
+    var told: [String] = []
+    let hearing = await phone.onShown { told.append($0?.look?.theme ?? "none") }
+    let answer = await phone.pages.change("settings_set", ["key": "look", "value": darkOnTheMac])
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    check(answer.status == 200 && phone.shown?.look?.theme == "Dark", "at once: \(answer)")
+    check(told == ["Dark"], "the widgets are told, once: \(told)")
+    check(phone.sent.isEmpty && zone.commands.isEmpty, "nothing goes to your Mac")
+    let later = await Phone(store: MemoryZone(), keep: keep)
+    check(later.shown?.look?.theme == "Dark", "kept")
+    hearing.cancel()
+}
+
+await test("choosing a look behind the eye keeps Settings open: what's beneath is drawn again once the eye has closed (29 Dec)") {
+    let place = await Place()
+    var dark = Snapshot.LookOut.standard
+    dark.theme = "Dark"
+    check(place.drawn(in: .standard) == .standard, "as it is")
+    place.choosing = true
+    check(place.drawn(in: dark) == .standard, "the eye open: not drawn again, or the sheet you choose in would go")
+    place.choosing = false
+    check(place.drawn(in: dark) == .standard, "nor while it closes")
+    place.closedTheEye()
+    check(place.drawn(in: dark) == dark, "closed: in the new look")
+    place.choosing = true
+    place.uncover()
+    place.closedTheEye()
+    check(place.drawn(in: .standard) == .standard, "closed by a tap elsewhere: the same")
+}
+
+// 29 Dec, the user, of UI/iphone-own-look: "don't add the minimal bar for iphone. other then that its all good"
+await test("Glow, Floating panels and To-do rows are the phone's own: told to Settings, chosen there, shown and kept (29 Dec)") {
+    let zone = MemoryZone(), keep = MemoryKeep()
+    zone.macSaves(changed { $0["look"] = lightOnTheMac })
+    let phone = await Phone(store: zone, keep: keep)
+    await phone.refresh()
+    check(phone.shown?.look?.shines == .off && phone.shown?.look?.panel == .glass, "as it was before there was a choice")
+    let answer = await phone.pages.change("settings_set", ["key": "look", "value":
+        darkOnTheMac.merging(["glow": "More", "panels": "Outline"]) { $1 }])
+    let said = ((try? JSONSerialization.jsonObject(with: Data(answer.body.utf8))) as? [String: Any])?["result"] as? [String: Any]
+    let value = said?["value"] as? [String: Any]
+    check(answer.status == 200 && value?["glow"] as? String == "More" && value?["panels"] as? String == "Outline", "answered: \(answer)")
+    check(phone.shown?.look?.shines == .more && phone.shown?.look?.panel == .outline && phone.shown?.look?.todoRows == "Detailed", "shown at once")
+    zone.macSaves(changed { $0["look"] = lightOnTheMac; $0["made"] = "2026-10-19T09:05" })
+    await phone.refresh()
+    check(phone.shown?.made == "2026-10-19T09:05" && phone.shown?.look?.shines == .more && phone.shown?.look?.panel == .outline, "a new plan leaves them")
+    let later = await Phone(store: MemoryZone(), keep: keep)
+    check(later.shown?.look?.shines == .more && later.shown?.look?.panel == .outline, "kept between launches")
+    check(phone.sent.isEmpty && zone.commands.isEmpty, "nothing goes to your Mac")
+}
+
+await test("Settings is always told a glow and a panel, so its choices are never both unpicked (29 Dec)") {
+    let told = Snapshot.LookOut.standard.asSettings as? [String: Any]
+    check(told?["glow"] as? String == "Off" && told?["panels"] as? String == "Glass", "a look from before there was a choice: \(told ?? [:])")
+    var mine = Snapshot.LookOut.standard
+    (mine.glow, mine.panels) = ("Today", "Flat")
+    let same = mine.asSettings as? [String: Any]
+    check(same?["glow"] as? String == "Today" && same?["panels"] as? String == "Flat", "and what's chosen as it is: \(same ?? [:])")
+    check((mine.asSettings as? [String: Any]).flatMap { Snapshot.LookOut(settings: $0) } == mine, "read back the same")
+}
+
+await test("what each glow lights: today's date, then the red line and the timer's ring too; nothing it can't read (29 Dec)") {
+    var look = Snapshot.LookOut.standard
+    for (glow, today, more) in [(nil, false, false), ("Off", false, false), ("Today", true, false), ("More", true, true), ("Neon", false, false)] as [(String?, Bool, Bool)] {
+        look.glow = glow
+        check(look.lights(.today) == today && look.lights(.now) == more && look.lights(.ring) == more, "\(glow ?? "none")")
+    }
+    for (panels, panel) in [(nil, .glass), ("Glass", .glass), ("Flat", .flat), ("Outline", .outline), ("Tonal", .glass)] as [(String?, Snapshot.LookOut.Panel)] {
+        look.panels = panels
+        check(look.panel == panel, "\(panels ?? "none")")
+    }
+}
+
 await test("the phone wears the Mac's look: its theme, its ink and solid blocks (17 Dec)") {
     // the user: "does the app copy over display settings from the real friday or not. if not it should"
     let sent = changed { json in
@@ -2492,6 +2702,271 @@ await test("a question asked of the Mac: its answer comes back, or why not, or n
     }
     let unheard = await phone.ask("why_not", ["key": "T1@2026-10-19T09:00"], within: 0.05)
     check(unheard == .unanswered, "nothing in time: \(unheard)")
+}
+
+/// Your Mac, answering Settings behind the eye: each trip as it was asked, and its answers.
+@MainActor
+final class PagesMac {
+    var trips: [[String: Any]] = []
+    var says: [String: String] = [:]  // by path, JSON; else {"v":1}
+    var gone: Set<String> = []  // paths there's nothing at
+    var refuses: [String: String] = [:]  // commands, by name
+    var asleep = false
+    var refusing: String?  // the trip itself: iCloud's words
+    var holds = false  // the next trip's answer waits for `go`
+    private var going: CheckedContinuation<Void, Never>?
+
+    func go() { holds = false; going?.resume(); going = nil }
+
+    func paths(_ i: Int) -> [String] { (trips[i]["ask"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String } }
+    func did(_ i: Int) -> [String] { (trips[i]["do"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+
+    func trip(_ input: [String: Any]) async -> Phone.Asked {
+        trips.append(input)
+        let mine = trips.count - 1
+        if holds { await withCheckedContinuation { going = $0 } }
+        if asleep { return .unanswered }
+        if let refusing { return .refused(refusing) }
+        let did = self.did(mine).map { name -> [String: Any] in
+            if let why = refuses[name] { return ["status": 422, "body": #"{"message":"\#(why)"}"#] }
+            return ["status": 200, "body": #"{"command_id":7,"result":{"message":"Saved"}}"#]
+        }
+        let answers = paths(mine).map { ["status": gone.contains($0) ? 404 : 200, "body": says[$0] ?? #"{"v":1}"#] as [String: Any] }
+        return .answer(try! JSONSerialization.data(withJSONObject: ["did": did, "answers": answers]))
+    }
+}
+
+final class MemoryPages: PagesKeep {
+    var kept: KeptPages?
+    func load() -> KeptPages? { kept }
+    func save(_ kept: KeptPages) { self.kept = kept }
+}
+
+@MainActor func pages(_ keep: PagesKeep? = nil) -> (Pages, PagesMac) {
+    let mac = PagesMac()
+    return (Pages(keep: keep, trip: mac.trip), mac)
+}
+
+/// Until `ok`, two seconds at most.
+@MainActor func soon(_ ok: () -> Bool) async -> Bool {
+    for _ in 0..<400 where !ok() { try? await Task.sleep(nanoseconds: 5_000_000) }
+    return ok()
+}
+
+await test("Settings behind the eye: all a page asks goes to your Mac in one trip, and is kept (26 Dec)") {
+    let keep = MemoryPages()
+    let (p, mac) = await pages(keep)
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    await MainActor.run { mac.says["/api/q/areas"] = #"[{"name":"CS"}]"# }
+    async let settings = p.look("/api/q/settings")
+    async let tags = p.look("/api/q/areas")
+    async let again = p.look("/api/q/settings")
+    let said = await (settings, tags, again)
+    check(said.0 == PageAnswer(status: 200, body: #"{"v":1}"#) && said.0 == said.2, "answered: \(said.0)")
+    check(said.1.body == #"[{"name":"CS"}]"#, "each with its own: \(said.1)")
+    let trips = await mac.trips.count
+    check(trips == 1, "one trip: \(trips)")
+    let asked = await mac.paths(0).sorted()
+    check(asked == ["/api/q/areas", "/api/q/settings"], "each asked once: \(asked)")
+    // the app opened again, the Mac asleep: there at once, from what was kept
+    let (later, asleep) = await pages(keep)
+    await MainActor.run { asleep.asleep = true }
+    await later.opened()
+    let kept = await later.look("/api/q/areas")
+    check(kept.body == #"[{"name":"CS"}]"#, "kept on the phone: \(kept)")
+}
+
+await test("Settings behind the eye: what's kept shows at once, and what your Mac says after takes its place (26 Dec)") {
+    let keep = MemoryPages()
+    keep.kept = KeptPages(mac: "mac-1", answers: ["/api/q/areas": .init(body: "[1]", at: Date(timeIntervalSince1970: 0), wanted: Clock.now())])
+    let (p, mac) = await pages(keep)
+    var told = 0
+    await MainActor.run { p.heard = { told += 1 }; mac.says["/api/q/areas"] = "[1,2]"; mac.holds = true }
+    await p.opened()
+    let first = await p.look("/api/q/areas")
+    check(first.body == "[1]" && told == 0, "at once: \(first)")
+    check(await soon { mac.trips.count == 1 }, "and asked")
+    await mac.go()
+    check(await soon { told == 1 }, "the page is told once it's another")
+    let now = await p.look("/api/q/areas")
+    check(now.body == "[1,2]", "and reads it: \(now)")
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    let trips = await mac.trips.count
+    check(trips == 1, "reading it asks no more: \(trips)")
+    // your Mac's plan moved on: asked again without the page's doing anything, and it hears nothing when it's the same
+    await p.moved(mac: "mac-1")
+    check(await soon { mac.trips.count == 2 }, "asked again")
+    try? await Task.sleep(nanoseconds: 50_000_000)
+    check(told == 1, "the same: nothing to tell")
+    await p.closed()
+    await p.moved(mac: "mac-1")
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    let closed = await mac.trips.count
+    check(closed == 2, "no page open: nothing asked: \(closed)")
+}
+
+await test("Settings behind the eye: a change is made, then all the page shows is as it is after it (26 Dec)") {
+    let (p, mac) = await pages()
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    async let a = p.look("/api/q/areas")
+    async let b = p.look("/api/q/settings")
+    _ = await (a, b)
+    await MainActor.run { mac.says["/api/q/areas"] = #"["off"]"# }
+    let done = await p.change("area_edit", ["name": "CS", "color": "blue"])
+    check(done.status == 200 && done.body.contains(#""command_id":7"#), "all the server said: \(done)")
+    let (did, asked) = await (mac.did(1), mac.paths(1).sorted())
+    check(did == ["area_edit"] && asked == ["/api/q/areas", "/api/q/settings"], "with all the page shows: \(did) \(asked)")
+    let after = await p.look("/api/q/areas")
+    let trips = await mac.trips.count
+    check(after.body == #"["off"]"# && trips == 2, "there as the page hears it's done: \(after), \(trips) trips")
+    await MainActor.run { mac.refuses["area_edit"] = "There's no such tag" }
+    let refused = await p.change("area_edit", [:])
+    check(refused.status == 422 && refused.body.contains("There's no such tag"), "refused in your Mac's words: \(refused)")
+}
+
+await test("Settings behind the eye: what's done while a trip is on its way goes together in the next, in order (26 Dec)") {
+    let (p, mac) = await pages()
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    await MainActor.run { mac.holds = true }
+    async let first = p.change("area_add", ["name": "CS"])
+    check(await soon { mac.trips.count == 1 }, "the first on its way")
+    async let second = p.change("area_edit", ["name": "CS", "color": "blue"])
+    try? await Task.sleep(nanoseconds: 20_000_000)
+    async let third = p.change("undo", ["command_id": 7])
+    async let look = p.look("/api/q/areas")
+    try? await Task.sleep(nanoseconds: 100_000_000)
+    let waiting = await mac.trips.count
+    check(waiting == 1, "they wait for it: \(waiting)")
+    await mac.go()
+    let all = await (first, second, third, look)
+    check([all.0, all.1, all.2, all.3].allSatisfy { $0.status == 200 }, "all answered")
+    let (trips, did, asked) = await (mac.trips.count, mac.did(1), mac.paths(1))
+    check(trips == 2 && did == ["area_edit", "undo"] && asked == ["/api/q/areas"], "together, in order: \(did) \(asked)")
+}
+
+await test("a link of a page's opens the app's own: the day, the to-do, its card once the pages have gone (26 Dec)") {
+    let place = await Place()
+    let s = Snapshot.read(LinkZone.packed(try JSONSerialization.data(withJSONObject: fixture))!)!
+    let todo = s.todos[0]
+    await MainActor.run { place.choosing = true; place.tab = .calendar }
+    await place.go(to: "/todo?item=\(todo.id)", s, today: "2026-10-19", after: 0)
+    let (choosing, tab) = await (place.choosing, place.tab)
+    check(!choosing && tab == .todo, "To-do, the eye closed")
+    check(await soon { place.todo?.id == todo.id }, "its card")
+    await place.go(to: "/?day=2026-10-21", s, today: "2026-10-19", after: 0)
+    let (day, there, card) = await (place.day, place.tab, place.todo)
+    check(day == "2026-10-21" && there == .calendar && card == nil, "that day on the calendar: \(String(describing: day))")
+    await place.go(to: "/inbox", s, today: "2026-10-19", after: 0)
+    let inbox = await place.tab
+    check(inbox == .inbox, "the Inbox")
+    await place.go(to: "/todo?item=999999", s, today: "2026-10-19", after: 0)
+    let gone = await (place.tab, place.todo)
+    check(gone.0 == .todo && gone.1 == nil, "one that's gone: the list")
+}
+
+await test("Settings behind the eye: with your Mac asleep a change says so and what's kept stays, with its time (26 Dec)") {
+    let keep = MemoryPages()
+    let (p, mac) = await pages(keep)
+    await p.moved(mac: "mac-1")
+    await p.opened()
+    _ = await p.look("/api/q/areas")
+    let none = await p.asOf
+    check(none == nil, "just said: no time to say")
+    await MainActor.run { mac.asleep = true }
+    async let one = p.change("area_edit", [:])
+    async let other = p.look("/api/q/never-seen")
+    let (change, look) = await (one, other)
+    check(change.status == 503 && change.body.contains("Your Mac didn't answer. Try again once it's awake."), "said: \(change)")
+    check(look.status == 503, "nor what was never told: \(look)")
+    let still = await p.look("/api/q/areas")
+    check(still.status == 200, "what it told before stays")
+    let asOf = await p.asOf
+    check(asOf != nil && abs(asOf!.timeIntervalSince(Clock.now())) < 5, "said when it's from: \(String(describing: asOf))")
+    // iCloud out of reach: its words
+    await MainActor.run { mac.asleep = false; mac.refusing = "Your iPhone is offline." }
+    let offline = await p.change("area_edit", [:])
+    check(offline.body.contains("Your iPhone is offline."), "why: \(offline)")
+    await MainActor.run { mac.refusing = nil }
+    _ = await p.change("area_edit", [:])
+    let back = await p.asOf
+    check(back == nil, "back: nothing to say")
+}
+
+await test("Settings behind the eye: another Mac's, or another iCloud account's, are never shown (26 Dec)") {
+    let keep = MemoryPages()
+    keep.kept = KeptPages(mac: "mac-1", answers: ["/api/q/areas": .init(body: "[1]", at: Clock.now(), wanted: Clock.now())])
+    let (p, mac) = await pages(keep)
+    await MainActor.run { mac.says["/api/q/areas"] = #"["two"]"# }
+    await p.moved(mac: "mac-2")
+    await p.opened()
+    let other = await p.look("/api/q/areas")
+    check(other.body == #"["two"]"# && keep.kept?.mac == "mac-2", "asked of this one: \(other)")
+    await p.forget()
+    check(keep.kept?.answers.isEmpty == true, "signed in as someone else: none kept")
+    // an answer still on its way from before is not the new one's
+    await MainActor.run { mac.holds = true }
+    async let late = p.look("/api/q/areas")
+    _ = await soon { mac.trips.count == 2 }
+    await p.moved(mac: "mac-3")
+    await mac.go()
+    _ = await late
+    check(keep.kept?.answers.isEmpty != false, "not kept as the new Mac's: \(String(describing: keep.kept))")
+}
+
+await test("Settings behind the eye: asked for as the eye opens, so a page is there before you open it (26 Dec)") {
+    let keep = MemoryPages()
+    let old = Clock.now().addingTimeInterval(-4 * 86400)
+    keep.kept = KeptPages(mac: "mac-1", answers: ["/api/q/item?id=5": .init(body: "{}", at: old, wanted: Clock.now().addingTimeInterval(-3600)),
+                                                  "/api/q/item?id=1": .init(body: "{}", at: old, wanted: old)])
+    let (p, mac) = await pages(keep)
+    await p.warm(for: "mac-1", today: "2026-10-19")
+    check(await soon { mac.trips.count == 1 }, "asked")
+    let asked = await mac.paths(0)
+    check(Set(asked).isSuperset(of: ["/api/q/settings", "/api/q/areas", "/api/q/calendar?start=2026-10-19&days=1"]),
+          "what Settings opens with: \(asked)")
+    check(!asked.contains { $0.contains("project") || $0.contains("rule") || $0.contains("insights") },
+          "nothing of the pages that are the Mac's alone (28 Dec): \(asked)")
+    check(asked.contains("/api/q/item?id=5") && !asked.contains("/api/q/item?id=1"), "and what you looked at lately, not days ago")
+    check(await soon { keep.kept?.answers["/api/q/areas"] != nil }, "kept")
+    check(keep.kept?.answers["/api/q/item?id=1"] == nil, "what nobody asked for in days: let go")
+    await p.warm(for: "mac-1", today: "2026-10-19")
+    try? await Task.sleep(nanoseconds: 150_000_000)
+    let trips = await mac.trips.count
+    check(trips == 1, "opened again right after: nothing new to ask: \(trips)")
+}
+
+await test("Settings behind the eye goes with the plan: asked of its Mac, again as it moves on, gone with the account (26 Dec)") {
+    let zone = MemoryZone(), keep = MemoryPages()
+    zone.macSaves(fixture)
+    let phone = await Phone(store: zone, keep: MemoryKeep(), pages: keep)
+    await phone.signedIn(as: "me")
+    await phone.refresh()
+    let pages = await phone.pages
+    await pages.opened()
+    async let tags = pages.look("/api/q/areas")
+    func asked(_ n: Int) async -> LinkRecord? {
+        for _ in 0..<400 {
+            let all = zone.commands.filter { $0.fields["name"] == "page" }
+            if all.count >= n { return all.last }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        return nil
+    }
+    guard let first = await asked(1) else { return check(false, "asked of the Mac") }
+    check(first.name.hasSuffix("@mac-1"), "of the Mac whose plan shows: \(first.name)")
+    zone.macAnswers(first, answer: ["did": [], "answers": [["status": 200, "body": #"["a"]"#]]])
+    await phone.refresh()
+    let said = await tags
+    check(said.body == #"["a"]"#, "answered: \(said)")
+    check(phone.sent.isEmpty, "a question: nothing waits on the calendar")
+    zone.macSaves(changed { $0["made"] = "2026-10-19T09:20"; $0["made_utc"] = nil; $0["generation"] = 99 })
+    await phone.refresh()
+    check(await asked(1) != nil, "your Mac's Friday changed: asked again")
+    await phone.signedIn(as: "someone else")
+    check(keep.kept?.answers.isEmpty != false, "another account: gone")
 }
 
 await test("Try elsewhere, as the Mac's: which blocks offer it, its answer in the Mac's words (17 Dec)") {

@@ -4,7 +4,9 @@
 
 import { type Query, type QueryClient, useQueryClient } from "@tanstack/react-query"
 import { useEffect } from "react"
+import { forgetAll } from "@/lib/forgetAll"
 import type { Block } from "./client"
+import { events, IN_THE_APP, type Stream } from "./wire"
 
 export const GHOSTS = ["ghosts"] as const
 
@@ -27,7 +29,7 @@ const REFRESH: Record<string, string[]> = {
 // announce): the to-dos and what's read from them, not settings, rules, terms, meals or sleep. Any other command
 // still refreshes everything; the plan's own queries come with plan.changed once it's planned again (12 Nov: a click
 // had the page read some 35 things at once, and the next click waited behind them).
-const WORK = ["items", "item", "status", "now", "calendar", "vacation_day", "review", "week_review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "inbox", "to_review", "duplicates", "questions", "asks_later", "insights", "load", "triage", "brief", "why", "why_not", "rule_totals", "series_list", "log_list", "events", "changes"]
+const WORK = ["items", "item", "status", "now", "calendar", "vacation_day", "review", "week_review", "projects", "exams", "ongoing_projects", "projects_finished", "project_options", "inbox", "to_review", "duplicates", "questions", "asks_later", "apart", "insights", "load", "triage", "brief", "why", "why_not", "rule_totals", "series_list", "log_list", "events", "changes"]
 const BY_COMMAND: Record<string, string[]> = Object.fromEntries([
   ...["suggestion_reject", "suggestion_restore", "done", "reopen", "drop", "stop", "pin", "unpin", "skip", "settle", "depend", "undepend", "event_hold", "event_keep", "event_choice", "reorder", "progress", "log", "stuck", "sitting_edit", "sitting_delete", "review_task"].map((c) => [c, WORK]),
   // A tag these name is made when it's new: the tags too (24 Dec, the audit: "#biology" typed for the first time wore its
@@ -61,8 +63,9 @@ const gathered = new Map<QueryClient, { keys: Set<string>; since: number }>()
 
 // While a change you made is on its way the page already shows it, so nothing is read again until Friday has it: a
 // read in between answers from before it (23 Dec, the audit: two to-dos ticked quickly, the second's tick flicked off
-// and on again when the first one's refresh came). Never for longer than HOLD_MS.
-export const HOLD_MS = 3000
+// and on again when the first one's refresh came). Never for longer than HOLD_MS: on the iPhone, for as long as the app
+// waits for your Mac (iPhone/Sources/Pages.swift patience).
+export const HOLD_MS = IN_THE_APP ? 45_000 : 3000
 const onTheirWay = new WeakMap<QueryClient, number>()
 
 /** A change shown before Friday has it; what this returns is called once Friday has answered. */
@@ -124,10 +127,10 @@ export function useServerEvents(): void {
   const client = useQueryClient()
   useEffect(() => {
     let dropped = false
-    let source: EventSource | null = null
+    let source: Stream | null = null
     let leaving: ReturnType<typeof setTimeout> | undefined
     const open = () => {
-      const mine = (source = new EventSource("/events"))
+      const mine = (source = events())
       mine.onerror = () => {
         dropped = true
         streamLive = false
@@ -137,6 +140,7 @@ export function useServerEvents(): void {
         dropped = false
         streamLive = true
       }
+      mine.addEventListener("erased", () => void forgetAll().then(() => location.reload()))
       for (const event of Object.keys(REFRESH)) {
         mine.addEventListener(event, (e) => {
           if (event === "plan.changed") setGhosts(client, [])

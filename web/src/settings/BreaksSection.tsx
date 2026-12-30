@@ -5,6 +5,7 @@ import { Icon, Switch } from "@/components/fr/controls"
 import { Unread } from "@/components/fr/Unread"
 import { useSettings } from "@/hooks/queries"
 import { useCommand } from "@/hooks/useCommand"
+import { PRESS } from "@/host"
 import { useShell } from "@/shell/ShellContext"
 import { type Defaults, PauseValue, useBreakDefaults, useVacations } from "@/breaks/BreakDialog"
 import { PauseChooser } from "@/breaks/PauseChooser"
@@ -38,7 +39,7 @@ export function BreaksSection() {
           </button>
         }
       />
-      <Field name="Your breaks" note={coming.length ? "Click one to change it." : read.data && "None coming up. Friday suggests one in the Inbox when your calendar shows time away."}>
+      <Field name="Your breaks" note={coming.length ? `${PRESS} one to change it.` : read.data && "None coming up. Friday suggests one in the Inbox when your calendar shows time away."}>
         {read.isError && !read.data && <Unread of="your breaks" error={read.error} />}
         {[...coming, ...past].map((v) => (
           <button key={v.id} className="fr-plain fr-hover" onClick={() => setBreakEdit({ id: v.id })} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 8px", borderRadius: "var(--radius-md)", textAlign: "left", cursor: "pointer", opacity: v.end < today ? 0.7 : 1 }}>

@@ -136,6 +136,33 @@ class AsksLaterOut(Model):
     later: dict[str, str]
 
 
+class ApartChoice(Model):
+    """One answer to what your devices said apart."""
+
+    said: str  # which of them: what `apart_say` takes
+    label: str
+    text: str | None  # all of it, where the label only says whose it is (your notes)
+
+
+class ApartQuestion(Model):
+    key: str
+    evidence: str
+    title: str
+    why: str  # who said what, and what stands until you say
+    choices: list[ApartChoice]  # the one that stands last
+
+
+class ApartOut(Model):
+    """Changed on two of your devices while apart: what the Inbox asks (change 1)."""
+
+    asked: list[ApartQuestion]
+
+
+class ApartSayInput(Model):
+    key: str
+    said: str
+
+
 class TermsOut(Model):
     """Friday's terms as they are now, and whether you have yet to accept them."""
 
@@ -619,6 +646,24 @@ class SetupInput(Model):
     brief: bool
     school: bool = True  # in school (C97): school kinds shown and guessed; off, Tasks and Work tasks instead
     calendars: list[SetupCalendar] = []
+
+
+class PlateLineInput(Model):
+    """A line of what's on your plate, and the day you answered when it was asked about."""
+
+    text: str
+    day: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = None
+
+
+class PlateHours(Model):
+    wake: str = Field(pattern=r"^\d{2}:\d{2}$")
+    bedtime: str = Field(pattern=r"^\d{2}:\d{2}$")
+    most: float = Field(gt=0, le=24)  # the most hours of work in a day
+
+
+class PlateInput(Model):
+    lines: list[PlateLineInput]
+    hours: PlateHours | None = None  # the first time: setup's answers, with the rest as Friday guessed them
 
 
 class ImportPersonalInput(Model):

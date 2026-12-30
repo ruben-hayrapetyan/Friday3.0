@@ -18,12 +18,15 @@ LAYERS = {
     "sync": 3,
     "integrations": 3,  # C96: to-do apps and other services, on the Inbox's own pieces
     "sim": 3,
+    "devices": 3,  # your devices in step (change 1): over the tables, knowing no command
     "server": 4,
     "cli": 5,
+    "page": 5,  # the server's answers without the server, inside a page (change 1)
 }
-PURE_CORE_MODULES = {"friday.core.time", "friday.core.items", "friday.core.textnorm", "friday.core.pace"}
+PURE_CORE_MODULES = {"friday.core.time", "friday.core.items", "friday.core.textnorm", "friday.core.pace",
+                     "friday.core.together"}  # fmt: skip
 PURE_THIRD_PARTY = {
-    "engine": {"pydantic", "numpy", "numba", "ortools"},
+    "engine": {"pydantic", "numpy", "numba", "scipy", "ortools"},
     "learn": {"pydantic", "numpy", "scipy"},
 }
 LAYER_3_EXCEPTIONS = {
@@ -70,7 +73,7 @@ def layer_rule_broken(package: str, target: str, name: str) -> str | None:
         return "upward import"
     uses_core_io = target == "core" and not any(is_within(name, m) for m in PURE_CORE_MODULES)
     if package in PURE_THIRD_PARTY and uses_core_io:
-        return f"{package}/ uses only core time, items, textnorm and pace"
+        return f"{package}/ uses only core time, items, textnorm, pace and together"
     is_excepted = any(package == p and is_within(name, prefix) for p, prefix in LAYER_3_EXCEPTIONS)
     if LAYERS[package] == LAYERS[target] == 3 and package != "commands" and not is_excepted:
         return "layer-3 packages don't import each other"

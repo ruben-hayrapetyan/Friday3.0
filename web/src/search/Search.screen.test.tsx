@@ -270,6 +270,7 @@ describe("settings in search", () => {
     await search(user, "")
     const listed = PAGES.map(([, to]) => to)
     expect(pages.filter((to) => !listed.includes(to))).toEqual([])
+    expect(dialog().queryByRole("button", { name: /^Devices/ })).toBeNull() // nowhere for them to join yet (25 Dec)
     for (const name of ["Breaks", "Inbox notifications", "Tokens", "Updates", "Advanced"]) expect(dialog().getByRole("button", { name: new RegExp(`^${name}`) })).toBeTruthy()
     await user.type(screen.getByRole("textbox", { name: "Search" }), "updates")
     await user.keyboard("{Enter}")

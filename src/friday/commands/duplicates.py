@@ -26,6 +26,7 @@ from friday.commands.lastread import last_read
 from friday.core.db import one, rows
 from friday.core.sameness import Reading, numbered, read_title, same_reading
 from friday.core.time import format_utc, parse_local, parse_utc, to_utc
+from friday.planner.elsewhere import ASKED
 from friday.planner.hidden import CALENDAR_KINDS, marks
 from friday.planner.store import kv_get
 
@@ -136,7 +137,7 @@ def turned_down(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc:
     since = format_utc(now_utc - REMEMBERED_DAYS * 1440)
     found = rows(
         conn,
-        "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'rejected' AND command = 'add' "
+        f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'rejected' AND command = 'add' "
         "AND decided_utc >= ?",
         [user_id, since],
     )
@@ -233,10 +234,10 @@ def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> in
     times, and is open while any of it is."""
     settled = rows(
         conn,
-        "SELECT s.id FROM suggestions s JOIN items i ON i.id = json_extract(s.input, '$.id') "
+        f"SELECT s.id FROM {ASKED} s JOIN items i ON i.id = json_extract(s.input, '$.id') "
         "LEFT JOIN raw_inputs r ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id "
         "WHERE s.user_id = ? AND s.status = 'pending' AND s.command IN ('edit', 'drop') AND i.status != 'todo' "
-        "AND NOT (coalesce(src.kind, '') = 'ics' AND EXISTS "
+        "AND NOT (coalesce(src.kind, json_extract(s.origin, '$.kind'), '') = 'ics' AND EXISTS "
         "(SELECT 1 FROM items o WHERE o.series_id = i.series_id AND o.status = 'todo'))",
         [user_id],
     )
@@ -247,12 +248,17 @@ def withdraw_settled(conn: sqlite3.Connection, user_id: int, write: Write) -> in
 
 def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, now_utc: int, write: Write) -> int:
     """Check the suggestions waiting to add something again, as what you have changed: each that's now what you have
-    is set aside, one that moves it says so, and of two waiting for the same thing the later goes. How many went."""
+    is set aside, one that moves it says so, and of two waiting for the same thing (or the same change to one of yours)
+    the later goes. How many went.
+    Of one another device of yours read, what only that one knows is left to it: that it's an event back on its
+    calendar, and which of two waiting goes."""
     kept = restored(conn, user_id)
     found = candidates(conn, settings, user_id, now_utc)
     waiting = rows(
         conn,
-        "SELECT s.id, s.input, s.duplicate_of, s.batch, src.kind FROM suggestions s LEFT JOIN raw_inputs r "
+        "SELECT s.id, s.input, s.duplicate_of, s.batch, coalesce(src.kind, json_extract(s.origin, '$.kind')) AS kind, "
+        "s.origin IS NOT NULL AS elsewhere, json_extract(s.origin, '$.back') IS NOT NULL AS back "
+        f"FROM {ASKED} s LEFT JOIN raw_inputs r "
         "ON r.id = s.raw_input_id LEFT JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? "
         "AND s.status = 'pending' AND s.command = 'add' ORDER BY s.id",
         [user_id],
@@ -263,7 +269,7 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
     seen: list[tuple[int, Candidate]] = []
     gone = 0
     for s in waiting:
-        if s["id"] in kept:
+        if s["id"] in kept or s["back"]:
             continue
         fields = json.loads(s["input"] or "{}")
         repeat = (s["batch"] or "").startswith("repeat:")
@@ -287,22 +293,36 @@ def set_aside_waiting(conn: sqlite3.Connection, settings: dict, user_id: int, no
         mine = Candidate(s["id"], str(fields["title"]), event, moment(fields, event, tz), True,
                          read_title(str(fields["title"]), rules))  # fmt: skip
         earlier = duplicate_of(fields, settings, [c for _, c in seen])
-        if earlier is not None and not earlier.update:
+        if earlier is not None and not earlier.update and not s["elsewhere"]:
             write(s["id"], {"status": "superseded"})
             twins[str(s["id"])] = earlier.item_id  # a suggestion's id here: the one still waiting
             gone += 1
             continue
         seen.append((s["id"], mine))
     gone += withdraw_settled(conn, user_id, write)
-    edits = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending' AND command = 'edit'"
-    for s in rows(conn, edits, [user_id]):
+    changes = (
+        f"SELECT id, command, input, origin IS NOT NULL AS elsewhere FROM {ASKED} WHERE user_id = ? "
+        "AND status = 'pending' AND command IN ('edit', 'drop') ORDER BY id"
+    )
+    asked: dict[tuple[str, int, str], int] = {}  # what's asked of which of yours: the first that asks it
+    for s in rows(conn, changes, [user_id]):
         fields = json.loads(s["input"] or "{}")
         if s["id"] in kept or not fields.get("id"):
             continue
-        if fields.get("title") == (last_read(conn, int(fields["id"])) or {}).get("title"):
-            del fields["title"]  # what it's asked about by, not a new name
-        if not real_changes(conn, int(fields["id"]), fields, settings):
-            write(s["id"], {"status": "superseded", "duplicate_of": int(fields["id"])})  # says what you have
+        item_id, change = int(fields["id"]), None
+        if s["command"] == "edit":
+            if fields.get("title") == (last_read(conn, item_id) or {}).get("title"):
+                fields.pop("title", None)  # what it's asked about by, not a new name
+            change = real_changes(conn, item_id, fields, settings)
+        earlier = asked.setdefault((s["command"], item_id, json.dumps(change, sort_keys=True, default=str)), s["id"])
+        if s["elsewhere"]:
+            continue
+        if s["command"] == "edit" and not change:
+            write(s["id"], {"status": "superseded", "duplicate_of": item_id})  # says what you have
+            gone += 1
+        elif earlier != s["id"]:  # two computers read the calendar it's on
+            write(s["id"], {"status": "superseded"})
+            twins[str(s["id"])] = earlier
             gone += 1
     if twins != (kv_get(conn, "set_aside_twins", {}, user_id) or {}):
         conn.execute(

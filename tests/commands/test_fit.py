@@ -258,3 +258,19 @@ def test_nothing_gets_later_is_said_only_when_nothing_does() -> None:
     assert said(report(**{"4": 20.0}), report(**{"4": 26.0})) == (
         "Fits: no deadline ahead gets later, but overdue work does"
     )
+
+
+def test_what_fits_leaves_out_the_quarter_hours_of_a_planned_block_that_have_begun(tmp_path: Path) -> None:
+    # 30 Dec, a test on the real clock: what's left of a to-do is less what its block under way has had, by the quarter
+    # hour, and only its own
+    app = new_app(tmp_path, "2026-10-19T12:52")
+    essay = app.do("add", title="Essay", duration_min=240, due="2026-10-24T17:00")["item"]["id"]
+    lab = app.do("add", title="Lab report", duration_min=90, due="2026-10-22T17:00")["item"]["id"]
+    replan(app.conn, app.now_utc)
+    first = app.do("plan")["blocks"][0]
+    assert first["start"] == "2026-10-19T13:00"
+    size = {essay: 240, lab: 90}
+    for at, begun in (("12:58", 0), ("13:01", 15), ("13:15", 15), ("13:16", 30)):
+        app.at(f"2026-10-19T{at}")
+        whole = {f["item_id"]: f["minutes"] for f in app.do("fits", minutes=600)}
+        assert whole == size | {first["item_id"]: size[first["item_id"]] - begun}, at

@@ -18,14 +18,12 @@ enum Look {
     static let desk = paper(0xeceee9, 0x0f1113)  // the page behind
     static let leaf = paper(0xfbfbf8, 0x1a1d20)  // a page on it: the day, a list's rows
     static let ink = paper(0x1a1d1c, 0xe8ebe7)
-    /// The Mac's look as the phone wears it (17 Dec, the user: "does the app copy over display settings from the real
-    /// friday or not. if not it should"): from the snapshot shown, set as the app draws (RootView); the Mac's defaults
-    /// until one says otherwise.
+    /// The look worn: the phone's own (Phone.look; 29 Dec, the user: "the iphone visual customization should be seperate
+    /// from the macs"), from what's shown, set as the app draws (RootView); in the Mac's widget, the Mac's. Friday's
+    /// defaults until one says otherwise.
     static private(set) var worn = Snapshot.LookOut.standard
     /// Friday's ink, in the Mac's hue: its navy by default (oklch 0.34/0.76, 0.075, 255)
     static var accent: Color { paper(Ink.accentHex(worn.accentHue, light: true), Ink.accentHex(worn.accentHue, light: false)) }
-    /// The theme: dark, light, or the phone's own.
-    static var scheme: ColorScheme? { Ink.dark(worn.theme).map { $0 ? .dark : .light } }
     /// Wear `look` (none: the Mac's defaults); true, so a view can say `let _ = Look.wear(...)` as it draws.
     @discardableResult static func wear(_ look: Snapshot.LookOut?) -> Bool {
         let look = look ?? .standard
@@ -44,6 +42,23 @@ enum Look {
             + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
         CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
     }
+
+    // Settings → Appearance → Floating panels on this phone (29 Dec): the Now bar and the cards that slide up
+    private static let lifted = paper(0xe0e3de, 0x2c3134)  // one plain gray, off the page
+    /// What a card that slides up is painted: the desk, as it was, under Glass; one plain gray; or a page, a line round it.
+    static var card: Color {
+        switch worn.panel {
+        case .glass: desk
+        case .flat: lifted
+        case .outline: leaf
+        }
+    }
+    /// What lies on such a card: a leaf, or on a card that's a leaf itself, the desk.
+    static var onCard: Color { worn.panel == .outline ? desk : leaf }
+    /// The same for a list's rows; under Glass, a list's own.
+    static var rows: Color? { worn.panel == .glass ? nil : onCard }
+    /// The thin line round an outlined one.
+    static let line = ink.opacity(0.3)
 
     private static let weights: [(Font.Weight, Int)] = [(.ultraLight, 100), (.thin, 200), (.light, 300),
         (.regular, 400), (.medium, 500), (.semibold, 600), (.bold, 700), (.heavy, 800), (.black, 900)]
@@ -162,11 +177,56 @@ extension View {
     /// A list on Friday's desk, its top edge solid, so what scrolls under the search field or the bar is hidden
     /// there, not read through it (11 Dec: To-do's rows showed through "Search to-dos").
     #if canImport(UIKit)
-    func onPaper() -> some View {
-        scrollContentBackground(.hidden).background(Look.desk).scrollEdgeEffectStyle(.hard, for: .top)
+    func onPaper(_ paper: Color = Look.desk) -> some View {
+        scrollContentBackground(.hidden).background(paper).scrollEdgeEffectStyle(.hard, for: .top)
     }
+
+    /// A list in a card that slides up: under Glass, on iOS's own paper.
+    @ViewBuilder func inCard() -> some View { if Look.worn.panel == .glass { self } else { onPaper(Look.card) } }
+
+    /// A card that slides up, painted as Floating panels has it. `usual`: what it's painted under Glass; none, iOS's own.
+    func asCard(_ usual: Color? = nil) -> some View { modifier(SlidesUp(usual: usual)) }
     #endif
+
+    /// Lit as Settings → Appearance → Glow has it: a soft light around it, in the dark only (29 Dec).
+    func lit(_ what: Snapshot.LookOut.Lit, _ color: Color) -> some View {
+        modifier(Glowing(on: Look.worn.lights(what), thin: what != .today, color: color))
+    }
 }
+
+private struct Glowing: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let on: Bool
+    let thin: Bool  // a line casts little light of its own: lit twice, as bright as drawn (UI/iphone-own-look)
+    let color: Color
+
+    func body(content: Content) -> some View {
+        let light = on && scheme == .dark ? color : .clear
+        content.shadow(color: thin ? light : light.opacity(0.9), radius: thin ? 3.5 : 7).shadow(color: thin ? light : .clear, radius: 4)
+    }
+}
+
+#if canImport(UIKit)
+private struct SlidesUp: ViewModifier {
+    let usual: Color?
+
+    func body(content: Content) -> some View {
+        painted(content)
+            .overlay {
+                if Look.worn.panel == .outline {
+                    // down the card's own edge, which cuts the outer half away
+                    ConcentricRectangle(corners: .concentric, isUniform: false).stroke(Look.line, lineWidth: 2)
+                        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+    }
+
+    // One with a paint of its own keeps to one branch: Settings, where this is chosen, would close as it changed
+    @ViewBuilder private func painted(_ content: Content) -> some View {
+        if usual == nil && Look.worn.panel == .glass { content } else { content.presentationBackground(Look.card) }
+    }
+}
+#endif
 
 /// A press said the moment it lands (17 Dec, the owner: "you know how the shading instantaneously shifts for a little to
 /// indicate a click"): in a scrolling page iOS holds a button's pressed look back on a quick tap, so a plain button

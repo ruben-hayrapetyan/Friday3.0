@@ -38,7 +38,8 @@ def said(ctx: Ctx, moment: int) -> str:
 
 def napping(conn: sqlite3.Connection, user_id: int) -> dict | None:
     """The nap you're taking: one with no end yet."""
-    return one(conn, "SELECT * FROM naps WHERE user_id = ? AND end_utc IS NULL ORDER BY id DESC LIMIT 1", [user_id])
+    last = "SELECT * FROM naps WHERE user_id = ? AND end_utc IS NULL ORDER BY start_utc DESC, id DESC LIMIT 1"
+    return one(conn, last, [user_id])
 
 
 def usual_min(conn: sqlite3.Connection, now_utc: int, user_id: int) -> int | None:

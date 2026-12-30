@@ -19,6 +19,7 @@ from friday.core.items import FieldError
 from friday.core.time import format_utc
 from friday.estimate.instructions import work_in
 from friday.estimate.size import size_of
+from friday.planner.elsewhere import brought_in
 
 
 @dataclass(frozen=True)
@@ -112,11 +113,17 @@ def size_there(conn: sqlite3.Connection, item_id: int | None) -> dict[str, float
     if not item_id:
         return {}
     found = conn.execute(f"SELECT r.counted {BROUGHT} AND i.id = ? ORDER BY s.id DESC", [item_id])
-    return next((size for (counted,) in found if (size := kept(counted).size)), {})
+    read_here = next((size for (counted,) in found if (size := kept(counted).size)), {})
+    return read_here or brought_in(conn, user_id=1).get(item_id, {}).get("size", {})
 
 
 def sizes_there(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, float]]:
     """`size_there` of every to-do whose instructions say, finished ones too: lengths are learned from those."""
+    theirs = {item_id: of["size"] for item_id, of in brought_in(conn, user_id).items() if of.get("size")}
+    return theirs | sizes_here(conn, user_id)
+
+
+def sizes_here(conn: sqlite3.Connection, user_id: int) -> dict[int, dict[str, float]]:
     found = conn.execute(f"SELECT i.id, r.counted {BROUGHT} AND i.user_id = ? ORDER BY s.id", [user_id])
     return {item_id: size for item_id, counted in found if (size := kept(counted).size)}
 

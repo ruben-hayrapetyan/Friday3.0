@@ -46,7 +46,7 @@ describe("History", () => {
     expect(await screen.findByText("Something went wrong inside Friday.")).toBeTruthy()
     answers = () => []
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(await screen.findByText("Nothing yet.")).toBeTruthy()
+    expect(await screen.findByText("Nothing done here yet.")).toBeTruthy()
   })
   it("says each thing done in words, one it has none for yet too", async () => {
     open("History", { log_list: [entry(3, "sitting_edit"), entry(2, "add"), entry(1, "some_new_thing")] })

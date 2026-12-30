@@ -327,26 +327,28 @@ PHONE_COMMANDS = frozenset({
 })  # fmt: skip
 
 
-# What the phone may change of an item: whether it might happen, as its card offers (a to-do's details are edited on
-# the Mac); of an event, also what the Mac's event editor changes: its title, time, place, notes (12 Dec: "you
-# should be able to do the same kinds of event manipulations as mac") and alert, which the phone's editor has had since
-# 21 Dec (23 Dec, the audit: refused here, it took the new title and time saved with it down too).
-PHONE_EDITS = frozenset({"id", "certainty"})
-PHONE_EVENT_EDITS = PHONE_EDITS | {"title", "start", "end", "location", "notes", "alert_min"}
+# What Settings behind the phone's eye changes besides (26 Dec, the user: "Behind the eye, top left"): the Mac's own
+# page, so this is all its buttons send (tests/phone/pages.py holds this to it). What connects the Mac to anything, and
+# what's this computer's own, stays there; so do Projects, Rules and Insights (28 Dec).
+PAGE_COMMANDS = frozenset({
+    "area_add", "area_edit", "calendar_set", "category_merge", "events_to_calendar", "kind_add", "kind_remove", "pace",
+    "repeats_import", "series_edit", "series_resume", "series_spacing", "series_stop",
+    "settings_set", "vacation_add", "vacation_delete", "vacation_edit",
+    "report",  # what went wrong on a page, to the log
+})  # fmt: skip
+SETTINGS_KEPT = frozenset({
+    "claude", "gmail", "google", "ingest", "jobs", "llm", "mac_plan", "phone", "server", "shortcuts", "sources",
+    "updates", "webhooks",
+})  # fmt: skip
 
 
 def phone_may(conn: sqlite3.Connection, name: str, payload: Any, actor: str, user_id: int) -> None:
     """Refuse the phone what's done on the Mac, in words that say so; and an undo of anything but its own."""
     if actor != PHONE or not REGISTRY[name].mutates:
         return
-    if name not in PHONE_COMMANDS:
-        raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
     given = payload.model_dump(exclude_unset=True) if isinstance(payload, BaseModel) else dict(payload or {})
-    if name == "edit":  # the card's "Might not happen"; an event's details, as the Mac's event editor's
-        kind = one(conn, "SELECT when_kind FROM items WHERE id = ? AND user_id = ?", [given.get("id"), user_id])
-        allowed = PHONE_EVENT_EDITS if kind is not None and kind["when_kind"] == "fixed" else PHONE_EDITS
-        if set(given) - allowed:
-            raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
+    if name not in PHONE_COMMANDS | PAGE_COMMANDS or (name == "settings_set" and given.get("key") in SETTINGS_KEPT):
+        raise FieldError("command", "That's done in Friday on your Mac, not on your phone")
     if name == "undo":
         undone = conn.execute(
             "SELECT actor FROM command_log WHERE user_id = ? AND id = ?", [user_id, given.get("command_id")]

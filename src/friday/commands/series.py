@@ -40,6 +40,7 @@ from friday.commands.fields import (
     update_item,
     with_alert,
 )
+from friday.commands.places import MAKES_IT, queue
 from friday.commands.registry import Ctx, command, query
 from friday.commands.taken_off import put_back
 from friday.commands.timer import stop_timer
@@ -47,6 +48,7 @@ from friday.commands.underway import being_made
 from friday.core.dates import day_words, month_day
 from friday.core.db import one, rows
 from friday.core.items import ITEM_FIELDS, FieldError, Item, amount_units, validate, with_defaults, with_its_most
+from friday.core.numbers import as_read
 from friday.core.recurrence import (
     OWN_DAY,
     counted_on,
@@ -87,8 +89,9 @@ from friday.core.time import (
     to_local,
     to_utc,
 )
+from friday.planner.elsewhere import ASKED, places
 from friday.planner.hidden import hidden_series
-from friday.planner.store import area_names, event_links, kv_get, load_item
+from friday.planner.store import area_names, event_link, event_links, kv_get, load_item
 
 TIME_KEYS = ("start_utc", "end_utc", "release_utc", "due_utc")
 
@@ -243,14 +246,10 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     item = require_item(ctx, inp.id)
     if item.series_id is not None:
         raise FieldError("id", f"{item.title} repeats already; change how in its drawer")
-    link = event_links(ctx.conn, ctx.user_id).get(item.id or 0)
-    made_here = link is not None and written_before_linked(ctx, item.id or 0)
+    link = event_link(ctx.conn, ctx.user_id, item.id or 0)
+    made_here = link is not None and friday_made(ctx, item.id or 0)
     if link is not None and not made_here:
-        if (
-            link.kind not in ("gcal", "mac")
-            or not link.event_id
-            or not writes_to(ctx.conn, ctx.user_id, link.source_id)
-        ):
+        if link.kind not in ("gcal", "mac") or not link.event_id or not writes_to(ctx.conn, ctx.user_id, link):
             raise FieldError("id", f"{item.title} comes from {link.calendar or 'your calendar'}: make it repeat there")
         # the repeat's id in the calendar: Google's event, or EventKit's identifier (an occurrence's start dropped)
         found = re.match(r"^(.*)@\d+$", link.event_id) if link.kind == "mac" else None
@@ -303,17 +302,15 @@ def repeat(ctx: Ctx, inp: RepeatInput) -> SeriesOut:
     return series_out(ctx, series_id)
 
 
-def written_before_linked(ctx: Ctx, item_id: int) -> bool:
+def friday_made(ctx: Ctx, item_id: int) -> bool:
     """An event Friday made and saved to a calendar, rather than one read from it (8 Nov, a user: one made here and
     then made to repeat was handed to Google to repeat, and Friday showed one time until the next read, or for good
-    when it doesn't read that calendar): its first save was queued before anything tied it to the calendar's event."""
-    found = one(
-        ctx.conn,
-        "SELECT 1 AS yes FROM event_writes w WHERE w.item_id = ? AND w.op = 'save' AND w.queued_utc <= ("
-        "SELECT min(s.created_utc) FROM suggestions s WHERE s.item_id = ? AND s.status = 'accepted') LIMIT 1",
-        [item_id, item_id],
-    )
-    return found is not None
+    when it doesn't read that calendar): a save of it went to make it there."""
+    if (at := places(ctx.conn, ctx.user_id, item_id).get(item_id)) is not None and at.calendar is not None:
+        return at.ours  # on another device's calendar, which knows (commands/places.py)
+    if event_link(ctx.conn, ctx.user_id, item_id) is None:
+        return False
+    return one(ctx.conn, f"SELECT 1 FROM event_writes w WHERE w.item_id = ? AND {MAKES_IT}", [item_id]) is not None
 
 
 def repeat_in_calendar(ctx: Ctx, item: Any, event_id: str, rule: str) -> SeriesOut:
@@ -327,7 +324,7 @@ def repeat_in_calendar(ctx: Ctx, item: Any, event_id: str, rule: str) -> SeriesO
     series_id = mirror(ctx, row, batch, f"gcal:{event_id}", rule)
     on = format_local(to_local(parse_utc(item.start_utc), ctx.tz))[:10]
     ctx.db.update("items", {"id": item.id}, {"series_id": series_id, "occurrence_date": on, "occurrence_n": 1})
-    ctx.db.insert("event_writes", {"item_id": item.id, "op": "repeat", "rule": rule, "queued_utc": ctx.now_text})
+    queue(ctx.db, item.id, "repeat", ctx.now_text, rule=rule)
     return series_out(ctx, series_id)
 
 
@@ -1020,13 +1017,13 @@ def end_in_calendar(ctx: Ctx, series_id: int, last: date | None) -> bool:
         [series_id, ctx.today.isoformat()],
     )
     time = next((r["id"] for r in found if r["id"] in links), None)
-    if time is None or not writes_to(ctx.conn, ctx.user_id, links[time].source_id):
+    if time is None or not writes_to(ctx.conn, ctx.user_id, links[time]):
         return False  # kept in Friday only: the calendar still repeats it
     for r in rows(ctx.conn, "SELECT w.id FROM event_writes w JOIN items i ON i.id = w.item_id WHERE i.series_id = ? "
                   "AND w.op = 'end_repeat' AND w.done_utc IS NULL AND w.taken_utc IS NULL", [series_id]):  # fmt: skip
         ctx.db.delete("event_writes", {"id": r["id"]})  # an earlier end not sent yet: this one replaces it
     rule = f"UNTIL={last:%Y%m%d}" if last else ""
-    ctx.db.insert("event_writes", {"item_id": time, "op": "end_repeat", "rule": rule, "queued_utc": ctx.now_text})
+    queue(ctx.db, time, "end_repeat", ctx.now_text, rule=rule)
     return True
 
 
@@ -1325,6 +1322,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
     # weeks into the term it was the class's first day ever). A to-do's is the oldest one still to do.
     areas = area_names(ctx.conn, ctx.user_id)
     unnamed = hidden_series(ctx.conn, ctx.hidden, ctx.now_utc)  # a hidden calendar's aren't listed
+    theirs = {n: at.calendar.name for n, at in places(ctx.conn, ctx.user_id).items() if at.calendar}
     out = []
     for row in rows(ctx.conn, "SELECT * FROM series WHERE user_id = ? ORDER BY id", [ctx.user_id]):
         if row["id"] in unnamed:
@@ -1357,7 +1355,7 @@ def series_list(ctx: Ctx, inp: Empty) -> list[SeriesRow]:
                 next=next_said(ctx, nxt) if nxt and nxt["at"] else None,
                 next_id=nxt["id"] if nxt else None,
                 rule=its_rule(ctx, row),
-                source=source["name"] if source else "you",
+                source=source["name"] if source else theirs.get(nxt["id"] if nxt else 0, "you"),
                 active=bool(row["active"]),
                 external=bool(row["external_id"]),
                 min_gap_days=row["min_gap_days"],
@@ -1421,7 +1419,8 @@ def attach_to_series(ctx: Ctx, item_id: int, batch: str, no_tag: bool = False) -
 
 
 def calendar_rule(ctx: Ctx, batch: str) -> str | None:
-    """A repeating calendar event's own RRULE, as Google gave it with its instances."""
+    """A repeating calendar event's own RRULE, as Google gave it with its instances, or as the device of yours that
+    reads that calendar says (commands/cards.py)."""
     for r in ctx.conn.execute(
         "SELECT r.content FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
         "WHERE s.user_id = ? AND s.batch = ? ORDER BY r.id DESC",
@@ -1430,7 +1429,8 @@ def calendar_rule(ctx: Ctx, batch: str) -> str | None:
         with contextlib.suppress(ValueError):
             if rule := json.loads(r[0]).get("recurrence"):
                 return str(rule)
-    return None
+    told = "SELECT json_extract(origin, '$.rule') AS rule FROM cards WHERE user_id = ? AND batch = ?"
+    return next((r["rule"] for r in rows(ctx.conn, told, [ctx.user_id, batch]) if r["rule"]), None)
 
 
 def keep_calendar_rules(conn: sqlite3.Connection, user_id: int, rules: dict[str, str], now_text: str) -> None:
@@ -1485,7 +1485,7 @@ def mirror(
     repeat), for describing. No tag picked (`no_tag`) is kept as said, a null; one nobody chose isn't there at all."""
     starts = [
         json.loads(r[0]).get("start") or json.loads(r[0]).get("due")
-        for r in ctx.conn.execute("SELECT input FROM suggestions WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
+        for r in ctx.conn.execute(f"SELECT input FROM {ASKED} WHERE user_id = ? AND batch = ?", [ctx.user_id, batch])
     ]
     template = {k: v for k, v in item.items() if k in TEMPLATE_KEYS and v is not None}
     if no_tag:
@@ -1493,6 +1493,7 @@ def mirror(
     if item["start_utc"] and item["end_utc"]:  # for saying its times, even once its occurrences are gone
         template["length_min"] = lasts(parse_utc(item["start_utc"]), parse_utc(item["end_utc"]), ctx.tz)
     first = format_local(to_local(parse_utc(item["start_utc"] or item["due_utc"]), ctx.tz))
+    ctx.db.read = as_read(ctx.conn, external)  # one repeat, on whichever of your devices it comes in first
     return ctx.db.insert(
         "series",
         {

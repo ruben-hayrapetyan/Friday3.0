@@ -66,16 +66,17 @@ def test_the_deadline_changes_nothing(app: App) -> None:
 
 
 def test_two_hundred_timed_dont_slow_typing(app: App) -> None:
-    """Each letter typed asks. After the first, which reads what was timed, it's as quick as reading the line."""
+    """Each letter typed asks. After the first, which reads what was timed, it's as quick as reading the line. By its
+    own work: beside five others on a busy machine the first once waited nine seconds for its turn (26 Dec)."""
     for n in range(200):
         finish(app, f"{['Chem problem set', 'Reading ch', 'Lab report', 'Essay draft'][n % 4]} {n}", 30 + 7 * (n % 40))
-    began = time.perf_counter()
+    began = time.process_time()
     said(app, "chem problems 1-8")
-    first = time.perf_counter() - began
-    began = time.perf_counter()
+    first = time.process_time() - began
+    began = time.process_time()
     for n in range(20):
         said(app, f"chem problems 1-{n + 2} due fri")
-    each = (time.perf_counter() - began) / 20
+    each = (time.process_time() - began) / 20
     print(f"first {first * 1000:.0f} ms, then {each * 1000:.0f} ms each")
     assert first < 1.0 and each < 0.06
 

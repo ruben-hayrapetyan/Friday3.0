@@ -1,9 +1,13 @@
 // Appearance (v22): theme, accent hue, block style, glow, floating panels, the Now bar and the heading face, with a live
 // preview. Each choice is a card with a small picture of what it looks like (ChoiceCards). Kept with your settings
-// (theme/look.ts), so every window and the iPhone app look the same; glow, floating panels and the Now bar are each
-// window's own, and say so. The clock is a setting of its own (`clock`): the server's sentences and the command line
+// (theme/look.ts), so every window looks the same; glow, floating panels and the Now bar are each window's own, and say
+// so. The iPhone has a look of its own (29 Dec): this page there sets that one, kept on the phone (Pages.swift OwnLook),
+// and offers what changes the iPhone app: its own panels, and its to-do rows, which a computer has on the To-do page; no
+// Now bar (the user: "don't add the minimal bar for iphone").
+// The clock is a setting of its own (`clock`): the server's sentences and the command line
 // follow it too.
 
+import { IN_THE_APP } from "@/api/wire"
 import { Icon } from "@/components/fr/controls"
 import { useToast } from "@/components/Toasts"
 import { useSettings } from "@/hooks/queries"
@@ -13,11 +17,14 @@ import { clockTime } from "@/lib/time"
 import { accentHex, areaHex, type Look } from "@/theme/look"
 import { useLook } from "@/theme/LookProvider"
 import { skin } from "@/theme/skin"
-import { BlocksArt, ChromeArt, ClockArt, DeadlinesArt, FaceArt, GlowArt, HoursArt, NowBarArt, ThemeArt } from "./appearanceArt"
+import { BlocksArt, ChromeArt, ClockArt, DeadlinesArt, FaceArt, GlowArt, HoursArt, NowBarArt, ThemeArt, TodoRowsArt } from "./appearanceArt"
 import { ChoiceCards } from "./ChoiceCards"
 import { Field, SectionHead } from "./SettingsPage"
 
 const HUES = Array.from({ length: 16 }, (_, i) => Math.round(i * 22.5))
+
+const PANELS = ["Tonal", "Shadow", "Flat", "Outline"] as const
+const PHONE_PANELS = ["Glass", "Flat", "Outline"] as const
 
 /** The one swatch nearest a hue, round the circle (23 Dec, the audit: two were ringed at some hues, none past 350). */
 function nearestHue(hue: number): number {
@@ -45,7 +52,7 @@ export function Appearance() {
     <>
       <SectionHead
         title="Appearance"
-        note="How Friday looks, wherever you open it."
+        note={IN_THE_APP ? "How Friday looks on this iPhone. Your Mac has its own." : "How Friday looks in every window."}
         right={
           <button className="fr-link" onClick={reset} style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <Icon name="arrow-counter-clockwise" />
@@ -138,16 +145,22 @@ export function Appearance() {
           }))}
         />
       </Field>
-      <Field name="Glow" note="A soft light, on the dark theme only. On this window only.">
+      <Field name="Glow" note={IN_THE_APP ? "A soft light around today, on the dark theme only." : "A soft light, on the dark theme only. On this window only."}>
         <ChoiceCards label="Glow" value={look.glow} onPick={pick("glow")} choices={[{ value: "Off", label: "Off", art: <GlowArt glow="Off" hue={look.accentHue} /> }, { value: "Today", label: "Today", art: <GlowArt glow="Today" hue={look.accentHue} /> }, { value: "More", label: "Today + more", art: <GlowArt glow="More" hue={look.accentHue} /> }]} />
         {light && <span className="fr-kicker">Switch to dark to see it.</span>}
       </Field>
-      <Field name="Floating panels" note="The Now bar, Shove, Pace and sidebar. On this window only.">
-        <ChoiceCards label="Floating panels" value={look.chrome} onPick={pick("chrome")} choices={(["Tonal", "Shadow", "Flat", "Outline"] as const).map((v) => ({ value: v, label: v, art: <ChromeArt chrome={v} light={light} /> }))} />
+      <Field name="Floating panels" note={IN_THE_APP ? "The Now bar and the cards that slide up." : "The Now bar, Shove, Pace and sidebar. On this window only."}>
+        <ChoiceCards label="Floating panels" value={look.chrome} onPick={pick("chrome")} choices={(IN_THE_APP ? PHONE_PANELS : PANELS).map((v) => ({ value: v, label: v, art: <ChromeArt chrome={v} light={light} /> }))} />
       </Field>
-      <Field name="Now bar" note="Everything at hand, or just the essentials. On this window only.">
-        <ChoiceCards label="Now bar" value={look.dockStyle} onPick={pick("dockStyle")} choices={[{ value: "Bar", label: "Full bar", art: <NowBarArt dock="Bar" /> }, { value: "Minimal", label: "Minimal", art: <NowBarArt dock="Minimal" /> }]} />
-      </Field>
+      {IN_THE_APP ? (
+        <Field name="To-do rows" note="What each to-do says on the list.">
+          <ChoiceCards label="To-do rows" value={look.todoRows} onPick={pick("todoRows")} choices={[{ value: "Compact", label: "Short", art: <TodoRowsArt rows="Compact" /> }, { value: "Detailed", label: "With progress", art: <TodoRowsArt rows="Detailed" /> }]} />
+        </Field>
+      ) : (
+        <Field name="Now bar" note="Everything at hand, or just the essentials. On this window only.">
+          <ChoiceCards label="Now bar" value={look.dockStyle} onPick={pick("dockStyle")} choices={[{ value: "Bar", label: "Full bar", art: <NowBarArt dock="Bar" /> }, { value: "Minimal", label: "Minimal", art: <NowBarArt dock="Minimal" /> }]} />
+        </Field>
+      )}
       <Field name="Headings" note="The typeface for titles, dates and numbers.">
         <ChoiceCards label="Heading face" value={look.headFont} onPick={pick("headFont")} choices={(["Serif", "Archivo", "Inter"] as const).map((v) => ({ value: v, label: v, art: <FaceArt font={v} weight={look.headWeight} /> }))} />
       </Field>

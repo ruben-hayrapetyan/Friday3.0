@@ -99,12 +99,15 @@ def fingerprint(conn: sqlite3.Connection, user_id: int) -> tuple[object, ...]:
         [user_id],
     )
     raw = one(conn, "SELECT count(*) AS n, max(id) AS m FROM raw_inputs WHERE user_id = ?", [user_id])
+    # and on another device's calendars, by which one each is on
+    there = "SELECT count(*) AS n, group_concat(DISTINCT calendar) AS c, total(item_id) AS s FROM event_places"
+    places = one(conn, f"{there} WHERE user_id = ?", [user_id])
     said = rows(
         conn, "SELECT value FROM kv WHERE user_id = ? AND key IN ('event_ratings', ?) ORDER BY key", [user_id, CHOICES]
     )
     digest = hashlib.sha1("|".join(r["value"] for r in said).encode()).hexdigest()
     counts = tuple(items.values()) if items else ()
-    seen = tuple(raw.values()) if raw else ()
+    seen = (*(raw or {}).values(), *(places or {}).values())
     return (path, user_id, counts, seen, settings_version(conn, user_id), digest)
 
 

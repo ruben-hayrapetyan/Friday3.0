@@ -1,0 +1,10 @@
+/* Friday's pages in its iPhone app (app/Pages.tsx): the app's own bar above, nothing over the foot but what's said. */
+body { -webkit-tap-highlight-color: transparent; }
+[data-app] .fr-panel { margin: 0 !important; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+/* the app's bar says which page it is: its head is only for what's pressed there */
+[data-app] .fr-title { display: none; }
+[data-app] .fr-page-head { min-height: 0; padding: 4px 12px 10px 16px; flex-wrap: wrap; }
+[data-app] .fr-page-head:not(:has(button)) { display: none; }
+[data-app] > main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+[data-app] > main > .fr-panel { flex: 1; min-height: 0; }
+.fr-toasts { left: 12px; right: 12px !important; top: auto !important; bottom: calc(12px + env(safe-area-inset-bottom)); align-items: center !important; }

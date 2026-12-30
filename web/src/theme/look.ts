@@ -6,6 +6,7 @@
 // pages on it, color spent on content and never on chrome, one red kept for now and overdue. The accent is the ink
 // the chrome is written in; the hue picker changes that ink. v22's options stay, adapted: glow is dark-only and off.
 
+import { IN_THE_APP } from "@/api/wire"
 import { keep } from "@/lib/windowKeeps"
 
 export interface Look {
@@ -15,7 +16,7 @@ export interface Look {
   glow: "Off" | "Today" | "More"
   headFont: "Serif" | "Archivo" | "Inter"
   headWeight: "Bold" | "Black"
-  chrome: "Tonal" | "Shadow" | "Flat" | "Outline"
+  chrome: "Tonal" | "Shadow" | "Flat" | "Outline" | "Glass" // Glass: the iPhone's, iOS's own; there Flat and Outline are the others
   dockStyle: "Bar" | "Minimal"
   hours: "Waking" | "All day" // the day and week grid: wake to bedtime with sleep bands, or all 24 hours
   deadlines: "Chips" | "Lanes" // a day's dues as a red count in its header (plan/DueCount.tsx), or a row of them under the dates (plan/DueRow.tsx)
@@ -42,9 +43,10 @@ export const DEFAULT_LOOK: Look = {
 
 const KEY = "friday-look-v8"
 
-/** The part of the look kept with your settings (`look`), so the iPhone app looks the same (17 Dec, the user: "does
- * the app copy over display settings from the real friday or not. if not it should"): each field's name there. The
- * rest (panels, glow, the Now bar, calendar buttons) is this window's own. */
+/** The part of the look kept with your settings (`look`), so every window looks the same: each field's name there. The
+ * rest (panels, glow, the Now bar, calendar buttons) is this window's own. A new iPhone starts out looking so, then has
+ * a look of its own (29 Dec, the user: "the iphone visual customization should be seperate from the macs"), its glow and
+ * panels with it (PHONES): what's drawn with them is the app, not this page. */
 const SHARED = {
   theme: "theme",
   accentHue: "accent_hue",
@@ -55,16 +57,22 @@ const SHARED = {
   deadlines: "deadlines",
   todoRows: "todo_rows",
 } as const satisfies Partial<Record<keyof Look, string>>
-export type SharedLook = { [K in keyof typeof SHARED as (typeof SHARED)[K]]: Look[K] }
+const PHONES = { ...SHARED, glow: "glow", chrome: "panels" } as const satisfies Partial<Record<keyof Look, string>>
+type Fields<M extends Partial<Record<keyof Look, string>>> = { [K in keyof M & keyof Look as M[K] & string]: Look[K] }
+export type SharedLook = Fields<typeof SHARED> & Partial<Fields<typeof PHONES>>
+const kept = () => Object.entries(IN_THE_APP ? PHONES : SHARED) as [keyof Look, keyof SharedLook][]
+
+/** The look Reset goes back to. */
+export const defaultLook = (): Look => (IN_THE_APP ? { ...DEFAULT_LOOK, chrome: "Glass" } : DEFAULT_LOOK)
 
 /** The look as your settings keep it. */
 export function sharedOf(look: Look): SharedLook {
-  return Object.fromEntries(Object.entries(SHARED).map(([mine, theirs]) => [theirs, look[mine as keyof typeof SHARED]])) as SharedLook
+  return Object.fromEntries(kept().map(([mine, theirs]) => [theirs, look[mine]])) as SharedLook
 }
 
-/** Your settings' look over this window's: its own panels and glow kept. */
+/** Your settings' look over this window's: a computer's window keeps its own panels and glow. */
 export function wearing(look: Look, shared: SharedLook): Look {
-  const worn = Object.fromEntries(Object.entries(SHARED).map(([mine, theirs]) => [mine, shared[theirs as keyof SharedLook] ?? look[mine as keyof Look]]))
+  const worn = Object.fromEntries(kept().map(([mine, theirs]) => [mine, shared[theirs] ?? look[mine]]))
   return { ...look, ...worn }
 }
 
@@ -102,9 +110,9 @@ export const FACES = {
 
 export function loadLook(): Look {
   try {
-    return { ...DEFAULT_LOOK, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }
+    return { ...defaultLook(), ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }
   } catch {
-    return DEFAULT_LOOK
+    return defaultLook()
   }
 }
 
@@ -199,8 +207,10 @@ export function applyLook(look: Look): void {
  * so its grays and its red are a little stronger there (friday.css, 24 Dec, the audit: notes on a block's card read
  * 3.8 to 1). */
 export function panels(look: Look, light: boolean): { bg: string; shadow: string; lifted: boolean } {
+  const outline: [string, string] = ["var(--color-surface)", "var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)"]
   const chrome: Record<Look["chrome"], [string, string]> = {
-    Outline: ["var(--color-surface)", "var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--color-text) 10%, transparent)"],
+    Outline: outline,
+    Glass: outline, // the glass is the iPhone app's own; this page's lists are as they were
     Shadow: [
       "var(--color-surface)",
       light ? "0 10px 30px rgba(26,29,28,0.16), 0 2px 6px rgba(26,29,28,0.08)" : "0 14px 36px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.35)",

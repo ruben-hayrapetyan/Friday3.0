@@ -83,6 +83,7 @@ struct Kept: Codable, Equatable {
     var counter: Int
     var account: String? = nil  // the iCloud account it's of, by CloudKit's name for it (24 Dec); none in one kept before
     var refused: [String]? = nil  // in the Mac's words (24 Dec, the audit); none in one kept before
+    var look: Snapshot.LookOut? = nil  // this phone's own (29 Dec); none in one kept before
 }
 
 /// Where it's kept: a file on this phone (FileKeep), or memory in the tests.
@@ -97,12 +98,14 @@ final class FileKeep: PhoneKeep {
     init(url: URL) { self.url = url }
 
     /// The file for one zone (iCloud's, or a test's stand-in): a phone's tests never read its real one.
-    static func named(_ key: String) -> FileKeep? {
+    static func named(_ key: String) -> FileKeep? { url("friday-phone", key).map(FileKeep.init(url:)) }
+
+    static func url(_ what: String, _ key: String) -> URL? {
         guard let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let safe = key.map { $0.isLetter || $0.isNumber ? $0 : "-" }
-        return FileKeep(url: folder.appendingPathComponent("friday-phone-\(String(safe)).json"))
+        return folder.appendingPathComponent("\(what)-\(String(safe)).json")
     }
 
     func load() -> Kept? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
@@ -128,12 +131,17 @@ final class Phone: ObservableObject {
     @Published private(set) var sent: [Sent] = []
     @Published private var saying: [Said] = []  // what's to be said: refusals first, then what was done last
     @Published private(set) var looked = false  // the zone has been read once: no snapshot then means no Mac yet
+    @Published private(set) var planned: Date?  // when another plan of your Mac's came, since Friday opened (saysPlanned)
     @Published private(set) var reachable = true
     @Published var iCloud: String?  // what keeps this iPhone from your iCloud, when something does
     @Published private(set) var newerMac = false  // the Mac's Friday is newer than this phone's: update the phone
     @Published private(set) var unreadable = false  // a snapshot this phone can't read: update the phone
     @Published private(set) var unsent: String?  // why a change couldn't be saved to iCloud, in its words; nil: all sent
     @Published private(set) var failed: String?  // why the zone couldn't be read, when it couldn't
+    /// How this phone looks (29 Dec, the user: "the iphone visual customization should be seperate from the macs"): as the
+    /// Mac did when its first plan came, then only as chosen here, in Settings behind the eye. Worn by every screen, the
+    /// widgets and the live timer (`shown`); whichever iCloud account's plan it shows.
+    @Published private(set) var look: Snapshot.LookOut?
 
     /// What the banner says of iCloud, with a plan on the phone: why it can't be reached, when that's known (23 Dec, the
     /// audit: signed out, it said "goes when it's back", and never to sign in).
@@ -181,8 +189,18 @@ final class Phone: ObservableObject {
 
     let sample: Bool  // the sample week (Sample.swift): changes stay on this phone
 
-    init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil) {
+    /// What Settings behind the eye shows (Pages.swift).
+    private(set) lazy var pages = Pages(keep: keptPages, trip: { [weak self] input in
+        await self?.ask("page", input, within: Pages.patience) ?? .unanswered
+    }, look: .init(now: { [weak self] in self?.look }, set: { [weak self] in self?.wear($0) }))
+    private let keptPages: PagesKeep?
+
+    /// The eye opened: Settings asked for before it's opened.
+    func warmPages(today: String) { pages.warm(for: mac, today: today) }
+
+    init(store: RecordStore, sample: Bool = false, keep: PhoneKeep? = nil, pages: PagesKeep? = nil) {
         self.store = store
+        keptPages = pages
         self.sample = sample
         self.keep = keep
         guard let kept = keep?.load() else { return }  // the last launch's: shown at once, offline too
@@ -194,6 +212,14 @@ final class Phone: ObservableObject {
         // as it was kept, with the changes on it: one the Mac has made since is in the next plan, not this one (24 Dec, the
         // audit: taken for a plan just come, it dropped them, and offline a to-do just added wasn't there)
         if let fields = kept.snapshot, let read = readable(fields) { (snapshot, snapshotFields) = (read, fields) }
+        look = kept.look ?? snapshot.map { $0.look ?? .standard }  // kept before it had its own: as it looked then
+    }
+
+    /// A look chosen on this phone.
+    private func wear(_ new: Snapshot.LookOut) {
+        guard new != look else { return }
+        look = new
+        remember()
     }
 
     /// The iCloud account this phone is signed in to, by CloudKit's name for it; none while that can't be said (offline,
@@ -207,9 +233,10 @@ final class Phone: ObservableObject {
         account = name
         if another {
             accounts += 1
-            (snapshot, snapshotFields, token, still, unsent) = (nil, nil, nil, nil, nil)
+            (snapshot, snapshotFields, token, still, unsent, planned) = (nil, nil, nil, nil, nil, nil)
             (sent, saying) = ([], [])
             (looked, newerMac, unreadable) = (false, false, false)
+            pages.forget()
         }
         remember()
         return another
@@ -237,8 +264,15 @@ final class Phone: ObservableObject {
     /// What's kept between launches, written after each change to it.
     private func remember() {
         keep?.save(Kept(snapshot: snapshotFields, token: token, sent: sent, counter: counter, account: account,
-                        refused: saying.filter { !$0.ok }.map(\.message)))
+                        refused: saying.filter { !$0.ok }.map(\.message), look: look))
     }
+
+    /// Whether the calendar says when your Mac planned: for a minute after another plan comes, and after that only under
+    /// the eye (26 Dec, the user: "don't show the as you rmac planned all of the itme").
+    func saysPlanned(at now: Date) -> Bool {
+        planned.map { (0..<Phone.saysFor).contains(now.timeIntervalSince($0)) } ?? false
+    }
+    nonisolated static let saysFor: TimeInterval = 60
 
     /// What a to-do or event added here says until the Mac has it: in the sample, it stays here.
     var sendingWords: (long: String, short: String) {
@@ -276,6 +310,7 @@ final class Phone: ObservableObject {
             if each.seen { shown.plan.blocks = applied.plan.blocks } else { shown = applied }
         }
         shown.badge = shown.decisions.count
+        shown.look = look ?? shown.look
         return shown
     }
 
@@ -445,6 +480,12 @@ final class Phone: ObservableObject {
             await withCheckedContinuation { waiting in
                 asking[id] = waiting
                 if Task.isCancelled { giveUp(id) }  // stopped while iCloud took it
+                Task { [weak self] in  // read for while it's waited for, in case iCloud's push is late
+                    while self?.asking[id] != nil {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if self?.asking[id] != nil { await self?.refresh() }
+                    }
+                }
                 Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                     self?.giveUp(id)
@@ -899,8 +940,13 @@ final class Phone: ObservableObject {
             let waiting = sent.filter { ours($0) && !$0.answered }.count
             if waiting > 0 { say(Said(message: Phone.waitingWords(waiting), ok: false, undo: nil)) }
         }
+        // the Mac saves its plan again every ten minutes, unchanged: that's no other plan
+        if read.plan != snapshot?.plan { planned = Clock.now() }
+        let changed = read.generation != snapshot?.generation || read.plan != snapshot?.plan || read.todos != snapshot?.todos
+        if look == nil { look = read.look ?? .standard }  // the first plan here: as that Mac looks
         snapshot = read
         snapshotFields = record.fields
+        if changed { pages.moved(mac: mac) }
         sent.removeAll { ours($0) && $0.isIn(read) }  // made by the Mac before it saved this, and in its plan: in it now
         for index in sent.indices where sent[index].answered && ours(sent[index]) { sent[index].seen = true }  // its plan still to come
     }

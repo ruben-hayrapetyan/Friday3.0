@@ -90,3 +90,15 @@ def test_once_the_mac_has_deleted_them_the_next_reading_changes_nothing(app: App
     left = {i["start_utc"][:10]: i["status"] for i in app.table("items") if i["series_id"] == series}
     assert left == {"2026-10-20": "todo", "2026-10-22": "todo", "2026-10-27": "dropped", "2026-10-29": "dropped"}
     assert app.do("mac_writes") == [] and app.do("inbox")["suggestions"] == []
+
+
+def test_and_a_later_time_moved_there_before_the_mac_has_deleted_them_stays_deleted(app: App) -> None:
+    series, times = setup(app, GMAIL)
+    app.do("series_delete", id=series, from_id=times["2026-10-22"]["id"], from_calendar=True)
+    there = {e["id"]: e for e in lectures("gmail-cal")}
+    there["lec@27"] |= {"start": "2026-10-27T15:00:00-04:00", "end": "2026-10-27T16:00:00-04:00"}
+    there["lec@20"] |= {"title": "Chemistry"}
+    post(app, [GMAIL], [*there.values()])
+    assert [(i["title"], i["start_utc"][:10]) for i in app.table("items") if i["status"] == "todo"] == [
+        ("Chemistry", "2026-10-20")
+    ]

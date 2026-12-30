@@ -2,6 +2,7 @@
 
 import { noteResponse } from "./offline"
 import type { components, operations } from "./schema"
+import { ask, IN_THE_APP } from "./wire"
 
 export type Schemas = components["schemas"]
 type Ops = operations
@@ -122,6 +123,7 @@ export function laneOf(name: string, body?: unknown): Lane {
 }
 
 async function inTurn<T>(lane: Lane, read: () => Promise<T>): Promise<T> {
+  if (IN_THE_APP) return read() // all together, in one trip to your Mac
   if (reading[lane] >= AT_ONCE[lane]) await new Promise<void>((go) => waitingReads[lane].push(go))
   reading[lane]++
   try {
@@ -139,7 +141,7 @@ export async function command<N extends CommandName>(
   // signal: to stop waiting (Ask's Stop, 3 Nov); the server finishes on its own and what it answers is dropped
   options: { preview?: boolean | "full"; signal?: AbortSignal } = {},
 ): Promise<Output<N>> {
-  const response = await fetch(`/api/c/${name}${options.preview ? `?preview=${options.preview}` : ""}`, {
+  const response = await ask(`/api/c/${name}${options.preview ? `?preview=${options.preview}` : ""}`, {
     method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
     body: JSON.stringify(input),
@@ -152,7 +154,7 @@ export async function command<N extends CommandName>(
 }
 
 export async function queryBody<N extends BodyQueryName>(name: N, body: Json<Body<N>>, signal?: AbortSignal): Promise<Output<N>> {
-  return inTurn(laneOf(name, body), async () => read(await fetch(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })))
+  return inTurn(laneOf(name, body), async () => read(await ask(`/api/q/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal })))
 }
 
 export async function query<N extends QueryName>(name: N, params?: QueryParams<N>, signal?: AbortSignal): Promise<Output<N>> {
@@ -162,10 +164,41 @@ export async function query<N extends QueryName>(name: N, params?: QueryParams<N
     for (const v of Array.isArray(value) ? value : [value]) search.append(key, String(v))
   }
   const text = search.toString()
-  return inTurn(laneOf(name), async () => read(await fetch(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
+  return inTurn(laneOf(name), async () => read(await ask(`/api/q/${name}${text ? `?${text}` : ""}`, signal ? { signal } : undefined)))
 }
+
+/** Friday's whole week as a file, named for its day, where no server hands it to the browser (page/, change 1). */
+export async function saveBackup(): Promise<void> {
+  const got = await ask("/api/backup")
+  if (!got.ok) return read(got) // refused, in Friday's words
+  const at = URL.createObjectURL(await got.blob())
+  const link = Object.assign(document.createElement("a"), { href: at, download: `friday-${new Date().toLocaleDateString("sv")}.db` /* 2026-12-25 */ })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(at), 60_000) // once the browser has it
+}
+
+/** One of your others: how long ago it was last heard from (null: not yet), and whether it had read all there was then. */
+export type YourDevice = { id: string; name: string; ago_s: number | null; in_step: boolean }
+/** Your devices in step (Settings → Devices, change 1): what this one is called on all of them, the others, and whether
+ * they can be reached just now (null: it hasn't asked yet). */
+export type YourDevices = { joined: boolean; id: string | null; here: string | null; others: YourDevice[]; reached: boolean | null }
+export type Invitation = { words: string[]; svg: string; minutes: number }
+const ofDevices = async <T>(does = "", given?: object): Promise<T> =>
+  read<T>(await ask(`/api/devices${does}`, given && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(given) }))
+export const yourDevices = () => ofDevices<YourDevices>()
+export const inviteDevice = (name: string, at: string) => ofDevices<Invitation>("/invite", { name, at })
+/** Whose invitation nine words are, and how many to-dos and events are on this device already. */
+export const lookAtWords = (words: string) => ofDevices<{ name: string; todos: number; events: number }>("/look", { words })
+export const joinDevices = (name: string, bring: boolean) => ofDevices<YourDevices>("/join", { name, bring })
+export const renameDevice = (device: string, name: string) => ofDevices<YourDevices>("/rename", { device, name })
+/** Everything Friday has on that device is erased, once it hears of it. */
+export const removeDevice = (device: string) => ofDevices<YourDevices>("/remove", { device })
+/** This device goes on by itself, with the week it has. */
+export const leaveDevices = () => ofDevices<YourDevices>("/leave", {})
+/** You've read that this device was removed. */
+export const beginAnew = () => ofDevices<YourDevices>("/begin", {})
 
 /** A backup you downloaded, sent to Friday to go back to; what `backup_look` and `backup_restore` call it by. */
 export async function sendBackup(file: Blob): Promise<{ file: string }> {
-  return read(await fetch("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
+  return read(await ask("/api/backup", { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file }))
 }

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Literal
 
 from friday.core import data_copy
+from friday.core.in_page import in_page
 
 log = logging.getLogger("friday.linux")
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:\.[01])?")  # 16 Dec: the whole number, its last saying whose line it is
@@ -42,11 +43,13 @@ def is_linux_app() -> bool:
 
 def computer_words(text: str) -> str:
     """Words about the Mac as Friday for Linux says them ("this Mac" and "the Mac" are "this computer", "your Mac's"
-    "your computer's"); on a Mac, as written. The page does the same for its own words (web/src/host.ts)."""
-    if not is_linux_app():
+    "your computer's"), and as one in a page does, which may be a phone's ("this device"); on a Mac, as written. The
+    page does the same for its own words (web/src/host.ts)."""
+    here = "computer" if is_linux_app() else "device" if in_page() else None
+    if here is None:
         return text
-    named = re.sub(r"\b([Tt]his|[Yy]our) Mac\b", lambda m: f"{m[1]} computer", text)
-    return re.sub(r"\b([Tt])he Mac\b(?! app)", lambda m: f"{m[1]}his computer", named)
+    named = re.sub(r"\b([Tt]his|[Yy]our) Mac\b", lambda m: f"{m[1]} {here}", text)
+    return re.sub(r"\b([Tt])he Mac\b(?! app)", lambda m: f"{m[1]}his {here}", named)
 
 
 def root() -> Path | None:

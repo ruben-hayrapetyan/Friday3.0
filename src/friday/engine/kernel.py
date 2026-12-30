@@ -1,4 +1,4 @@
-"""The numba kernel: plan state, exact incremental energy and wall checks (DESIGN §11.3–11.5).
+"""The compiled kernel: plan state, exact incremental energy and wall checks (DESIGN §11.3–11.5).
 
 The 11 small moves live in `moves.py`, the big one in `remake.py`, and the chain that proposes and accepts them in
 `chain.py`.
@@ -28,12 +28,9 @@ code is compiled again (chain.py says what the wall checks are as of its last ch
 from typing import NamedTuple
 
 import numpy as np
-from numba import njit
 
 from friday.engine.compile import Model
-
-# Without numba's reference-counting runtime, helper calls are 10–15× cheaper (research report §5).
-kernel = njit(cache=True, nogil=True, _nrt=False)
+from friday.engine.native import kernel
 
 SHIFT, SWAP, GROW, SHRINK, TRANSFER, SPLIT, MERGE, FAR_SHIFT, INSERT, DROP, EJECT, REMAKE = range(12)
 MOVE_NAMES = (

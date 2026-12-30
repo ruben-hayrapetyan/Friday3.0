@@ -65,6 +65,10 @@ def new_app(tmp_path: Path, now: str = MONDAY_9, horizon_days: int = 7) -> App:
     app.do("settings_set", key="time", value={"timezone": TZ, "horizon_days": horizon_days})
     app.do("settings_set", key="sleep", value=SLEEP)
     app.do("settings_set", key="engine", value=QUICK_ENGINE)
+    if os.environ.get("FRIDAY_TWO_DEVICES"):
+        from tests.devices.apart import Apart  # noqa: PLC0415 (it's made of these)
+
+        return Apart(conn, app.now_utc).begin(tmp_path)
     return app
 
 

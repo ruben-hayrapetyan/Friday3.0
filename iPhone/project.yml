@@ -11,8 +11,8 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: J9SGR27W4A  # Ruben Hayrapetyan's team (its Developer ID signs the Mac app)
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.0.8"  # the App Store's version (12 Dec: App Store Connect); the build number counts up per upload
-    CURRENT_PROJECT_VERSION: "10"
+    MARKETING_VERSION: "1.0.9"  # the App Store's version (12 Dec: App Store Connect); the build number counts up per upload
+    CURRENT_PROJECT_VERSION: "11"
 targets:
   FridayPhone:
     type: application
@@ -24,8 +24,15 @@ targets:
       - path: ../Mac/Shared/FridayCountdown.swift  # how far the week has come to Friday: the ring's, as the Mac's icon
       - path: ../Mac/Shared/Telling.swift  # what it tells you (21 Dec): the Mac app's notifications, the same here
       - path: ../Mac/Shared/TellingCenter.swift
+      - path: Generated/Pages  # Friday's own pages behind the eye, built from web/ by iPhone/pages.sh (26 Dec)
+        type: folder
+        buildPhase: resources
       - Resources  # the icon (the Mac's, drawn by iPhone/make-icon.sh) and the privacy manifest
       - Glances/Shared  # what the app and its glances share (20 Dec): the live timer, its Pause and Done, their views
+    preBuildScripts:
+      - name: Friday's pages are web/'s as it is now
+        script: '"$SRCROOT/pages.sh" --check'
+        basedOnDependencyAnalysis: false
     dependencies:
       - target: FridayGlances  # the widgets and the live timer, inside the app
     settings:

@@ -9,6 +9,7 @@ keeping them or taking them off your list. Taking a task off never touches the c
 """
 
 import json
+import sqlite3
 from collections import defaultdict
 from itertools import combinations
 from typing import Any
@@ -25,6 +26,7 @@ from friday.core.items import FieldError
 from friday.core.rows import item_from_row
 from friday.core.textnorm import identity_text, norm
 from friday.core.time import parse_utc
+from friday.planner.elsewhere import brought_in
 from friday.planner.progress import done_by_item
 from friday.planner.store import kv_get
 
@@ -248,18 +250,25 @@ def reviewed(ctx: Ctx, inp: ReviewedInput) -> Changed:
 
 
 def made_from(ctx: Ctx) -> dict[int, str]:
-    """Each item a calendar, a feed or mail brought in, by the source's name."""
+    """Each item a calendar, a feed or mail brought in, here or on another device of yours, by the source's name."""
+    return made_from_elsewhere(ctx) | made_from_here(ctx.conn, ctx.user_id)
+
+
+def made_from_elsewhere(ctx: Ctx) -> dict[int, str]:
+    return {n: of["from"] for n, of in brought_in(ctx.conn, ctx.user_id).items() if "from" in of}
+
+
+def made_from_here(conn: sqlite3.Connection, user_id: int) -> dict[int, str]:
     found = rows(
-        ctx.conn,
+        conn,
         "SELECT s.item_id, src.name FROM suggestions s JOIN raw_inputs r ON r.id = s.raw_input_id "
         "JOIN sources src ON src.id = r.source_id WHERE s.user_id = ? AND s.item_id IS NOT NULL "
         "AND s.status = 'accepted' ORDER BY s.id",
-        [ctx.user_id],
+        [user_id],
     )
     return {r["item_id"]: r["name"] for r in found}
 
 
 def reading(ctx: Ctx) -> set[str]:
-    return {
-        r["name"] for r in rows(ctx.conn, "SELECT name FROM sources WHERE user_id = ? AND enabled = 1", [ctx.user_id])
-    }
+    on = rows(ctx.conn, "SELECT name FROM sources WHERE user_id = ? AND enabled = 1", [ctx.user_id])
+    return {r["name"] for r in on} | {*made_from_elsewhere(ctx).values()}

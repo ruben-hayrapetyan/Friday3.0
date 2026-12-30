@@ -3,6 +3,7 @@
 // bar offers the tap that fits the hour.
 
 import { useNavigate } from "react-router"
+import { IN_THE_APP } from "@/api/wire"
 import { Switch } from "@/components/fr/controls"
 import { useCommand } from "@/hooks/useCommand"
 import { useSettings } from "@/hooks/queries"
@@ -40,7 +41,11 @@ export function Tracking({ what }: { what: "sleep" | "meals" }) {
         <Switch on={on} onToggle={() => save({ key, value: { ...settings?.[key], on: !on } })} label={name} />
         <span style={{ color: on ? "var(--color-text)" : "var(--color-neutral-400)" }}>{on ? "On" : "Off"}</span>
       </span>
-      {on && (
+      {on && IN_THE_APP && (
+        // Insights is on the Mac alone (28 Dec, the user, of the iPhone)
+        <span className="fr-kicker">{what === "sleep" ? "Log or fix a night in Insights, in Friday on your Mac." : "Log or fix a meal in Insights, in Friday on your Mac."}</span>
+      )}
+      {on && !IN_THE_APP && (
         <button className="fr-link" onClick={() => navigate(`/insights?tab=${what}`)} style={{ alignSelf: "flex-start", fontSize: 12 }}>
           {what === "sleep" ? "Log or fix a night in Insights → Sleep" : "Log or fix a meal in Insights → Meals"}
         </button>

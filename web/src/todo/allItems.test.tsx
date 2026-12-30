@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { afterEach, expect, it, vi } from "vitest"
-import { READS } from "@/App"
+import { READS } from "@/api/wire"
 import { markedDone } from "@/now/instant"
 import { useAllItems } from "./TodoPage"
 

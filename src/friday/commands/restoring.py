@@ -47,8 +47,10 @@ from friday.planner.store import kv_set
 
 log = logging.getLogger("friday.restoring")
 
-# Tables left as they are: what your devices were told, and which migrations ran (the same ones, by then)
-STAY = ("schema_migrations", "notifications", "push_subscriptions", "sqlite_sequence")
+# Tables left as they are: what your devices were told, which migrations ran (the same ones, by then), and what your
+# devices keep in step by: going back is a change like any other to them (devices/changes.py)
+STAY = ("schema_migrations", "notifications", "push_subscriptions", "sqlite_sequence", "among", "numbered",
+        "in_step", "touched")  # fmt: skip
 
 
 @command("backup_restore", logged=False, alone=True)

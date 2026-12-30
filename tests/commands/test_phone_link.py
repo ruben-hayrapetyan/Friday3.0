@@ -12,12 +12,14 @@ import pytest
 from pydantic import ValidationError
 
 from friday.commands.phone_link import VERSION, WEEK_DAYS, next_starts
-from friday.commands.registry import PHONE, PHONE_COMMANDS, REGISTRY, run
+from friday.commands.registry import PAGE_COMMANDS, PHONE, PHONE_COMMANDS, REGISTRY, SETTINGS_KEPT, run
 from friday.core.items import FieldError
 from friday.core.paints import AUTO_PAINTS, kind_paints, tag_paints
+from friday.core.settings import SETTINGS_TYPES
 from friday.planner.service import replan
 from tests.commands.helpers import App, new_app
 from tests.commands.test_hidden_calendars import CALENDARS, EVENTS, FRIENDS, INVITES, hide, post
+from tests.phone.pages import commands_of_pages
 
 
 @pytest.fixture
@@ -195,14 +197,15 @@ def test_friday_s_past_plan_and_the_filter_as_the_mac_shows_them(app: App) -> No
 
 
 def test_every_command_the_phone_may_send_is_a_change_friday_has() -> None:
-    assert set(REGISTRY) >= PHONE_COMMANDS
-    assert all(REGISTRY[name].mutates for name in PHONE_COMMANDS)
+    assert set(REGISTRY) >= PHONE_COMMANDS | PAGE_COMMANDS
+    assert all(REGISTRY[name].mutates for name in PHONE_COMMANDS | PAGE_COMMANDS)
+    assert not PHONE_COMMANDS & PAGE_COMMANDS  # each said once
+    assert set(SETTINGS_TYPES) >= SETTINGS_KEPT
 
 
 def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
     """Quick add, the timer, done, moving or skipping a block, every Inbox answer (a learned rule's and a break's,
-    11 Dec), a block's card as the Mac's (11 Dec), a break day's list ticked off and another way picked (17 Dec);
-    planning, rules, settings and making breaks stay the Mac's."""
+    11 Dec), a block's card as the Mac's (11 Dec), a break day's list ticked off and another way picked (17 Dec)."""
     assert {
         "add", "start", "stop", "started_at", "done", "reopen", "pin", "unpin", "skip",
         "late_accept", "lock_keep", "resolve", "suggestion_accept", "suggestion_reject", "undo",
@@ -216,6 +219,25 @@ def test_the_phone_may_send_what_c94_lists_and_no_more() -> None:
 # black box: driven as the phone drives it
 
 
+def test_settings_behind_the_phones_eye_changes_what_the_macs_does(app: App) -> None:
+    """26 Dec, the user, of Settings on the iPhone: "Behind the eye, top left". It's the Mac's own page, so what it
+    changes is the phone's to change, and to undo."""
+    phone = as_phone(app)
+    phone.do("settings_set", key="clock", value="24h")
+    assert app.do("settings")["clock"] == "24h"
+    [saved] = [r for r in app.table("command_log") if r["command"] == "settings_set" and r["actor"] == PHONE]
+    phone.do("undo", command_id=saved["id"])
+    assert app.do("settings")["clock"] == "12h"
+
+
+def test_what_the_phones_pages_send_is_what_the_phone_may() -> None:
+    """Held to the pages themselves: a button added to one that sends a command the Mac refuses from the phone would say
+    "That's done in Friday on your Mac" on the phone, and nothing else would notice."""
+    sent = {name for name in commands_of_pages() if name not in PHONE_COMMANDS | PAGE_COMMANDS}
+    assert sent == set(), "add each to registry.PAGE_COMMANDS, or leave it out of the phone's pages"
+    assert PAGE_COMMANDS - set(commands_of_pages()) == {"report"}, "the phone sends no other, so it may not"
+
+
 def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:
     added = as_phone(app).do("add", text="Call Sam ~15m")  # quick add: typed words, read as the add box reads them
     assert added["item"]["title"] == "Call Sam"
@@ -226,13 +248,22 @@ def test_what_the_phone_sends_is_done_and_kept_as_the_phones(app: App) -> None:
 @pytest.mark.parametrize(
     ("name", "body"),
     [
-        ("settings_set", {"key": "clock", "value": "24h"}),
-        ("rule_add", {"text": "no work after 10pm"}),
         ("phone_set", {"on": True}),
         ("token_add", {"name": "x"}),
-        ("edit", {"id": 1, "title": "Essay 2"}),  # a to-do's: only "Might not happen" is the phone's
-        ("edit", {"id": 1, "certainty": "tentative", "due": "2026-10-30T12:00"}),
+        ("backup_restore", {"file": "friday-2026-10-18.db"}),
+        ("update_install", {}),
+        ("ai_key_set", {"provider": "openai", "key": "x"}),
         ("replan", {}),
+        # Projects, Rules and Insights are for sitting down at the Mac (28 Dec, the user)
+        ("rule_add", {"text": "no work after 10pm"}),
+        ("project_set", {"id": 1, "pacing": "front"}),
+        ("week_note", {"week": "2026-10-19", "notes": "x"}),
+        ("meal_edit", {"id": 1}),
+        # what connects the Mac to anything, or is this computer's own
+        ("settings_set", {"key": "llm", "value": {"base_url": "https://example.com"}}),
+        ("settings_set", {"key": "webhooks", "value": []}),
+        ("settings_set", {"key": "sources", "value": []}),
+        ("settings_set", {"key": "server", "value": {}}),
     ],
 )
 def test_what_isnt_the_phones_is_refused_in_words(app: App, name: str, body: dict) -> None:
@@ -245,7 +276,7 @@ def test_what_isnt_the_phones_is_refused_in_words(app: App, name: str, body: dic
 def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_does(app: App) -> None:
     """12 Dec, the user: "you should be able to do the same kinds of event manipulations as mac (locking, making,
     moving etc)": an event's title, time, place and notes, as the Mac's event editor; work dragged (pinned where it's
-    let go) or locked; never an event's other details."""
+    let go) or locked. Since 26 Dec a to-do's details too, as Projects, behind the phone's eye, edits its steps."""
     phone = as_phone(app)
     lab = next(
         f for f in phone.do("plan", start="2026-10-19T04:00", end="2026-10-20T04:00")["fixed"] if f["title"] == "Lab"
@@ -254,16 +285,9 @@ def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_do
                      location="Baker 204", notes="bring goggles")["item"]  # fmt: skip
     assert (moved["title"], moved["start"], moved["end"], moved["location"], moved["notes"]) == (
         "Lab (room 204)", "2026-10-19T15:00", "2026-10-19T17:00", "Baker 204", "bring goggles")  # fmt: skip
-    with pytest.raises(FieldError, match="not on your phone"):
-        phone.do("edit", id=lab["id"], preset="Errand")  # an event's kind: the Mac's
     essay = item_id(app, "Essay")
-    # a to-do's details are the Mac's
-    for refused in ({"title": "Essay 2"}, {"notes": "x"}, {"start": "2026-10-20T08:00"}):
-        with pytest.raises(FieldError, match="not on your phone"):
-            phone.do("edit", id=essay, **refused)
-    with pytest.raises(FieldError, match="not on your phone"):  # nothing of yours by that id: as a to-do
-        phone.do("edit", id=987654, title="Lab")
-    assert app.do("item", id=essay)["item"]["title"] == "Essay"
+    edited = phone.do("edit", id=essay, title="Essay 2", notes="two pages", due="2026-10-22T23:00")["item"]
+    assert (edited["title"], edited["notes"], edited["due"]) == ("Essay 2", "two pages", "2026-10-22T23:00")
     block = next(b for b in phone.do("plan", start="2026-10-19T04:00", end="2026-10-26T04:00")["blocks"]
                  if b["item_id"] == essay)  # fmt: skip
     phone.do("pin", id=essay, start="2026-10-20T08:00", end="2026-10-20T09:00", kind="locked",
@@ -287,13 +311,11 @@ def test_the_phone_moves_and_edits_events_and_moves_and_locks_work_as_the_mac_do
 )
 def test_the_phone_changes_an_events_alert(app: App, change: dict, alert: int | None) -> None:
     """23 Dec, the audit: the phone's event editor has an Alert row, and the Mac refused it with everything else saved
-    beside it ("That's done in Friday on your Mac, not on your phone"). A to-do has no alert to change there."""
+    beside it ("That's done in Friday on your Mac, not on your phone")."""
     phone = as_phone(app)
     lab = next(r["id"] for r in app.table("items") if r["title"] == "Lab")
     out = phone.do("edit", id=lab, **change)["item"]
     assert out["alert_min"] == alert and out["title"] == change.get("title", "Lab")
-    with pytest.raises(FieldError, match="not on your phone"):
-        phone.do("edit", id=item_id(app, "Essay"), alert_min=30)
 
 
 def test_a_change_sent_twice_says_which_plan_it_is_in(app: App) -> None:
@@ -546,7 +568,8 @@ def test_the_todo_pages_choice_and_changing_it_never_replans(app: App) -> None:
 def test_the_macs_look_and_week_go_to_the_phone_and_changing_the_look_never_replans(app: App) -> None:
     """17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should" (the
     Mac's theme, accent, blocks, heading face, hours shown, deadlines and to-do rows; the week's first day): kept with
-    your settings, not in one window, so the phone can follow them. None until the Mac's window sends its own."""
+    your settings, not in one window, so the phone can start out as they are (it has a look of its own from there, 29
+    Dec). None until the Mac's window sends its own."""
     assert snap(app)["look"] is None and snap(app)["week_start"] == "mon"
     before = app.do("status")["generation"]
     look = {"theme": "Dark", "accent_hue": 30, "blocks": "Solid", "head_font": "Archivo", "head_weight": "Black",
@@ -597,8 +620,6 @@ def test_the_phone_gets_each_break_days_list_and_ticks_it_off_as_the_mac_does(ap
     after = {d["date"]: d for d in snap(app)["break_days"]}["2026-10-23"]
     assert after == app.do("vacation_day", date="2026-10-23")
     assert [(i["title"], i["ticked"]) for i in after["items"]] == [("Essay", True)] and after["vacation"]["ticked"] == 1
-    with pytest.raises(FieldError, match="not on your phone"):
-        as_phone(app).do("vacation_add", name="Another", start="2026-11-02", end="2026-11-03")
 
 
 def test_the_phone_names_each_rule_as_the_rules_page_does(app: App) -> None:

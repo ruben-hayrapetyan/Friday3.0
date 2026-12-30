@@ -113,7 +113,7 @@ One Python package, `friday`, in layers. A module imports only from its own laye
 
 Extra rules:
 
-1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`, `pace`), the standard library, pydantic, numpy, numba and OR-Tools; `learn/` the same core modules, pydantic, numpy and scipy.
+1. `engine/` imports only `core/` modules that have no I/O (`time`, `items`, `textnorm`, `pace`), the standard library, pydantic, numpy, numba, scipy and OR-Tools; `learn/` the same core modules, pydantic, numpy and scipy.
 2. Within layer 3, `commands/` may import the other layer-3 packages. No other layer-3 package imports another, except that `ingest/` may use `estimate/` and `sync/google_auth`, `sim/` may use `commands/`, and `integrations/` may use `commands/`, `ingest/ics`, `sync/google_auth`, `sync/gmail` and `sync/imap_any`.
 3. `cli/` imports only `friday.api`. It talks to the server over HTTP and runs on any machine.
 4. Only `planner/`, `commands/` and `server/` write to the database.
@@ -190,7 +190,7 @@ friday/
       items.py                    # item facets, presets, validation (pure types)
       series.py                   # series -> occurrences (pure)
       recurrence.py               # RRULE expansion, repeat shorthand, describe()
-      textnorm.py                 # title normalization and similarity
+      textnorm.py                 # title normalization
       quickadd.py                 # quick-add grammar -> ParseResult
       dates.py                    # date, time and duration shorthand
       settings.py                 # settings models, defaults, validation
@@ -270,11 +270,10 @@ friday/
 | Package | Used by | Purpose |
 | --- | --- | --- |
 | numpy, numba | engine | the compiled scheduling kernel |
-| scipy | learn | fitting the preference model |
-| ortools | engine | the allocator's LP (HiGHS through OR-Tools' linear solver, GLOP when HiGHS isn't there), CP-SAT for the deadline fallback |
+| scipy | engine, learn | the allocator's linear program (HiGHS), fitting the preference model |
+| ortools | tests | CP-SAT, a second opinion on the least lateness (11.10); not shipped since 25 Dec |
 | pydantic (v2) | core, api, server | settings, command schemas, validation |
 | python-dateutil | core | RRULE |
-| rapidfuzz | core | title similarity |
 | fastapi, uvicorn | server | HTTP, OpenAPI |
 | typer, httpx, rich | cli | commands, HTTP client, output |
 | tomli-w | core | writing settings as TOML (reading uses stdlib `tomllib`) |
@@ -483,7 +482,7 @@ Projects: an item with children has no amount of its own. Its due date is the la
 | `HW IV – Part ii` | homework 4 part 2 |
 | `Reading for Week 03` | reading week 3 |
 
-Two forms come from the words. **Identity text** keeps every word; duplicate checks use it, so problem set 3 and 4 stay different. **Type text** drops numbers; estimates use it, so problem set 3 and 4 count as the same kind of work. **Similarity** is rapidfuzz `token_set_ratio / 100` (1.0 when one set of words contains the other). Rule scopes compare titles by identity text, so `title = "shower"` matches "Shower", "shower!" and every occurrence of a daily Shower series.
+Two forms come from the words. **Identity text** keeps every word; duplicate checks use it, so problem set 3 and 4 stay different. **Type text** drops numbers; estimates use it, so problem set 3 and 4 count as the same kind of work. Rule scopes compare titles by identity text, so `title = "shower"` matches "Shower", "shower!" and every occurrence of a daily Shower series.
 
 **Estimating a missing length** (`estimate/durations.py` `guess_length`, wired in one place, `commands/estimates.py` `friday_guess`; rewritten 22 and 24 Dec). Adding with no length, the "Friday decides" button (a length of null, on `add` and `edit`), the details' "Friday would say" and the Inbox's guess all ask the same function, so the rule can change without the screens. History = completions of any kind in the last `estimate.window_days` (365) whose actual source is `timer`, `review` or `retro`, more than 0 minutes, not on a break, since the last Start over.
 
@@ -860,6 +859,8 @@ Insert, drop and shrink are essential for elastic, target and open items, which 
 
 ### 11.10 The deadline fallback (`engine/cpsat_deadlines.py`)
 
+*Not used by Friday's own plans since change 6 (24 Dec), and not shipped since 25 Dec: the tests measure the planner against it.*
+
 A CP-SAT model of the deadlines stage only, used by 11.6 and by `what_if` when construction and repair leave lateness. Variables:
 
 - `x[i,s]` ∈ {0,1};
@@ -1077,7 +1078,7 @@ The allocator decides, at day resolution, how much of each item happens on which
 
 ### 13.2 Model
 
-A linear program, solved with HiGHS through OR-Tools' linear solver (`engine/allocator.py` `lp_solver`), or GLOP when HiGHS isn't there: on a user's 103 tasks HiGHS took half GLOP's time to the same scores (20 Nov). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4).
+A linear program, solved with HiGHS as scipy carries it (`engine/linear.py`), which is there in a browser too (25 Dec: until then through OR-Tools; 200 made-up allocations and one shaped like a user's came out the same, scores and shares). On a user's 103 tasks HiGHS took half GLOP's time to the same scores (20 Nov). Units per day are continuous; quotas are rounded at the end. A day-level forecast doesn't need integer units, and an earlier CP-SAT model with one worker missed the 1 s target on a quarter of the benchmark instances and sometimes found no solution at all (M4).
 
 - `y[i,d]` ≥ 0 units, for days from the item's first allowed day onward, on days with capacity and not forbidden for it by a whole-day `time_preference`. Hard-due items may run past due (late days are priced).
 - `over_i` ≥ 0.

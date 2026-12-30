@@ -76,15 +76,15 @@ describe("the settings page", () => {
 })
 
 describe("Appearance", () => {
-  // 17 Dec, the user: "does the app copy over display settings from the real friday or not. if not it should": the
-  // look is kept with your settings (`look`), so the phone looks the same; each window keeps its own panels and glow.
+  // The look is kept with your settings (`look`), so every window looks the same, and a new iPhone starts out so (17 Dec;
+  // its own from there, 29 Dec); each window keeps its own panels and glow.
   const kept = async () => (await settings()).look
   const keptAs = (want: Settings) => waitFor(async () => expect(await kept()).toMatchObject(want))
   afterEach(async () => {
     await friday.c("settings_set", { key: "look", value: null })
   })
 
-  it("switches the theme, kept with your settings for the phone and painted at once", async () => {
+  it("switches the theme, kept with your settings and painted at once", async () => {
     const { user } = await openFriday("/settings/appearance")
     const theme = screen.getByRole("group", { name: "Theme" })
     expect(within(theme).getByRole("button", { name: "Match system" }).getAttribute("aria-pressed")).toBe("true")

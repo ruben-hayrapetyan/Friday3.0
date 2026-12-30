@@ -1,24 +1,9 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
-import "@fontsource/inter/400.css"
-import "@fontsource/inter/500.css"
-import "@fontsource/inter/600.css"
-import "@fontsource/inter/700.css"
-import "@fontsource/inter/800.css"
-import "@fontsource/archivo/700.css"
-import "@fontsource/archivo/900.css"
-// The paper look's faces for browsers without Apple's (New York, SF Mono): see theme/look.ts FACES.
-import "@fontsource/source-serif-4/600.css"
-import "@fontsource/source-serif-4/700.css"
-import "@fontsource/jetbrains-mono/400.css"
-import "@fontsource/jetbrains-mono/500.css"
-import "@phosphor-icons/web/regular"
-import "@phosphor-icons/web/fill"
-import "./index.css"
-import "./theme/nocturne.css"
-import "./theme/friday.css"
-import App from "./App"
+import "./styles"
+import App, { client } from "./App"
 import { command } from "./api/client"
+import { FROM_THE_BUILD, setWire } from "./api/wire"
 import { tellWindow } from "./lib/windowKeeps"
 import { applyLook, loadLook } from "./theme/look"
 
@@ -37,8 +22,19 @@ window.addEventListener("unhandledrejection", (e) => {
 applyLook(loadLook()) // before the first draw: put on after it, a light page opened dark for a moment (23 Dec, the audit)
 tellWindow()
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+function draw(): void {
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
+
+// Friday with no server (`vite build --mode page`) answers from inside the page; other builds carry none of it.
+if (import.meta.env.MODE === "page")
+  void import("./page/start").then(async ({ inPage, firstAnswers }) => {
+    setWire(inPage())
+    for (const [asked, said] of Object.entries(await firstAnswers())) client.setQueryData([asked], said, { updatedAt: FROM_THE_BUILD })
+    draw()
+  })
+else draw()

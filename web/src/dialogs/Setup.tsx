@@ -42,7 +42,7 @@ import { forget, keep, resumed } from "./setupKept"
 import { Unsaved } from "./unsaved"
 import { Choices, HourBar, Other, Source, TimeCard } from "./SetupParts"
 import { ALL_EVENING, ALL_WEEKEND, bedOf, freeOf, shift, sleepHours, underBar, VIEW, wakeOf, weekOf } from "./setupWeek"
-import { useOnLinux } from "@/host"
+import { isHere, useOnLinux } from "@/host"
 import { clockFace, STOPS } from "./walk/stops"
 import type { World } from "./walk/World"
 
@@ -100,7 +100,7 @@ const STORY = ["hello", "school", "wake", "work", "heavy", "focus", "deadline", 
 
 /** The screens for these answers. */
 export function storyFor(answers: Answers): string[] {
-  return STORY.filter((id) => id !== "calendars" || (answers.calendars ?? []).length > 0)
+  return STORY.filter((id) => isHere(id) && (id !== "calendars" || (answers.calendars ?? []).length > 0))
 }
 
 /** Your answers as the end shows them, each a way back to where it was asked. */

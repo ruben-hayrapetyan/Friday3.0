@@ -140,7 +140,7 @@ def eating(ctx: Ctx) -> dict | None:
     return one(
         ctx.conn,
         "SELECT * FROM meals WHERE user_id = ? AND skipped = 0 AND start_utc IS NOT NULL AND end_utc IS NULL "
-        "ORDER BY id DESC LIMIT 1",
+        "ORDER BY start_utc DESC, id DESC LIMIT 1",
         [ctx.user_id],
     )
 

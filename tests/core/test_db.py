@@ -15,7 +15,7 @@ TABLES = {
     "source_writes", "reviews", "completions", "day_overrides", "pace_periods", "settings", "command_log",
     "notifications", "comparisons", "learned_profile", "checkins", "push_subscriptions", "job_runs", "kv", "sources",
     "raw_inputs", "suggestions", "event_writes", "sleep_marks", "meals", "naps", "vacations", "vacation_ticks", "zones",
-    "schema_migrations",
+    "schema_migrations", "among", "numbered", "in_step", "touched", "event_places", "cards",
     "sqlite_sequence",  # SQLite's own, for the one table whose numbers are never given twice (event_writes)
 }  # fmt: skip
 NOW = "2026-10-18T10:00Z"
@@ -36,7 +36,7 @@ def add_item(conn: sqlite3.Connection, **changes: object) -> int:
 def test_schema_creates_every_table(conn: sqlite3.Connection) -> None:
     names = {r["name"] for r in rows(conn, "SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert names == TABLES
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
 
 
 def test_a_change_waits_its_turn_on_a_busy_computer(tmp_path: Path) -> None:
@@ -56,8 +56,9 @@ def test_a_change_waits_its_turn_on_a_busy_computer(tmp_path: Path) -> None:
 
 
 def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
-    # which migrations ran, and the last number given: the database's, not a user's
-    for table in TABLES - {"users", "schema_migrations", "sqlite_sequence"}:
+    # which migrations ran, the last numbers given, and what your devices told each other: the database's, not a user's
+    theirs = {"schema_migrations", "sqlite_sequence", "among", "numbered", "in_step", "touched"}
+    for table in TABLES - {"users"} - theirs:
         columns = {r["name"] for r in rows(conn, f"PRAGMA table_info({table})")}
         assert "user_id" in columns, table
         assert "STRICT" in one(conn, "SELECT sql FROM sqlite_master WHERE name = ?", [table])["sql"], table
@@ -65,7 +66,7 @@ def test_every_table_is_strict_and_has_a_user(conn: sqlite3.Connection) -> None:
 
 def test_reconnecting_does_not_migrate_twice(tmp_path: Path) -> None:
     connect(tmp_path / "friday.db").close()
-    assert schema_version(connect(tmp_path / "friday.db")) == 61
+    assert schema_version(connect(tmp_path / "friday.db")) == 62
 
 
 def test_wal_and_foreign_keys_are_on(conn: sqlite3.Connection) -> None:
@@ -161,7 +162,7 @@ def test_rebuilding_the_log_keeps_undone_links_on_an_existing_database(tmp_path:
     old.execute("UPDATE command_log SET undone_by = 2 WHERE id = 1")
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     assert one(conn, "SELECT undone_by FROM command_log WHERE id = 1")["undone_by"] == 2
     conn.execute(
         "INSERT INTO command_log (at_utc, actor, command, input, result) VALUES ('x', 'sync:Canvas', 'add', '{}', '{}')"
@@ -250,7 +251,7 @@ def test_migration_6_rereads_waiting_events_fixes_unacceptable_suggestions_and_c
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     assert one(conn, "SELECT content_hash FROM raw_inputs WHERE id = 1")["content_hash"] == ""
     found = {r["id"]: (r["status"], json.loads(r["input"])) for r in rows(conn, "SELECT * FROM suggestions")}
     assert found[2] == ("pending", {"title": "Meet advisor", "preset": "Errand"})
@@ -524,7 +525,7 @@ def test_migration_50_lets_a_write_move_an_event_and_keeps_every_write_waiting_o
     )
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     was = "id, user_id, item_id, op, calendar_id, rule, queued_utc, tries, error, done_utc"
     kept = [tuple(r) for r in conn.execute(f"SELECT {was} FROM event_writes ORDER BY id")]
     written = (1, 1, item, "save", "Work@group", None, "2026-12-10T14:00Z", 0, None, "2026-12-10T14:01Z")
@@ -555,7 +556,7 @@ def test_migration_54_forgets_the_shares_kinds_were_planned_at_and_nothing_else(
         old.execute("INSERT INTO kv (user_id, key, value) VALUES (1, ?, ?)", [key, value])
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     assert {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM kv")} == kept
 
 
@@ -592,7 +593,7 @@ def test_a_migration_another_friday_ran_meanwhile_isnt_run_again(
 
     monkeypatch.setattr(Path, "read_text", other_first)
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     ran = [r["name"] for r in rows(conn, "SELECT name FROM schema_migrations")]
     assert len(ran) == len(set(ran)) == len(list(db.MIGRATIONS.glob("*.sql")))
 
@@ -625,7 +626,7 @@ def test_an_old_database_opened_twice_at_once_notes_what_it_ran_once(
         return real(conn)
 
     monkeypatch.setattr(db, "transaction", other_first)
-    assert schema_version(connect(path)) == 61
+    assert schema_version(connect(path)) == 62
 
 
 def test_a_number_of_a_change_to_a_calendar_is_never_given_twice(conn: sqlite3.Connection) -> None:
@@ -688,5 +689,25 @@ def test_migration_61_leaves_what_was_brought_as_it_was_with_nothing_counted(
     before = [tuple(r) for r in old.execute("SELECT * FROM raw_inputs")]
     old.close()
     conn = connect(path)
-    assert schema_version(conn) == 61
+    assert schema_version(conn) == 62
     assert [tuple(r) for r in conn.execute("SELECT * FROM raw_inputs")] == [(*r, None) for r in before]
+
+
+def test_migration_62_leaves_a_friday_on_its_own_as_it_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """25 Dec, change 1: until it has other devices nothing is kept for them, and a change waiting for a calendar is
+    still its own to send."""
+    path = tmp_path / "old.db"
+    at_version(path, monkeypatch, 62)
+    old = sqlite3.connect(path, isolation_level=None)
+    old.execute("INSERT INTO items (title, when_kind, amount, shape, created_utc, updated_utc) VALUES ('Chess', "
+                "'fixed', 'fixed', 'one_sitting', ?, ?)", [NOW, NOW])  # fmt: skip
+    old.execute("INSERT INTO event_writes (item_id, op, calendar_id, queued_utc) VALUES (1, 'save', 'w', ?)", [NOW])
+    before = [tuple(r) for r in old.execute("SELECT * FROM event_writes")]
+    old.close()
+    conn = connect(path)
+    assert schema_version(conn) == 62
+    # whose it is and what it took: nothing yet
+    assert [tuple(r) for r in conn.execute("SELECT * FROM event_writes")] == [(*r, None, None) for r in before]
+    for table in ("numbered", "in_step", "touched", "event_places", "cards"):
+        assert rows(conn, f"SELECT * FROM {table}") == []
+    assert [r["name"] for r in rows(conn, "SELECT * FROM among")] == ["own"]  # what its new events' ids are made of

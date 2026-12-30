@@ -20,7 +20,8 @@ function sources(dir: string): string[] {
 }
 
 describe("the Plan header's day arrows (glass box)", () => {
-  const header = between(read("plan/PlanPage.tsx"), "function Header", "\n}\n")
+  // from the arrows' row on: a phone's day is headed above the calendar, with no arrows (you turn it with a finger)
+  const header = between(read("plan/PlanPage.tsx"), 'data-testid="day-arrows"', "\n}\n")
   it("come before the date, whose length changes as you step", () => {
     expect(header.indexOf('aria-label="Previous"')).toBeGreaterThan(-1)
     expect(header.indexOf('aria-label="Next"')).toBeLessThan(header.indexOf("rangeTitle("))

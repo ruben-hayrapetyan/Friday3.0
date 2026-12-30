@@ -292,10 +292,10 @@ def retime(ctx: Ctx, item_id: int, found: list[dict[str, Any]], start: int, end:
     progress slider (and Start over) sets the total as of when you moved it, so what was recorded before it is in that
     number, and a record written again now came on top of it (23 Dec, the audit: 60 minutes corrected to 45 turned "half
     done", 120, into 165). With the slider moved between them, each side keeps its part of the time."""
-    last = one(ctx.conn, "SELECT max(created_utc || printf('/%012d', id)) AS moved FROM progress WHERE item_id = ? "
+    last = one(ctx.conn, "SELECT max(created_utc || printf('/%016d', id)) AS moved FROM progress WHERE item_id = ? "
                          "AND source = 'slider'", [item_id])  # fmt: skip
     moved = (last or {}).get("moved") or ""
-    before = [r for r in found if f"{r['created_utc']}/{r['id']:012d}" < moved]
+    before = [r for r in found if f"{r['created_utc']}/{r['id']:016d}" < moved]
     after = [r for r in found if r not in before]
     cut = end if not after else start if not before else max(parse_utc(r["end_utc"]) for r in before)
     for part, lo, hi in ((before, start, min(end, cut)), (after, max(start, cut), end)):

@@ -207,6 +207,9 @@ body {
   white-space: nowrap;
   cursor: pointer;
 }
+.fr-menu-list > button {
+  flex: none; /* a long list scrolls; its rows keep their height (26 Dec: two-line ones were squeezed) */
+}
 .fr-menu-option {
   display: flex;
   flex-direction: column;

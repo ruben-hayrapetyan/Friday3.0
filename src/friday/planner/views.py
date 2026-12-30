@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from friday.api.types import BlockOut, ChangeOut, LateChange
+from friday.core.another import by_another
 from friday.core.calendars import fallback_level, rating_key
 from friday.core.dates import day_words
 from friday.core.items import Item
@@ -24,17 +25,18 @@ from friday.engine.kernel import init_state, new_state
 from friday.engine.moves import chunk_around
 from friday.engine.problem import Plan, Problem
 from friday.engine.prune import demote_locks
-from friday.planner.assemble import AssembledPlan, assemble
+from friday.planner.assemble import AssembledPlan
 from friday.planner.build import BuildInput, build_problem, cap_hours_on, expires, key_of, sleep_on
 from friday.planner.build import held as slots_of
 from friday.planner.contradictions import twins
 from friday.planner.holds import all_given
 from friday.planner.inputs import allocator_input, executor_input, now_settings
 from friday.planner.learning import learnable
+from friday.planner.made import made
 from friday.planner.prepare import build_input, day_of
 from friday.planner.service import quick_late, with_pins_preferred
 from friday.planner.snapshot import WIN, BlockRow, Snapshot, due_of, picked
-from friday.planner.solve import prepared_problem, solve
+from friday.planner.solve import prepared_problem
 
 MAX_TRIAGE_ACTIONS = 12  # each is a quick replan of its own
 MAX_SKIPS = 4  # events offered to skip, least important first
@@ -135,7 +137,7 @@ def preview_weights(
         if r.name not in off
     ]
     changed = dataclasses.replace(snapshot, settings=snapshot.settings | {"rules": tuple(rules)})
-    return assemble(changed, solve(changed, warm=True))
+    return made(changed, warm=True)
 
 
 WAY_TRIES = 6  # seeds tried for two ways unlike your plan and each other
@@ -172,7 +174,7 @@ def other_way(snapshot: Snapshot, seed: int) -> tuple[dict[str, float], Assemble
     changed = dataclasses.replace(
         snapshot, settings=picked(snapshot.settings, factors, seed), cold_once=True, weighed=weighed
     )
-    return factors, assemble(changed, solve(changed, warm=False))
+    return factors, made(changed, warm=False)
 
 
 def signature(blocks: Iterable[Any]) -> str:
@@ -229,17 +231,17 @@ def rule_clash(snapshot: Snapshot, name: str) -> Clash | None:
 def rule_clashes(snapshot: Snapshot, names: Iterable[str]) -> dict[str, Clash | None]:
     """`rule_clash` for each rule, your plan made once for them all."""
 
-    def made(settings: dict[str, Any]) -> AssembledPlan:
+    def by(settings: dict[str, Any]) -> AssembledPlan:
         changed = dataclasses.replace(snapshot, settings=settings, cold_once=True)  # both from scratch, as said
-        return assemble(changed, solve(changed, warm=False))
+        return made(changed, warm=False)
 
-    before = made(snapshot.settings)
+    before = by(snapshot.settings)
     out: dict[str, Clash | None] = {}
     for name in names:
         if not any(t.get(name, 0) > 0 for t in by_day(before).values()):
             out[name] = None
             continue
-        out[name] = clash_of(snapshot, name, before, made(picked(snapshot.settings, {name: CLASH_FACTOR}, 0)))
+        out[name] = clash_of(snapshot, name, before, by(picked(snapshot.settings, {name: CLASH_FACTOR}, 0)))
     return out
 
 
@@ -807,6 +809,7 @@ class LightenOption:
     side_effects: list[str]
 
 
+@by_another
 def lighten(snapshot: Snapshot, first: date, days: int) -> list[LightenOption]:
     """Ways to plan less in `days` days from `first` when they hold more than your usual (15 Nov: a client's Load
     ahead said a week held 1 h more than they could do, and its button opened what gives when work is late, which said

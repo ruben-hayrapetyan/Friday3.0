@@ -21,7 +21,7 @@ struct MealsSleepView: View {
                     }
                     .padding(16)
                 }
-                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
+                .safeAreaInset(edge: .top, spacing: 0) { Banners() }
                 .background(Look.desk)
             }
             .navigationTitle(s.mealsSleepTab ?? "")

@@ -49,6 +49,21 @@ class ParseOutput(Model):
     guess: GuessOut | None = None  # the length it gets when you say none, as adding it decides
 
 
+class PlateLineOut(Model):
+    """How a line of what's on your plate reads (commands/plate.py)."""
+
+    kind: Literal["every", "once", "plan"]  # every week, on a day, or work Friday finds the time for
+    title: str
+    doubt: str | None = None  # a question only you can answer, before it can be added
+    days: list[int] = []  # 0: Monday
+    date: str | None = None  # the day, or the first of them
+    start: str | None = None
+    end: str | None = None
+    due: str | None = None
+    minutes: int | None = None
+    guessed: bool = False  # the length is Friday's guess
+
+
 class Swap(Model):
     item_id: int
     title: str
@@ -163,7 +178,9 @@ class StatusOut(Model):
     server_orphan: bool = False
     # Friday for Linux (FRIDAY_APP_HOST=linux, H251): Friday's server in the browser, no Mac app around it,
     # so the page offers nothing only the Mac app does (the Mac's calendars, Reminders, Things, the iPhone's plan)
-    host: Literal["linux"] | None = None
+    host: Literal["linux", "page"] | None = None
+    devices: bool = False  # whether your other devices can be in step with this one (Settings → Devices)
+    removed: str | None = None  # you removed this one on the device called that, and all Friday had here was erased
     # how the desktop's own calendars stand there (Linux/calendars.py): read; "package", the desktop has them and lacks
     # the library Friday reads them with; none; failed, their reader broke; None until it's said, and on a Mac
     desktop_calendars: Literal["reading", "package", "none", "failed"] | None = None
@@ -1338,6 +1355,7 @@ class PhoneSnapshot(Model):
     made_utc: str  # and in UTC ("2026-11-01T06:05Z"): which of two is newer when the clocks turn back (23 Dec)
     taps: bool = True  # Add and Done take when they were tapped, and a change its zone (23 Dec): sent only when so
     alerts: bool = True  # this Mac keeps events' alerts (21 Dec): the phone shows an event's Alert row only then
+    pages: bool = True  # this Mac answers the pages behind the phone's eye (26 Dec): it lists them only then
     notifications: NotificationsOut | None = None  # what the phone tells you, as the Mac does (21 Dec)
     # the changes its plan has seen (PlanOut's): the phone keeps showing its own change on the plan until this reaches
     # its answer's, so a moved block doesn't jump back while the Mac plans again (12 Dec)
@@ -1472,14 +1490,24 @@ class AheadEvent(Model):
 
 
 class CalendarTarget(Model):
-    """A calendar an event can be on, as the Mac's event editor lists them (web/src/lib/calendars.ts
-    newEventTargets)."""
+    """A calendar an event can be on, as the Mac's event editor lists them (commands/moving.py)."""
 
     id: str
     name: str
     via: Literal["google", "mac"]
     account: str | None = None
     color: str | None = None
+    device: str | None = None  # another device of yours it's saved through, by its name; None: this one
+
+
+class CalendarElsewhere(Model):
+    """A calendar another device of yours reads into your plan (planner/elsewhere.py)."""
+
+    id: str
+    name: str
+    color: str | None
+    account: str | None
+    device: str  # its name
 
 
 class PhonePaint(Model):

@@ -406,10 +406,10 @@ def step_waits(conn: sqlite3.Connection, items: dict[int, dict]) -> list[dict]:
     chosen, orders = steps.read(kv_get(conn, steps.KEY, {}, 1)), kv_get(conn, "project_order", {}, 1) or {}
     rest = {v for v in (kv_get(conn, "project_rest", {}, 1) or {}).values() if v}  # "More on" is any time
     any_time = set(kv_get(conn, "steps_any_time", [], 1) or []) | rest
-    kids: dict[int, list[int]] = {}
+    kids: dict[int, dict[int, str]] = {}
     for k, i in items.items():
         if i["parent_id"] is not None and i["status"] == "todo":
-            kids.setdefault(i["parent_id"], []).append(k)
+            kids.setdefault(i["parent_id"], {})[k] = i["created_utc"]
     return [
         {"item_id": step, "depends_on_id": before, "lag_min": 0}
         for project, ids in kids.items()

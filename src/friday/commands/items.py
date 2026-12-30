@@ -23,6 +23,7 @@ from friday.api.commands import (
     ItemResult,
     OccurrenceChange,
 )
+from friday.commands.asked import write_asked
 from friday.commands.estimates import LENGTHS, as_guessed, decided, fitted_chunk, friday_guess, item_guess, read_as
 from friday.commands.eventwrites import queue_event_write
 from friday.commands.fields import (
@@ -78,6 +79,7 @@ from friday.core.textnorm import identity_text, norm, plain_words
 from friday.core.time import UNIT_MIN, format_utc, to_local
 from friday.estimate.durations import Guess, bias_ratio, history
 from friday.estimate.size import size_of
+from friday.planner.elsewhere import ASKED
 from friday.planner.prep import is_exam
 from friday.planner.progress import Done, actual_minutes, done_by_item, fridays, progress_rows, stand
 from friday.planner.store import area_names, kv_get
@@ -270,9 +272,8 @@ def from_text(ctx: Ctx, text: str, typed: int) -> tuple[dict[str, Any], list[str
 
 def find_item(ctx: Ctx, title: str) -> int | None:
     wanted = identity_text(norm(title, ctx.settings["text"].rules()))
-    for row in rows(
-        ctx.conn, "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo' ORDER BY id DESC", [ctx.user_id]
-    ):
+    newest = "SELECT id, title FROM items WHERE user_id = ? AND status = 'todo' ORDER BY created_utc DESC, id DESC"
+    for row in rows(ctx.conn, newest, [ctx.user_id]):
         if identity_text(norm(row["title"], ctx.settings["text"].rules())) == wanted:
             return int(row["id"])
     return None
@@ -868,6 +869,14 @@ def area_add(ctx: Ctx, inp: AreaInput) -> AreaOut:
     return AreaOut(id=area_id, name=inp.name, color=color, archived=False)
 
 
+def tag_in_waiting(ctx: Ctx, old: str, new: str) -> None:
+    waiting = f"SELECT id, input FROM {ASKED} WHERE user_id = ? AND status = 'pending'"
+    for s in rows(ctx.conn, waiting, [ctx.user_id]):
+        given = json.loads(s["input"] or "{}")
+        if given.get("area") and plain_words(str(given["area"])) == plain_words(old):
+            write_asked(ctx)(s["id"], {"input": json.dumps(given | {"area": new})})
+
+
 def follow_rename(ctx: Ctx, old: str, new: str) -> None:
     """What names a tag follows it to its new name. The rules: a buffer by tag and a rule about a tag's work named it by
     its old one, so they stopped reaching anything (audit, 12 Nov); a rule in your words names it in its sentence and
@@ -885,11 +894,7 @@ def follow_rename(ctx: Ctx, old: str, new: str) -> None:
     usual = ctx.settings["breaks"].model_dump(mode="json")
     if old in usual["pause"]["tags"]:
         write_setting(ctx, "breaks", usual | {"pause": usual["pause"] | {"tags": named(usual["pause"]["tags"])}})
-    waiting = "SELECT id, input FROM suggestions WHERE user_id = ? AND status = 'pending'"
-    for s in rows(ctx.conn, waiting, [ctx.user_id]):
-        given = json.loads(s["input"] or "{}")
-        if given.get("area") and plain_words(str(given["area"])) == plain_words(old):
-            ctx.db.update("suggestions", {"id": s["id"]}, {"input": json.dumps(given | {"area": new})})
+    tag_in_waiting(ctx, old, new)
     rules, readings = (
         [r.model_dump() for r in ctx.settings["rules"]],
         kv_get(ctx.conn, "rule_readings", {}, ctx.user_id),

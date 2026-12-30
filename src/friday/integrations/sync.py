@@ -27,7 +27,7 @@ from typing import Any
 
 from friday.commands import sizes
 from friday.commands.ai import toml_of
-from friday.commands.inbox import source_said
+from friday.commands.asked import source_said
 from friday.commands.registry import run
 from friday.commands.suggesting import accept_trusted, made_items, store, suggest
 from friday.core import problems
@@ -677,12 +677,16 @@ def origins(conn: sqlite3.Connection, item_id: int) -> list[dict[str, Any]]:
     return [f for f in found if is_integration(f["kind"])]
 
 
-def queue_write(conn: sqlite3.Connection, item_id: int, op: str, actor: str, now_utc: int, user_id: int) -> None:
+def queue_write(
+    conn: sqlite3.Connection, item_id: int, op: str, actor: str, now_utc: int, user_id: int, elsewhere: bool = False
+) -> None:
     """Done or reopened in Friday: the same there, sent soon. Never what the sync itself did (it came from there).
     One waits for a to-do at a time, your last choice: an earlier one unsent is let go of (23 Dec, the audit: a done
     that failed was tried again after the reopen that followed it had gone). Let go of before it was ever tried, it
     changed nothing there, and going back needs nothing sent (opening again isn't harmless: Notion's status would go
-    back to To-do). What the Mac app sends may be on its way already, so that's always sent."""
+    back to To-do). What the Mac app sends may be on its way already, so that's always sent. Said `elsewhere`, on
+    another device of yours, it can have been a while, and that device may have sent it itself or have read it there:
+    the app is read first, and what's so there by now isn't sent (`settled`)."""
     if actor.startswith("sync:"):
         return
     for came in origins(conn, item_id):
@@ -701,7 +705,10 @@ def queue_write(conn: sqlite3.Connection, item_id: int, op: str, actor: str, now
             "VALUES (?, ?, ?, ?, ?, ?)",
             [user_id, *there, item_id, op, format_utc(now_utc)],
         )
-        WAKE.set()
+        if elsewhere:
+            read_soon(conn, user_id)
+        else:
+            WAKE.set()
 
 
 log = logging.getLogger("friday.integrations")

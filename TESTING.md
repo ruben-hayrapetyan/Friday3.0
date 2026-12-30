@@ -41,6 +41,14 @@ and query belongs to one feature; every one is named in a regular test and a hea
 has a web test. `tests/features_todo.txt` lists what isn't there yet, while the suite is being built: it only shrinks,
 and `tests/test_features.py` fails if something is missing from it or listed but already done.
 
+The planner's search is written twice: in Python for numba (`src/friday/engine/`: kernel, moves, remake, chain, least),
+which Friday plans with, and in Rust (`search/`), for a browser or a phone, where numba can't run. They must make the
+same plan to the minute: `tests/engine/test_rust_search.py` runs the two side by side, from the random numbers up to
+whole made-up weeks, and a change to one needs the same change in the other. It builds the Rust itself and needs only
+`cargo` (without it, it's skipped, unless `FRIDAY_SEARCH_BUILT` names a library built elsewhere);
+`uv run python -m tests.bench.same_search 0 100000` compares as many weeks as you like, about a second of one core each.
+With `FRIDAY_SEARCH_LIB` naming a library, Friday itself plans by the Rust one: that's how to run any other test on it.
+
 The iPhone link (C145) is tested on both sides of iCloud: the server's in `tests/commands/test_phone_link.py` and
 `tests/system/test_phone_link_pipeline.py`, the stand-in for iCloud in `tests/phone/`, the Mac app's link in
 `Mac/Tests/main.swift` (`Mac/test.sh`), and the three together in `tests/system/test_phone_link_e2e.py`, which builds
@@ -51,6 +59,10 @@ once and sends) in `iPhone/test.sh`, run on the Mac against a real snapshot kept
 `tests/system/test_iphone_app.py` against the web screen tests' Friday (Alex's Thursday at 2pm, `tests/phone/demo.py
 --screen`) through the stand-in and the Mac's link, which then checks the Mac made each change once; and a look at
 its screenshots (SHOTS=folder). Both need the Mac (the simulator: Xcode, an iOS runtime, xcodegen): the Mac half.
+Settings behind its eye is web/'s, built by `iPhone/pages.sh`: its tests are the web's, and
+`web/src/app/Pages.screen.test.tsx` draws it as the app does; what it may send is held to its source by
+`tests/phone/pages.py`; what the app keeps and asks is in `iPhone/test.sh`; and `FridayPhonePagesTests` opens it in the
+simulator.
 Through your real iCloud (step 3), `tests/system/test_iphone_icloud.py`: the zone's contract (the one the stand-in
 holds, `--contract` in the e2e test) against CloudKit, and the phone in the simulator "Friday iPhone tests" (signed
 into your Apple ID) linked to a demo Friday by the Mac's link signed as Friday Test (`Mac/tools/PhoneLinkRound/
@@ -159,6 +171,25 @@ A fault is cut down to the fewest steps that still cause it and written as a sto
 `tests/stress/stories/` under a name that says what happened, and `tests/test_crowd.py` lives it (and a few people) in
 every check. Run a few hundred people before each release; a new command must be in some life (`tests/stress/steps.py`
 makes its input) or in `LEFT_OUT` there with the reason.
+
+### Several devices of one person
+
+`tests/devices/` has two or more Fridays of one person, apart and in step again, with letters passed by hand
+(`tests/devices/devices.py`) or through a real postbox. Three of its tests are random histories: any changes on each
+device (`test_in_step.py`), a calendar one of them reads (`test_calendars.py`), and a second computer that joins with a
+week of its own, both on one Google account, where things change too (`test_second_computer.py`). The same number is the
+same history. A dozen of each run in every check; before a release, on debian, hundreds:
+
+    FRIDAY_MANY_DEVICES=300 uv run pytest tests/devices
+    FRIDAY_TWO_DEVICES=1 uv run pytest tests/commands tests/sync   # each test again, on a laptop with a phone in step
+
+In a real Chrome, on the page that needs no server (`pnpm --dir web exec vite build --mode page`), served as it would be
+online with its postbox (`friday/devices/online.py`): `node web/e2e/in-page.mjs` (one page: offline, a second tab, a newer version), `node web/e2e/in-step.mjs` (a
+laptop, a phone and a tablet join and stay in step), and `node web/e2e/computers.mjs` (two computers with a server each,
+and a phone).
+
+Those are Chrome. Every browser on an iPhone or iPad is Safari's engine, so `FRIDAY_WALK=page uv run pytest tests/walk`
+opens the same page in WebKit: a week planned, kept, opened again with no internet, and two phones in step.
 
 ### How long a plan may search in a test
 

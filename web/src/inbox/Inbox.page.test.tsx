@@ -26,7 +26,7 @@ const saved = (command_id = 5, message = "Done") => ({ result: { message }, comm
 const quiet = (): Given => ({
   status: { decisions: [], timer: null, alongside: [] }, review: { date: TODAY, gaps: [], sleep: [] }, inbox: { suggestions: [], archived: [], set_aside: [] },
   duplicates: { groups: [], sources: {} }, to_review: { items: [], sources: {} }, calendar_repeats: [], learning: null, questions: { comparisons: [] },
-  rules: [], rule_clashes: [], meals: null, sleep: null, asks_later: { later: {} }, areas: [], items: [], plan: { blocks: [], fixed: [] },
+  rules: [], rule_clashes: [], meals: null, sleep: null, apart: { asked: [] }, asks_later: { later: {} }, areas: [], items: [], plan: { blocks: [], fixed: [] },
   settings: { presets: { Assignment: {}, Errand: {} }, notes: [] },
 })
 /** The Inbox with these waiting, and Friday keeping what's answered: gone from its list until it's undone. Its commands
@@ -495,6 +495,44 @@ describe("what Friday learned about your hours", () => {
     cleanup()
     await open(learned({ declined: true }))
     expect(asks()).toBeUndefined()
+  })
+})
+
+// change 1, as drawn: the later one stands, and the Inbox asks once
+describe("changed on two of your devices", () => {
+  const essay = {
+    key: '["items","[7000000001]","when"]', evidence: "1:7 2:8", title: "When is History essay due?",
+    why: "Your laptop said Friday, 5pm. Your phone, later, said Thursday, 11:59pm. Planned for Thursday until you say.",
+    choices: [{ said: "1:7", label: "Friday, 5pm", text: null }, { said: "2:8", label: "Thursday, 11:59pm", text: null }],
+  }
+
+  it.each(essay.choices)("asks which: $label", async ({ label, said }) => {
+    let asked = [essay]
+    const page = await open({ apart: () => ({ asked }), apart_say: () => ((asked = []), saved(5, `History essay: ${label}`)) })
+    expect(row(essay.title)).toBeTruthy()
+    expect(screen.getAllByText(essay.why).length).toBeGreaterThan(0)
+    expect(screen.queryByRole("button", { name: "Not now" })).toBeNull() // what stands is one of the answers
+    await page.user.click(screen.getByRole("button", { name: label }))
+    await waitFor(() => expect(sent(page, "apart_say")).toEqual([{ key: essay.key, said }]))
+    await waitFor(() => expect(row(essay.title)).toBeUndefined())
+  })
+
+  it("leaves as it's answered, before Friday has, and is back if that's refused", async () => {
+    let answer = (_: unknown) => {}
+    const page = await open({ apart: () => ({ asked: [essay] }), apart_say: () => new Promise((go) => (answer = go)) })
+    await page.user.click(screen.getByRole("button", { name: "Friday, 5pm" }))
+    await waitFor(() => expect(row(essay.title)).toBeUndefined())
+    answer(refused("Changed again since"))
+    await waitFor(() => expect(row(essay.title)).toBeTruthy())
+  })
+
+  it("shows your notes, each by whose they are", async () => {
+    const choices = [{ said: "1:7", label: "Your laptop's", text: "Chapters 1–4" }, { said: "2:8", label: "Your phone's", text: "Due in class" }]
+    await open({ apart: { asked: [{ ...essay, title: "Which notes should Essay have?", choices }] } })
+    for (const { label, text } of choices) {
+      expect(within(screen.getByRole("region", { name: label })).getByText(text)).toBeTruthy()
+      expect(screen.getByRole("button", { name: label })).toBeTruthy()
+    }
   })
 })
 

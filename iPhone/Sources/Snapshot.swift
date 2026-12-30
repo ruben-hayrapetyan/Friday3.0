@@ -44,9 +44,10 @@ struct Snapshot: Decodable, Equatable {
     // from `pastFrom` to today's start, taken into `plan` as it's read; none from a Mac that doesn't send it
     var past: Plan? = nil
     var pastFrom: String? = nil
-    // How the Mac looks (17 Dec, the user: "does the app copy over display settings from the real friday or not. if
-    // not it should"), and the week's first day; none from a Mac that doesn't send them: the phone's own
+    // How it looks: the Mac's as it's read, which a new phone starts out as; the phone's own in what's shown (Phone.look,
+    // 29 Dec). And the week's first day. None from a Mac that doesn't send them: the phone's own
     var look: LookOut? = nil
+    var pages: Bool? = nil  // your Mac answers Settings behind the eye (26 Dec); none from an older Friday
     var weekStart: String? = nil
     // Each day's sleep and break, from pastFrom to the end of the plan's weeks, and the deadlines a year ahead, as the
     // Mac's calendar says them (17 Dec: its breaks, deadlines and sleep bands on the phone); none from an older Mac
@@ -109,7 +110,8 @@ struct Snapshot: Decodable, Equatable {
         var due: String
     }
 
-    /// The Mac's Settings → Appearance, as its settings keep it (`look`, src/friday/core/settings.py Look).
+    /// Settings → Appearance, as Friday's settings keep it (`look`, src/friday/core/settings.py Look): the Mac's in what it
+    /// sends, this phone's own once shown (Phone.look).
     struct LookOut: Codable, Equatable, Hashable {
         var theme: String
         var accentHue: Int
@@ -119,6 +121,10 @@ struct Snapshot: Decodable, Equatable {
         var hours: String
         var deadlines: String
         var todoRows: String
+        // This phone's alone, never in what your Mac sends (its windows each have their own, of the Mac's): none is Off and
+        // Glass, as the app was before there was a choice (29 Dec)
+        var glow: String? = nil  // "Off", "Today" or "More"
+        var panels: String? = nil  // "Glass", "Flat" or "Outline"
 
         static let standard = LookOut(theme: "Match system", accentHue: 255, blocks: "Soft", headFont: "Serif",
                                       headWeight: "Bold", hours: "Waking", deadlines: "Chips", todoRows: "Compact")
@@ -757,4 +763,36 @@ enum Shade: Codable, Hashable {  // Codable: carried to the glances (Glance.swif
         case .id(let id): self = .pigment(id)
         }
     }
+}
+
+extension Snapshot.LookOut {
+    /// From a setting's value, by the names Friday's settings use; none when it isn't a look.
+    init?(settings value: [String: Any]) {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let data = try? JSONSerialization.data(withJSONObject: value), let read = try? decoder.decode(Self.self, from: data)
+        else { return nil }
+        self = read
+    }
+
+    /// As Friday's settings keep it, the phone's own two always said: Settings shows one of each picked.
+    var asSettings: Any? {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        var whole = self
+        (whole.glow, whole.panels) = (glow ?? "Off", panels ?? "Glass")
+        return (try? encoder.encode(whole)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+    }
+
+    /// Settings → Appearance → Glow on this phone: a soft light in the dark theme (29 Dec, drawn in UI/iphone-own-look).
+    enum Shines { case off, today, more }
+    var shines: Shines { glow == "Today" ? .today : glow == "More" ? .more : .off }
+
+    /// What a glow can light: today's date, the red line at now, the timer's ring.
+    enum Lit { case today, now, ring }
+    func lights(_ what: Lit) -> Bool { shines == .more || (shines == .today && what == .today) }
+
+    /// And Floating panels: how the Now bar and the cards that slide up are painted. Glass is iOS's own.
+    enum Panel { case glass, flat, outline }
+    var panel: Panel { panels == "Flat" ? .flat : panels == "Outline" ? .outline : .glass }
 }

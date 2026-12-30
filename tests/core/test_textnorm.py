@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from friday.core.settings import TextSettings
-from friday.core.textnorm import identity_text, norm, similarity, type_text
+from friday.core.textnorm import identity_text, norm, type_text
 
 RULES = TextSettings().rules()
 
@@ -56,19 +56,6 @@ def test_type_text_drops_numbers_so_problem_sets_count_as_one_kind() -> None:
 
 def test_abbreviations_replace_whole_words_only() -> None:
     assert norm("psych", RULES) == ["psych"]
-
-
-@pytest.mark.parametrize(
-    ("a", "b", "low", "high"),
-    [
-        ("problem set", "problem set", 1.0, 1.0),
-        ("problem set", "problem set review", 1.0, 1.0),  # one word set contains the other
-        ("reading", "lab report", 0.0, 0.4),
-        ("lab report", "lab writeup", 0.5, 0.9),
-    ],
-)
-def test_similarity(a: str, b: str, low: float, high: float) -> None:
-    assert low <= similarity(a, b) <= high
 
 
 def test_a_course_title_names_its_tag_spelled_as_you_already_spell_it() -> None:

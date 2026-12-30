@@ -40,7 +40,7 @@ struct NowSheet: View {
         }
         .presentationDetents([.height(height), .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Look.desk)
+        .asCard(Look.desk)
         .sheet(item: $fixing) { ask in TimeFix(ask: ask, s: s).environmentObject(phone) }
     }
 
@@ -147,7 +147,7 @@ struct NowSheet: View {
         .padding(12)
         .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Look.leaf)
+        .background(Look.onCard)
         .overlay(alignment: .top) { Rectangle().fill(paint(t)).frame(height: 4) }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .contain)
@@ -171,7 +171,7 @@ struct NowSheet: View {
         }
         .padding(.vertical, 10).padding(.leading, 14).padding(.trailing, 10)
         .frame(maxHeight: .infinity)
-        .background(Look.leaf)
+        .background(Look.onCard)
         .overlay(alignment: .leading) { Rectangle().fill(paint(t)).frame(width: 4) }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .contain)
@@ -271,9 +271,14 @@ struct NowSheet: View {
         HStack(spacing: 9) {
             ZStack {
                 Circle().stroke(Look.accent.opacity(0.22), lineWidth: 3)
-                Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                let arc = Circle().trim(from: 0, to: share).stroke(Look.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                if state.hasPrefix("Timing") { Circle().fill(Look.accent).frame(width: 6, height: 6) }
+                if state.hasPrefix("Timing") {
+                    arc.lit(.ring, Look.accent)
+                    Circle().fill(Look.accent).frame(width: 6, height: 6).lit(.ring, Look.accent)
+                } else {
+                    arc
+                }
             }
             .frame(width: 22, height: 22)
             .accessibilityHidden(true)
@@ -283,7 +288,7 @@ struct NowSheet: View {
             Spacer(minLength: 8)
             Button { showDay() } label: {
                 Image(systemName: "calendar").font(.system(size: 16, weight: .medium)).foregroundStyle(Look.accent)
-                    .frame(width: 40, height: 40).background(Look.leaf, in: Circle())
+                    .frame(width: 40, height: 40).background(Look.onCard, in: Circle())
             }
             .buttonStyle(Pressable())
             .accessibilityLabel("Show on the calendar")
@@ -434,7 +439,8 @@ struct SliceView: View {
                     laneView(lane, yNow: yNow, width: laneWidth)
                         .offset(x: ruler + CGFloat(index) * (laneWidth + gap))
                 }
-                Rectangle().fill(Look.now).frame(width: width - ruler - edge + 8, height: 2).offset(x: ruler - 8, y: yNow - 1)
+                Rectangle().fill(Look.now).frame(width: width - ruler - edge + 8, height: 2)
+                    .lit(.now, Look.now).offset(x: ruler - 8, y: yNow - 1)
                 Circle().fill(Look.now).frame(width: 8, height: 8).offset(x: ruler - 10, y: yNow - 4)
                 // up to the dot, never over it, at any text size (23 Dec, the audit: "12:45pm" ran over it)
                 Text(words.clockTime(now)).font(Look.printed(.caption2, .semibold)).foregroundStyle(Look.due)
@@ -443,7 +449,7 @@ struct SliceView: View {
             }
         }
         .frame(height: height)
-        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(Look.onCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("now.slice")
     }
@@ -498,7 +504,7 @@ struct SliceView: View {
         let cut = lane.lengthAt.map { min(tall, max(0, y($0) - top)) }
         return ZStack(alignment: .topLeading) {
             Rectangle().fill(lane.paint.opacity(0.17))
-            if faint > 0 { Rectangle().fill(Look.leaf.opacity(0.5)).frame(height: faint) }
+            if faint > 0 { Rectangle().fill(Look.onCard.opacity(0.5)).frame(height: faint) }
             if let cut {  // past its length: deeper, under a rule where it ran out
                 Rectangle().fill(lane.paint.opacity(0.22)).frame(height: max(0, tall - cut)).offset(y: cut)
                 Rectangle().fill(Look.ink.opacity(0.7)).frame(height: 1).offset(y: cut)
@@ -590,7 +596,7 @@ struct TimeFix: View {
         }
         .padding(22)
         .presentationDetents([.medium])
-        .presentationBackground(Look.desk)
+        .asCard(Look.desk)
         .onAppear { picked = ask.kind == .start ? Words.date(ask.timed.started, in: s.timezone) ?? Clock.now() : Clock.now() }
     }
 }

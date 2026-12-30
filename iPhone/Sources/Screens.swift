@@ -8,7 +8,7 @@ struct RootView: View {
     let linked: Bool
 
     var body: some View {
-        // the Mac's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
+        // the phone's look, worn before anything draws: its ink, theme and blocks; a new one draws everything again
         let _ = Look.wear(phone.shown?.look)
         Group {
             if ProcessInfo.processInfo.environment["FRIDAY_GLANCES"] != nil, let shown = phone.shown {
@@ -17,9 +17,9 @@ struct RootView: View {
                 content
             }
         }
-            .id(Look.worn)
+            .id(place.drawn(in: Look.worn))
             .tint(Look.accent)  // Friday's ink for what you tap: red is kept for now and overdue
-            .preferredColorScheme(Look.scheme)
+            .background(WindowTheme(dark: Ink.dark(Look.worn.theme)))
             .onOpenURL { url in open(url) }
     }
 
@@ -32,16 +32,16 @@ struct RootView: View {
         if let shown = phone.shown {
             tabs(shown)
                 .sheet(isPresented: $place.nowOpen) { NowSheet(s: shown).toasted() }
-                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted() }
+                .sheet(isPresented: $place.otherWays) { OtherWaysSheet(s: shown).toasted().asCard() }
                 .sheet(item: $place.breakOpen) { open in
-                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted()
+                    BreakDaySheet(date: open.id).presentationDetents([.medium, .large]).toasted().asCard()
                 }
                 .overlay(alignment: .bottom) { Toast().padding(.bottom, 132) }
                 .sheet(item: $place.adding) { adding in
                     switch adding {
                     case .todo:
                         // as tall as it needs: large type clipped a fixed one (13 Dec, the review)
-                        AddSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                        AddSheet().presentationDetents([.medium, .large]).presentationDragIndicator(.visible).asCard()
                     case .event(let day, let at):
                         EventSheet(s: shown, draft: at.map(EventDraft.at)
                                    ?? EventDraft.on(day, now: Words.localNow(shown.timezone, at: Clock.now())))
@@ -83,6 +83,25 @@ struct RootView: View {
     }
 }
 
+/// The theme, on Friday's window: dark, light, or the phone's own. Said to SwiftUI instead (`preferredColorScheme`), a sheet
+/// already open went dark but never back to the phone's own, and the theme is chosen in one (29 Dec).
+private struct WindowTheme: UIViewRepresentable {
+    let dark: Bool?
+
+    final class Setter: UIView {
+        var style = UIUserInterfaceStyle.unspecified { didSet { window?.overrideUserInterfaceStyle = style } }
+        override func didMoveToWindow() { window?.overrideUserInterfaceStyle = style }
+    }
+
+    func makeUIView(context: Context) -> Setter {
+        let view = Setter()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: Setter, context: Context) { view.style = dark.map { $0 ? .dark : .light } ?? .unspecified }
+}
+
 // MARK: - Inbox
 
 struct InboxView: View {
@@ -103,7 +122,7 @@ struct InboxView: View {
                     Section {} footer: { PrivacyLink() }  // what the app keeps and sends, a tap away when linked too
                 }
                 .onPaper()
-                .safeAreaInset(edge: .top, spacing: 0) { Banners(s: s, now: now) }
+                .safeAreaInset(edge: .top, spacing: 0) { Banners() }
             }
             .navigationTitle("Inbox")
         }
@@ -312,16 +331,14 @@ struct NoMacView: View {
     }
 }
 
-/// Said only when it matters: iCloud out of reach, a newer Mac, a plan from a while ago. Over the calendar.
+/// Said only when it matters: iCloud out of reach, a newer Mac. Over the calendar. When your Mac planned is said beside the
+/// day for a minute, then only under the eye (26 Dec).
 struct Banners: View {
     @EnvironmentObject var phone: Phone
-    let s: Snapshot
-    let now: String
 
     @EnvironmentObject var samples: SampleSwitch
 
     var body: some View {
-        let old = s.isOld(at: now)
         if phone.sample {  // said plainly, with the way back (the rest is about a Mac: none here)
             if !samples.quiet {
                 HStack(spacing: 10) {
@@ -336,7 +353,7 @@ struct Banners: View {
                 .accessibilityElement(children: .contain)  // its Leave keeps its own name
                 .accessibilityIdentifier("sample.banner")
             }
-        } else if !phone.reachable || phone.newerMac || old || phone.unsent != nil {
+        } else if !phone.reachable || phone.newerMac || phone.unsent != nil {
             VStack(alignment: .leading, spacing: 4) {
                 if let words = Phone.cloudWords(iCloud: phone.iCloud, failed: phone.failed, reachable: phone.reachable) {
                     Text(words).accessibilityIdentifier("unreachable")
@@ -345,7 +362,6 @@ struct Banners: View {
                     Text("Not sent to your Mac yet: \(unsent)").accessibilityIdentifier("unsent")
                 }
                 if phone.newerMac { Text("Friday on your Mac is newer than this app. Update it to see your latest plan.") }
-                if old { Text("As your Mac planned it at \(s.words.startWhen(s.made, today: Words.calendarDay(now))).") }
             }
             .font(.footnote).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)

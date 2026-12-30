@@ -527,8 +527,12 @@ describe("a step's due when it has none of its own", () => {
 
   it("is its own once it has one, with No due date to take it off", async () => {
     const { step } = await project(`${ymd(5)}T17:00`)
+    // a session of it has a button too, with its times: one at 5pm, or till 5:45pm, isn't the due's (28 Dec)
+    await friday.c("pin", { id: step.id, start: `${ymd(2)}T17:00`, end: `${ymd(2)}T19:00`, kind: "locked" })
+    await friday.planned()
     const { user, aside } = await detailOf(step.title)
-    await user.click(within(aside).getByRole("button", { name: /5pm/ }))
+    await within(aside).findByRole("button", { name: /5pm–/ })
+    await user.click(within(aside).getByRole("button", { name: /^[^–]*\b5pm$/ }))
     expect(within(aside).queryByText(/with its project\. A date/)).toBeNull()
     expect(within(aside).getByRole("button", { name: "No due date" })).toBeTruthy()
   })

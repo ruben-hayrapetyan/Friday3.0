@@ -29,11 +29,11 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 /** For a question's made-up answer (openChrome's `answer`): it's never answered. */
 export const HELD = Symbol("held")
 
-/** A sample (Alex's lived-in one unless said), served from a folder of its own, terms accepted and Setup answered, as the screen tests do. */
-export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0 } = {}) {
+/** A sample (Alex's lived-in one unless said), served from a folder of its own, terms accepted and Setup answered, as the screen tests do. `more`: of its environment. */
+export async function serveSample({ case: who = "alex", ready = true, prefix = "friday-check-", shiftMinutes = 0, more = {} } = {}) {
   const folder = mkdtempSync(path.join(tmpdir(), prefix))
   const port = await freePort()
-  const env = { ...sampleEnv(), FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist") }
+  const env = { ...sampleEnv(), FRIDAY_WEB_DIST: process.env.FRIDAY_WEB_DIST ?? path.join(REPO, "web/dist"), ...more }
   // in a process group of its own, ended whole: uv runs Python, which runs solver workers, and a signal to uv alone
   // can leave them serving
   const child = spawn("uv", ["run", "--quiet", "fridayd", "--data-dir", folder, "demo", "--case", who, ...(ready ? ["--ready"] : []), "--port", String(port), ...(shiftMinutes ? ["--shift-minutes", String(shiftMinutes)] : [])], { cwd: REPO, env, stdio: ["ignore", "ignore", "pipe"], detached: true })
@@ -72,9 +72,10 @@ export function chromePath() {
 }
 
 /** Headless Chrome and a page in it, spoken to over the DevTools protocol. */
-export async function openChrome() {
+/** `zone`: the time zone the computer is in, by Chrome's account. */
+export async function openChrome({ zone = process.env.TZ } = {}) {
   const profile = mkdtempSync(path.join(tmpdir(), "friday-overflow-chrome-"))
-  const chrome = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-features=BackForwardCache", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true })
+  const chrome = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-features=BackForwardCache", "about:blank"], { stdio: ["ignore", "ignore", "pipe"], detached: true, env: { ...process.env, ...(zone && { TZ: zone }) } })
   process.on("exit", () => ended(chrome))
   const url = await new Promise((done, fail) => {
     let said = ""
@@ -113,11 +114,15 @@ export async function openChrome() {
       pending.set(id, [done, fail])
       socket.send(JSON.stringify({ id, method, params, sessionId }))
     })
-  const { targetId } = await send("Target.createTarget", { url: "about:blank" })
-  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
-  const page = (method, params) => send(method, params, sessionId)
-  await page("Page.enable")
-  await page("Runtime.enable")
+  const newTab = async () => {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true })
+    const page = (method, params) => send(method, params, sessionId)
+    await page("Page.enable")
+    await page("Runtime.enable")
+    return { page, sessionId, end: () => send("Target.closeTarget", { targetId }) }
+  }
+  const { page, sessionId } = await newTab()
   // The app's service worker would keep fetching what a page left behind, and Chrome lets six requests at a time go
   // to one server: a few pages on, a page load waited a minute behind them. The page talks to the server directly.
   await page("Network.enable")
@@ -149,7 +154,7 @@ export async function openChrome() {
     ended(chrome)
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
   }
-  return { page, close, answer }
+  return { page, close, answer, newTab }
 }
 
 export async function evaluate(page, expression) {

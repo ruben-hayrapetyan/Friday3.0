@@ -4,7 +4,7 @@ A linear program at day resolution, solved in two stages: lateness first, then p
 tie-break. Ties go as late as each item's pacing line and due date allow, so distant work isn't front-loaded into
 this week; items with no due date go as early as possible. Dependencies are handled outside the LP: a dependent
 item's first day moves to the day its source is far enough along, and the LP is solved again until nothing moves.
-GLOP's simplex is single-threaded and deterministic, so the same input gives the same allocation.
+The simplex (linear.py) is single-threaded and deterministic, so the same input gives the same allocation.
 """
 
 import math
@@ -14,10 +14,10 @@ from dataclasses import dataclass, field
 from datetime import date
 
 import numpy as np
-from ortools.linear_solver import pywraplp
 
 from friday.core.pace import DayScales, budget_factor
 from friday.core.time import Grid
+from friday.engine.linear import LinearProgram, total
 from friday.engine.problem import EngineItem
 from friday.engine.rules import Rule
 from friday.engine.rules.measures import Reserve, pace_of, pacing_fraction, window_share
@@ -408,17 +408,6 @@ def after_sources(far: Mapping[str, EngineItem], shares: dict[str, dict[int, int
     return shares
 
 
-def lp_solver() -> pywraplp.Solver:
-    """HiGHS, quiet (it prints its banner on every solve otherwise; the call says False and silences it anyway), else
-    GLOP. On a user's 103 tasks and 492 links HiGHS took half GLOP's time, ten times less on a week shaped like it,
-    to the same scores (20 Nov); where two allocations score the same, it may pick the other."""
-    highs = pywraplp.Solver.CreateSolver("HIGHS")
-    if highs is None:
-        return pywraplp.Solver.CreateSolver("GLOP")
-    highs.SetSolverSpecificParametersAsString("output_flag=false")
-    return highs
-
-
 class AllocatorLP:
     def __init__(self, inp: AllocatorInput, caps: list[int], day_of: DayIndex, todo: list[EngineItem],
                  ready: dict[str, int]):  # fmt: skip
@@ -426,21 +415,21 @@ class AllocatorLP:
         self.A = len(caps)
         self.time = [room.time for room in day_rooms(inp)]
         self.capped = {item.key: item.capped for item in todo}
-        self.lp = lp_solver()
+        self.lp = LinearProgram()
         self.effective_due = self.aimed_for(effective_due_days(todo, day_of, caps))
         self.day_prices = self.whole_day_prices()
-        self.y: dict[tuple[str, int], pywraplp.Variable] = {}
-        self.over: dict[str, pywraplp.Variable] = {}
+        self.y: dict[tuple[str, int], int] = {}  # each number's place in the program
+        self.over: dict[str, int] = {}
         for item in todo:
             self.add_item(item, ready.get(item.key, 0))
         self.keep_behind_sources()
-        by_day: dict[int, tuple[list[pywraplp.Variable], list[pywraplp.Variable]]] = {}
+        by_day: dict[int, tuple[list[int], list[int]]] = {}
         for (key, d), v in self.y.items():  # once, not the whole table again for each day
             by_day.setdefault(d, ([], []))[0 if self.capped[key] else 1].append(v)
         for d, (counted, beside) in sorted(by_day.items()):
-            self.lp.Add(self.lp.Sum(counted) <= caps[d])
+            self.lp.hold(total(counted), high=caps[d])
             if beside:  # what doesn't count toward the day's most still takes its time
-                self.lp.Add(self.lp.Sum(counted + beside) <= self.time[d])
+                self.lp.hold(total(counted + beside), high=self.time[d])
 
     def aimed_for(self, due: dict[str, int | None]) -> dict[str, int | None]:
         """Work you aim to finish some days early (a project's Finish early) aims for that day here, so the days are
@@ -467,7 +456,7 @@ class AllocatorLP:
         ready day, but laid out in order from the first they settled in 2 rounds, not 12, on that user's week (to the
         same scores; where two allocations score the same, it may pick the other)."""
         needs = {it.key: it.need for it in self.todo}
-        totals: dict[str, list[pywraplp.Variable | None]] = {}
+        totals: dict[str, list[int | None]] = {}
         for item in self.todo:
             for dep in item.depends_on:
                 if dep.key not in needs or dep.required == 0 or needs[dep.key] <= 0:
@@ -475,35 +464,30 @@ class AllocatorLP:
                 gap = math.ceil(dep.lag_min / 1440) + (1 if dep.lag_min > 0 else 0)  # as its ready day: the next, + lag
                 mine = totals.get(item.key) or totals.setdefault(item.key, self.running_total(item.key))
                 theirs = totals.get(dep.key) or totals.setdefault(dep.key, self.running_total(dep.key))
-                said: tuple[object, object] = (None, None)  # identity: == on a variable makes a constraint
+                said: tuple[int | None, int | None] = (None, None)
                 for d in range(self.A):
-                    back = theirs[d - gap] if d - gap >= 0 else None
-                    if mine[d] is None or (mine[d] is said[0] and back is said[1]):
+                    so_far, back = mine[d], theirs[d - gap] if d - gap >= 0 else None
+                    if so_far is None or (so_far, back) == said:
                         continue
-                    said = (mine[d], back)
-                    if back is None:
-                        self.lp.Add(mine[d] <= 0)
-                    else:
-                        self.lp.Add(mine[d] * needs[dep.key] <= back * item.need)
-                    continue
-                    self.lp.Add(mine[d] * needs[dep.key] <= theirs[d] * item.need if theirs[d] is not None else
-                                mine[d] <= 0)  # fmt: skip
+                    said = (so_far, back)
+                    behind = {} if back is None else {back: -float(item.need)}
+                    self.lp.hold({so_far: float(needs[dep.key])} | behind, high=0)
 
-    def running_total(self, key: str) -> list[pywraplp.Variable | None]:
-        """An item's work up to and including each day: None before its first day, its first day's own variable,
-        then a new one each day it can have work, the day before's on a day it can't."""
-        out: list[pywraplp.Variable | None] = []
-        total = None
+    def running_total(self, key: str) -> list[int | None]:
+        """An item's work up to and including each day: None before its first day, its first day's own number, then a
+        new one each day it can have work, the day before's on a day it can't."""
+        out: list[int | None] = []
+        so_far = None
         for d in range(self.A):
             today = self.y.get((key, d))
             if today is not None:
-                if total is None:
-                    total = today
+                if so_far is None:
+                    so_far = today
                 else:
-                    summed = self.lp.NumVar(0, self.lp.infinity(), "")
-                    self.lp.Add(summed == total + today)
-                    total = summed
-            out.append(total)
+                    summed = self.lp.number()
+                    self.lp.hold({summed: 1.0, so_far: -1.0, today: -1.0}, low=0, high=0)
+                    so_far = summed
+            out.append(so_far)
         return out
 
     def whole_day_prices(self) -> dict[str, list[float]]:
@@ -532,17 +516,17 @@ class AllocatorLP:
             most = self.caps[d] if item.capped else self.time[d]
             room = most * (1.0 if wall is None else part_before(self.inp.days[d], wall))
             if room > 0 and self.day_prices[item.key][d] != math.inf:
-                self.y[item.key, d] = self.lp.NumVar(0, min(room, item.need), "")
-        self.over[item.key] = self.lp.NumVar(0, item.need, "")
-        self.lp.Add(self.lp.Sum(self.days_of(item.key)) + self.over[item.key] == item.need)
+                self.y[item.key, d] = self.lp.number(min(room, item.need))
+        self.over[item.key] = self.lp.number(item.need)
+        self.lp.hold(total([*self.days_of(item.key), self.over[item.key]]), low=item.need, high=item.need)
 
-    def days_of(self, key: str, before: int | None = None) -> list[pywraplp.Variable]:
+    def days_of(self, key: str, before: int | None = None) -> list[int]:
         stop = self.A if before is None else max(0, min(before, self.A))
         return [self.y[key, d] for d in range(stop) if (key, d) in self.y]
 
-    def lateness(self) -> dict[pywraplp.Variable, float]:
+    def lateness(self) -> dict[int, float]:
         """Stage 1: hard work on days after its due day, and overflow of items due inside the window."""
-        terms: dict[pywraplp.Variable, float] = {}
+        terms: dict[int, float] = {}
         for item in self.todo:
             if item.firmness != "hard" or item.due_utc is None:
                 continue
@@ -554,7 +538,7 @@ class AllocatorLP:
                 terms[self.over[item.key]] = item.importance * (self.A - due_day + 2)
         return terms
 
-    def shape(self) -> dict[pywraplp.Variable, float]:
+    def shape(self) -> dict[int, float]:
         """Stage 2: pacing deficits, soft lateness, whole-day prices, overflow and the tie-break."""
         points = self.inp.pacing_weight * POINTS_PER_UNIT
         terms = dict.fromkeys(self.pacing(), points)
@@ -574,7 +558,7 @@ class AllocatorLP:
                 terms[v] = price + (-d * (1 + DEPTH_LEAN * depth[item.key]) if due_day is not None else d)
         return terms
 
-    def pacing(self) -> list[pywraplp.Variable]:
+    def pacing(self) -> list[int]:
         """Units behind each pacing line at every seventh day boundary: a project's steps on one line together, from
         the first's start to the last due, so steps that wait follow it with the rest (17 Nov: a line per step left a
         chain's later steps nothing to follow); other items on their own."""
@@ -586,41 +570,33 @@ class AllocatorLP:
                 ).append(item)
         deficits = []
         for members in groups.values():
-            total = sum(it.need + it.progress for it in members)
+            whole = sum(it.need + it.progress for it in members)
             done = sum(it.progress for it in members)
             starts = [it.pacing_start_utc if it.pacing_start_utc is not None else self.inp.now_utc for it in members]
             due = max(it.due_utc for it in members if it.due_utc is not None)
             for b in range(7, self.A + 1, 7):
                 t = self.inp.days[b].start_utc if b < self.A else self.inp.days[-1].end_utc
-                behind = pacing_fraction(members[0].pacing, min(starts), due, t) * total - done
+                behind = pacing_fraction(members[0].pacing, min(starts), due, t) * whole - done
                 if behind <= 0:
                     continue
-                deficit = self.lp.NumVar(0, total, "")
+                deficit = self.lp.number(whole)
                 placed = [v for it in members for v in self.days_of(it.key, before=b)]
-                self.lp.Add(deficit >= behind - self.lp.Sum(placed))
+                self.lp.hold(total([deficit, *placed]), low=behind)
                 deficits.append(deficit)
         return deficits
 
-    def minimize(self, terms: dict[pywraplp.Variable, float]) -> float:
-        objective = self.lp.Objective()
-        objective.Clear()
-        for v, coefficient in terms.items():
-            objective.SetCoefficient(v, coefficient)
-        objective.SetMinimization()
-        status = self.lp.Solve()
-        if status != pywraplp.Solver.OPTIMAL:
-            raise RuntimeError(f"the allocator's LP ended with status {status}")
-        return objective.Value()
+    def minimize(self, terms: dict[int, float]) -> tuple[float, np.ndarray]:
+        return self.lp.minimize(terms)
 
     def solve(self) -> tuple[dict[str, list[float]], dict[str, float]]:
         late = self.lateness()
         if late:
-            least = self.minimize(late)
-            self.lp.Add(self.lp.Sum([c * v for v, c in late.items()]) <= least + TOLERANCE * max(1.0, least))
-        self.minimize(self.shape())
-        units = {it.key: [self.y[it.key, d].solution_value() if (it.key, d) in self.y else 0.0 for d in range(self.A)]
+            least, _ = self.minimize(late)
+            self.lp.hold(late, high=least + TOLERANCE * max(1.0, least))
+        _, chosen = self.minimize(self.shape())
+        units = {it.key: [float(chosen[self.y[it.key, d]]) if (it.key, d) in self.y else 0.0 for d in range(self.A)]
                  for it in self.todo}  # fmt: skip
-        return units, {k: v.solution_value() for k, v in self.over.items()}
+        return units, {k: float(chosen[v]) for k, v in self.over.items()}
 
 
 def apply_quotas(

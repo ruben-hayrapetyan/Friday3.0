@@ -78,14 +78,14 @@ struct OtherWaysSheet: View {
                                     }
                                     .padding(12)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Look.leaf, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .background(Look.onCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
                             }
                         }
                     }
                     .padding(20)
                 }
-                .background(Look.desk)
+                .background(Look.card)
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,7 +124,7 @@ struct OtherWaysSheet: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Look.leaf, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Look.onCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
