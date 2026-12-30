@@ -344,7 +344,10 @@ async function withEvent(base) {
 let wholeDayMade = false
 async function withWholeDay(base) {
   if (wholeDayMade) return "/"
-  const { today } = await (await fetch(`${base}/api/q/calendar?start=2026-01-01&days=1`)).json()
+  // the date the calendar opens on, which turns at midnight by Friday's clock; `today` is your planning day's, which turns
+  // at 4am (30 Dec: checked at 3am the event was yesterday's, and a narrow page shows only today)
+  const { now } = await (await fetch(`${base}/api/q/calendar?start=2026-01-01&days=1`)).json()
+  const today = now.slice(0, 10)
   const next = new Date(Date.parse(`${today}T00:00Z`) + 86_400_000).toISOString().slice(0, 10)
   const body = { title: "Career fair and the evening's company dinners", when: "fixed", start: `${today}T00:00`, end: `${next}T00:00`, blocks_time: true }
   await fetch(`${base}/api/c/add`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
